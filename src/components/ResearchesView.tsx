@@ -10604,11 +10604,11 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
-            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -10681,15 +10681,15 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={deletingDocId === pendingDeleteDoc.doc.id}
           onDismiss={() => setPendingDeleteDoc(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
             pendingDeleteDoc.doc.title,
             pendingDeleteDoc.doc.fileName,
             'Allegato'
           )}`}
         >
-            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -10763,12 +10763,12 @@ export function ResearchesView({
             onDismiss={() => {
               if (!savingEditDoc) setPendingEditDoc(null);
             }}
-            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-            sheetClassName="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel="Modifica allegato"
           >
-            <div className="px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-              <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1.5 mb-3" />
+            <div className="px-5 pt-4 pb-3 border-b border-slate-100 dark:border-spesa-border shrink-0">
+              <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1.5 mb-3" />
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="p-2 rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
@@ -11126,11 +11126,11 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={refreshingId === pendingRefresh.id}
           onDismiss={() => setPendingRefresh(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Aggiornare ${getEffectiveItem(pendingRefresh).title}`}
         >
-            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
                 <RefreshCw
@@ -11187,11 +11187,11 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={savingEdit}
           onDismiss={() => setPendingEditSave(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={pendingEditSave.payload.title}
         >
-            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
                 <Pencil className="w-5 h-5" />

@@ -204,24 +204,24 @@ export function ShareSheetModal({
       mobileBreakpoint="sm"
       disabled={deletingItem}
       onDismiss={onClose}
-      backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-      sheetClassName="w-full max-w-md max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-md max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
       ariaLabel={`Condividi ${item.title}`}
     >
       <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
-        <span className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+        <span className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
       </div>
 
-      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-3 shrink-0">
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-600 dark:text-brand-400">
             Condividi file
           </div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 line-clamp-2">
+          <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 mt-0.5 line-clamp-2">
             {item.title}
           </h3>
           {item.subtitle && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
               {item.subtitle}
             </p>
           )}
@@ -230,7 +230,7 @@ export function ShareSheetModal({
           type="button"
           onClick={onClose}
           aria-label="Chiudi finestra condivisione"
-          className="w-11 h-11 -mr-2 -mt-1 inline-flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full shrink-0 transition-colors"
+          className="w-11 h-11 -mr-2 -mt-1 inline-flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-full shrink-0 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -242,7 +242,7 @@ export function ShareSheetModal({
           className={`rounded-2xl p-3.5 border ${
             attachedFile
               ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25'
-              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800'
+              : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200/80 dark:border-spesa-border'
           }`}
         >
           <div className="flex items-center gap-3">
@@ -250,7 +250,7 @@ export function ShareSheetModal({
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                 attachedFile
                   ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                  : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-500 dark:text-stone-400'
               }`}
             >
               {loadingFile ? (
@@ -298,11 +298,11 @@ export function ShareSheetModal({
           </div>
 
           {!readOnly && onReplaceAttachment && (
-            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center gap-2">
+            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-spesa-border flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onReplaceAttachment}
-                className="min-h-[42px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl active:scale-[0.99] transition-transform"
+                className="min-h-[42px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong rounded-xl active:scale-[0.99] transition-transform"
               >
                 <FileUp className="w-4 h-4" />
                 <span>{attachedFile ? 'Sostituisci file' : 'Allega PDF originale'}</span>
@@ -322,7 +322,7 @@ export function ShareSheetModal({
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="min-h-[38px] px-2.5 font-medium text-slate-600 dark:text-slate-300"
+                      className="min-h-[38px] px-2.5 font-medium text-slate-600 dark:text-stone-300"
                     >
                       No
                     </button>
@@ -333,7 +333,7 @@ export function ShareSheetModal({
                     onClick={() => setConfirmDelete(true)}
                     disabled={deletingItem}
                     aria-label="Elimina scheda e PDF"
-                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-500/30 rounded-xl disabled:opacity-50"
+                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-white dark:bg-spesa-subtle border border-rose-200/80 dark:border-rose-500/30 rounded-xl disabled:opacity-50"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -378,7 +378,7 @@ export function ShareSheetModal({
             <button
               type="button"
               onClick={() => void handleDownloadOriginal()}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-2xl active:scale-[0.99] transition-transform"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-stone-100 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 rounded-2xl active:scale-[0.99] transition-transform"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>Salva {originalFileLabel} sul dispositivo</span>
@@ -398,7 +398,7 @@ export function ShareSheetModal({
               href={item.cloudUrl}
               target="_blank"
               rel="noreferrer"
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 rounded-2xl"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 text-xs font-semibold text-slate-800 dark:text-stone-100 bg-slate-100 dark:bg-spesa-subtle rounded-2xl"
             >
               <ExternalLink className="w-4 h-4" />
               <span>Apri link cloud</span>

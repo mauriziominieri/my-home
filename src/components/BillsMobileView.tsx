@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
-  ArrowUpDown,
   Bell,
   Check,
   CheckCircle2,
@@ -17,6 +16,8 @@ import {
   GripVertical,
   HelpCircle,
   Layers,
+  LayoutGrid,
+  List,
   Loader2,
   Mail,
   MoreHorizontal,
@@ -24,7 +25,7 @@ import {
   Receipt,
   RefreshCw,
   Search,
-  SlidersHorizontal,
+  Settings,
   Sun,
   Tag,
   Trash2,
@@ -58,6 +59,7 @@ import {
   normalizeCleanPeriodLabel,
 } from '../utils/billNaming';
 import { triggerHaptic } from '../utils/haptics';
+import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { ReorderableDragState } from '../hooks/useReorderableSections';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import {
@@ -92,6 +94,191 @@ type ElecSortKey =
 type WaterSortKey = 'date' | 'period' | 'invoice' | 'mc' | 'fixed' | 'total';
 type TariSortKey = 'date' | 'period' | 'notice' | 'due' | 'source' | 'paid' | 'total';
 type GseSortKey = 'date' | 'amount';
+
+type MobileBillsLayoutMode = 'grid' | 'list';
+type BillsArtKind = 'net' | 'gse' | 'luce' | 'acqua' | 'tari' | 'kwh' | 'mc' | 'status';
+
+const BILLS_MOBILE_LAYOUT_KEY = 'myhome_bills_mobile_layout_v1';
+const BILLS_MOBILE_GUIDES_KEY = 'myhome_bills_mobile_show_guides_v1';
+
+function readStoredLayout(): MobileBillsLayoutMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    return window.localStorage.getItem(BILLS_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+function readStoredBool(key: string, defaultValue: boolean): boolean {
+  if (typeof window === 'undefined') return defaultValue;
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === null) return defaultValue;
+    return val !== 'false';
+  } catch {
+    return defaultValue;
+  }
+}
+
+const CARD_SURFACE_NEUTRAL =
+  'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)]';
+
+const CARD_SURFACE_EMERALD =
+  'border-emerald-400/75 dark:border-emerald-400/45 bg-gradient-to-b from-emerald-50/90 to-emerald-100/45 dark:from-emerald-950/40 dark:to-emerald-900/45 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.14),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.14)]';
+
+const CARD_SURFACE_SKY =
+  'border-sky-400/75 dark:border-sky-400/45 bg-gradient-to-b from-sky-50/90 to-sky-100/45 dark:from-sky-950/40 dark:to-sky-900/45 shadow-[0_5px_14px_-3px_rgba(14,165,233,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(125,211,252,0.14)]';
+
+const CARD_SURFACE_CYAN =
+  'border-cyan-400/75 dark:border-cyan-400/45 bg-gradient-to-b from-cyan-50/90 to-cyan-100/45 dark:from-cyan-950/40 dark:to-cyan-900/45 shadow-[0_5px_14px_-3px_rgba(6,182,212,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(103,232,249,0.14)]';
+
+const CARD_SURFACE_INDIGO =
+  'border-indigo-400/75 dark:border-indigo-400/45 bg-gradient-to-b from-indigo-50/90 to-indigo-100/45 dark:from-indigo-950/40 dark:to-indigo-900/45 shadow-[0_5px_14px_-3px_rgba(99,102,241,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(165,180,252,0.14)]';
+
+const CARD_SURFACE_ROSE =
+  'border-rose-400/80 dark:border-rose-400/45 bg-gradient-to-b from-rose-50/90 to-rose-100/45 dark:from-rose-950/40 dark:to-rose-900/45 shadow-[0_5px_14px_-3px_rgba(244,63,94,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(253,164,175,0.14)]';
+
+const BillsMetricArt = React.memo(function BillsMetricArt({
+  kind,
+  warn = false,
+  className = 'w-11 h-11',
+}: {
+  kind: BillsArtKind;
+  warn?: boolean;
+  className?: string;
+}) {
+  const renderArt = () => {
+    switch (kind) {
+      case 'net':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <path
+              d="M12.5 19.5 L20 12.8 L27.5 19.5 V26.5 H12.5 Z"
+              fill="#34d399"
+              stroke="#047857"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+            <rect x="17.5" y="21" width="5" height="5.5" rx="1" fill="#ecfdf5" />
+          </>
+        );
+      case 'gse':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+            <circle cx="20" cy="20" r="5.5" fill="#f59e0b" stroke="#b45309" strokeWidth="1.2" />
+            <g stroke="#b45309" strokeWidth="1.6" strokeLinecap="round">
+              <line x1="20" y1="10.2" x2="20" y2="12.2" />
+              <line x1="20" y1="27.8" x2="20" y2="29.8" />
+              <line x1="10.2" y1="20" x2="12.2" y2="20" />
+              <line x1="27.8" y1="20" x2="29.8" y2="20" />
+              <line x1="13.1" y1="13.1" x2="14.6" y2="14.6" />
+              <line x1="25.4" y1="25.4" x2="26.9" y2="26.9" />
+              <line x1="26.9" y1="13.1" x2="25.4" y2="14.6" />
+              <line x1="14.6" y1="25.4" x2="13.1" y2="26.9" />
+            </g>
+          </>
+        );
+      case 'luce':
+      case 'kwh':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.3" />
+            <path
+              d="M21.8 10.5 L14 21.2 H19.6 L18 29.8 L26 18.4 H20.2 Z"
+              fill="#0ea5e9"
+              stroke="#0369a1"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+      case 'acqua':
+      case 'mc':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#cffafe" stroke="#0891b2" strokeWidth="1.3" />
+            <path
+              d="M20 11.4 C22.8 15.2 25.4 18.3 25.4 21.3 C25.4 24.6 23 27 20 27 C17 27 14.6 24.6 14.6 21.3 C14.6 18.3 17.2 15.2 20 11.4 Z"
+              fill="#06b6d4"
+              stroke="#0e7490"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.8 21.8 C18 23.2 18.9 24.1 20.3 24.3"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        );
+      case 'tari':
+        return (
+          <>
+            <circle
+              cx="20"
+              cy="20"
+              r="12.5"
+              fill={warn ? '#ffe4e6' : '#e0e7ff'}
+              stroke={warn ? '#e11d48' : '#4f46e5'}
+              strokeWidth="1.3"
+            />
+            <rect
+              x="14"
+              y="12.5"
+              width="12"
+              height="15"
+              rx="2"
+              fill={warn ? '#fda4af' : '#818cf8'}
+              stroke={warn ? '#be123c' : '#3730a3'}
+              strokeWidth="1.2"
+            />
+            <g stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round">
+              <line x1="16.8" y1="16.8" x2="23.2" y2="16.8" />
+              <line x1="16.8" y1="20.2" x2="23.2" y2="20.2" />
+              <line x1="16.8" y1="23.6" x2="20.8" y2="23.6" />
+            </g>
+          </>
+        );
+      case 'status':
+      default:
+        return warn ? (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#ffe4e6" stroke="#e11d48" strokeWidth="1.3" />
+            <path
+              d="M20 12.8 V21.2"
+              stroke="#be123c"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <circle cx="20" cy="25.5" r="1.5" fill="#be123c" />
+          </>
+        ) : (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <path
+              d="M14.8 20.2 L18.4 23.8 L25.6 16.4"
+              fill="none"
+              stroke="#047857"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+    }
+  };
+
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+      {renderArt()}
+    </svg>
+  );
+});
 
 export interface BillsMobileViewProps {
   isMobileViewport: boolean;
@@ -246,6 +433,20 @@ export interface BillsMobileViewProps {
   buildGseSharePayload: (payment: GsePaymentRecord, title: string) => ShareableItemPayload;
 }
 
+interface BillKpiCardConfig {
+  id: string;
+  art: BillsArtKind;
+  warn?: boolean;
+  cornerLabel: string;
+  cornerClass: string;
+  title: string;
+  value: string;
+  unit?: string;
+  sub: string;
+  surfaceClass: string;
+  targetTab?: UtilityTab;
+}
+
 export function BillsMobileView({
   isMobileViewport,
   utilityTab,
@@ -351,6 +552,10 @@ export function BillsMobileView({
   const [activeSheet, setActiveSheet] = useState<'filter' | 'add' | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<MobileBillsLayoutMode>(readStoredLayout);
+  const [showGuides, setShowGuides] = useState<boolean>(() =>
+    readStoredBool(BILLS_MOBILE_GUIDES_KEY, true)
+  );
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -371,6 +576,29 @@ export function BillsMobileView({
   const longPressFiredAtRef = useRef<number>(0);
   const [holdingKey, setHoldingKey] = useState<string | null>(null);
   const [popKey, setPopKey] = useState<string | null>(null);
+
+  function changeLayoutMode(next: MobileBillsLayoutMode) {
+    triggerHaptic('selection');
+    setLayoutMode(next);
+    try {
+      window.localStorage.setItem(BILLS_MOBILE_LAYOUT_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function toggleShowGuides() {
+    triggerHaptic('selection');
+    setShowGuides((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(BILLS_MOBILE_GUIDES_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   function clearLongPress() {
     if (longPressTimerRef.current !== null) {
@@ -519,6 +747,62 @@ export function BillsMobileView({
     };
   }, [drawerOpen]);
 
+  useEffect(() => {
+    if (!drawerOpen || typeof document === 'undefined') return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [drawerOpen]);
+
+  // Android back button support for drawer & picker/settings sheets
+  const overlayOpen = Boolean(drawerOpen || activeSheet);
+  const wasOverlayOpenRef = useRef(false);
+  const closedByPopstateRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (overlayOpen && !wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = true;
+      closedByPopstateRef.current = false;
+      try {
+        window.history.pushState({ myhomeBillsMobileOverlay: true }, '');
+      } catch {
+        // ignore
+      }
+    } else if (!overlayOpen && wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = false;
+      scheduleResetLockedMobileViewportScroll();
+      if (!closedByPopstateRef.current && window.history.state?.myhomeBillsMobileOverlay) {
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+      closedByPopstateRef.current = false;
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    if (!overlayOpen || typeof window === 'undefined') return;
+    const onPopState = () => {
+      closedByPopstateRef.current = true;
+      if (activeSheet) {
+        setActiveSheet(null);
+      } else if (drawerOpen) {
+        inputRef.current?.blur();
+        setDrawerOpen(false);
+        setDragOffsetY(0);
+        setIsDragging(false);
+      }
+      scheduleResetLockedMobileViewportScroll();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [overlayOpen, activeSheet, drawerOpen]);
+
   // Instant first-tap keyboard focus on iOS even after scroll
   useEffect(() => {
     const formEl = idleFormRef.current;
@@ -580,6 +864,7 @@ export function BillsMobileView({
     setDrawerOpen(false);
     setDragOffsetY(0);
     setIsDragging(false);
+    scheduleResetLockedMobileViewportScroll();
   }
 
   function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
@@ -648,25 +933,25 @@ export function BillsMobileView({
     switch (kind) {
       case 'luce':
         return (
-          <div className="w-10 h-10 rounded-xl bg-sky-500/10 dark:bg-sky-400/10 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-sky-500/12 dark:bg-sky-400/15 border border-sky-200/70 dark:border-sky-400/20 flex items-center justify-center shrink-0">
             <Zap className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
           </div>
         );
       case 'acqua':
         return (
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 dark:bg-cyan-400/10 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/12 dark:bg-cyan-400/15 border border-cyan-200/70 dark:border-cyan-400/20 flex items-center justify-center shrink-0">
             <Droplets className="w-4.5 h-4.5 text-cyan-600 dark:text-cyan-400" />
           </div>
         );
       case 'tari':
         return (
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 dark:bg-indigo-400/10 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/12 dark:bg-indigo-400/15 border border-indigo-200/70 dark:border-indigo-400/20 flex items-center justify-center shrink-0">
             <Receipt className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
           </div>
         );
       case 'gse':
         return (
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/12 dark:bg-emerald-400/15 border border-emerald-200/70 dark:border-emerald-400/20 flex items-center justify-center shrink-0">
             <Sun className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
           </div>
         );
@@ -736,6 +1021,13 @@ export function BillsMobileView({
       searchQuery.trim()
   );
 
+  const activeSettingsOrFilterBadgeCount =
+    (activeYearForTab !== 'all' ? 1 : 0) +
+    (utilityTab === 'luce' && selectedBillSupplier !== 'all' ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0) +
+    (layoutMode !== 'grid' ? 1 : 0) +
+    (!showGuides ? 1 : 0);
+
   const resetActiveTabFilters = () => {
     onChangeSearchQuery('');
     setActiveYearForTab('all');
@@ -771,6 +1063,212 @@ export function BillsMobileView({
     return unifiedOverviewBills.slice(0, 8);
   }, [searchQuery, unifiedOverviewBills]);
 
+  const heroKpiCards = useMemo<BillKpiCardConfig[]>(() => {
+    switch (utilityTab) {
+      case 'luce':
+        if (sortedElecBills.length === 0) return [];
+        return [
+          {
+            id: 'luce-tot',
+            art: 'luce',
+            cornerLabel: selectedBillYear === 'all' ? `${sortedElecBills.length} fatture` : `${selectedBillYear}`,
+            cornerClass:
+              'border-sky-400/45 dark:border-sky-400/35 bg-sky-500/18 text-sky-800 dark:text-sky-200',
+            title: 'Totale Luce',
+            value: billsTotals.total.toFixed(2).replace('.', ','),
+            unit: '€',
+            sub: `Solo luce ${billsTotals.elec.toFixed(0)} € · TV ${billsTotals.tv.toFixed(0)} €`,
+            surfaceClass: CARD_SURFACE_SKY,
+          },
+          {
+            id: 'luce-kwh',
+            art: 'kwh',
+            cornerLabel: 'Consumi',
+            cornerClass:
+              'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200',
+            title: 'Consumi & Media',
+            value: `${billsTotals.kwh}`,
+            unit: 'kWh',
+            sub: `${billsTotals.avgElecPerKwh.toFixed(2).replace('.', ',')} €/kWh reale`,
+            surfaceClass: CARD_SURFACE_EMERALD,
+          },
+        ];
+      case 'acqua':
+        if (sortedWaterBills.length === 0) return [];
+        return [
+          {
+            id: 'acqua-tot',
+            art: 'acqua',
+            cornerLabel: `${sortedWaterBills.length} bollette`,
+            cornerClass:
+              'border-cyan-400/45 dark:border-cyan-400/35 bg-cyan-500/18 text-cyan-800 dark:text-cyan-200',
+            title: 'Totale Acqua',
+            value: waterTotals.total.toFixed(2).replace('.', ','),
+            unit: '€',
+            sub: selectedWaterYear === 'all' ? 'Tutti gli anni' : `Anno ${selectedWaterYear}`,
+            surfaceClass: CARD_SURFACE_CYAN,
+          },
+          {
+            id: 'acqua-mc',
+            art: 'mc',
+            cornerLabel: 'Fatturato',
+            cornerClass:
+              'border-sky-400/45 dark:border-sky-400/35 bg-sky-500/18 text-sky-800 dark:text-sky-200',
+            title: 'Consumo Acqua',
+            value: waterTotals.mc.toFixed(1).replace('.', ','),
+            unit: 'm³',
+            sub:
+              waterTotals.avgPerMc > 0
+                ? `${waterTotals.avgPerMc.toFixed(2).replace('.', ',')} €/m³ reale`
+                : 'Media n.d.',
+            surfaceClass: CARD_SURFACE_NEUTRAL,
+          },
+        ];
+      case 'tari':
+        if (sortedTariBills.length === 0) return [];
+        return [
+          {
+            id: 'tari-tot',
+            art: 'tari',
+            cornerLabel: `${sortedTariBills.length} avvisi`,
+            cornerClass:
+              'border-indigo-400/45 dark:border-indigo-400/35 bg-indigo-500/18 text-indigo-800 dark:text-indigo-200',
+            title: 'Totale TARI',
+            value: tariTotals.total.toFixed(2).replace('.', ','),
+            unit: '€',
+            sub: selectedTariYear === 'all' ? 'Comune di Padova' : `Anno ${selectedTariYear}`,
+            surfaceClass: CARD_SURFACE_INDIGO,
+          },
+          {
+            id: 'tari-status',
+            art: 'status',
+            warn: tariTotals.unpaidCount > 0,
+            cornerLabel: tariTotals.unpaidCount > 0 ? 'Attenzione' : 'In regola',
+            cornerClass:
+              tariTotals.unpaidCount > 0
+                ? 'border-rose-400/45 dark:border-rose-400/35 bg-rose-500/18 text-rose-800 dark:text-rose-200'
+                : 'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200',
+            title: 'Stato Pagamenti',
+            value:
+              tariTotals.unpaidCount > 0
+                ? `${tariTotals.unpaidCount}`
+                : 'Pagato',
+            unit: tariTotals.unpaidCount > 0 ? 'da pagare' : undefined,
+            sub: 'Tocca stato riga per aggiornare',
+            surfaceClass: tariTotals.unpaidCount > 0 ? CARD_SURFACE_ROSE : CARD_SURFACE_EMERALD,
+          },
+        ];
+      case 'gse':
+        return [
+          {
+            id: 'gse-tot',
+            art: 'gse',
+            cornerLabel: `${gseTotals.count} bonifici`,
+            cornerClass:
+              'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200',
+            title: 'Incassato GSE',
+            value: `+${gseTotals.total.toFixed(2).replace('.', ',')}`,
+            unit: '€',
+            sub: selectedGseYear === 'all' ? 'Scambio sul Posto' : `Anno ${selectedGseYear}`,
+            surfaceClass: CARD_SURFACE_EMERALD,
+          },
+          {
+            id: 'gse-avg',
+            art: 'net',
+            cornerLabel: 'Media',
+            cornerClass:
+              'border-slate-300/70 dark:border-spesa-border-strong bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-300',
+            title: 'Media Accredito',
+            value: gseTotals.count > 0 ? gseTotals.avg.toFixed(2).replace('.', ',') : '—',
+            unit: gseTotals.count > 0 ? '€' : undefined,
+            sub: gseTotals.latest
+              ? `Ultimo ${gseTotals.latest.paymentDate}`
+              : 'Nessuno registrato',
+            surfaceClass: CARD_SURFACE_NEUTRAL,
+          },
+        ];
+      case 'tutte':
+      default:
+        return [
+          {
+            id: 'all-net',
+            art: 'net',
+            cornerLabel: allBillsYear === 'all' ? 'Netto' : allBillsYear,
+            cornerClass:
+              'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200',
+            title: 'Spesa Netta Casa',
+            value: overviewTotals.net.toFixed(2).replace('.', ','),
+            unit: '€',
+            sub: `Uscite ${overviewTotals.expenses.toFixed(0)} € · ${overviewTotals.count} v.`,
+            surfaceClass: CARD_SURFACE_NEUTRAL,
+          },
+          {
+            id: 'all-gse',
+            art: 'gse',
+            cornerLabel: `${gsePaymentsCount} GSE`,
+            cornerClass:
+              'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200',
+            title: 'Rimborsi GSE',
+            value: `+${overviewTotals.credits.toFixed(2).replace('.', ',')}`,
+            unit: '€',
+            sub: allBillsYear === 'all' ? 'Totale SSP accrediti' : `Anno ${allBillsYear}`,
+            surfaceClass: CARD_SURFACE_EMERALD,
+            targetTab: 'gse',
+          },
+          {
+            id: 'all-luce',
+            art: 'luce',
+            cornerLabel: `${billsCount} Luce`,
+            cornerClass:
+              'border-sky-400/45 dark:border-sky-400/35 bg-sky-500/18 text-sky-800 dark:text-sky-200',
+            title: 'Bollette Luce',
+            value: billsTotals.total.toFixed(0),
+            unit: '€',
+            sub: `${billsTotals.kwh} kWh · ${billsTotals.avgElecPerKwh.toFixed(2).replace('.', ',')} €/kWh`,
+            surfaceClass: CARD_SURFACE_SKY,
+            targetTab: 'luce',
+          },
+          {
+            id: 'all-acqua-tari',
+            art: globalTariUnpaidCount > 0 ? 'tari' : 'acqua',
+            warn: globalTariUnpaidCount > 0,
+            cornerLabel:
+              globalTariUnpaidCount > 0
+                ? `${globalTariUnpaidCount} TARI da pag.`
+                : 'Acqua + TARI',
+            cornerClass:
+              globalTariUnpaidCount > 0
+                ? 'border-rose-400/45 dark:border-rose-400/35 bg-rose-500/18 text-rose-800 dark:text-rose-200'
+                : 'border-cyan-400/45 dark:border-cyan-400/35 bg-cyan-500/18 text-cyan-800 dark:text-cyan-200',
+            title: 'Acqua & TARI',
+            value: (waterTotals.total + tariTotals.total).toFixed(0),
+            unit: '€',
+            sub: `Acqua ${waterTotals.total.toFixed(0)}€ · TARI ${tariTotals.total.toFixed(0)}€`,
+            surfaceClass: globalTariUnpaidCount > 0 ? CARD_SURFACE_ROSE : CARD_SURFACE_CYAN,
+            targetTab: globalTariUnpaidCount > 0 ? 'tari' : 'acqua',
+          },
+        ];
+    }
+  }, [
+    utilityTab,
+    sortedElecBills.length,
+    selectedBillYear,
+    billsTotals,
+    sortedWaterBills.length,
+    waterTotals,
+    selectedWaterYear,
+    sortedTariBills.length,
+    tariTotals,
+    selectedTariYear,
+    gseTotals,
+    selectedGseYear,
+    allBillsYear,
+    overviewTotals,
+    gsePaymentsCount,
+    billsCount,
+    globalTariUnpaidCount,
+  ]);
+
   const handleRowClick = (target: MobileBillActionTarget) => {
     if (consumeLongPressSuppressClick()) return;
     triggerHaptic('light');
@@ -787,7 +1285,6 @@ export function BillsMobileView({
     fileKey: string;
     actionTarget: MobileBillActionTarget;
     tariBill?: TariBillRecord;
-    showKindLabel?: boolean;
   }) => {
     const itemKey = `mbill_${params.keyId}`;
     return (
@@ -803,7 +1300,7 @@ export function BillsMobileView({
             onTriggerRowTap(params.actionTarget);
           }
         }}
-        className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/45 transition-colors cursor-pointer ${getHapticCardClass(
+        className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
           itemKey
         )}`}
       >
@@ -812,10 +1309,10 @@ export function BillsMobileView({
         {renderKindIconTile(params.kind)}
 
         <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="text-[14.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+          <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
             {params.title}
           </div>
-          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-1 text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-1 text-slate-500 dark:text-stone-400 tabular-nums">
             <span>{params.subtitle}</span>
 
             {params.tariBill && (
@@ -885,7 +1382,7 @@ export function BillsMobileView({
             className={`font-mono text-[14px] font-bold tabular-nums ${
               params.kind === 'gse'
                 ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-slate-900 dark:text-slate-100'
+                : 'text-slate-900 dark:text-stone-100'
             }`}
           >
             {params.amountText}
@@ -899,7 +1396,7 @@ export function BillsMobileView({
               triggerHaptic('light');
               onOpenActionSheet(params.actionTarget);
             }}
-            className="min-w-[40px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+            className="min-w-[40px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-500 dark:hover:text-stone-200 rounded-xl"
           >
             <MoreHorizontal className="w-5 h-5" />
           </button>
@@ -908,30 +1405,61 @@ export function BillsMobileView({
     );
   };
 
-  // ==================== PORTALED PICKER SHEETS (z-[80]) ====================
+  if (!isMobileViewport) {
+    return null;
+  }
+
+  // ==================== PORTALED PICKER / SETTINGS SHEETS (z-[80]) ====================
   const pickerSheetPortalNode = activeSheet ? (
     <SwipeableSheet
       mobileBreakpoint="md"
       onDismiss={() => setActiveSheet(null)}
-      backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-      sheetClassName="w-full max-h-[85dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
-      ariaLabel={activeSheet === 'add' ? 'Nuova bolletta o accredito' : 'Filtra e ordina bollette'}
+      backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+      sheetClassName="w-full max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      ariaLabel={
+        activeSheet === 'add'
+          ? 'Nuova bolletta o accredito'
+          : 'Filtra e impostazioni Bollette'
+      }
     >
       <div className="pt-3 pb-1 flex justify-center shrink-0">
-        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
       </div>
 
-      <div className="px-4 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-          {activeSheet === 'add' ? 'Aggiungi o sincronizza' : 'Filtra e ordina'}
-        </span>
-        <button
-          type="button"
-          onClick={() => setActiveSheet(null)}
-          className="min-h-[38px] px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400"
-        >
-          Chiudi
-        </button>
+      <div className="px-4 pb-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {activeSheet === 'add' ? (
+            <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          ) : (
+            <Settings className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          )}
+          <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+            {activeSheet === 'add' ? 'Aggiungi o sincronizza' : 'Impostazioni e Filtri'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {activeSheet === 'filter' && activeSettingsOrFilterBadgeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                resetActiveTabFilters();
+                if (layoutMode !== 'grid') changeLayoutMode('grid');
+                if (!showGuides) toggleShowGuides();
+              }}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
+            >
+              Azzera
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveSheet(null)}
+            className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
+          >
+            Chiudi
+          </button>
+        </div>
       </div>
 
       <div className="p-4 overflow-y-auto overscroll-contain space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -949,7 +1477,7 @@ export function BillsMobileView({
                       : 'auto'
                   );
                 }}
-                className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-brand-600 dark:bg-brand-400 text-white dark:text-slate-950 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-transform"
+                className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-transform"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <FileUp className="w-5 h-5 shrink-0" />
@@ -995,7 +1523,7 @@ export function BillsMobileView({
                   setActiveSheet(null);
                   onConnectGmail();
                 }}
-                className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 flex items-center justify-between gap-3 text-left active:scale-[0.99]"
+                className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-spesa-subtle border border-slate-200/70 dark:border-spesa-border text-slate-900 dark:text-stone-100 flex items-center justify-between gap-3 text-left active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Mail className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -1005,12 +1533,12 @@ export function BillsMobileView({
                         ? 'Sincronizza Gmail ora'
                         : 'Collega Gmail e sincronizza'}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                       Scansiona subito la INBOX per nuove bollette
                     </div>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
               </button>
             )}
 
@@ -1021,25 +1549,128 @@ export function BillsMobileView({
                 setActiveSheet(null);
                 onOpenIngestionGuide(utilityTab);
               }}
-              className="w-full min-h-[50px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 flex items-center justify-between gap-3 text-left active:scale-[0.99]"
+              className="w-full min-h-[50px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 flex items-center justify-between gap-3 text-left active:scale-[0.99]"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <HelpCircle className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-sm font-bold truncate">Come arrivano le bollette</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                     Oggetti email, mittenti e regole di importazione
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
             </button>
           </div>
         ) : (
           <>
+            {/* Visualizzazione Settings Group */}
+            <div className="space-y-1.5">
+              <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Visualizzazione
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+                <div className="px-3.5 py-3 space-y-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-slate-200/70 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+                      {layoutMode === 'grid' ? (
+                        <LayoutGrid className="w-[18px] h-[18px]" />
+                      ) : (
+                        <List className="w-[18px] h-[18px]" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Formato indicatori KPI
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Griglia o elenco compatto
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
+                    role="group"
+                    aria-label="Formato indicatori KPI"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => changeLayoutMode('grid')}
+                      aria-pressed={layoutMode === 'grid'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'grid'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4 shrink-0" />
+                      <span>Griglia</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => changeLayoutMode('list')}
+                      aria-pressed={layoutMode === 'list'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'list'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <List className="w-4 h-4 shrink-0" />
+                      <span>Elenco</span>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showGuides}
+                  onClick={toggleShowGuides}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showGuides
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <HelpCircle className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Schede guida e spiegazioni
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Banner Gmail e guide contatore/tariffe
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      showGuides
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        showGuides ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+
             {/* Utility Switcher inside Sheet */}
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
                 Sezione utenza
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1065,8 +1696,8 @@ export function BillsMobileView({
                         item.id === 'tutte' ? 'col-span-2' : ''
                       } ${
                         active
-                          ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                          : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-slate-200/70 dark:border-slate-800'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                          : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/80 dark:border-spesa-border'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2 truncate">
@@ -1085,7 +1716,7 @@ export function BillsMobileView({
             {/* Year Filter Chips */}
             {availableYearsForTab.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
                   Anno · {activeTabLabel}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1097,8 +1728,8 @@ export function BillsMobileView({
                     }}
                     className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold ${
                       activeYearForTab === 'all'
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                     }`}
                   >
                     Tutti
@@ -1113,8 +1744,8 @@ export function BillsMobileView({
                       }}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold tabular-nums ${
                         activeYearForTab === y
-                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                          : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                       }`}
                     >
                       {y}
@@ -1127,7 +1758,7 @@ export function BillsMobileView({
             {/* Supplier Filter (only in Luce) */}
             {utilityTab === 'luce' && billSuppliers.length > 1 && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
                   Fornitore Luce
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1139,8 +1770,8 @@ export function BillsMobileView({
                     }}
                     className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold ${
                       selectedBillSupplier === 'all'
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                     }`}
                   >
                     Tutti
@@ -1155,8 +1786,8 @@ export function BillsMobileView({
                       }}
                       className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold ${
                         selectedBillSupplier === sup
-                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                          : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                       }`}
                     >
                       {sup}
@@ -1168,7 +1799,7 @@ export function BillsMobileView({
 
             {/* Sort Options for Current Tab */}
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
                 Ordina
               </div>
               {utilityTab === 'tutte' && (
@@ -1195,12 +1826,12 @@ export function BillsMobileView({
                         }}
                         className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
                           active
-                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                            : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-transparent'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
                         }`}
                       >
                         <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </button>
                     );
                   })}
@@ -1211,13 +1842,13 @@ export function BillsMobileView({
                       triggerHaptic('light');
                       onToggleGroupAllBills();
                     }}
-                    className="w-full min-h-[46px] px-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100 mt-1"
+                    className="w-full min-h-[46px] px-3.5 rounded-2xl bg-slate-100 dark:bg-spesa-subtle border border-slate-200/70 dark:border-spesa-border flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-100 mt-1"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                      <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       <span>Raggruppa per utenza</span>
                     </span>
-                    <span className="font-bold text-brand-600 dark:text-brand-400">
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
                       {groupAllBills ? 'Attivo' : 'Spento'}
                     </span>
                   </button>
@@ -1246,12 +1877,12 @@ export function BillsMobileView({
                         }}
                         className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
                           active
-                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                            : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-transparent'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
                         }`}
                       >
                         <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </button>
                     );
                   })}
@@ -1280,12 +1911,12 @@ export function BillsMobileView({
                         }}
                         className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
                           active
-                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                            : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-transparent'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
                         }`}
                       >
                         <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </button>
                     );
                   })}
@@ -1314,12 +1945,12 @@ export function BillsMobileView({
                         }}
                         className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
                           active
-                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                            : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-transparent'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
                         }`}
                       >
                         <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </button>
                     );
                   })}
@@ -1347,12 +1978,12 @@ export function BillsMobileView({
                         }}
                         className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
                           active
-                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 border border-sky-300 dark:border-sky-500/45'
-                            : 'bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 border border-transparent'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
                         }`}
                       >
                         <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </button>
                     );
                   })}
@@ -1367,13 +1998,13 @@ export function BillsMobileView({
                 setActiveSheet(null);
                 onOpenIngestionGuide(utilityTab);
               }}
-              className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+              className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
             >
               <span className="inline-flex items-center gap-2">
                 <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400" />
                 <span>Come arrivano le bollette (Gmail &amp; manuale)</span>
               </span>
-              <ChevronRight className="w-4 h-4 text-slate-400" />
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500" />
             </button>
           </>
         )}
@@ -1381,12 +2012,14 @@ export function BillsMobileView({
     </SwipeableSheet>
   ) : null;
 
-  // ==================== PORTALED BOTTOM THUMB DOCK (z-[70] / z-[75]) ====================
+  // ==================== PORTALED LIQUID-GLASS BOTTOM THUMB DOCK (z-[70] / z-[75]) ====================
   const bottomDockPortalNode = (
     <div
       ref={portalRef}
       className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end ${
-        drawerOpen ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-[70] pointer-events-none'
+        drawerOpen
+          ? 'top-0 bottom-0 z-[75]'
+          : 'bottom-0 z-[70] pointer-events-none px-4 pt-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
       }`}
       style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
@@ -1394,7 +2027,7 @@ export function BillsMobileView({
         <div
           onClick={closeDrawer}
           onTouchMove={(e) => e.preventDefault()}
-          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-slate-950/50 touch-none animate-sheet-backdrop-in"
+          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/50 backdrop-blur-[2px] touch-none animate-sheet-backdrop-in"
           aria-hidden="true"
         />
       )}
@@ -1402,10 +2035,10 @@ export function BillsMobileView({
       <div
         className={`pointer-events-auto touch-manipulation ${
           drawerOpen
-            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white/96 dark:bg-spesa-card/96 backdrop-blur-2xl border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
-            : 'px-3.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-6px_24px_-10px_rgba(15,23,42,0.12)] dark:shadow-[0_-10px_30px_-10px_rgba(0,0,0,0.75)]'
+            : ''
         }`}
         style={{
           transform: drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
@@ -1419,18 +2052,18 @@ export function BillsMobileView({
               onTouchStart={(e) => handleSwipeStart(e, false)}
               onTouchMove={(e) => handleSwipeMove(e, false)}
               onTouchEnd={handleSwipeEnd}
-              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-spesa-border select-none touch-none shrink-0"
             >
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1.5" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-1.5" />
               <div className="flex items-center justify-between gap-2 min-h-[28px]">
-                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-stone-400">
                   <ChevronDown className="w-3.5 h-3.5" />
                   <span>Scorri giù per chiudere</span>
                 </div>
                 <button
                   type="button"
                   onClick={closeDrawer}
-                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
+                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
                 >
                   Chiudi
                 </button>
@@ -1458,7 +2091,7 @@ export function BillsMobileView({
                           : 'auto'
                       );
                     }}
-                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
                   >
                     <FileUp className="w-4 h-4 shrink-0" />
                     <span className="truncate">Importa PDF</span>
@@ -1488,7 +2121,7 @@ export function BillsMobileView({
                       closeDrawer();
                       onConnectGmail();
                     }}
-                    className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
+                    className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
                   >
                     <RefreshCw className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                     <span className="truncate">
@@ -1504,7 +2137,7 @@ export function BillsMobileView({
                     closeDrawer();
                     onOpenIngestionGuide(utilityTab);
                   }}
-                  className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
+                  className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
                 >
                   <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
                   <span className="truncate">Come arrivano</span>
@@ -1515,23 +2148,23 @@ export function BillsMobileView({
               {searchQuery.trim() ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-0.5">
-                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
                       Risultati ({unifiedOverviewBills.length})
                     </span>
                     <button
                       type="button"
                       onClick={closeDrawer}
-                      className="min-h-[34px] px-2 text-xs font-semibold text-brand-600 dark:text-brand-400"
+                      className="min-h-[34px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                     >
                       Mostra in pagina
                     </button>
                   </div>
                   {drawerLiveResults.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                    <div className="rounded-2xl border border-slate-200 dark:border-spesa-border p-4 text-center text-xs text-slate-500 dark:text-stone-400">
                       Nessuna bolletta trovata per &ldquo;{searchQuery.trim()}&rdquo;
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
+                    <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                       {drawerLiveResults.map((item) => (
                         <button
                           key={`live-${item.id}`}
@@ -1541,13 +2174,13 @@ export function BillsMobileView({
                             closeDrawer();
                             onTriggerRowTap(item.actionTarget);
                           }}
-                          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2.5 text-left active:scale-[0.99]"
+                          className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                               {item.mobileTitle}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
                               {item.kindLabel} · {item.mobileMeta}
                             </div>
                           </div>
@@ -1555,7 +2188,7 @@ export function BillsMobileView({
                             className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
                               item.kind === 'gse'
                                 ? 'text-emerald-700 dark:text-emerald-300'
-                                : 'text-slate-900 dark:text-slate-100'
+                                : 'text-slate-900 dark:text-stone-100'
                             }`}
                           >
                             {item.kind === 'gse' ? '+' : ''}
@@ -1568,7 +2201,7 @@ export function BillsMobileView({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                  <div className="text-xs font-semibold text-slate-500 dark:text-stone-400 px-0.5">
                     Passa a sezione
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -1579,13 +2212,15 @@ export function BillsMobileView({
                         closeDrawer();
                         onSelectUtilityTab('luce');
                       }}
-                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                         <span>Luce</span>
                       </span>
-                      <span className="font-mono text-slate-400 tabular-nums">{billsCount}</span>
+                      <span className="font-mono text-slate-400 dark:text-stone-500 tabular-nums">
+                        {billsCount}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1594,13 +2229,13 @@ export function BillsMobileView({
                         closeDrawer();
                         onSelectUtilityTab('acqua');
                       }}
-                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Droplets className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                         <span>Acqua</span>
                       </span>
-                      <span className="font-mono text-slate-400 tabular-nums">
+                      <span className="font-mono text-slate-400 dark:text-stone-500 tabular-nums">
                         {waterBillsCount}
                       </span>
                     </button>
@@ -1611,13 +2246,13 @@ export function BillsMobileView({
                         closeDrawer();
                         onSelectUtilityTab('tari');
                       }}
-                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Receipt className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                         <span>TARI</span>
                       </span>
-                      <span className="font-mono text-slate-400 tabular-nums">
+                      <span className="font-mono text-slate-400 dark:text-stone-500 tabular-nums">
                         {tariBillsCount}
                       </span>
                     </button>
@@ -1628,13 +2263,13 @@ export function BillsMobileView({
                         closeDrawer();
                         onSelectUtilityTab('gse');
                       }}
-                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[44px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         <span>GSE</span>
                       </span>
-                      <span className="font-mono text-slate-400 tabular-nums">
+                      <span className="font-mono text-slate-400 dark:text-stone-500 tabular-nums">
                         {gsePaymentsCount}
                       </span>
                     </button>
@@ -1645,7 +2280,7 @@ export function BillsMobileView({
           </div>
         )}
 
-        {/* Single-Row Compact Bottom Bar */}
+        {/* Single-Row Bottom Bar / Floating Liquid-Glass Capsule */}
         {drawerOpen ? (
           <form
             ref={idleFormRef}
@@ -1653,55 +2288,55 @@ export function BillsMobileView({
             onTouchStart={(e) => handleSwipeStart(e, false)}
             onTouchMove={(e) => handleSwipeMove(e, false)}
             onTouchEnd={handleSwipeEnd}
-            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-spesa-border"
           >
             <div className="flex items-center gap-2">
-              <span
-                className="shrink-0 w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
-                aria-hidden="true"
-              >
-                <Search className="w-4 h-4" />
-              </span>
-              <input
-                ref={inputRef}
-                type="search"
-                enterKeyHint="search"
-                value={searchQuery}
-                onFocus={() => setDrawerOpen(true)}
-                onChange={(e) => onChangeSearchQuery(e.target.value)}
-                placeholder="Cerca fornitore, periodo, n° fattura..."
-                className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  data-bar-action="true"
-                  aria-label="Svuota ricerca"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChangeSearchQuery('');
-                    inputRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={inputRef}
+                  type="search"
+                  enterKeyHint="search"
+                  value={searchQuery}
+                  onFocus={() => setDrawerOpen(true)}
+                  onChange={(e) => onChangeSearchQuery(e.target.value)}
+                  placeholder="Cerca fornitore, periodo, n° fattura..."
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-slate-100 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 font-normal focus:outline-none focus:border-emerald-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    data-bar-action="true"
+                    aria-label="Svuota ricerca"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChangeSearchQuery('');
+                      inputRef.current?.focus({ preventScroll: true });
+                    }}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         ) : (
-          <div className="relative z-10 max-w-lg mx-auto flex items-center gap-2">
+          <div
+            className="max-w-lg mx-auto pointer-events-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5"
+            style={{ transform: 'translate3d(0, 0, 0)' }}
+          >
             <form
               ref={idleFormRef}
               onSubmit={handleSearchFormSubmit}
               onClick={activateDrawerFromClick}
-              className="flex-1 min-w-0 min-h-[44px] rounded-2xl bg-slate-100/95 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3 flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+              className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
             >
               <span
-                className="shrink-0 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-brand-500/14 dark:bg-brand-400/20 border-brand-500/25 dark:border-brand-300/25 text-brand-700 dark:text-brand-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
                 aria-hidden="true"
               >
-                <Search className="w-4 h-4" />
+                <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
               </span>
               <input
                 ref={inputRef}
@@ -1714,7 +2349,7 @@ export function BillsMobileView({
                   onChangeSearchQuery(e.target.value);
                 }}
                 placeholder="Cerca..."
-                className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+                className="flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -1725,9 +2360,9 @@ export function BillsMobileView({
                     e.stopPropagation();
                     onChangeSearchQuery('');
                   }}
-                  className="min-w-[36px] min-h-[36px] -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                  className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </form>
@@ -1739,16 +2374,16 @@ export function BillsMobileView({
                 setActiveSheet('filter');
               }}
               aria-label="Filtra e ordina bollette"
-              className={`shrink-0 max-w-[144px] min-h-[44px] px-3 rounded-2xl border inline-flex items-center gap-1.5 text-[13px] font-semibold active:scale-[0.97] transition-transform ${
+              className={`shrink-0 max-w-[132px] min-h-[38px] px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
                 hasActiveFilters
-                  ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100'
-                  : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
+                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
               }`}
             >
               {hasActiveFilters ? (
                 <Tag className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
               )}
               <span className="truncate">{bottomSectionButtonLabel}</span>
               <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
@@ -1763,9 +2398,9 @@ export function BillsMobileView({
                 }}
                 aria-label="Aggiungi bolletta o bonifico"
                 title="Aggiungi bolletta o bonifico"
-                className="shrink-0 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 active:scale-95 transition-transform"
+                className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
               >
-                <Plus className="w-4.5 h-4.5" />
+                <Plus className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -1775,11 +2410,11 @@ export function BillsMobileView({
   );
 
   return (
-    <div className="md:hidden pb-24 space-y-3.5 select-none [-webkit-touch-callout:none]">
-      {/* ==================== CLEAN MOBILE HEADER ==================== */}
-      <header className="space-y-1.5 pt-0.5">
+    <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
+      {/* ==================== NATIVE MOBILE HEADER ==================== */}
+      <header className="space-y-1 pt-0.5">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
             Bollette
           </h1>
 
@@ -1792,7 +2427,7 @@ export function BillsMobileView({
               }}
               aria-label="Come arrivano le bollette da Gmail"
               title="Come arrivano le bollette"
-              className="min-w-[44px] min-h-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold active:scale-95 transition-transform"
+              className="min-w-[44px] h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 text-xs font-semibold active:scale-[0.97] transition-transform"
             >
               <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
               <span>Gmail?</span>
@@ -1804,22 +2439,24 @@ export function BillsMobileView({
                 triggerHaptic('light');
                 setActiveSheet('filter');
               }}
-              aria-label="Filtra e ordina"
-              className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform"
+              aria-label="Impostazioni e filtri Bollette"
+              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
             >
-              <SlidersHorizontal className="w-4.5 h-4.5" />
-              {hasActiveFilters && (
+              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+              {activeSettingsOrFilterBadgeCount > 0 && (
                 <span
-                  className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400 ring-2 ring-white dark:ring-slate-900"
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
                   aria-hidden="true"
-                />
+                >
+                  {activeSettingsOrFilterBadgeCount}
+                </span>
               )}
             </button>
           </div>
         </div>
 
         {/* Crisp 1-Line Summary */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-0.5 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
           <span>{totalArchiveCount} movimenti</span>
           <span aria-hidden="true">·</span>
           <span>Netto {overviewTotals.net.toFixed(0)} €</span>
@@ -1842,6 +2479,7 @@ export function BillsMobileView({
       </header>
 
       <AccessUnlockBanner
+        warmSurface
         isSignedIn={!readOnly}
         isGmailConnected={isGmailConnected}
         onSignIn={onSignIn}
@@ -1858,222 +2496,187 @@ export function BillsMobileView({
       />
 
       {attachNotice && (
-        <div className="bg-brand-50/90 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/30 rounded-2xl px-4 py-3 text-xs text-brand-900 dark:text-brand-200 flex items-center justify-between gap-2">
+        <div className="bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-300/75 dark:border-emerald-500/35 rounded-2xl px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
           <span className="leading-relaxed">{attachNotice}</span>
           <button
             type="button"
             aria-label="Chiudi avviso"
             onClick={onDismissAttachNotice}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 dark:text-slate-400 shrink-0"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 dark:text-stone-400 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* ==================== UTILITY SWITCHER ROW ==================== */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-        {(
-          [
-            { id: 'tutte', label: `Tutte · ${totalArchiveCount}`, Icon: Layers, iconCls: 'text-amber-500 dark:text-amber-400' },
-            { id: 'luce', label: `Luce · ${billsCount}`, Icon: Zap, iconCls: 'text-sky-500 dark:text-sky-400' },
-            { id: 'acqua', label: `Acqua · ${waterBillsCount}`, Icon: Droplets, iconCls: 'text-cyan-500 dark:text-cyan-400' },
-            {
-              id: 'tari',
-              label: `TARI · ${tariBillsCount}`,
-              Icon: Receipt,
-              iconCls: 'text-indigo-500 dark:text-indigo-400',
-              dot: globalTariUnpaidCount > 0,
-            },
-            { id: 'gse', label: `GSE · ${gsePaymentsCount}`, Icon: Sun, iconCls: 'text-emerald-500 dark:text-emerald-400' },
-          ] as const
-        ).map((tab) => {
-          const active = utilityTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onSelectUtilityTab(tab.id);
-              }}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-2xl transition-colors tabular-nums ${
-                active
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800'
-              }`}
-            >
-              <tab.Icon className={`w-3.5 h-3.5 shrink-0 ${active ? '' : tab.iconCls}`} />
-              <span>{tab.label}</span>
-              {'dot' in tab && tab.dot && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
-                  aria-label={`${globalTariUnpaidCount} da pagare`}
-                />
-              )}
-            </button>
-          );
-        })}
+      {/* ==================== HERO BENTO KPI STRIP (GRIGLIA / ELENCO) ==================== */}
+      {heroKpiCards.length > 0 && (
+        <section className="space-y-2">
+          {layoutMode === 'grid' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              {heroKpiCards.map((card) => {
+                const interactive = Boolean(card.targetTab);
+                const TagEl = interactive ? 'button' : 'div';
+                return (
+                  <TagEl
+                    key={card.id}
+                    {...(interactive
+                      ? {
+                          type: 'button' as const,
+                          onClick: () => {
+                            triggerHaptic('selection');
+                            onSelectUtilityTab(card.targetTab!);
+                          },
+                        }
+                      : {})}
+                    className={`relative overflow-hidden min-h-[132px] rounded-2xl border ${card.surfaceClass} px-3 pt-7 pb-3 flex flex-col items-center justify-between text-center ${
+                      interactive
+                        ? 'active:scale-[0.96] transition-all touch-manipulation select-none'
+                        : ''
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[10px] font-bold uppercase tracking-wide leading-none tabular-nums ${card.cornerClass}`}
+                    >
+                      {card.cornerLabel}
+                    </span>
+
+                    <BillsMetricArt kind={card.art} warn={card.warn} className="w-11 h-11" />
+
+                    <div className="w-full space-y-0.5">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
+                        {card.title}
+                      </div>
+                      <div className="flex items-baseline justify-center gap-1 font-mono tabular-nums">
+                        <span className="text-[19px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-tight">
+                          {card.value}
+                        </span>
+                        {card.unit && (
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400">
+                            {card.unit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                        {card.sub}
+                      </div>
+                    </div>
+                  </TagEl>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {heroKpiCards.map((card) => {
+                const interactive = Boolean(card.targetTab);
+                const TagEl = interactive ? 'button' : 'div';
+                return (
+                  <TagEl
+                    key={card.id}
+                    {...(interactive
+                      ? {
+                          type: 'button' as const,
+                          onClick: () => {
+                            triggerHaptic('selection');
+                            onSelectUtilityTab(card.targetTab!);
+                          },
+                        }
+                      : {})}
+                    className={`w-full min-h-[68px] rounded-2xl border ${card.surfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-3 text-left ${
+                      interactive
+                        ? 'active:scale-[0.985] transition-all touch-manipulation select-none'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <BillsMetricArt
+                        kind={card.art}
+                        warn={card.warn}
+                        className="w-10 h-10 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-stone-200 truncate">
+                            {card.title}
+                          </span>
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-stone-500 shrink-0">
+                            · {card.cornerLabel}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate mt-0.5">
+                          {card.sub}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="text-base font-bold text-slate-900 dark:text-stone-50 leading-tight">
+                        {card.value}
+                      </div>
+                      {card.unit && (
+                        <div className="text-[10px] text-slate-500 dark:text-stone-400">
+                          {card.unit}
+                        </div>
+                      )}
+                    </div>
+                  </TagEl>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ==================== WARM SEGMENTED UTILITY TAB STRIP ==================== */}
+      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong min-w-max">
+          {(
+            [
+              { id: 'tutte', label: `Tutte · ${totalArchiveCount}` },
+              { id: 'luce', label: `Luce · ${billsCount}` },
+              { id: 'acqua', label: `Acqua · ${waterBillsCount}` },
+              {
+                id: 'tari',
+                label: `TARI · ${tariBillsCount}`,
+                dot: globalTariUnpaidCount > 0,
+              },
+              { id: 'gse', label: `GSE · ${gsePaymentsCount}` },
+            ] as const
+          ).map((tab) => {
+            const active = utilityTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onSelectUtilityTab(tab.id);
+                }}
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                  active
+                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                    : 'text-slate-600 dark:text-stone-300 font-medium'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {'dot' in tab && tab.dot && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
+                    aria-label={`${globalTariUnpaidCount} da pagare`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
-
-      {/* ==================== COMPACT 2-COLUMN HERO KPI STRIP ==================== */}
-      {utilityTab === 'tutte' && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Spesa Netta Casa
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-brand-700 dark:text-brand-300 mt-0.5">
-              {overviewTotals.net.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-              Uscite {overviewTotals.expenses.toFixed(0)} € · {overviewTotals.count} v.
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Rimborsi GSE
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-              +{overviewTotals.credits.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-              {allBillsYear === 'all' ? 'Tutti gli anni' : `Anno ${allBillsYear}`}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {utilityTab === 'luce' && sortedElecBills.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Totale Luce
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-              {billsTotals.total.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-              Solo luce {billsTotals.elec.toFixed(0)} € · TV {billsTotals.tv.toFixed(0)} €
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Consumi &amp; Media
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-              {billsTotals.kwh} kWh
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-              {billsTotals.avgElecPerKwh.toFixed(2).replace('.', ',')} €/kWh reale
-            </div>
-          </div>
-        </div>
-      )}
-
-      {utilityTab === 'acqua' && sortedWaterBills.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Totale Acqua
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-              {waterTotals.total.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {sortedWaterBills.length} bollette
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Consumo Fatturato
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-300 mt-0.5">
-              {waterTotals.mc.toFixed(1).replace('.', ',')} m³
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {waterTotals.avgPerMc > 0
-                ? `${waterTotals.avgPerMc.toFixed(2).replace('.', ',')} €/m³ reale`
-                : 'Media n.d.'}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {utilityTab === 'tari' && sortedTariBills.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Totale TARI
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-              {tariTotals.total.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {sortedTariBills.length} avvisi
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Stato Pagamenti
-            </div>
-            <div
-              className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
-                tariTotals.unpaidCount > 0
-                  ? 'text-rose-600 dark:text-rose-300'
-                  : 'text-emerald-700 dark:text-emerald-300'
-              }`}
-            >
-              {tariTotals.unpaidCount > 0
-                ? `${tariTotals.unpaidCount} da pagare`
-                : 'Tutto pagato'}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Tocca stato per aggiornare
-            </div>
-          </div>
-        </div>
-      )}
-
-      {utilityTab === 'gse' && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Totale Incassato GSE
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-              +{gseTotals.total.toFixed(2).replace('.', ',')} €
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {gseTotals.count} bonifici
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Media Accredito
-            </div>
-            <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-              {gseTotals.count > 0 ? `${gseTotals.avg.toFixed(2).replace('.', ',')} €` : '—'}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-              {gseTotals.latest
-                ? `Ultimo ${gseTotals.latest.paymentDate}`
-                : 'Nessuno registrato'}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ==================== ACTIVE FILTERS / CONTEXT & SPLIT SORT BAR ==================== */}
       {(hasActiveFilters || totalArchiveCount > 0) && (
         <div className="flex items-center justify-between gap-2">
           {hasActiveFilters ? (
-            <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100 overflow-hidden">
+            <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
               <button
                 type="button"
                 onClick={() => {
@@ -2102,13 +2705,13 @@ export function BillsMobileView({
                   resetActiveTabFilters();
                 }}
                 aria-label="Azzera filtri"
-                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-sky-200/80 dark:border-sky-500/30"
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           ) : (
-            <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+            <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
               {utilityTab === 'tutte'
                 ? `${unifiedOverviewBills.length} movimenti`
                 : utilityTab === 'luce'
@@ -2248,28 +2851,31 @@ export function BillsMobileView({
       )}
 
       {/* ==================== CONTEXTUAL "COME ARRIVANO" INFO STRIP ==================== */}
-      <BillContextualBanner
-        scope={utilityTab}
-        compact
-        onOpenGuide={(scope) => {
-          triggerHaptic('light');
-          onOpenIngestionGuide(scope);
-        }}
-      />
+      {showGuides && (
+        <BillContextualBanner
+          scope={utilityTab}
+          compact
+          warmSurface
+          onOpenGuide={(scope) => {
+            triggerHaptic('light');
+            onOpenIngestionGuide(scope);
+          }}
+        />
+      )}
 
       {/* ==================== TAB CONTENT ==================== */}
       {utilityTab === 'tutte' && (
         <div className="space-y-3.5">
           {unifiedOverviewBills.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-4 py-10 text-center space-y-2">
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-10 text-center space-y-2`}>
+              <p className="text-sm font-medium text-slate-600 dark:text-stone-300">
                 Nessuna bolletta o bonifico trovato.
               </p>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={resetActiveTabFilters}
-                  className="text-xs font-semibold text-brand-700 dark:text-brand-300"
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                 >
                   Azzera ricerca e filtri
                 </button>
@@ -2303,7 +2909,7 @@ export function BillsMobileView({
                       ? getGroupedSectionRef(bucket.kind)
                       : undefined
                   }
-                  className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden transition-[transform,opacity] duration-200 ${
+                  className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl overflow-hidden transition-[transform,opacity] duration-200 ${
                     isBucketDragged ? 'opacity-40 scale-[0.985]' : ''
                   }`}
                 >
@@ -2323,15 +2929,15 @@ export function BillsMobileView({
                           }
                         : undefined
                     }
-                    className={`px-3.5 py-3 bg-slate-50/80 dark:bg-slate-950/50 flex items-center justify-between gap-2 ${
-                      !isBucketCollapsed ? 'border-b border-slate-100 dark:border-slate-800' : ''
+                    className={`px-3.5 py-3 bg-slate-50/85 dark:bg-spesa-canvas/65 flex items-center justify-between gap-2 ${
+                      !isBucketCollapsed ? 'border-b border-slate-100 dark:border-spesa-border' : ''
                     } ${
                       isGroupedBucket ? 'cursor-pointer select-none [-webkit-touch-callout:none]' : ''
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       {isGroupedBucket && Boolean(groupedDragState) && (
-                        <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        <GripVertical className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
                       )}
                       {bucket.kind === 'luce' && (
                         <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -2345,9 +2951,9 @@ export function BillsMobileView({
                       {bucket.kind === 'gse' && (
                         <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       )}
-                      <h3 className="text-[13.5px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                      <h3 className="text-[13.5px] font-bold text-slate-900 dark:text-stone-100 truncate">
                         {bucket.label}{' '}
-                        <span className="font-mono font-normal text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span className="font-mono font-normal text-slate-500 dark:text-stone-400 tabular-nums">
                           ({bucket.items.length})
                         </span>
                       </h3>
@@ -2355,13 +2961,13 @@ export function BillsMobileView({
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {bucket.kind !== 'all' && (
-                        <span className="font-mono text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                        <span className="font-mono text-xs font-bold tabular-nums text-slate-800 dark:text-stone-200">
                           {bucket.kind === 'gse' ? '+' : ''}
                           {bucketTotal.toFixed(2).replace('.', ',')} €
                         </span>
                       )}
                       {isGroupedBucket && (
-                        <span className="w-7 h-7 inline-flex items-center justify-center text-slate-400">
+                        <span className="w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-stone-500">
                           <ChevronDown
                             className={`w-4 h-4 transition-transform ${
                               isBucketCollapsed ? '-rotate-90' : ''
@@ -2373,7 +2979,7 @@ export function BillsMobileView({
                   </div>
 
                   {!isBucketCollapsed && (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    <div className="divide-y divide-slate-100 dark:divide-spesa-border/80">
                       {bucket.items.map((item) =>
                         renderMobileBillCardRow({
                           keyId: item.id,
@@ -2404,7 +3010,7 @@ export function BillsMobileView({
       {utilityTab === 'luce' && (
         <div className="space-y-4">
           {sortedElecBills.length > 0 ? (
-            <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
               {sortedElecBills.map((b) => {
                 const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
                 const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -2458,14 +3064,14 @@ export function BillsMobileView({
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
               Nessuna bolletta luce presente per i filtri selezionati.
             </div>
           )}
 
           {/* Contratto Octopus Mobile Card */}
           {hasOctopusSection && (
-            <section className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 space-y-3.5">
+            <section className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl p-4 space-y-3.5`}>
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   Contratto · Avvio 2027 ·{' '}
@@ -2473,34 +3079,34 @@ export function BillsMobileView({
                     ? 'Fornitura attiva'
                     : 'In attivazione'}
                 </div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-base font-bold text-slate-900 dark:text-stone-100">
                   Octopus Energy — Fissa 24M
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Cod. <span className="font-mono text-slate-700 dark:text-slate-300">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali.
+                <p className="text-xs text-slate-500 dark:text-stone-400">
+                  Cod. <span className="font-mono text-slate-700 dark:text-stone-200">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali.
                   {octopusContractRecordsCount > 0 && ' PDF contratto salvato.'}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
                     Materia Fissa
                   </div>
                   <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
                     0,1595 €/kWh
                   </div>
-                  <div className="text-[11px] text-slate-500">bloccato 24 mesi</div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">bloccato 24 mesi</div>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Quota Fissa</div>
+                <div className="bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">Quota Fissa</div>
                   <div className="text-sm font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
                     6,00 €/mese
                   </div>
-                  <div className="text-[11px] text-slate-500">72 €/anno</div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">72 €/anno</div>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
                     Stima Reale / kWh
                   </div>
                   <div className="text-sm font-bold font-mono tabular-nums text-violet-700 dark:text-violet-300 mt-0.5">
@@ -2508,18 +3114,18 @@ export function BillsMobileView({
                       ? `~${octopusEstimate.allInPerKwh.toFixed(3).replace('.', ',')} €/kWh`
                       : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500">tutto incl. no TV</div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">tutto incl. no TV</div>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
                     Mercato oggi
                   </div>
-                  <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                  <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-stone-100 mt-0.5">
                     {marketMonitor.currentRate !== null
                       ? `${marketMonitor.currentRate.toFixed(4).replace('.', ',')} €/kWh`
                       : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
                     Benchmark {myAnnualBenchmarkEur.toFixed(0)} €/a
                   </div>
                 </div>
@@ -2577,7 +3183,7 @@ export function BillsMobileView({
                         <button
                           type="button"
                           onClick={() => onSetConfirmDeleteOctopus(false)}
-                          className="min-h-[36px] px-3 text-slate-600 dark:text-slate-300"
+                          className="min-h-[36px] px-3 text-slate-600 dark:text-stone-300"
                         >
                           No
                         </button>
@@ -2597,8 +3203,8 @@ export function BillsMobileView({
               )}
 
               {marketMonitor.competitors.length > 0 && (
-                <details className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <summary className="cursor-pointer py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2">
+                <details className="pt-2 border-t border-slate-100 dark:border-spesa-border">
+                  <summary className="cursor-pointer py-1.5 text-xs font-semibold text-slate-800 dark:text-stone-200 flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2">
                       <Bell className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Confronto mercato ({marketMonitor.competitors.length})</span>
@@ -2625,15 +3231,15 @@ export function BillsMobileView({
                           className={`min-h-[52px] flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border ${
                             isCheaper
                               ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                              : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                              : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-800 dark:text-stone-200'
                           }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 text-xs font-bold truncate">
                               <span>{comp.supplier}</span>
-                              <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                              <ExternalLink className="w-3 h-3 text-slate-400 dark:text-stone-500 shrink-0" />
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                               {comp.offerName}
                             </div>
                           </div>
@@ -2643,7 +3249,7 @@ export function BillsMobileView({
                                 <div className="text-xs font-bold">
                                   {comp.rateEurKwh.toFixed(4).replace('.', ',')} €/kWh
                                 </div>
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                <div className="text-[10px] text-slate-500 dark:text-stone-400">
                                   {comp.estAnnualEur !== null
                                     ? `~${comp.estAnnualEur.toFixed(0)}€/a`
                                     : ''}
@@ -2665,26 +3271,28 @@ export function BillsMobileView({
           )}
 
           {/* Collapsible Guida Bolletta Luce */}
-          <details className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
-            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-              <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <span>La tua bolletta luce in parole semplici</span>
-            </summary>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              <div>
-                <strong className="text-sky-700 dark:text-sky-300">1. PUN vs Fisso:</strong> Il
-                PUN varia ogni mese; con una tariffa fissa blocchi il prezzo energia 12–24 mesi.
+          {showGuides && (
+            <details className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl px-4 py-3 text-xs`}>
+              <summary className="cursor-pointer font-semibold text-slate-800 dark:text-stone-200 flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>La tua bolletta luce in parole semplici</span>
+              </summary>
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-spesa-border space-y-2.5 text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
+                <div>
+                  <strong className="text-sky-700 dark:text-sky-300">1. PUN vs Fisso:</strong> Il
+                  PUN varia ogni mese; con una tariffa fissa blocchi il prezzo energia 12–24 mesi.
+                </div>
+                <div>
+                  <strong className="text-emerald-700 dark:text-emerald-300">2. Costi Fissi:</strong>{' '}
+                  Anche a 0 kWh paghi 24,35 €/mese (fornitore + rete 6 kW) + 9,00 €/mese Canone TV.
+                </div>
+                <div>
+                  <strong className="text-indigo-700 dark:text-indigo-300">3. Fissi ARERA:</strong>{' '}
+                  Canone TV e oneri di rete 6 kW restano identici con qualsiasi operatore.
+                </div>
               </div>
-              <div>
-                <strong className="text-emerald-700 dark:text-emerald-300">2. Costi Fissi:</strong>{' '}
-                Anche a 0 kWh paghi 24,35 €/mese (fornitore + rete 6 kW) + 9,00 €/mese Canone TV.
-              </div>
-              <div>
-                <strong className="text-indigo-700 dark:text-indigo-300">3. Fissi ARERA:</strong>{' '}
-                Canone TV e oneri di rete 6 kW restano identici con qualsiasi operatore.
-              </div>
-            </div>
-          </details>
+            </details>
+          )}
         </div>
       )}
 
@@ -2707,7 +3315,7 @@ export function BillsMobileView({
           )}
 
           {sortedWaterBills.length > 0 ? (
-            <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
               {sortedWaterBills.map((w) => {
                 const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
                 const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -2761,22 +3369,22 @@ export function BillsMobileView({
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
               Nessuna bolletta acqua trovata per i filtri selezionati.
             </div>
           )}
 
-          <WaterBillExplainerCard defaultOpen compact />
+          {showGuides && <WaterBillExplainerCard defaultOpen compact warmSurface />}
 
-          <details className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
-            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2">
+          <details className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl px-4 py-3 text-xs`}>
+            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-stone-200 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2">
                 <Droplets className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
                 <span>Contratto Acqua AcegasApsAmga</span>
               </span>
-              <span className="font-mono text-[11px] text-slate-500">3040787553</span>
+              <span className="font-mono text-[11px] text-slate-500 dark:text-stone-400">3040787553</span>
             </summary>
-            <p className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="mt-3 pt-3 border-t border-slate-100 dark:border-spesa-border text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
               Fornitura Padova · Cliente <span className="font-mono">1014119052</span> · Contatore{' '}
               <span className="font-mono">365230000000152556</span> · Addebito diretto ING. Prossima
               bolletta prevista: <strong>15/03/2027</strong> (autolettura 28/02 – 05/03/2027).
@@ -2804,7 +3412,7 @@ export function BillsMobileView({
           )}
 
           {sortedTariBills.length > 0 ? (
-            <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
               {sortedTariBills.map((t) => {
                 const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
                 const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -2839,7 +3447,7 @@ export function BillsMobileView({
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
               Nessun avviso TARI trovato.
             </div>
           )}
@@ -2849,7 +3457,7 @@ export function BillsMobileView({
       {utilityTab === 'gse' && (
         <div className="space-y-4">
           {sortedGsePayments.length > 0 ? (
-            <div className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
               {sortedGsePayments.map((p) => {
                 const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
                 const mk = p.paymentDate.slice(3) || String(p.year);
@@ -2890,21 +3498,23 @@ export function BillsMobileView({
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
               Nessun bonifico GSE registrato.
             </div>
           )}
 
-          <details className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
-            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-              <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Impianto Huawei SUN2000-4KTL-L1 (4 kW) &amp; SSP</span>
-            </summary>
-            <p className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Con lo Scambio sul Posto (SSP) il GSE eroga in genere 2 acconti semestrali (giugno e
-              novembre) e 1 conguaglio annuale (maggio/giugno dell&apos;anno successivo).
-            </p>
-          </details>
+          {showGuides && (
+            <details className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl px-4 py-3 text-xs`}>
+              <summary className="cursor-pointer font-semibold text-slate-800 dark:text-stone-200 flex items-center gap-2">
+                <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Impianto Huawei SUN2000-4KTL-L1 (4 kW) &amp; SSP</span>
+              </summary>
+              <p className="mt-3 pt-3 border-t border-slate-100 dark:border-spesa-border text-xs text-slate-600 dark:text-stone-400 leading-relaxed">
+                Con lo Scambio sul Posto (SSP) il GSE eroga in genere 2 acconti semestrali (giugno e
+                novembre) e 1 conguaglio annuale (maggio/giugno dell&apos;anno successivo).
+              </p>
+            </details>
+          )}
         </div>
       )}
 

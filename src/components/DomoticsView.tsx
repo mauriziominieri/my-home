@@ -1353,17 +1353,17 @@ export function DomoticsView({
           disabled={submittingLog}
           onSubmit={handleSubmitSession}
           onDismiss={() => setSessionModalOpen(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
         >
             {/* Mobile grab handle */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
             </div>
 
             {/* Sticky Header */}
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-spesa-border shrink-0">
               <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {editingId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
@@ -1656,12 +1656,12 @@ export function DomoticsView({
             </div>
 
             {/* Sticky Footer */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/60 shrink-0">
               <button
                 type="button"
                 disabled={submittingLog}
                 onClick={() => setSessionModalOpen(false)}
-                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-stone-300 bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong hover:bg-slate-100 dark:hover:bg-spesa-control rounded-xl transition-colors"
               >
                 Annulla
               </button>
@@ -1688,12 +1688,12 @@ export function DomoticsView({
           mobileBreakpoint="sm"
           disabled={deletingLog}
           onDismiss={() => setPendingDeleteLog(null)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel="Conferma eliminazione accensione"
         >
             <div className="sm:hidden pb-1 flex justify-center">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
             </div>
 
             <div className="flex items-start gap-3">

@@ -2666,19 +2666,19 @@ export function CarView({
           disabled={savingPolicy}
           onSubmit={handleSubmitPolicy}
           onDismiss={() => setEditingPolicy(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-3xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-3xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Polizza ${policyDraft.company}`}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
                 Modifica Polizza ({policyDraft.company})
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingPolicy(false)}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
                 aria-label="Chiudi modale polizza"
               >
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -2878,18 +2878,18 @@ export function CarView({
               </div>
             </div>
 
-            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/65 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setEditingPolicy(false)}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingPolicy}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl"
               >
                 {savingPolicy ? 'Salvataggio...' : 'Salva polizza'}
               </button>
@@ -2906,19 +2906,19 @@ export function CarView({
           disabled={savingProfile}
           onSubmit={handleSubmitProfile}
           onDismiss={() => setEditingProfile(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-4xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-4xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Scheda Veicolo ${profile.plate}`}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
                 Modifica Scheda Veicolo ({profile.plate})
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingProfile(false)}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
                 aria-label="Chiudi scheda veicolo"
               >
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -3341,18 +3341,18 @@ export function CarView({
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/65 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setEditingProfile(false)}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl"
               >
                 {savingProfile ? 'Salvataggio...' : 'Salva dati veicolo'}
               </button>
@@ -3372,13 +3372,13 @@ export function CarView({
             setShowLogForm(false);
             resetLogForm();
           }}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingLogId ? 'Modifica intervento' : `Nuovo intervento ${profile.plate}`}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
                 {editingLogId ? 'Modifica intervento' : `Nuovo intervento · ${profile.plate}`}
               </h3>
               <button
@@ -3387,7 +3387,7 @@ export function CarView({
                   setShowLogForm(false);
                   resetLogForm();
                 }}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
                 aria-label="Chiudi modale intervento"
               >
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -3485,21 +3485,21 @@ export function CarView({
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/65 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setShowLogForm(false);
                   resetLogForm();
                 }}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingLog}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl"
               >
                 {savingLog ? 'Salvataggio...' : editingLogId ? 'Salva modifiche' : 'Salva intervento'}
               </button>
@@ -3514,21 +3514,21 @@ export function CarView({
           mobileBreakpoint="sm"
           disabled={deletingDoc}
           onDismiss={() => setPendingDeleteDoc(null)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
             pendingDeleteDoc.title,
             pendingDeleteDoc.fileName,
             'Documento auto'
           )}`}
         >
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Eliminare &quot;
                   {resolveDocumentDisplayFileName(
                     pendingDeleteDoc.title,
@@ -3537,17 +3537,17 @@ export function CarView({
                   )}
                   &quot;?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-stone-300">
                   Il documento verrà rimosso dall&apos;archivio della macchina e dal vault.
                 </p>
               </div>
             </div>
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-slate-200 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deletingDoc}
                 onClick={() => setPendingDeleteDoc(null)}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-slate-100 dark:bg-spesa-subtle hover:bg-slate-200 dark:hover:bg-spesa-strong rounded-xl"
               >
                 Annulla
               </button>
@@ -3570,30 +3570,30 @@ export function CarView({
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Eliminare &quot;{pendingDelete.title}&quot;?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-stone-300">
                   Verrà rimossa dallo storico del veicolo ({profile.plate}).
                 </p>
               </div>
             </div>
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-slate-200 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-slate-100 dark:bg-spesa-subtle hover:bg-slate-200 dark:hover:bg-spesa-strong rounded-xl"
               >
                 Annulla
               </button>
@@ -3615,11 +3615,11 @@ export function CarView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setMobileDocActionTarget(null)}
-          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel={mobileDocActionTarget.doc.title}
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2" />
 
           <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -3735,11 +3735,11 @@ export function CarView({
           portal
           mobileBreakpoint="sm"
           onDismiss={() => setMobileLogActionTarget(null)}
-          backdropClassName="fixed inset-0 z-[85] sm:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] sm:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel={mobileLogActionTarget.title}
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2" />
           <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
               {mobileLogActionTarget.title}

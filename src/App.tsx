@@ -10044,10 +10044,38 @@ export default function App() {
   return (
     <div
       data-mobile-locked-shell={
-        activeNav === 'spesa' || activeNav === 'documenti' ? 'true' : undefined
+        activeNav === 'home' ||
+        activeNav === 'spesa' ||
+        activeNav === 'promemoria' ||
+        activeNav === 'panoramica' ||
+        activeNav === 'consumi' ||
+        activeNav === 'domotica' ||
+        activeNav === 'bollette' ||
+        activeNav === 'documenti' ||
+        activeNav === 'lavoro' ||
+        activeNav === 'macchina' ||
+        activeNav === 'ricerche' ||
+        activeNav === 'vinted' ||
+        activeNav === 'info' ||
+        activeNav === 'impostazioni'
+          ? 'true'
+          : undefined
       }
       className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
-        activeNav === 'spesa' || activeNav === 'documenti'
+        activeNav === 'home' ||
+        activeNav === 'spesa' ||
+        activeNav === 'promemoria' ||
+        activeNav === 'panoramica' ||
+        activeNav === 'consumi' ||
+        activeNav === 'domotica' ||
+        activeNav === 'bollette' ||
+        activeNav === 'documenti' ||
+        activeNav === 'lavoro' ||
+        activeNav === 'macchina' ||
+        activeNav === 'ricerche' ||
+        activeNav === 'vinted' ||
+        activeNav === 'info' ||
+        activeNav === 'impostazioni'
           ? 'max-md:fixed max-md:inset-0 max-md:min-h-0 max-md:overflow-hidden'
           : ''
       }`}
@@ -10492,7 +10520,17 @@ export default function App() {
         className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         } ${
-          activeNav === 'spesa' || activeNav === 'documenti'
+          activeNav === 'home' ||
+          activeNav === 'spesa' ||
+          activeNav === 'promemoria' ||
+          activeNav === 'panoramica' ||
+          activeNav === 'documenti' ||
+          activeNav === 'lavoro' ||
+          activeNav === 'macchina' ||
+          activeNav === 'ricerche' ||
+          activeNav === 'vinted' ||
+          activeNav === 'info' ||
+          activeNav === 'impostazioni'
             ? 'max-md:min-h-0 max-md:h-full max-md:overflow-hidden'
             : ''
         }`}
@@ -11070,7 +11108,20 @@ export default function App() {
 
         <main
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
-            activeNav === 'spesa' || activeNav === 'documenti'
+            activeNav === 'home' ||
+            activeNav === 'spesa' ||
+            activeNav === 'promemoria' ||
+            activeNav === 'panoramica' ||
+            activeNav === 'consumi' ||
+            activeNav === 'domotica' ||
+            activeNav === 'bollette' ||
+            activeNav === 'documenti' ||
+            activeNav === 'lavoro' ||
+            activeNav === 'macchina' ||
+            activeNav === 'ricerche' ||
+            activeNav === 'vinted' ||
+            activeNav === 'info' ||
+            activeNav === 'impostazioni'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
               : ''
           } ${

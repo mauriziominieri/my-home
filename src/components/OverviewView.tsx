@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { EnergyReading, HomeSystemConfig, NavSection } from '../types/home';
 import { MONTHS_IT, MONTHS_SHORT_IT, summarizeReadings } from '../utils/edistribuzioneCsv';
+import { OverviewMobileView } from './OverviewMobileView';
 
 interface OverviewViewProps {
   config: HomeSystemConfig;
@@ -44,6 +45,21 @@ export function OverviewView({
   loading,
   onNavigate,
 }: OverviewViewProps) {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const yearPrefix = `${selectedYear}-`;
   const yearReadings = useMemo(
     () => readings.filter((r) => r.date.startsWith(yearPrefix)),
@@ -113,6 +129,20 @@ export function OverviewView({
 
   const isCooling = config.aristonMode === 'raffrescamento';
   const isHeating = config.aristonMode === 'riscaldamento';
+
+  if (isMobileViewport) {
+    return (
+      <OverviewMobileView
+        config={config}
+        readings={readings}
+        selectedYear={selectedYear}
+        onSelectYear={onSelectYear}
+        availableYears={availableYears}
+        loading={loading}
+        onNavigate={onNavigate}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-0">

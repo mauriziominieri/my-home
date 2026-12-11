@@ -9033,18 +9033,18 @@ export function DocumentsView({
               setShowForm(false);
               resetForm();
             }}
-            backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/65 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-            sheetClassName="w-full md:max-w-2xl max-h-[min(94vh,100%)] flex flex-col bg-slate-100/95 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-stone-950/65 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-2xl max-h-[min(94vh,100%)] flex flex-col bg-slate-100/95 dark:bg-spesa-canvas border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel={editingDoc ? 'Modifica dettagli o file' : 'Nuovo Documento'}
           >
               {/* Header */}
-              <div className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800/90 shrink-0">
+              <div className="bg-white dark:bg-spesa-card border-b border-slate-200/80 dark:border-spesa-border shrink-0">
                 <div className="md:hidden pt-2.5 pb-0.5 flex justify-center">
-                  <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                  <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-spesa-strong" />
                 </div>
                 <div className="px-4 py-3 md:px-5 md:py-3.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate tracking-tight">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate tracking-tight">
                       {editingDoc
                         ? isCedolinoForm
                           ? 'Modifica cedolino'
@@ -9054,7 +9054,7 @@ export function DocumentsView({
                           : 'Nuovo documento'}
                     </h2>
                     {editingDoc && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
                         {editingDoc.title}
                       </p>
                     )}
@@ -9069,7 +9069,7 @@ export function DocumentsView({
                       className={`w-11 h-11 md:w-9 md:h-9 rounded-full flex items-center justify-center border transition-colors ${
                         pinned
                           ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-600 dark:text-amber-400'
-                          : 'bg-slate-100/80 dark:bg-slate-800/80 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-200/80 dark:hover:bg-slate-800'
+                          : 'bg-slate-100/80 dark:bg-spesa-subtle/80 border-transparent text-slate-500 dark:text-stone-400 hover:bg-slate-200/80 dark:hover:bg-spesa-subtle'
                       }`}
                     >
                       <Star
@@ -9085,7 +9085,7 @@ export function DocumentsView({
                         setShowForm(false);
                         resetForm();
                       }}
-                      className="w-11 h-11 md:w-9 md:h-9 rounded-full bg-slate-100/80 dark:bg-slate-800/80 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+                      className="w-11 h-11 md:w-9 md:h-9 rounded-full bg-slate-100/80 dark:bg-spesa-subtle/80 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 transition-colors"
                     >
                       <X className="w-5 h-5" />
                     </button>
@@ -9110,10 +9110,10 @@ export function DocumentsView({
 
                 {/* 1. FILE HERO CARD */}
                 <div className="space-y-1.5">
-                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                     File allegato
                   </div>
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl overflow-hidden shadow-xs">
                     <input
                       ref={formFileInputRef}
                       type="file"
@@ -9146,10 +9146,10 @@ export function DocumentsView({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                               {activeFileName}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
                               {fileStatusParts.length > 0
                                 ? fileStatusParts.join(' · ')
                                 : 'Allegato pronto'}
@@ -9169,7 +9169,7 @@ export function DocumentsView({
                         </div>
 
                         {/* Integrated action strip */}
-                        <div className="grid grid-flow-col auto-cols-fr divide-x divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40">
+                        <div className="grid grid-flow-col auto-cols-fr divide-x divide-slate-100 dark:divide-spesa-border border-t border-slate-100 dark:border-spesa-border bg-slate-50/60 dark:bg-spesa-canvas/55">
                           {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
                             <button
                               type="button"
@@ -9265,16 +9265,16 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => formFileInputRef.current?.click()}
-                          className="w-full min-h-[76px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 px-4 py-3 flex items-center gap-3 text-left transition-colors"
+                          className="w-full min-h-[76px] rounded-xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-slate-50/70 dark:bg-spesa-canvas/65 hover:bg-slate-100/80 dark:hover:bg-spesa-subtle/70 px-4 py-3 flex items-center gap-3 text-left transition-colors"
                         >
                           <div className="w-10 h-10 rounded-xl bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
                             <FileUp className="w-5 h-5" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                               {isCedolinoForm ? 'Carica PDF del cedolino' : 'Allega PDF, foto o documento'}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 truncate">
                               {removeCurrentAttachment
                                 ? 'Allegato rimosso (tocca per sceglierne un altro)'
                                 : vaultStorageStatus?.configured
@@ -9287,7 +9287,7 @@ export function DocumentsView({
                           <button
                             type="button"
                             onClick={() => setRemoveCurrentAttachment(false)}
-                            className="min-h-[40px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors"
+                            className="min-h-[40px] w-full rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-200/80 dark:hover:bg-spesa-subtle/80 transition-colors"
                           >
                             Ripristina file precedente
                           </button>
@@ -9297,7 +9297,7 @@ export function DocumentsView({
 
                     {/* Modern iOS toggles for new pending file */}
                     {pendingFile && (
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+                      <div className="divide-y divide-slate-100 dark:divide-spesa-border border-t border-slate-100 dark:border-spesa-border">
                         {isCedolinoForm ? (
                           <div className="px-3.5 py-3 flex items-center gap-2.5 text-xs text-emerald-700 dark:text-emerald-300">
                             <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -9384,18 +9384,18 @@ export function DocumentsView({
 
                     {/* Collapsible external URL row */}
                     {(!isCedolinoForm || cloudUrl.trim()) && (
-                      <div className="border-t border-slate-100 dark:border-slate-800">
+                      <div className="border-t border-slate-100 dark:border-spesa-border">
                         {linkSectionOpen ? (
                           <div className="px-3.5 py-2.5 space-y-1">
                             <div className="flex items-center justify-between gap-2">
-                              <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              <label className="text-[11px] font-medium text-slate-500 dark:text-stone-400">
                                 Link esterno / URL sorgente
                               </label>
                               {!cloudUrl.trim() && (
                                 <button
                                   type="button"
                                   onClick={() => setLinkSectionOpen(false)}
-                                  className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 px-1.5 py-0.5"
+                                  className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 px-1.5 py-0.5"
                                 >
                                   Nascondi
                                 </button>
@@ -9406,14 +9406,14 @@ export function DocumentsView({
                               value={cloudUrl}
                               onChange={(e) => setCloudUrl(e.target.value)}
                               placeholder="https://..."
-                              className="w-full min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                              className="w-full min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                             />
                           </div>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setLinkSectionOpen(true)}
-                            className="w-full min-h-[44px] md:min-h-[38px] px-3.5 flex items-center gap-2 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                            className="w-full min-h-[44px] md:min-h-[38px] px-3.5 flex items-center gap-2 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-50/70 dark:hover:bg-spesa-subtle/40 transition-colors"
                           >
                             <Link2 className="w-3.5 h-3.5 shrink-0" />
                             <span>Aggiungi link esterno / Cloud</span>
@@ -9427,13 +9427,13 @@ export function DocumentsView({
                 {/* 2. ESSENTIAL FIELDS */}
                 {isCedolinoForm ? (
                   <div className="space-y-1.5">
-                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Dati cedolino
                     </div>
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
-                      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800">
+                    <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border shadow-xs overflow-hidden">
+                      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-spesa-border">
                         <div className="px-3.5 py-2.5">
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                             Mese *
                           </label>
                           <select
@@ -9441,7 +9441,7 @@ export function DocumentsView({
                             onChange={(e) =>
                               handleCedolinoPeriodChange(Number(e.target.value), formCedolinoYear)
                             }
-                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                           >
                             {ITALIAN_MONTHS.map((mName, idx) => (
                               <option key={mName} value={idx + 1}>
@@ -9451,7 +9451,7 @@ export function DocumentsView({
                           </select>
                         </div>
                         <div className="px-3.5 py-2.5">
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                             Anno *
                           </label>
                           <select
@@ -9459,7 +9459,7 @@ export function DocumentsView({
                             onChange={(e) =>
                               handleCedolinoPeriodChange(formCedolinoMonth, Number(e.target.value))
                             }
-                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                           >
                             {cedolinoYearOptions.map((yr) => (
                               <option key={yr} value={yr}>
@@ -9471,10 +9471,10 @@ export function DocumentsView({
                       </div>
 
                       <div className="px-3.5 py-3 space-y-2">
-                        <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                           Intestatario *
                         </label>
-                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950">
+                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-spesa-subtle/75 border border-slate-200/70 dark:border-spesa-border">
                           {([
                             { id: 'maurizio' as const, label: 'Maurizio' },
                             { id: 'roberta' as const, label: 'Roberta' },
@@ -9551,12 +9551,12 @@ export function DocumentsView({
                   <>
                     {/* Dettagli principali */}
                     <div className="space-y-1.5">
-                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                         Dettagli principali
                       </div>
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+                      <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border shadow-xs overflow-hidden">
                         <div className="px-3.5 py-2.5">
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                             Titolo documento *
                           </label>
                           <input
@@ -9566,7 +9566,7 @@ export function DocumentsView({
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
                             placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
-                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none"
                           />
                         </div>
 
@@ -9577,7 +9577,7 @@ export function DocumentsView({
                             <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                               Categoria *
                             </label>
                             <select
@@ -9585,7 +9585,7 @@ export function DocumentsView({
                               onChange={(e) =>
                                 setCategory(e.target.value as HomeDocumentCategory)
                               }
-                              className="w-full min-h-[34px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                              className="w-full min-h-[34px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                             >
                               {DOCUMENT_CATEGORIES.map((c) => (
                                 <option key={c} value={c}>
@@ -9597,7 +9597,7 @@ export function DocumentsView({
                         </div>
 
                         <div className="px-3.5 py-2.5">
-                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
                             Marca / Ente / Fornitore
                           </label>
                           <input
@@ -9606,7 +9606,7 @@ export function DocumentsView({
                             value={provider}
                             onChange={(e) => setProvider(e.target.value)}
                             placeholder="Es. Bosch, WindTre, Intesa, Comune..."
-                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -9614,11 +9614,11 @@ export function DocumentsView({
 
                     {/* Date, Codice & Note */}
                     <div className="space-y-1.5">
-                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                         Date, codice &amp; note
                       </div>
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800">
+                      <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border shadow-xs overflow-hidden">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-spesa-border">
                           <div className="px-3.5 py-2.5">
                             <div className="flex items-center justify-between gap-2">
                               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -9747,10 +9747,10 @@ export function DocumentsView({
                 {/* 4. SCALABLE PRODUCT ASSOCIATION (OPTIONAL & SEARCHABLE) */}
                 {researches.length > 0 && !isCedolinoForm && (
                   <div className="space-y-1.5">
-                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Prodotto collegato
                     </div>
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                    <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl overflow-hidden shadow-xs">
                       {linkedProduct ? (
                         <div className="p-3.5 space-y-3">
                           <div className="flex items-center gap-3">
@@ -9758,7 +9758,7 @@ export function DocumentsView({
                               <img
                                 src={linkedProduct.imageUrl}
                                 alt=""
-                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-spesa-border bg-white shrink-0"
                               />
                             ) : (
                               <div className="w-10 h-10 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
@@ -9766,23 +9766,23 @@ export function DocumentsView({
                               </div>
                             )}
                             <div className="min-w-0 flex-1">
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {linkedProduct.title}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
                                 Prodotto associato
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
                             <select
                               aria-label="Tipo allegato prodotto"
                               value={linkedDocType}
                               onChange={(e) =>
                                 setLinkedDocType(e.target.value as ArticleAttachmentType)
                               }
-                              className="flex-1 min-w-[160px] min-h-[44px] md:min-h-[36px] px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                              className="flex-1 min-w-[160px] min-h-[44px] md:min-h-[36px] px-3 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-800 dark:text-stone-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
                             >
                               {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
@@ -9793,7 +9793,7 @@ export function DocumentsView({
                             <button
                               type="button"
                               onClick={() => setProductPickerOpen((prev) => !prev)}
-                              className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-subtle/80"
                             >
                               Cambia
                             </button>
@@ -9814,9 +9814,9 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => setProductPickerOpen((prev) => !prev)}
-                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-spesa-subtle/40 transition-colors"
                         >
-                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 font-medium">
+                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-stone-200 font-medium">
                             <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                             <span>Collega a un prodotto casa</span>
                           </div>
@@ -9827,7 +9827,7 @@ export function DocumentsView({
                       )}
 
                       {productPickerOpen && (
-                        <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2">
+                        <div className="p-3 border-t border-slate-100 dark:border-spesa-border bg-slate-50/70 dark:bg-spesa-canvas/60 space-y-2">
                           <div className="relative">
                             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
@@ -9835,20 +9835,20 @@ export function DocumentsView({
                               value={productPickerQuery}
                               onChange={(e) => setProductPickerQuery(e.target.value)}
                               placeholder={`Cerca tra ${researches.length} prodotti (nome, marca, stanza)...`}
-                              className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                              className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                             />
                             {productPickerQuery && (
                               <button
                                 type="button"
                                 aria-label="Svuota ricerca prodotto"
                                 onClick={() => setProductPickerQuery('')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
-                          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-spesa-border rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card">
                             {filteredPickerProducts.length === 0 ? (
                               <div className="px-3 py-3 text-xs text-slate-500">
                                 Nessun prodotto trovato per &ldquo;{productPickerQuery}&rdquo;.
@@ -9918,10 +9918,10 @@ export function DocumentsView({
                 {/* 5. PROMEMORIA COLLEGATO (OPZIONALE & RICERCABILE) */}
                 {!isCedolinoForm && (
                   <div ref={reminderPickerSectionRef} className="space-y-1.5">
-                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Promemoria collegato
                     </div>
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                    <div className="bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-2xl overflow-hidden shadow-xs">
                       {linkedReminderObj ? (
                         (() => {
                           const catMeta = REMINDER_CATEGORY_META[linkedReminderObj.category];
@@ -9942,10 +9942,10 @@ export function DocumentsView({
                                   <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                                     {linkedReminderObj.title}
                                   </div>
-                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                  <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
                                     {[
                                       catMeta?.shortLabel || linkedReminderObj.category,
                                       statusTxt,
@@ -9957,15 +9957,15 @@ export function DocumentsView({
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
+                                <span className="text-[11px] text-slate-500 dark:text-stone-400">
                                   Visibile negli allegati del promemoria
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => setReminderPickerOpen((prev) => !prev)}
-                                    className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-subtle/80"
                                   >
                                     Cambia
                                   </button>
@@ -9992,9 +9992,9 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => setReminderPickerOpen((prev) => !prev)}
-                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-spesa-subtle/40 transition-colors"
                         >
-                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 font-medium">
+                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-stone-200 font-medium">
                             <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                             <span>Collega a un promemoria</span>
                           </div>
@@ -10005,9 +10005,9 @@ export function DocumentsView({
                       )}
 
                       {reminderPickerOpen && (
-                        <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2">
+                        <div className="p-3 border-t border-slate-100 dark:border-spesa-border bg-slate-50/70 dark:bg-spesa-canvas/60 space-y-2">
                           {reminders.length === 0 ? (
-                            <div className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
+                            <div className="px-3 py-3 text-xs text-slate-500 dark:text-stone-400">
                               Nessun promemoria disponibile. Creane uno prima nella pagina Promemoria.
                             </div>
                           ) : (
@@ -10019,20 +10019,20 @@ export function DocumentsView({
                                   value={reminderPickerQuery}
                                   onChange={(e) => setReminderPickerQuery(e.target.value)}
                                   placeholder={`Cerca tra ${reminders.length} promemoria (titolo, categoria, note)...`}
-                                  className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                                  className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                                 />
                                 {reminderPickerQuery && (
                                   <button
                                     type="button"
                                     aria-label="Svuota ricerca promemoria"
                                     onClick={() => setReminderPickerQuery('')}
-                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200"
                                   >
                                     <X className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>
-                              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-spesa-border rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card">
                                 {filteredPickerReminders.length === 0 ? (
                                   <div className="px-3 py-3 text-xs text-slate-500">
                                     Nessun promemoria trovato per &ldquo;{reminderPickerQuery}&rdquo;.
@@ -10102,14 +10102,14 @@ export function DocumentsView({
               </div>
 
               {/* Sticky Footer */}
-              <div className="px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:px-5 md:py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm flex items-center justify-end gap-2.5 shrink-0">
+              <div className="px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:px-5 md:py-3.5 border-t border-slate-200/80 dark:border-spesa-border bg-white/95 dark:bg-spesa-card/95 backdrop-blur-sm flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setShowForm(false);
                     resetForm();
                   }}
-                  className="min-h-[48px] md:min-h-[38px] px-4 py-2 text-sm md:text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                  className="min-h-[48px] md:min-h-[38px] px-4 py-2 text-sm md:text-xs font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200/80 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 rounded-xl transition-colors"
                 >
                   Annulla
                 </button>
@@ -10130,33 +10130,33 @@ export function DocumentsView({
         <SwipeableSheet
           mobileBreakpoint="md"
           onDismiss={() => setMobileStorageSheetOpen(false)}
-          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-stone-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Storage e Cache Offline"
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
 
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="text-base font-bold text-slate-900 dark:text-stone-100">
                 Storage &amp; Cache Offline
               </h2>
               <button
                 type="button"
                 aria-label="Chiudi stato storage"
                 onClick={() => setMobileStorageSheetOpen(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 dark:text-stone-400"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+            <div className="divide-y divide-slate-100 dark:divide-spesa-border text-sm">
               <div className="py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-200">
+                <div className="flex items-center gap-2.5 text-slate-700 dark:text-stone-200">
                   <Database className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
                   <span>File salvati offline</span>
                 </div>
-                <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
                   {vaultStats.cachedCount} / {vaultStats.totalFiles}
                 </span>
               </div>
@@ -10265,11 +10265,11 @@ export function DocumentsView({
         <SwipeableSheet
           mobileBreakpoint="md"
           onDismiss={() => setMobileActionTarget(null)}
-          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-stone-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Azioni documento"
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2" />
 
             {mobileActionTarget.kind === 'doc' ? (
               (() => {
@@ -10282,11 +10282,11 @@ export function DocumentsView({
                 const isPdf = isPdfDocumentCandidate(doc, localFile);
                 return (
                   <>
-                    <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border">
+                      <div className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                         {doc.title}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
                         {doc.provider} · {doc.category}
                       </div>
                     </div>
@@ -10298,7 +10298,7 @@ export function DocumentsView({
                           setMobileActionTarget(null);
                           openDocumentPreview(row);
                         }}
-                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                       >
                         <Eye className="w-4 h-4 shrink-0" />
                         <span>{isPdf ? 'Visualizza PDF' : 'Visualizza documento'}</span>
@@ -10311,9 +10311,9 @@ export function DocumentsView({
                         setMobileActionTarget(null);
                         void handleDownloadItem(sharePayload, row.rowKey);
                       }}
-                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                     >
-                      <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                      <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                       <span>
                         {isPdf && !readOnly ? 'Scarica PDF sul telefono' : 'Scarica sul telefono'}
                       </span>
@@ -10325,9 +10325,9 @@ export function DocumentsView({
                         setMobileActionTarget(null);
                         setShareItem(sharePayload);
                       }}
-                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                     >
-                      <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                      <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                       <span>Condividi</span>
                     </button>
 
@@ -10416,11 +10416,11 @@ export function DocumentsView({
                           setMobileActionTarget(null);
                           void handleTogglePinned(doc);
                         }}
-                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                       >
                         <Star
                           className={`w-4 h-4 shrink-0 ${
-                            doc.pinned ? 'fill-amber-500 text-amber-500' : 'text-slate-500 dark:text-slate-400'
+                            doc.pinned ? 'fill-amber-500 text-amber-500' : 'text-slate-500 dark:text-stone-400'
                           }`}
                         />
                         <span>{doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}</span>
@@ -10434,9 +10434,9 @@ export function DocumentsView({
                           setMobileActionTarget(null);
                           openEditForm(doc);
                         }}
-                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                       >
-                        <Pencil className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                        <Pencil className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                         <span>Modifica dettagli / file</span>
                       </button>
                     )}
@@ -10465,11 +10465,11 @@ export function DocumentsView({
                 const canDelete = canDeleteUnifiedBill(bill);
                 return (
                   <>
-                    <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border">
+                      <div className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                         {bill.displayTitle}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
                         {bill.subtitleParts.join(' · ')}
                       </div>
                     </div>
@@ -10481,7 +10481,7 @@ export function DocumentsView({
                           setMobileActionTarget(null);
                           openBillPreview(bill);
                         }}
-                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                       >
                         <Eye className="w-4 h-4 shrink-0" />
                         <span>Visualizza PDF</span>
@@ -10494,9 +10494,9 @@ export function DocumentsView({
                         setMobileActionTarget(null);
                         void handleDownloadItem(bill.payload, bill.id);
                       }}
-                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                     >
-                      <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                      <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                       <span>
                         {canOpen && !readOnly ? 'Scarica PDF sul telefono' : 'Scarica riepilogo'}
                       </span>
@@ -10508,9 +10508,9 @@ export function DocumentsView({
                         setMobileActionTarget(null);
                         setShareItem(bill.payload);
                       }}
-                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                     >
-                      <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                      <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                       <span>Condividi</span>
                     </button>
 
@@ -10536,7 +10536,7 @@ export function DocumentsView({
                           setAttachingBillKey(bill.fileKey);
                           billAttachInputRef.current?.click();
                         }}
-                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                       >
                         <FileUp className="w-4 h-4 shrink-0 text-brand-600 dark:text-brand-400" />
                         <span>Allega PDF originale</span>
@@ -10564,7 +10564,7 @@ export function DocumentsView({
             <button
               type="button"
               onClick={() => setMobileActionTarget(null)}
-              className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
+              className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 mt-1"
             >
               Annulla
             </button>
@@ -10591,31 +10591,31 @@ export function DocumentsView({
       />
 
       {pendingDelete && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4 safe-sheet-backdrop">
-          <div className="w-full max-w-md max-h-full overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm p-4 safe-sheet-backdrop">
+          <div className="w-full max-w-md max-h-full overflow-y-auto bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-2xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   {pendingDelete.type === 'document'
                     ? `Eliminare "${pendingDelete.doc.title}"?`
                     : `Eliminare "${pendingDelete.item.displayTitle}"?`}
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
                   {pendingDelete.type === 'document'
                     ? 'Verrà rimosso sia dall’archivio su Firebase (e dalla eventuale pagina collegata) sia il file allegato.'
                     : 'Verrà rimossa sia dalla pagina Bollette che dall’archivio Documenti insieme all’eventuale PDF allegato.'}
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="min-h-[44px] md:min-h-0 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl"
+                className="min-h-[44px] md:min-h-0 px-4 py-2 text-xs font-medium text-slate-700 dark:text-stone-200 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 rounded-xl"
               >
                 Annulla
               </button>

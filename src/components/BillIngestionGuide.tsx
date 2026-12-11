@@ -128,12 +128,14 @@ interface BillContextualBannerProps {
   scope: BillIngestionScope;
   onOpenGuide: (focus: BillIngestionScope) => void;
   compact?: boolean;
+  warmSurface?: boolean;
 }
 
 export function BillContextualBanner({
   scope,
   onOpenGuide,
   compact = false,
+  warmSurface = false,
 }: BillContextualBannerProps) {
   const isOverview = scope === 'tutte';
   const spec = isOverview ? null : BILL_INGESTION_SPECS[scope];
@@ -163,7 +165,11 @@ export function BillContextualBanner({
 
   return (
     <div
-      className={`bg-slate-50/90 dark:bg-slate-900/75 border border-slate-200/90 dark:border-slate-800 rounded-2xl flex items-start justify-between gap-3 ${
+      className={`${
+        warmSurface
+          ? 'bg-white dark:bg-spesa-card/95 border-slate-200/95 dark:border-spesa-border-strong/85 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.08)]'
+          : 'bg-slate-50/90 dark:bg-slate-900/75 border-slate-200/90 dark:border-slate-800'
+      } border rounded-2xl flex items-start justify-between gap-3 ${
         compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
       }`}
     >
@@ -171,17 +177,17 @@ export function BillContextualBanner({
         <div className="mt-0.5">{icon}</div>
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{title}</span>
+            <span className="text-xs font-bold text-slate-900 dark:text-stone-100">{title}</span>
             {spec && (
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400">
                 · {spec.modeBadge}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{body}</p>
+          <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">{body}</p>
           {spec && spec.key !== 'gse' && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-0.5">
-              <strong className="font-semibold text-slate-700 dark:text-slate-200">
+            <p className="text-[11px] text-slate-500 dark:text-stone-400 leading-relaxed pt-0.5">
+              <strong className="font-semibold text-slate-700 dark:text-stone-200">
                 Oggetti cercati:
               </strong>{' '}
               <span className="font-mono">{spec.subjects.join(' · ')}</span>
@@ -205,36 +211,42 @@ export function BillContextualBanner({
 interface WaterBillExplainerCardProps {
   defaultOpen?: boolean;
   compact?: boolean;
+  warmSurface?: boolean;
 }
 
 export function WaterBillExplainerCard({
   defaultOpen = false,
   compact = false,
+  warmSurface = false,
 }: WaterBillExplainerCardProps) {
   return (
     <details
       open={defaultOpen || undefined}
-      className={`group bg-white dark:bg-slate-900/${compact ? '85' : '70'} border border-cyan-200/80 dark:border-cyan-500/25 rounded-2xl text-xs overflow-hidden`}
+      className={`group ${
+        warmSurface
+          ? 'bg-white dark:bg-spesa-card/95 border-cyan-300/60 dark:border-cyan-500/30'
+          : `bg-white dark:bg-slate-900/${compact ? '85' : '70'} border-cyan-200/80 dark:border-cyan-500/25`
+      } border rounded-2xl text-xs overflow-hidden`}
     >
       <summary className="cursor-pointer list-none px-4 py-3.5 flex items-center justify-between gap-3 select-none hover:bg-cyan-50/40 dark:hover:bg-cyan-500/5 transition-colors">
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           <HelpCircle className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5 sm:mt-0" />
           <div className="min-w-0">
-            <div className="font-bold text-slate-900 dark:text-slate-100 leading-snug">
+            <div className="font-bold text-slate-900 dark:text-stone-100 leading-snug">
               Come funzionano le bollette dell&apos;acqua (in parole semplici)
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+            <div className="text-[11px] text-slate-500 dark:text-stone-400 mt-0.5 leading-snug">
               Lettura iniziale al subentro · Numeri sul contatore · Future letture · Conguaglio
             </div>
           </div>
         </div>
-        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 group-open:rotate-180" />
+        <ChevronDown className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0 transition-transform duration-200 group-open:rotate-180" />
       </summary>
 
-      <div className="px-4 pb-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+      <div className={`px-4 pb-4 pt-3 border-t ${warmSurface ? 'border-slate-100 dark:border-spesa-border' : 'border-slate-100 dark:border-slate-800'} space-y-3 text-xs text-slate-600 dark:text-stone-300 leading-relaxed`}>
         <div className={`grid grid-cols-1 ${compact ? '' : 'md:grid-cols-2'} gap-3`}>
           {/* 1. Lettura iniziale */}
-          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
+          <div className={`rounded-xl border ${warmSurface ? 'border-slate-200/80 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/65' : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60'} p-3.5 space-y-2`}>
             <div className="font-bold text-cyan-700 dark:text-cyan-300">
               1. Perché hai letto il contatore entrando in casa?
             </div>
@@ -426,21 +438,21 @@ export function BillIngestionGuideSheet({
     <SwipeableSheet
       mobileBreakpoint="md"
       onDismiss={onClose}
-      backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-      sheetClassName="w-full md:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full md:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
       ariaLabel="Come arrivano le bollette"
     >
       <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
-        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
       </div>
 
-      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2">
             <Mail className="w-4.5 h-4.5 text-brand-600 dark:text-brand-400 shrink-0" />
             <span>Come arrivano le bollette</span>
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-stone-400 mt-0.5">
             Regole reali di scansione Gmail, filtri per oggetto/mittente e import manuale
           </p>
         </div>
@@ -578,7 +590,7 @@ export function BillIngestionGuideSheet({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-end gap-2 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+      <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex flex-wrap items-center justify-end gap-2 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
         {!readOnly && onSyncGmailNow && (
           <button
             type="button"
@@ -586,7 +598,7 @@ export function BillIngestionGuideSheet({
               onClose();
               onSyncGmailNow();
             }}
-            className="min-h-[44px] md:min-h-[38px] flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] md:min-h-[38px] flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-stone-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
           >
             <Mail className="w-4 h-4 shrink-0" />
             <span>{isGmailConnected ? 'Sincronizza Gmail ora' : 'Collega e sincronizza Gmail'}</span>
@@ -599,7 +611,7 @@ export function BillIngestionGuideSheet({
               onClose();
               onImportPdf();
             }}
-            className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 text-white dark:text-stone-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
           >
             <FileUp className="w-4 h-4 shrink-0" />
             <span>Importa PDF</span>
@@ -612,7 +624,7 @@ export function BillIngestionGuideSheet({
               onClose();
               onAddGse();
             }}
-            className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 text-white dark:text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 text-white dark:text-stone-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>Registra bonifico</span>
@@ -621,7 +633,7 @@ export function BillIngestionGuideSheet({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs"
+          className="min-h-[44px] md:min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 font-semibold text-xs"
         >
           Chiudi
         </button>

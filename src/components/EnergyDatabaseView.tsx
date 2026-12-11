@@ -83,6 +83,7 @@ import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay
 import { attachSwipeDownDismiss, SwipeableSheet } from './SwipeableSheet';
 import { attachOverlayVisualViewportSync } from '../utils/mobileKeyboardScroll';
 import { useReorderableSections } from '../hooks/useReorderableSections';
+import { EnergyDatabaseMobileView } from './EnergyDatabaseMobileView';
 
 const ROOM_LABELS: Record<RoomId, string> = {
   salone: 'Salone',
@@ -170,6 +171,21 @@ export function EnergyDatabaseView({
   onToggleVmcDays,
   onNavigate,
 }: EnergyDatabaseViewProps) {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const [activeTab, setActiveTab] = useState<EnergyTabId>('tutte');
   const now = new Date();
   const defaultMonth =
@@ -1338,6 +1354,33 @@ export function EnergyDatabaseView({
     }),
     [selectedYear, combinationRanking.length, sortedYearClimateLogs.length, selectedMonth]
   );
+
+  if (isMobileViewport) {
+    return (
+      <EnergyDatabaseMobileView
+        readings={readings}
+        climateLogs={climateLogs}
+        vmcDaysMap={vmcDaysMap}
+        climateAutopilot={climateAutopilot}
+        homeConfig={homeConfig}
+        selectedYear={selectedYear}
+        onSelectYear={onSelectYear}
+        availableYears={availableYears}
+        loading={loading}
+        readOnly={readOnly}
+        isGmailConnected={isGmailConnected}
+        onSignIn={onSignIn}
+        onConnectGmail={onConnectGmail}
+        onActivateAutopilot={onActivateAutopilot}
+        onTurnOffAutopilot={onTurnOffAutopilot}
+        onAddClimateLog={onAddClimateLog}
+        onUpdateClimateLog={onUpdateClimateLog}
+        onDeleteClimateLog={onDeleteClimateLog}
+        onToggleVmcDays={onToggleVmcDays}
+        onNavigate={onNavigate}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">

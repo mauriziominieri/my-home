@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   BellRing,
   BookOpen,
@@ -17,6 +18,7 @@ import {
 import { NavSection } from '../types/home';
 import { DefaultStartSection } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
+import { HomeBaseMobileView } from './HomeBaseMobileView';
 
 interface HomeBaseViewProps {
   onNavigate: (section: NavSection) => void;
@@ -141,6 +143,33 @@ export function HomeBaseView({
   dueRemindersCount,
   startSection,
 }: HomeBaseViewProps) {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  if (isMobileViewport) {
+    return (
+      <HomeBaseMobileView
+        onNavigate={onNavigate}
+        onOpenStartPageSettings={onOpenStartPageSettings}
+        groceryToBuyCount={groceryToBuyCount}
+        dueRemindersCount={dueRemindersCount}
+        startSection={startSection}
+      />
+    );
+  }
+
   const goTo = (section: NavSection) => {
     triggerHaptic('selection');
     onNavigate(section);

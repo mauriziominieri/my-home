@@ -19,16 +19,21 @@ import {
   Fuel,
   Gauge,
   HelpCircle,
+  Layers,
+  LayoutGrid,
+  List,
+  Loader2,
   Lock,
   MoreHorizontal,
   Pencil,
   Plus,
   Search,
+  Settings,
   Share2,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
   UserCheck,
@@ -59,6 +64,7 @@ import {
   REMINDER_CATEGORY_META,
 } from '../utils/remindersStore';
 import { triggerHaptic } from '../utils/haptics';
+import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
@@ -74,6 +80,148 @@ export type CarMobileTabId =
 type LogSortKey = 'date' | 'cost' | 'km';
 type TechGroupId = 'gpl' | 'manutenzione' | 'gomme';
 type PolicySubTabId = 'veicolo' | 'assicurazione' | 'soggetti';
+type MobileCarLayoutMode = 'grid' | 'list';
+type CarArtKind = 'insurance' | 'bollo' | 'revisione' | 'premium';
+type ActiveCarSheet = 'settings' | 'actions' | null;
+
+const CAR_MOBILE_LAYOUT_KEY = 'myhome_car_mobile_layout_v1';
+const CAR_MOBILE_SHOW_KPI_KEY = 'myhome_car_mobile_show_kpi_v1';
+
+function readStoredLayout(): MobileCarLayoutMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    return window.localStorage.getItem(CAR_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+function readStoredBool(key: string, defaultValue: boolean): boolean {
+  if (typeof window === 'undefined') return defaultValue;
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === null) return defaultValue;
+    return val !== 'false';
+  } catch {
+    return defaultValue;
+  }
+}
+
+const CARD_SURFACE_NEUTRAL =
+  'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)]';
+
+const CARD_SURFACE_EMERALD =
+  'border-emerald-400/75 dark:border-emerald-400/45 bg-gradient-to-b from-emerald-50/90 to-emerald-100/45 dark:from-emerald-950/40 dark:to-emerald-900/45 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.14),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.14)]';
+
+const CARD_SURFACE_AMBER =
+  'border-amber-400/80 dark:border-amber-400/45 bg-gradient-to-b from-amber-50/90 to-amber-100/45 dark:from-amber-950/40 dark:to-amber-900/45 shadow-[0_5px_14px_-3px_rgba(245,158,11,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(253,230,138,0.14)]';
+
+const CARD_SURFACE_SKY =
+  'border-sky-400/75 dark:border-sky-400/45 bg-gradient-to-b from-sky-50/90 to-sky-100/45 dark:from-sky-950/40 dark:to-sky-900/45 shadow-[0_5px_14px_-3px_rgba(14,165,233,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(125,211,252,0.14)]';
+
+const CARD_SURFACE_ROSE =
+  'border-rose-400/80 dark:border-rose-400/45 bg-gradient-to-b from-rose-50/90 to-rose-100/45 dark:from-rose-950/40 dark:to-rose-900/45 shadow-[0_5px_14px_-3px_rgba(244,63,94,0.16),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(253,164,175,0.14)]';
+
+const CarMetricArt = React.memo(function CarMetricArt({
+  kind,
+  className = 'w-11 h-11',
+}: {
+  kind: CarArtKind;
+  className?: string;
+}) {
+  const renderArt = () => {
+    switch (kind) {
+      case 'insurance':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <path
+              d="M20 11.8 L26.6 14.6 V20 C26.6 24.3 23.7 26.9 20 28.4 C16.3 26.9 13.4 24.3 13.4 20 V14.6 Z"
+              fill="#34d399"
+              stroke="#047857"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.2 20.1 L19.2 22.1 L23.2 17.9"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+      case 'bollo':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.3" />
+            <rect
+              x="12.5"
+              y="13.5"
+              width="15"
+              height="13.5"
+              rx="2.6"
+              fill="#38bdf8"
+              stroke="#0369a1"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M12.5 17.5 H27.5 M16.2 12 V14.8 M23.8 12 V14.8"
+              stroke="#0369a1"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+            <circle cx="17" cy="21.5" r="1.3" fill="#ffffff" />
+            <circle cx="23" cy="21.5" r="1.3" fill="#ffffff" />
+          </>
+        );
+      case 'revisione':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+            <path
+              d="M22.8 13.8 A4.2 4.2 0 0 0 17.3 19.3 L13.4 23.2 A1.7 1.7 0 0 0 15.8 25.6 L19.7 21.7 A4.2 4.2 0 0 0 25.2 16.2 L23 18.4 L20.6 16 Z"
+              fill="#fbbf24"
+              stroke="#b45309"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+      case 'premium':
+      default:
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <rect
+              x="11.8"
+              y="14.2"
+              width="16.4"
+              height="11.6"
+              rx="2.4"
+              fill="#10b981"
+              stroke="#047857"
+              strokeWidth="1.2"
+            />
+            <circle cx="20" cy="20" r="3" fill="#ecfdf5" stroke="#047857" strokeWidth="1.1" />
+            <path
+              d="M14.2 17.2 H15.6 M24.4 22.8 H25.8"
+              stroke="#ecfdf5"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        );
+    }
+  };
+
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+      {renderArt()}
+    </svg>
+  );
+});
 
 export interface CarMobileViewProps {
   isMobileViewport: boolean;
@@ -155,8 +303,8 @@ const ENTRY_TYPE_META: Record<
   spesa_auto: {
     label: 'Altra spesa / Accessori',
     shortLabel: 'Altro',
-    accentClass: 'text-slate-700 dark:text-slate-300',
-    tileBgClass: 'bg-slate-200/70 dark:bg-slate-800',
+    accentClass: 'text-slate-700 dark:text-stone-300',
+    tileBgClass: 'bg-slate-200/70 dark:bg-spesa-subtle',
     icon: Car,
   },
 };
@@ -228,6 +376,11 @@ export function CarMobileView({
   const [logSortKey, setLogSortKey] = useState<LogSortKey>('date');
   const [logSortDir, setLogSortDir] = useState<SplitSortDirection>('desc');
 
+  const [layoutMode, setLayoutMode] = useState<MobileCarLayoutMode>(readStoredLayout);
+  const [showKpis, setShowKpis] = useState<boolean>(() =>
+    readStoredBool(CAR_MOBILE_SHOW_KPI_KEY, true)
+  );
+
   const [openTechGroups, setOpenTechGroups] = useState<Record<TechGroupId, boolean>>({
     gpl: true,
     manutenzione: true,
@@ -239,7 +392,7 @@ export function CarMobileView({
   );
 
   // Sheets & Drawers
-  const [showActionsSheet, setShowActionsSheet] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<ActiveCarSheet>(null);
   const [showGlossarySheet, setShowGlossarySheet] = useState(false);
   const [actionLog, setActionLog] = useState<CarLogEntry | null>(null);
   const [actionDocTarget, setActionDocTarget] = useState<{
@@ -266,6 +419,32 @@ export function CarMobileView({
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef(0);
   const dragAllowedRef = useRef(false);
+  const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Persist layout & KPI visibility
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CAR_MOBILE_LAYOUT_KEY, layoutMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [layoutMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CAR_MOBILE_SHOW_KPI_KEY, String(showKpis));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showKpis]);
+
+  // Smoothly keep active tab centered in scrollable tab strip
+  useEffect(() => {
+    const el = tabButtonRefs.current[activeTab];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeTab]);
 
   // Long-press haptics state
   const longPressTimerRef = useRef<number | null>(null);
@@ -394,7 +573,62 @@ export function CarMobileView({
     }
   }
 
-  // VisualViewport rAF sync for iOS Safari keyboard
+  // Android hardware-back support & scroll lock reset for drawer & swipeable sheets
+  const overlayOpen = Boolean(
+    drawerOpen || activeSheet || showGlossarySheet || actionLog || actionDocTarget
+  );
+  const wasOverlayOpenRef = useRef(false);
+  const closedByPopstateRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (overlayOpen && !wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = true;
+      closedByPopstateRef.current = false;
+      try {
+        window.history.pushState({ myhomeCarMobileOverlay: true }, '');
+      } catch {
+        // ignore
+      }
+    } else if (!overlayOpen && wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = false;
+      scheduleResetLockedMobileViewportScroll();
+      if (!closedByPopstateRef.current && window.history.state?.myhomeCarMobileOverlay) {
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+      closedByPopstateRef.current = false;
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    if (!overlayOpen || typeof window === 'undefined') return;
+    const onPopState = () => {
+      closedByPopstateRef.current = true;
+      if (actionLog) {
+        setActionLog(null);
+      } else if (actionDocTarget) {
+        setActionDocTarget(null);
+      } else if (showGlossarySheet) {
+        setShowGlossarySheet(false);
+      } else if (activeSheet) {
+        setActiveSheet(null);
+      } else if (drawerOpen) {
+        inputRef.current?.blur();
+        setDrawerOpen(false);
+        setDragOffsetY(0);
+        setIsDragging(false);
+      }
+      scheduleResetLockedMobileViewportScroll();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [overlayOpen, activeSheet, showGlossarySheet, actionLog, actionDocTarget, drawerOpen]);
+
+  // VisualViewport rAF sync for 60fps iOS Safari keyboard
   useEffect(() => {
     const portalEl = portalRef.current;
     if (!drawerOpen || typeof window === 'undefined' || !portalEl) {
@@ -441,7 +675,7 @@ export function CarMobileView({
     };
   }, [drawerOpen]);
 
-  // First-tap instant focus on iOS
+  // Instant first-tap activation on iOS even during/after scroll
   useEffect(() => {
     const formEl = idleFormRef.current;
     if (!formEl || drawerOpen) return;
@@ -494,11 +728,12 @@ export function CarMobileView({
     inputRef.current?.focus({ preventScroll: true });
   }
 
-  function closeDrawer() {
+  function closeSearchDrawer() {
     inputRef.current?.blur();
     setDrawerOpen(false);
     setDragOffsetY(0);
     setIsDragging(false);
+    scheduleResetLockedMobileViewportScroll();
   }
 
   function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
@@ -552,10 +787,15 @@ export function CarMobileView({
     setIsDragging(false);
 
     if (shouldClose) {
-      closeDrawer();
+      closeSearchDrawer();
     } else {
       setDragOffsetY(0);
     }
+  }
+
+  function handleSearchFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    closeSearchDrawer();
   }
 
   const allLogsNewestFirst = useMemo(() => {
@@ -736,13 +976,13 @@ export function CarMobileView({
     [profile]
   );
 
-  // Unified search across logs, docs, reminders, and technical/policy entries
+  // Unified search across logs, docs, and technical/policy entries
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
       return {
-        logs: [] as CarLogEntry[],
-        docs: [] as HomeDocumentRecord[],
+        logs: allLogsNewestFirst.slice(0, 5),
+        docs: carDocuments.slice(0, 4),
         specs: [] as Array<{ label: string; value: string; targetTab: CarMobileTabId }>,
       };
     }
@@ -818,12 +1058,12 @@ export function CarMobileView({
         className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
       >
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">{item.label}</div>
           <div
             className={`text-[13px] mt-0.5 tabular-nums break-words ${
               isPlaceholder
-                ? 'text-slate-400 dark:text-slate-500 italic'
-                : 'text-slate-900 dark:text-slate-100 font-semibold'
+                ? 'text-slate-400 dark:text-stone-500 italic'
+                : 'text-slate-900 dark:text-stone-100 font-semibold'
             }`}
           >
             {item.value}
@@ -837,7 +1077,7 @@ export function CarMobileView({
             className={`min-h-[38px] px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
               isCopied
                 ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                : 'bg-slate-100 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
             }`}
           >
             {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -848,35 +1088,139 @@ export function CarMobileView({
     );
   }
 
-  const deadlines = [
-    {
-      label: 'Assicurazione',
-      value: effectiveInsuranceExpiry,
-      sub: effectiveCompany || 'ConTe.it',
-      onTap: () => {
-        triggerHaptic('selection');
-        setActiveTab('polizza');
+  const heroKpiCards = useMemo(() => {
+    const buildDeadlineCard = (opts: {
+      id: string;
+      art: CarArtKind;
+      cornerLabel: string;
+      title: string;
+      value?: string;
+      fallbackSub: string;
+      defaultSurface: string;
+      defaultCornerClass: string;
+      onTap: () => void;
+    }) => {
+      const days = getDaysRemaining(opts.value);
+      const expired = days !== null && days < 0;
+      const urgent = days !== null && !expired && days <= 30;
+      const surfaceClass = expired
+        ? CARD_SURFACE_ROSE
+        : urgent
+          ? CARD_SURFACE_AMBER
+          : opts.defaultSurface;
+      const cornerClass = expired
+        ? 'border-rose-300/80 dark:border-rose-400/35 bg-rose-100/85 dark:bg-rose-950/85 text-rose-900 dark:text-rose-200'
+        : urgent
+          ? 'border-amber-300/80 dark:border-amber-400/35 bg-amber-100/85 dark:bg-amber-950/85 text-amber-900 dark:text-amber-200'
+          : opts.defaultCornerClass;
+      const subText =
+        days !== null
+          ? expired
+            ? `Scaduta da ${Math.abs(days)} gg`
+            : `Tra ${days} giorni`
+          : opts.fallbackSub;
+      const subToneClass =
+        days !== null
+          ? expired
+            ? 'text-rose-700 dark:text-rose-300 font-semibold'
+            : urgent
+              ? 'text-amber-700 dark:text-amber-300 font-semibold'
+              : 'text-emerald-700 dark:text-emerald-300 font-medium'
+          : 'text-slate-500 dark:text-stone-400';
+      return {
+        id: opts.id,
+        art: opts.art,
+        cornerLabel: opts.cornerLabel,
+        cornerClass,
+        title: opts.title,
+        value: opts.value || 'Da inserire',
+        subText,
+        subToneClass,
+        surfaceClass,
+        onTap: opts.onTap,
+      };
+    };
+
+    return [
+      buildDeadlineCard({
+        id: 'assicurazione',
+        art: 'insurance',
+        cornerLabel: 'POLIZZA',
+        title: 'Assicurazione',
+        value: effectiveInsuranceExpiry,
+        fallbackSub: effectiveCompany || 'ConTe.it',
+        defaultSurface: CARD_SURFACE_NEUTRAL,
+        defaultCornerClass:
+          'border-slate-300/80 dark:border-spesa-border-strong bg-slate-100/90 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200',
+        onTap: () => {
+          triggerHaptic('selection');
+          setActiveTab('polizza');
+        },
+      }),
+      buildDeadlineCard({
+        id: 'bollo',
+        art: 'bollo',
+        cornerLabel: 'BOLLO',
+        title: 'Bollo Auto',
+        value: profile.bolloExpiry,
+        fallbackSub: 'Tassa annuale',
+        defaultSurface: CARD_SURFACE_SKY,
+        defaultCornerClass:
+          'border-sky-300/75 dark:border-sky-400/35 bg-sky-100/85 dark:bg-sky-950/85 text-sky-900 dark:text-sky-200',
+        onTap: () => {
+          triggerHaptic('selection');
+          if (!readOnly) onOpenEditProfile();
+        },
+      }),
+      buildDeadlineCard({
+        id: 'revisione',
+        art: 'revisione',
+        cornerLabel: 'REVISIONE',
+        title: 'Revisione',
+        value: profile.revisioneExpiry,
+        fallbackSub: 'Controllo biennale',
+        defaultSurface: CARD_SURFACE_AMBER,
+        defaultCornerClass:
+          'border-amber-300/80 dark:border-amber-400/35 bg-amber-100/85 dark:bg-amber-950/85 text-amber-900 dark:text-amber-200',
+        onTap: () => {
+          triggerHaptic('selection');
+          setActiveTab('tecnica');
+        },
+      }),
+      {
+        id: 'premio',
+        art: 'premium' as CarArtKind,
+        cornerLabel: `CU ${insurancePolicy.classCu}`,
+        cornerClass:
+          'border-emerald-300/75 dark:border-emerald-400/35 bg-emerald-100/85 dark:bg-emerald-950/85 text-emerald-900 dark:text-emerald-200',
+        title: 'Premio Polizza',
+        value: formatEur(insurancePolicy.totalPremiumEur),
+        subText: effectiveCompany || insurancePolicy.company,
+        subToneClass: 'text-emerald-700 dark:text-emerald-300 font-medium',
+        surfaceClass: CARD_SURFACE_EMERALD,
+        onTap: () => {
+          triggerHaptic('selection');
+          setActiveTab('polizza');
+        },
       },
-    },
-    {
-      label: 'Bollo Auto',
-      value: profile.bolloExpiry,
-      sub: 'Tassa annuale',
-      onTap: () => {
-        triggerHaptic('selection');
-        if (!readOnly) onOpenEditProfile();
-      },
-    },
-    {
-      label: 'Revisione',
-      value: profile.revisioneExpiry,
-      sub: 'Controllo biennale',
-      onTap: () => {
-        triggerHaptic('selection');
-        setActiveTab('tecnica');
-      },
-    },
-  ];
+    ];
+  }, [
+    effectiveInsuranceExpiry,
+    effectiveCompany,
+    profile.bolloExpiry,
+    profile.revisioneExpiry,
+    insurancePolicy.classCu,
+    insurancePolicy.totalPremiumEur,
+    insurancePolicy.company,
+    readOnly,
+    onOpenEditProfile,
+  ]);
+
+  const activeSettingsOrFilterBadgeCount =
+    (filterType !== 'all' ? 1 : 0) +
+    (layoutMode !== 'grid' ? 1 : 0) +
+    (!showKpis ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0);
 
   const tabs: Array<{ id: CarMobileTabId; label: string }> = [
     { id: 'panoramica', label: 'Panoramica' },
@@ -892,42 +1236,63 @@ export function CarMobileView({
     return logs.find((l) => l.id === actionLog.id) || actionLog;
   }, [actionLog, logs]);
 
-  // ==================== BOTTOM THUMB-DOCK (PORTALED) ====================
+  // ==================== PORTALED FLOATING LIQUID-GLASS CAPSULE & SEARCH DRAWER ====================
   const bottomDockPortalNode = (
     <div
       ref={portalRef}
-      className={`md:hidden fixed inset-x-0 ${
+      className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end ${
         drawerOpen
-          ? 'top-0 h-[100dvh] z-[75] flex flex-col justify-end overflow-hidden bg-slate-950/50 backdrop-blur-[2px]'
-          : 'bottom-0 z-[70] pointer-events-none'
+          ? 'top-0 bottom-0 z-[75]'
+          : 'bottom-0 z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pointer-events-none'
       }`}
-      onClick={(e) => {
-        if (drawerOpen && e.target === e.currentTarget) {
-          closeDrawer();
-        }
-      }}
+      style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
+      {drawerOpen && (
+        <div
+          onClick={closeSearchDrawer}
+          onTouchMove={(e) => e.preventDefault()}
+          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/60 touch-none animate-sheet-backdrop-in"
+          aria-hidden="true"
+        />
+      )}
+
       <div
-        className={`w-full pointer-events-auto bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 shadow-[0_-10px_30px_-12px_rgba(15,23,42,0.22)] ${
-          drawerOpen ? 'rounded-t-3xl flex flex-col max-h-full overflow-hidden' : ''
-        }`}
-        style={
-          drawerOpen && dragOffsetY > 0
-            ? {
-                transform: `translateY(${dragOffsetY}px)`,
-                transition: isDragging ? 'none' : 'transform 200ms ease-out',
-              }
-            : undefined
+        className={
+          drawerOpen
+            ? `pointer-events-auto touch-manipulation max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card/96 border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.85)] ${
+                !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
+              }`
+            : ''
         }
-        onTouchStart={drawerOpen ? (e) => handleSwipeStart(e, false) : undefined}
-        onTouchMove={drawerOpen ? (e) => handleSwipeMove(e, false) : undefined}
-        onTouchEnd={drawerOpen ? handleSwipeEnd : undefined}
-        onTouchCancel={drawerOpen ? handleSwipeEnd : undefined}
+        style={{
+          transform: drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+          transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
+        }}
       >
+        {/* Open Drawer Body Above Input */}
         {drawerOpen && (
-          <>
-            <div className="pt-2.5 pb-1 flex flex-col items-center shrink-0">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {/* Swipe-Down Handle */}
+            <div
+              onTouchStart={(e) => handleSwipeStart(e, false)}
+              onTouchMove={(e) => handleSwipeMove(e, false)}
+              onTouchEnd={handleSwipeEnd}
+              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-spesa-border select-none touch-none shrink-0"
+            >
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-1.5" />
+              <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-stone-400">
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  <span>Scorri giù per chiudere</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeSearchDrawer}
+                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
+                >
+                  Chiudi
+                </button>
+              </div>
             </div>
 
             <div
@@ -944,64 +1309,108 @@ export function CarMobileView({
                 e.stopPropagation();
                 handleSwipeEnd();
               }}
-              className="flex-1 min-h-0 overflow-y-auto px-3 pb-2 space-y-3"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-3.5"
             >
-              {!searchQuery.trim() ? (
-                <div className="py-5 text-center space-y-2">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Cerca un intervento, un documento di bordo, il telaio, il codice vernice o una garanzia.
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {['Tagliando', 'GPL', 'Olio', 'Batteria', 'Telaio', 'Polizza'].map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setSearchQuery(chip);
-                        }}
-                        className="min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
+              {/* Quick Action Shortcuts */}
+              {!readOnly && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      closeSearchDrawer();
+                      onOpenNewLog();
+                    }}
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Nuovo intervento</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingDoc}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      closeSearchDrawer();
+                      onTriggerUploadForSlot('polizza_contratto');
+                    }}
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <Upload className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="truncate">Carica PDF</span>
+                  </button>
                 </div>
-              ) : totalSearchHits === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Nessun risultato per &quot;{searchQuery}&quot;.
+              )}
+
+              {/* Quick Query Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['Tagliando', 'GPL', 'Olio', 'Batteria', 'Telaio', 'Polizza'].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setSearchQuery(chip);
+                    }}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-medium transition-colors ${
+                      searchQuery.trim().toLowerCase() === chip.toLowerCase()
+                        ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 font-semibold'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              {totalSearchHits === 0 ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-spesa-border p-4 text-center text-xs text-slate-500 dark:text-stone-400">
+                  Nessun risultato per &ldquo;{searchQuery.trim()}&rdquo;.
                 </div>
               ) : (
                 <>
                   {searchResults.logs.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        Interventi &amp; Spese ({searchResults.logs.length})
+                    <div className="space-y-1.5">
+                      <div className="px-0.5 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                          {searchQuery.trim() ? 'Interventi trovati' : 'Ultimi interventi'} ({searchResults.logs.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            closeSearchDrawer();
+                            setActiveTab('interventi');
+                          }}
+                          className="min-h-[32px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          Vedi tutti
+                        </button>
                       </div>
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                      <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                         {searchResults.logs.map((log) => (
                           <button
                             key={log.id}
                             type="button"
                             onClick={() => {
                               triggerHaptic('light');
-                              closeDrawer();
+                              closeSearchDrawer();
                               setActiveTab('interventi');
                               setActionLog(log);
                             }}
-                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-50 dark:active:bg-slate-800/60"
+                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                           >
                             <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {log.title}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
                                 {log.date}
                                 {log.km !== undefined ? ` · ${log.km.toLocaleString('it-IT')} km` : ''}
                               </div>
                             </div>
                             {log.costEur !== undefined && (
-                              <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                              <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
                                 {formatEur(log.costEur)}
                               </span>
                             )}
@@ -1012,40 +1421,53 @@ export function CarMobileView({
                   )}
 
                   {searchResults.docs.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        Documenti di bordo ({searchResults.docs.length})
+                    <div className="space-y-1.5">
+                      <div className="px-0.5 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                          Documenti di bordo ({searchResults.docs.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            closeSearchDrawer();
+                            setActiveTab('documenti');
+                          }}
+                          className="min-h-[32px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          Vedi tutti
+                        </button>
                       </div>
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                      <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                         {searchResults.docs.map((docItem) => (
                           <button
                             key={docItem.id}
                             type="button"
                             onClick={() => {
                               triggerHaptic('light');
-                              closeDrawer();
+                              closeSearchDrawer();
                               if (canPreviewDoc(docItem)) {
                                 onPreviewDoc(docItem);
                               } else {
                                 setActionDocTarget({ doc: docItem });
                               }
                             }}
-                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-50 dark:active:bg-slate-800/60"
+                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                           >
                             <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {resolveDocumentDisplayFileName(
                                   docItem.title,
                                   docItem.fileName,
                                   'Documento auto'
                                 )}
                               </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
                                 {docItem.provider || formattedPlate}
                                 {docItem.expiryDate ? ` · Scad. ${docItem.expiryDate}` : ''}
                               </div>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                           </button>
                         ))}
                       </div>
@@ -1053,31 +1475,31 @@ export function CarMobileView({
                   )}
 
                   {searchResults.specs.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <div className="space-y-1.5">
+                      <div className="px-0.5 text-xs font-semibold text-slate-500 dark:text-stone-400">
                         Specifiche &amp; Polizza ({searchResults.specs.length})
                       </div>
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                      <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                         {searchResults.specs.map((spec) => (
                           <button
                             key={spec.label}
                             type="button"
                             onClick={() => {
                               triggerHaptic('light');
-                              closeDrawer();
+                              closeSearchDrawer();
                               setActiveTab(spec.targetTab);
                             }}
-                            className="w-full min-h-[50px] px-3.5 py-2 flex items-center justify-between gap-2 text-left active:bg-slate-50 dark:active:bg-slate-800/60"
+                            className="w-full min-h-[50px] px-3.5 py-2 flex items-center justify-between gap-2 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                           >
                             <div className="min-w-0">
-                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
                                 {spec.label}
                               </div>
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate tabular-nums">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate tabular-nums">
                                 {spec.value}
                               </div>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                           </button>
                         ))}
                       </div>
@@ -1086,131 +1508,200 @@ export function CarMobileView({
                 </>
               )}
             </div>
-          </>
+          </div>
         )}
 
-        <form
-          ref={idleFormRef}
-          onSubmit={(e) => {
-            e.preventDefault();
-            closeDrawer();
-          }}
-          onClick={activateDrawerFromClick}
-          className="flex items-center gap-2 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shrink-0"
-        >
-          <div className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3">
-            <Search className="w-4 h-4 text-slate-400 shrink-0" />
-            <input
-              ref={inputRef}
-              type="search"
-              enterKeyHint="search"
-              value={searchQuery}
-              onFocus={() => !drawerOpen && setDrawerOpen(true)}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca interventi, codici, PDF..."
-              className="flex-1 min-w-0 bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                data-bar-action="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSearchQuery('');
-                }}
-                aria-label="Cancella ricerca"
-                className="w-8 h-8 -mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            data-bar-action="true"
-            onClick={() => {
-              triggerHaptic('light');
-              if (drawerOpen) closeDrawer();
-              setShowActionsSheet(true);
-            }}
-            aria-label="Azioni veicolo e link utili"
-            className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+        {/* Single-Row Floating Liquid-Glass Capsule (idle) OR Full-Width Search Input (drawer open) */}
+        {drawerOpen ? (
+          <form
+            ref={idleFormRef}
+            onSubmit={handleSearchFormSubmit}
+            onTouchStart={(e) => handleSwipeStart(e, false)}
+            onTouchMove={(e) => handleSwipeMove(e, false)}
+            onTouchEnd={handleSwipeEnd}
+            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-spesa-border"
           >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cerca interventi, codici, PDF..."
+                className="w-full h-11 pl-10 pr-9 rounded-2xl bg-slate-100 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 font-normal focus:outline-none focus:border-emerald-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Cancella ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSearchQuery('');
+                    inputRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <div
+            className="max-w-lg mx-auto pointer-events-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5"
+            style={{ transform: 'translate3d(0, 0, 0)' }}
+          >
+            <form
+              ref={idleFormRef}
+              onSubmit={handleSearchFormSubmit}
+              onClick={activateDrawerFromClick}
+              className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+            >
+              <span
+                className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-brand-500/14 dark:bg-brand-400/20 border-brand-500/25 dark:border-brand-300/25 text-brand-700 dark:text-brand-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
+                aria-hidden="true"
+              >
+                <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
+              </span>
 
-          {drawerOpen ? (
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => {
+                  if (!drawerOpen) setDrawerOpen(true);
+                  setSearchQuery(e.target.value);
+                }}
+                placeholder="Cerca..."
+                className="flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Svuota ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSearchQuery('');
+                  }}
+                  className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
+
             <button
               type="button"
               data-bar-action="true"
-              onClick={closeDrawer}
-              aria-label="Chiudi ricerca"
-              className="h-11 px-3.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold shrink-0"
+              onClick={() => {
+                triggerHaptic('light');
+                setActiveSheet('actions');
+              }}
+              aria-label="Azioni veicolo e filtri"
+              className={`shrink-0 max-w-[132px] min-h-[38px] px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
+                filterType !== 'all'
+                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
+                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
+              }`}
             >
-              Chiudi
+              {filterType !== 'all' ? (
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+              )}
+              <span className="truncate">
+                {filterType !== 'all' ? ENTRY_TYPE_META[filterType].shortLabel : 'Azioni'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
             </button>
-          ) : !readOnly ? (
-            activeTab === 'documenti' ? (
-              <button
-                type="button"
-                data-bar-action="true"
-                disabled={uploadingDoc}
-                onClick={() => {
-                  triggerHaptic('light');
-                  onTriggerUploadForSlot('polizza_contratto');
-                }}
-                aria-label="Carica documento auto"
-                className="h-11 px-3.5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform disabled:opacity-60"
-              >
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>Carica PDF</span>
-              </button>
-            ) : activeTab === 'polizza' ? (
-              <button
-                type="button"
-                data-bar-action="true"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenEditPolicy();
-                }}
-                aria-label="Modifica polizza"
-                className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-              >
-                <Pencil className="w-4.5 h-4.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-bar-action="true"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenNewLog();
-                }}
-                aria-label="Registra intervento"
-                className="w-11 h-11 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-              >
-                <Plus className="w-4.5 h-4.5" />
-              </button>
-            )
-          ) : null}
-        </form>
+
+            {!readOnly && (
+              activeTab === 'documenti' ? (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  disabled={uploadingDoc}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onTriggerUploadForSlot('polizza_contratto');
+                  }}
+                  aria-label="Carica documento auto"
+                  title="Carica documento auto"
+                  className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all disabled:opacity-60"
+                >
+                  {uploadingDoc ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                </button>
+              ) : activeTab === 'polizza' ? (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenEditPolicy();
+                  }}
+                  aria-label="Modifica polizza"
+                  title="Modifica polizza"
+                  className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenNewLog();
+                  }}
+                  aria-label="Registra intervento"
+                  title="Registra intervento"
+                  className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              )
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 
   return (
-    <div className="md:hidden pb-24 space-y-3.5 select-none [-webkit-touch-callout:none]">
-      {/* ==================== MOBILE HEADER ==================== */}
-      <header className="space-y-2 pt-0.5">
+    <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-3.5 select-none [-webkit-touch-callout:none]">
+      {/* ==================== NATIVE MOBILE HEADER ==================== */}
+      <header className="space-y-2.5 pt-0.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight break-words">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
               {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
             </h1>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setShowGlossarySheet(true);
+              }}
+              aria-label="Guida termini polizza"
+              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-emerald-600 dark:text-emerald-400 flex items-center justify-center active:scale-[0.97] transition-transform"
+            >
+              <BookOpen className="w-[18px] h-[18px]" />
+            </button>
             {!readOnly && (
               <button
                 type="button"
@@ -1219,28 +1710,36 @@ export function CarMobileView({
                   onOpenEditProfile();
                 }}
                 aria-label="Modifica dati veicolo"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-sky-600 dark:text-sky-400 active:scale-95 transition-transform"
+                className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-sky-600 dark:text-sky-400 flex items-center justify-center active:scale-[0.97] transition-transform"
               >
-                <Pencil className="w-4.5 h-4.5" />
+                <Pencil className="w-[18px] h-[18px]" />
               </button>
             )}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setShowActionsSheet(true);
+                setActiveSheet('settings');
               }}
-              aria-label="Menu rapido veicolo"
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform"
+              aria-label="Vista e impostazioni Macchina"
+              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
             >
-              <MoreHorizontal className="w-5 h-5" />
+              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+              {activeSettingsOrFilterBadgeCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                  aria-hidden="true"
+                >
+                  {activeSettingsOrFilterBadgeCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
 
         {/* Clean Europlate + unboxed specs */}
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="inline-flex items-stretch rounded-md overflow-hidden border border-slate-300 dark:border-slate-600 bg-white shadow-2xs select-all shrink-0">
+          <div className="inline-flex items-stretch rounded-md overflow-hidden border border-slate-300 dark:border-spesa-border-strong bg-white shadow-2xs select-all shrink-0">
             <div className="w-3 bg-blue-700 flex flex-col items-center justify-end pb-0.5 text-[7px] font-bold text-white leading-none">
               I
             </div>
@@ -1250,8 +1749,8 @@ export function CarMobileView({
             <div className="w-2 bg-blue-700" />
           </div>
 
-          <div className="text-[12.5px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+          <div className="text-[12.5px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className="font-mono font-semibold text-slate-800 dark:text-stone-200">
               {totals.displayKm > 0
                 ? `${totals.displayKm.toLocaleString('it-IT')} km`
                 : '150.000 km'}
@@ -1267,9 +1766,37 @@ export function CarMobileView({
             </span>
           </div>
         </div>
+
+        {/* Warm Segmented 5-Tab Bar */}
+        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabButtonRefs.current[tab.id] = el;
+                }}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveTab(tab.id);
+                }}
+                className={`min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 transition-all tabular-nums ${
+                  active
+                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                    : 'text-slate-600 dark:text-stone-300 font-medium'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       <AccessUnlockBanner
+        warmSurface
         isSignedIn={!readOnly}
         onSignIn={onSignIn}
         pageName="Macchina & Assicurazione"
@@ -1285,10 +1812,10 @@ export function CarMobileView({
           role={docNotice.tone === 'err' ? 'alert' : 'status'}
           className={`rounded-2xl border px-3.5 py-3 text-xs flex items-start justify-between gap-2.5 ${
             docNotice.tone === 'err'
-              ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200'
+              ? 'bg-rose-50 dark:bg-rose-500/12 border-rose-200 dark:border-rose-500/35 text-rose-800 dark:text-rose-200'
               : docNotice.tone === 'ok'
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
-                : 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-200'
+                ? 'bg-emerald-50 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                : 'bg-sky-50 dark:bg-sky-500/12 border-sky-200 dark:border-sky-500/35 text-sky-800 dark:text-sky-200'
           }`}
         >
           <div className="space-y-1 min-w-0">
@@ -1312,133 +1839,114 @@ export function CarMobileView({
             type="button"
             onClick={onDismissDocNotice}
             aria-label="Chiudi avviso"
-            className="min-w-[38px] min-h-[38px] -mr-1 inline-flex items-center justify-center rounded-xl shrink-0 opacity-70 hover:opacity-100"
+            className="min-w-[40px] min-h-[40px] -mr-1.5 inline-flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* ==================== THUMB-SWIPEABLE TABS ==================== */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-        {tabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab(tab.id);
-              }}
-              className={`min-h-[42px] px-3.5 py-2 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                active
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
       {/* ==================== TAB 1: PANORAMICA ==================== */}
       {activeTab === 'panoramica' && (
-        <div className="space-y-4">
-          {/* 2x2 Hero Deadlines & Policy Bento */}
-          <div className="grid grid-cols-2 gap-2.5">
-            {deadlines.map((d) => {
-              const days = getDaysRemaining(d.value);
-              const expired = days !== null && days < 0;
-              const urgent = days !== null && !expired && days <= 30;
-              return (
-                <button
-                  key={d.label}
-                  type="button"
-                  onClick={d.onTap}
-                  className={`text-left rounded-2xl p-3.5 border transition-transform active:scale-[0.98] ${
-                    expired
-                      ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40'
-                      : urgent
-                        ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/40'
-                        : 'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800'
-                  }`}
-                >
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {d.label}
-                  </div>
-                  <div className="text-[15px] font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5 truncate">
-                    {d.value || 'Da inserire'}
-                  </div>
-                  <div className="text-[11px] mt-0.5 truncate tabular-nums">
-                    {days !== null ? (
-                      expired ? (
-                        <span className="text-rose-700 dark:text-rose-300 font-semibold">
-                          Scaduta da {Math.abs(days)} gg
-                        </span>
-                      ) : (
-                        <span
-                          className={
-                            urgent
-                              ? 'text-amber-700 dark:text-amber-300 font-semibold'
-                              : 'text-emerald-700 dark:text-emerald-300 font-medium'
-                          }
-                        >
-                          Tra {days} giorni
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-slate-500 dark:text-slate-400">{d.sub}</span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+        <div className="space-y-3.5">
+          {/* Beveled Hero Bento Scadenze & Premio */}
+          {showKpis && (
+            <section>
+              {layoutMode === 'grid' ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {heroKpiCards.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={card.onTap}
+                      className={`relative overflow-hidden min-h-[132px] rounded-2xl border ${card.surfaceClass} px-3 pt-7 pb-3 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all touch-manipulation select-none`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[10px] font-bold uppercase tracking-wide leading-none tabular-nums ${card.cornerClass}`}
+                      >
+                        {card.cornerLabel}
+                      </span>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setActiveTab('polizza');
-              }}
-              className="text-left rounded-2xl p-3.5 bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200/90 dark:border-emerald-500/35 transition-transform active:scale-[0.98]"
-            >
-              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                Premio Polizza
-              </div>
-              <div className="text-[15px] font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 truncate">
-                {formatEur(insurancePolicy.totalPremiumEur)}
-              </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-                {effectiveCompany || insurancePolicy.company} · CU {insurancePolicy.classCu}
-              </div>
-            </button>
-          </div>
+                      <CarMetricArt kind={card.art} className="w-11 h-11" />
 
-          {/* 3D Interactive Fiat Panda Card (Collapsible, mounted only on mobile viewport) */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
+                      <div className="w-full space-y-0.5">
+                        <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
+                          {card.title}
+                        </div>
+                        <div className="font-mono text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-tight tabular-nums truncate">
+                          {card.value}
+                        </div>
+                        <div className={`text-[10.5px] truncate tabular-nums ${card.subToneClass}`}>
+                          {card.subText}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {heroKpiCards.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={card.onTap}
+                      className={`w-full min-h-[68px] rounded-2xl border ${card.surfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:scale-[0.985] transition-all touch-manipulation select-none`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <CarMetricArt kind={card.art} className="w-10 h-10 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-stone-200 truncate">
+                              {card.title}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-stone-500 shrink-0">
+                              · {card.cornerLabel}
+                            </span>
+                          </div>
+                          <div className={`text-[11px] truncate mt-0.5 tabular-nums ${card.subToneClass}`}>
+                            {card.subText}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right font-mono tabular-nums shrink-0">
+                        <div className="text-[15px] font-bold text-slate-900 dark:text-stone-50 leading-tight">
+                          {card.value}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 3D Interactive Fiat Panda Card */}
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setShow3DModel((v) => !v);
               }}
-              className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left"
+              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <Car className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/12 dark:bg-sky-400/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <Car className="w-4 h-4" />
+                </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
                     Modello 3D Interattivo
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                     Tocca cofano, baule, batteria o GPL per ispezionare
                   </div>
                 </div>
               </div>
               <ChevronDown
-                className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                className={`w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0 transition-transform ${
                   show3DModel ? 'rotate-180' : ''
                 }`}
               />
@@ -1460,29 +1968,29 @@ export function CarMobileView({
           </section>
 
           {/* 3 Compact Shortcut Rows */}
-          <div className="bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+          <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setActiveTab('documenti');
               }}
-              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800/50"
+              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-spesa-subtle transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-sky-500/12 dark:bg-sky-400/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                   <FileCheck2 className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100">
                     Documenti di bordo
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                  <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums truncate">
                     {docSlotStats.covered}/{docSlotStats.total} essenziali · {carDocuments.length} file
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
             </button>
 
             <button
@@ -1491,22 +1999,22 @@ export function CarMobileView({
                 triggerHaptic('selection');
                 setActiveTab('polizza');
               }}
-              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800/50"
+              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-spesa-subtle transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 truncate">
                     Polizza {effectiveCompany || insurancePolicy.company}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                  <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums truncate">
                     {activeCoverages.length} garanzie · Classe CU {insurancePolicy.classCu}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
             </button>
 
             <button
@@ -1515,36 +2023,34 @@ export function CarMobileView({
                 triggerHaptic('selection');
                 setActiveTab('tecnica');
               }}
-              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800/50"
+              className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-spesa-subtle transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/12 dark:bg-amber-400/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                   <Wrench className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100">
                     Tecnica, Olio &amp; GPL
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                    {effectiveBatteryPct !== undefined
-                      ? `Batteria ${effectiveBatteryPct}% · `
-                      : ''}
+                  <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums truncate">
+                    {effectiveBatteryPct !== undefined ? `Batteria ${effectiveBatteryPct}% · ` : ''}
                     {profile.tireSize || 'Olio, gomme, telaio e codici'}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
             </button>
           </div>
 
           {/* Quick PDF Upload CTA */}
           {!readOnly && (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3.5 flex items-center justify-between gap-3">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-3.5 flex items-center justify-between gap-3`}>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
                   Carica PDF o foto documento
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400 mt-0.5 leading-snug">
                   Legge e aggiorna polizza, attestato o libretto in automatico.
                 </p>
               </div>
@@ -1555,7 +2061,7 @@ export function CarMobileView({
                   triggerHaptic('light');
                   onTriggerUploadForSlot('polizza_contratto');
                 }}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 dark:bg-sky-400 rounded-xl inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 rounded-xl inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
               >
                 <Upload className="w-4 h-4 shrink-0" />
                 <span>{uploadingDoc ? 'Salvo...' : 'Carica'}</span>
@@ -1564,9 +2070,9 @@ export function CarMobileView({
           )}
 
           {/* Ultimi Interventi */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2">
                 <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 <span>Ultimi interventi ({logs.length})</span>
               </h2>
@@ -1576,7 +2082,7 @@ export function CarMobileView({
                   triggerHaptic('selection');
                   setActiveTab('interventi');
                 }}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-semibold text-sky-700 dark:text-sky-300"
+                className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
               >
                 <span>Tutti</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -1584,13 +2090,13 @@ export function CarMobileView({
             </div>
 
             {allLogsNewestFirst.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-stone-400 space-y-2.5">
                 <p>Nessun intervento registrato.</p>
                 {!readOnly && (
                   <button
                     type="button"
                     onClick={onOpenNewLog}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15 rounded-xl"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 rounded-xl"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Aggiungi intervento</span>
@@ -1598,7 +2104,7 @@ export function CarMobileView({
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                 {allLogsNewestFirst.slice(0, 4).map((log) => {
                   const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
                   const Icon = meta.icon;
@@ -1615,7 +2121,7 @@ export function CarMobileView({
                         setActionLog(log);
                       }}
                       className={`relative overflow-hidden px-3.5 py-3 flex items-center justify-between gap-2.5 ${
-                        !readOnly ? 'active:bg-slate-50 dark:active:bg-slate-800/50 cursor-pointer' : ''
+                        !readOnly ? 'active:bg-slate-50 dark:active:bg-spesa-subtle cursor-pointer' : ''
                       } ${getHapticCardClass(itemKey)}`}
                     >
                       {renderHoldProgressBar(itemKey)}
@@ -1626,10 +2132,10 @@ export function CarMobileView({
                           <Icon className={`w-4.5 h-4.5 ${meta.accentClass}`} />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 truncate">
                             {log.title}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 tabular-nums mt-0.5">
+                          <div className="text-xs text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 tabular-nums mt-0.5">
                             <span className={`font-medium ${meta.accentClass}`}>
                               {meta.shortLabel}
                             </span>
@@ -1648,7 +2154,7 @@ export function CarMobileView({
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {log.costEur !== undefined && (
-                          <span className="font-mono tabular-nums text-[14px] font-bold text-slate-900 dark:text-slate-100">
+                          <span className="font-mono tabular-nums text-[14px] font-bold text-slate-900 dark:text-stone-100">
                             {formatEur(log.costEur)}
                           </span>
                         )}
@@ -1662,7 +2168,7 @@ export function CarMobileView({
                               setActionLog(log);
                             }}
                             aria-label={`Azioni per ${log.title}`}
-                            className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
+                            className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl"
                           >
                             <MoreHorizontal className="w-4.5 h-4.5" />
                           </button>
@@ -1676,9 +2182,9 @@ export function CarMobileView({
           </section>
 
           {/* Promemoria Auto Collegati */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2">
                 <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>Promemoria auto ({enrichedCarReminders.length})</span>
               </h2>
@@ -1698,7 +2204,7 @@ export function CarMobileView({
             </div>
 
             {enrichedCarReminders.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+              <div className="p-5 text-center text-xs text-slate-500 dark:text-stone-400 space-y-2">
                 <p>Nessun promemoria auto attivo collegato.</p>
                 {onOpenReminders && (
                   <button
@@ -1712,7 +2218,7 @@ export function CarMobileView({
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                 {enrichedCarReminders.slice(0, 6).map(({ reminder, lifecycle }) => {
                   const catMeta = REMINDER_CATEGORY_META[reminder.category];
                   const isOverdue = lifecycle.isOverdue;
@@ -1727,13 +2233,13 @@ export function CarMobileView({
                           onOpenReminders();
                         }
                       }}
-                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-slate-800/50"
+                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-spesa-subtle transition-colors"
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <div className="text-[14px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="text-[14px] font-semibold text-slate-900 dark:text-stone-100 truncate">
                           {reminder.title}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
                           <span>{catMeta?.shortLabel || reminder.category}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono">
@@ -1761,7 +2267,9 @@ export function CarMobileView({
                           )}
                         </div>
                       </div>
-                      {onOpenReminders && <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
+                      {onOpenReminders && (
+                        <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                      )}
                     </button>
                   );
                 })}
@@ -1774,29 +2282,29 @@ export function CarMobileView({
       {/* ==================== TAB 2: INTERVENTI ==================== */}
       {activeTab === 'interventi' && (
         <div className="space-y-3.5">
-          {/* Summary 2-col KPI */}
+          {/* Beveled Summary 2-col KPI */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 p-3.5 space-y-0.5">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-3.5 space-y-0.5`}>
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
                 Totale Spese Auto
               </div>
-              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-stone-50">
                 {formatEur(totals.totalCost)}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[11px] text-slate-500 dark:text-stone-400 tabular-nums">
                 {logs.length} voci registrate
               </div>
             </div>
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 p-3.5 space-y-0.5">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <div className={`rounded-2xl border ${CARD_SURFACE_SKY} p-3.5 space-y-0.5`}>
+              <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-300">
                 Chilometraggio
               </div>
-              <div className="text-lg font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300">
+              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-stone-50">
                 {totals.displayKm > 0
                   ? `${totals.displayKm.toLocaleString('it-IT')} km`
                   : '150.000 km'}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-slate-600 dark:text-stone-400 truncate tabular-nums">
                 {profile.lastOilChangeKm
                   ? `Ultimo olio ${profile.lastOilChangeKm.toLocaleString('it-IT')} km`
                   : 'Storico aggiornato'}
@@ -1814,8 +2322,8 @@ export function CarMobileView({
               }}
               className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                 filterType === 'all'
-                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800'
+                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
+                  : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
               }`}
             >
               Tutti ({logs.length})
@@ -1832,8 +2340,8 @@ export function CarMobileView({
                   }}
                   className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                     filterType === t
-                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800'
+                      ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
+                      : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
                   }`}
                 >
                   {ENTRY_TYPE_META[t].shortLabel} ({count})
@@ -1866,7 +2374,7 @@ export function CarMobileView({
                   setFilterType('all');
                   setSearchQuery('');
                 }}
-                className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15 rounded-xl"
+                className="min-h-[38px] inline-flex items-center gap-1 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 rounded-xl"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Azzera</span>
@@ -1876,16 +2384,16 @@ export function CarMobileView({
 
           {/* List */}
           {sortedFilteredLogs.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-8 text-center space-y-3">
-              <Wrench className="w-7 h-7 text-slate-400 mx-auto" />
-              <div className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-8 text-center space-y-3`}>
+              <Wrench className="w-7 h-7 text-slate-400 dark:text-stone-500 mx-auto" />
+              <div className="text-sm font-semibold text-slate-700 dark:text-stone-200">
                 Nessun intervento trovato
               </div>
               {!readOnly && (
                 <button
                   type="button"
                   onClick={onOpenNewLog}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 dark:bg-sky-400 rounded-xl"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 dark:bg-emerald-500 rounded-xl"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Registra intervento</span>
@@ -1893,7 +2401,7 @@ export function CarMobileView({
               )}
             </div>
           ) : (
-            <div className="bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
               {sortedFilteredLogs.map((log) => {
                 const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
                 const Icon = meta.icon;
@@ -1910,7 +2418,7 @@ export function CarMobileView({
                       setActionLog(log);
                     }}
                     className={`relative overflow-hidden px-3.5 py-3.5 flex items-center justify-between gap-3 ${
-                      !readOnly ? 'active:bg-slate-50 dark:active:bg-slate-800/50 cursor-pointer' : ''
+                      !readOnly ? 'active:bg-slate-50 dark:active:bg-spesa-subtle cursor-pointer' : ''
                     } ${getHapticCardClass(itemKey)}`}
                   >
                     {renderHoldProgressBar(itemKey)}
@@ -1921,10 +2429,10 @@ export function CarMobileView({
                         <Icon className={`w-4.5 h-4.5 ${meta.accentClass}`} />
                       </div>
                       <div className="min-w-0 space-y-0.5">
-                        <div className="text-[14.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                        <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
                           {log.title}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
                           <span className={`font-semibold ${meta.accentClass}`}>
                             {meta.shortLabel}
                           </span>
@@ -1948,7 +2456,7 @@ export function CarMobileView({
                           )}
                         </div>
                         {(log.workshop || log.notes) && (
-                          <div className="text-xs text-slate-600 dark:text-slate-400 break-words">
+                          <div className="text-xs text-slate-600 dark:text-stone-400 break-words">
                             {log.workshop ? `${log.workshop}${log.notes ? ' · ' : ''}` : ''}
                             {log.notes}
                           </div>
@@ -1958,7 +2466,7 @@ export function CarMobileView({
 
                     <div className="flex items-center gap-1 shrink-0">
                       {log.costEur !== undefined && (
-                        <span className="font-mono tabular-nums text-[14.5px] font-bold text-slate-900 dark:text-slate-100">
+                        <span className="font-mono tabular-nums text-[14.5px] font-bold text-slate-900 dark:text-stone-100">
                           {formatEur(log.costEur)}
                         </span>
                       )}
@@ -1972,7 +2480,7 @@ export function CarMobileView({
                             setActionLog(log);
                           }}
                           aria-label={`Azioni per ${log.title}`}
-                          className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
+                          className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl"
                         >
                           <MoreHorizontal className="w-4.5 h-4.5" />
                         </button>
@@ -1990,13 +2498,13 @@ export function CarMobileView({
       {activeTab === 'documenti' && (
         <div className="space-y-3.5">
           {/* Completeness Bento */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 space-y-2.5">
+          <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-2.5`}>
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <div className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Documenti di Bordo
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
                   {docSlotStats.covered} su {docSlotStats.total} categorie coperte ·{' '}
                   {carDocuments.length} file salvati
                 </div>
@@ -2008,16 +2516,16 @@ export function CarMobileView({
                     triggerHaptic('selection');
                     onOpenDocuments();
                   }}
-                  className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 shrink-0"
+                  className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 shrink-0"
                 >
                   <span>Archivio</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
-            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-spesa-subtle overflow-hidden">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400 transition-all"
                 style={{
                   width: `${
                     docSlotStats.total > 0
@@ -2040,9 +2548,7 @@ export function CarMobileView({
                 <section
                   key={slot.slotType}
                   className={`rounded-2xl border p-3.5 space-y-2.5 ${
-                    hasDoc
-                      ? 'bg-emerald-50/50 dark:bg-emerald-950/15 border-emerald-200 dark:border-emerald-500/35'
-                      : 'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800'
+                    hasDoc ? CARD_SURFACE_EMERALD : CARD_SURFACE_NEUTRAL
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -2050,13 +2556,13 @@ export function CarMobileView({
                       {hasDoc ? (
                         <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                       ) : (
-                        <FileText className="w-4.5 h-4.5 text-slate-400 shrink-0 mt-0.5" />
+                        <FileText className="w-4.5 h-4.5 text-slate-400 dark:text-stone-400 shrink-0 mt-0.5" />
                       )}
                       <div className="min-w-0">
-                        <h3 className="text-[14px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        <h3 className="text-[14px] font-bold text-slate-900 dark:text-stone-100 leading-snug">
                           {slot.title}
                         </h3>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 mt-0.5">
+                        <div className="text-[11px] text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 mt-0.5">
                           <span className="text-sky-700 dark:text-sky-300 font-medium">
                             {slot.categoryHint}
                           </span>
@@ -2108,7 +2614,7 @@ export function CarMobileView({
                                 setActionDocTarget({ doc: docItem, slotType: slot.slotType });
                               }
                             }}
-                            className={`relative overflow-hidden rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/50 cursor-pointer ${getHapticCardClass(
+                            className={`relative overflow-hidden rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong px-3 py-2.5 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-spesa-subtle cursor-pointer ${getHapticCardClass(
                               itemKey
                             )}`}
                           >
@@ -2117,10 +2623,10 @@ export function CarMobileView({
                               <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-[13.5px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                              <div className="text-[13.5px] font-bold text-slate-900 dark:text-stone-100 truncate">
                                 {displayTitle}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 tabular-nums">
+                              <div className="text-[11px] text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 tabular-nums">
                                 {metaParts.length > 0 && (
                                   <span className="truncate">{metaParts.join(' · ')}</span>
                                 )}
@@ -2143,7 +2649,7 @@ export function CarMobileView({
                                 triggerHaptic('light');
                                 setActionDocTarget({ doc: docItem, slotType: slot.slotType });
                               }}
-                              className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                              className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl shrink-0"
                             >
                               <MoreHorizontal className="w-4.5 h-4.5" />
                             </button>
@@ -2161,9 +2667,9 @@ export function CarMobileView({
                         triggerHaptic('light');
                         onTriggerUploadForSlot(slot.slotType);
                       }}
-                      className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl active:scale-[0.99] transition-transform disabled:opacity-60"
+                      className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl active:scale-[0.99] transition-transform disabled:opacity-60"
                     >
-                      <Upload className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      <Upload className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>
                         {hasDoc ? 'Carica nuova versione' : `Carica ${slot.title.split(' ')[0]}`}
                       </span>
@@ -2176,11 +2682,11 @@ export function CarMobileView({
 
           {/* Altri documenti auto */}
           {otherCarDocuments.length > 0 && (
-            <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border text-xs font-bold text-slate-700 dark:text-stone-200">
                 Altri documenti auto ({otherCarDocuments.length})
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                 {otherCarDocuments.map((docItem) => {
                   const canOpen = canPreviewDoc(docItem);
                   const isPdf = isPdfDoc(docItem);
@@ -2203,7 +2709,7 @@ export function CarMobileView({
                           setActionDocTarget({ doc: docItem });
                         }
                       }}
-                      className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/50 cursor-pointer ${getHapticCardClass(
+                      className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-spesa-subtle cursor-pointer ${getHapticCardClass(
                         itemKey
                       )}`}
                     >
@@ -2212,10 +2718,10 @@ export function CarMobileView({
                         <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 truncate">
                           {docItem.title}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 tabular-nums">
                           {resolvedFile && <span className="truncate">{resolvedFile}</span>}
                           {docItem.fileSize ? (
                             <>
@@ -2242,7 +2748,7 @@ export function CarMobileView({
                           triggerHaptic('light');
                           setActionDocTarget({ doc: docItem });
                         }}
-                        className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                        className="w-10 h-11 -mr-1.5 inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl shrink-0"
                       >
                         <MoreHorizontal className="w-4.5 h-4.5" />
                       </button>
@@ -2258,18 +2764,18 @@ export function CarMobileView({
       {/* ==================== TAB 4: POLIZZA ==================== */}
       {activeTab === 'polizza' && (
         <div className="space-y-3.5">
-          {/* Hero Policy Summary */}
-          <section className="rounded-2xl border border-emerald-200/90 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/20 p-4 space-y-3">
+          {/* Beveled Emerald Policy Summary */}
+          <section className={`rounded-2xl border ${CARD_SURFACE_EMERALD} p-4 space-y-3`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>Polizza Assicurativa</span>
                 </div>
-                <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+                <div className="text-lg font-bold text-slate-900 dark:text-stone-50 mt-0.5 truncate">
                   {insurancePolicy.company}
                 </div>
-                <div className="text-xs text-slate-600 dark:text-slate-400 tabular-nums mt-0.5">
+                <div className="text-xs text-slate-600 dark:text-stone-400 tabular-nums mt-0.5">
                   CU {insurancePolicy.classCu} · Interna {insurancePolicy.classInternal}
                   {insurancePolicy.policyNumber ? ` · #${insurancePolicy.policyNumber}` : ''}
                 </div>
@@ -2278,16 +2784,16 @@ export function CarMobileView({
                 <div className="text-lg font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                   {formatEur(insurancePolicy.totalPremiumEur)}
                 </div>
-                <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                <div className="text-[11px] text-slate-600 dark:text-stone-400">
                   {insurancePolicy.paymentFrequency}
                 </div>
               </div>
             </div>
 
-            <div className="text-xs text-slate-700 dark:text-slate-300 tabular-nums pt-2 border-t border-emerald-200/70 dark:border-emerald-500/20 flex items-center justify-between gap-2">
+            <div className="text-xs text-slate-700 dark:text-stone-300 tabular-nums pt-2 border-t border-emerald-200/70 dark:border-emerald-500/20 flex items-center justify-between gap-2">
               <span>
                 {insurancePolicy.startDate} →{' '}
-                <strong className="text-slate-900 dark:text-slate-100">
+                <strong className="text-slate-900 dark:text-stone-100">
                   {insurancePolicy.endDate}
                 </strong>
               </span>
@@ -2301,7 +2807,7 @@ export function CarMobileView({
                   triggerHaptic('light');
                   setShowGlossarySheet(true);
                 }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-sky-700 dark:text-sky-300"
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-xs font-semibold text-sky-700 dark:text-sky-300"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Guida termini</span>
@@ -2313,7 +2819,7 @@ export function CarMobileView({
                     triggerHaptic('light');
                     onOpenEditPolicy();
                   }}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-xs font-semibold"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Modifica polizza</span>
@@ -2324,10 +2830,10 @@ export function CarMobileView({
 
           {/* Garanzie Attive */}
           <section className="space-y-2">
-            <div className="px-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+            <div className="px-1 text-xs font-bold text-slate-700 dark:text-stone-300">
               Garanzie attive ({activeCoverages.length})
             </div>
-            <div className="bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
               {activeCoverages.map((cov) => {
                 const isExpanded = expandedCoverageIds.has(cov.id);
                 const pct =
@@ -2338,10 +2844,10 @@ export function CarMobileView({
                   <div key={cov.id} className="px-4 py-3 space-y-2">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100">
+                        <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100">
                           {cov.name}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                        <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
                           {pct}% del premio
                         </div>
                       </div>
@@ -2362,7 +2868,7 @@ export function CarMobileView({
                       </div>
                     </div>
                     {cov.note && isExpanded && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed pt-2 border-t border-slate-100 dark:border-spesa-border">
                         {cov.note}
                       </p>
                     )}
@@ -2372,8 +2878,8 @@ export function CarMobileView({
             </div>
           </section>
 
-          {/* Segmented Sub-Panel: Veicolo | Bonus Malus | Contraente */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          {/* Warm Segmented Sub-Panel: Veicolo | Bonus Malus | Contraente */}
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
             {(
               [
                 { id: 'veicolo', label: 'Veicolo' },
@@ -2388,10 +2894,10 @@ export function CarMobileView({
                   triggerHaptic('selection');
                   setPolicySubTab(sub.id);
                 }}
-                className={`flex-1 min-h-[40px] px-2 py-1.5 text-xs font-semibold rounded-xl transition-colors ${
+                className={`flex-1 min-h-[40px] px-2 py-1.5 text-xs rounded-xl transition-all ${
                   policySubTab === sub.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                    : 'text-slate-600 dark:text-stone-300 font-medium'
                 }`}
               >
                 {sub.label}
@@ -2399,7 +2905,7 @@ export function CarMobileView({
             ))}
           </div>
 
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 divide-y divide-slate-100 dark:divide-slate-800/80">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 divide-y divide-slate-100 dark:divide-spesa-border`}>
             {policySubTab === 'veicolo' &&
               [
                 { label: 'Veicolo', value: insurancePolicy.vehicleFullName },
@@ -2450,7 +2956,7 @@ export function CarMobileView({
                       <UserCheck className="w-4 h-4" />
                       <span>{insurancePolicy.subject.role}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500 dark:text-stone-400">
                       <Lock className="w-3 h-3" />
                       Privato
                     </span>
@@ -2477,15 +2983,15 @@ export function CarMobileView({
                 </>
               ) : (
                 <div className="py-6 text-center space-y-3">
-                  <Lock className="w-6 h-6 text-slate-400 mx-auto" />
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <Lock className="w-6 h-6 text-slate-400 dark:text-stone-400 mx-auto" />
+                  <p className="text-xs text-slate-600 dark:text-stone-400">
                     I dati anagrafici completi sono visibili solo dopo l&apos;accesso.
                   </p>
                   {onSignIn && (
                     <button
                       type="button"
                       onClick={onSignIn}
-                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-sky-600 text-white rounded-xl"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 rounded-xl"
                     >
                       Accedi per visualizzare
                     </button>
@@ -2500,12 +3006,12 @@ export function CarMobileView({
       {activeTab === 'tecnica' && (
         <div className="space-y-3">
           {!readOnly && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3.5">
+            <div className={`flex items-center justify-between gap-2 rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-3.5`}>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
                   Scheda Tecnica &amp; Codici
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">
                   Tocca &quot;Copia&quot; su targa, telaio o codici
                 </div>
               </div>
@@ -2524,81 +3030,81 @@ export function CarMobileView({
           )}
 
           {/* Group 1: GPL */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setOpenTechGroups((p) => ({ ...p, gpl: !p.gpl }));
               }}
-              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 text-left"
+              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-spesa-border text-left"
             >
               <span className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                 <Fuel className="w-4 h-4 shrink-0" />
                 <span>Motorizzazione &amp; GPL</span>
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-slate-400 transition-transform ${
+                className={`w-4 h-4 text-slate-400 dark:text-stone-400 transition-transform ${
                   openTechGroups.gpl ? 'rotate-180' : ''
                 }`}
               />
             </button>
             {openTechGroups.gpl && (
-              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-spesa-border">
                 {gplRows.map(renderSpecRow)}
               </div>
             )}
           </section>
 
           {/* Group 2: Manutenzione */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setOpenTechGroups((p) => ({ ...p, manutenzione: !p.manutenzione }));
               }}
-              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 text-left"
+              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-spesa-border text-left"
             >
               <span className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300">
                 <Wrench className="w-4 h-4 shrink-0" />
                 <span>Olio, Batteria &amp; Tagliandi</span>
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-slate-400 transition-transform ${
+                className={`w-4 h-4 text-slate-400 dark:text-stone-400 transition-transform ${
                   openTechGroups.manutenzione ? 'rotate-180' : ''
                 }`}
               />
             </button>
             {openTechGroups.manutenzione && (
-              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-spesa-border">
                 {maintenanceRows.map(renderSpecRow)}
               </div>
             )}
           </section>
 
           {/* Group 3: Gomme & Codici */}
-          <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setOpenTechGroups((p) => ({ ...p, gomme: !p.gomme }));
               }}
-              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 text-left"
+              className="w-full min-h-[50px] px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-spesa-border text-left"
             >
               <span className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-300">
                 <Gauge className="w-4 h-4 shrink-0" />
                 <span>Gomme, Codici &amp; Libretto</span>
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-slate-400 transition-transform ${
+                className={`w-4 h-4 text-slate-400 dark:text-stone-400 transition-transform ${
                   openTechGroups.gomme ? 'rotate-180' : ''
                 }`}
               />
             </button>
             {openTechGroups.gomme && (
-              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="px-4 py-3 divide-y divide-slate-100 dark:divide-spesa-border">
                 {codesRows.map(renderSpecRow)}
               </div>
             )}
@@ -2606,45 +3112,167 @@ export function CarMobileView({
         </div>
       )}
 
-      {/* ==================== QUICK ACTIONS & LINKS SHEET (z-[80]) ==================== */}
-      {showActionsSheet && (
+      {/* ==================== SETTINGS & QUICK ACTIONS SHEET (z-[80]) ==================== */}
+      {activeSheet && (
         <SwipeableSheet
           portal
           mobileBreakpoint="md"
-          onDismiss={() => setShowActionsSheet(false)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85dvh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
-          ariaLabel="Azioni veicolo"
+          onDismiss={() => setActiveSheet(null)}
+          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          ariaLabel={
+            activeSheet === 'settings' ? 'Vista e impostazioni Macchina' : 'Azioni veicolo e link utili'
+          }
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-1" />
-          <div className="px-1 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-spesa-border">
             <div>
-              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Azioni Veicolo &amp; Link Utili
-              </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
+                {activeSheet === 'settings' ? 'Vista e impostazioni' : 'Azioni Veicolo & Filtri'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-stone-400">
                 {formattedPlate} · {profile.brand} {profile.model}
-              </div>
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => setShowActionsSheet(false)}
-              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400"
-              aria-label="Chiudi menu"
+              onClick={() => setActiveSheet(null)}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white"
             >
-              <X className="w-5 h-5" />
+              Chiudi
             </button>
           </div>
 
+          {activeSheet === 'settings' && (
+            <div className="space-y-4">
+              {/* Layout Schede KPI */}
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Layout riepilogo
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setLayoutMode('grid');
+                    }}
+                    className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                      layoutMode === 'grid'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <LayoutGrid className="w-4 h-4 shrink-0" />
+                    <span>Griglia</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setLayoutMode('list');
+                    }}
+                    className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                      layoutMode === 'list'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <List className="w-4 h-4 shrink-0" />
+                    <span>Elenco</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mostra schede riepilogo KPI */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showKpis}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setShowKpis((prev) => !prev);
+                }}
+                className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                    Mostra schede riepilogo
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                    Assicurazione, bollo, revisione e premio polizza
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                    showKpis ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                      showKpis ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+          )}
+
+          {activeSheet === 'actions' && (
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                Filtra interventi per tipo
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setFilterType('all');
+                    setActiveTab('interventi');
+                    setActiveSheet(null);
+                  }}
+                  className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold ${
+                    filterType === 'all'
+                      ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                      : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                  }`}
+                >
+                  Tutti ({logs.length})
+                </button>
+                {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setFilterType(t);
+                      setActiveTab('interventi');
+                      setActiveSheet(null);
+                    }}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold ${
+                      filterType === t
+                        ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                    }`}
+                  >
+                    {ENTRY_TYPE_META[t].shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {!readOnly && (
-            <div className="space-y-1">
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-spesa-border">
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onOpenNewLog();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Registra intervento o spesa</span>
@@ -2652,10 +3280,10 @@ export function CarMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onOpenEditProfile();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
               >
                 <Pencil className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span>Modifica dati veicolo e km</span>
@@ -2663,10 +3291,10 @@ export function CarMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onOpenEditPolicy();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
               >
                 <Shield className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>Modifica polizza assicurativa</span>
@@ -2674,10 +3302,10 @@ export function CarMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onTriggerUploadForSlot('polizza_contratto');
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
               >
                 <Upload className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span>Carica PDF o foto documento</span>
@@ -2685,15 +3313,15 @@ export function CarMobileView({
             </div>
           )}
 
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+          <div className="pt-2 border-t border-slate-100 dark:border-spesa-border space-y-1.5">
             {onOpenReminders && (
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onOpenReminders();
                 }}
-                className="min-h-[46px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[46px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
               >
                 <Bell className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>Apri Promemoria Auto ({enrichedCarReminders.length})</span>
@@ -2703,10 +3331,10 @@ export function CarMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowActionsSheet(false);
+                  setActiveSheet(null);
                   onOpenDocuments();
                 }}
-                className="min-h-[46px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[46px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
               >
                 <FileText className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span>Apri sezione Documenti</span>
@@ -2716,18 +3344,18 @@ export function CarMobileView({
               href="https://www.ilportaledellautomobilista.it/web/portale-automobilista/verifica-ultima-revisione"
               target="_blank"
               rel="noreferrer"
-              className="min-h-[46px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[46px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
             >
-              <ExternalLink className="w-4 h-4 shrink-0 text-slate-500" />
+              <ExternalLink className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
               <span>Verifica Revisione (Portale Automobilista)</span>
             </a>
             <a
               href="https://online.aci.it/acinet/calcolobollo/"
               target="_blank"
               rel="noreferrer"
-              className="min-h-[46px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[46px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
             >
-              <ExternalLink className="w-4 h-4 shrink-0 text-slate-500" />
+              <ExternalLink className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
               <span>Calcolo Bollo ACI</span>
             </a>
           </div>
@@ -2740,20 +3368,20 @@ export function CarMobileView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setShowGlossarySheet(false)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Guida semplice termini assicurazione"
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 shrink-0" />
-          <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2 text-sm font-bold text-sky-700 dark:text-sky-300">
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 shrink-0" />
+          <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
               <BookOpen className="w-4 h-4" />
               <span>Guida semplice all&apos;assicurazione</span>
             </div>
             <button
               type="button"
               onClick={() => setShowGlossarySheet(false)}
-              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400"
+              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400"
               aria-label="Chiudi guida"
             >
               <X className="w-5 h-5" />
@@ -2763,17 +3391,17 @@ export function CarMobileView({
             {INSURANCE_GLOSSARY.map((item) => (
               <div
                 key={item.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-1.5"
+                className="rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 p-3.5 space-y-1.5"
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-stone-100">
                     {item.term}
                   </h4>
                   <span className="text-[11px] font-medium text-sky-700 dark:text-sky-300 shrink-0">
                     {item.shortTag}
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
                   {item.summary}
                 </p>
                 <p className="text-xs text-emerald-700 dark:text-emerald-300/90 leading-relaxed">
@@ -2791,35 +3419,45 @@ export function CarMobileView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setActionLog(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85dvh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
           ariaLabel={liveActionLog.title}
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
-          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-              {liveActionLog.title}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {[
-                (ENTRY_TYPE_META[liveActionLog.entryType] || ENTRY_TYPE_META.manutenzione)
-                  .shortLabel,
-                liveActionLog.date,
-                liveActionLog.km !== undefined
-                  ? `${liveActionLog.km.toLocaleString('it-IT')} km`
-                  : '',
-                liveActionLog.costEur !== undefined ? formatEur(liveActionLog.costEur) : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </div>
-            {(liveActionLog.workshop || liveActionLog.notes) && (
-              <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                {liveActionLog.workshop}
-                {liveActionLog.workshop && liveActionLog.notes ? ' · ' : ''}
-                {liveActionLog.notes}
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto" />
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+                {liveActionLog.title}
               </div>
-            )}
+              <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 tabular-nums">
+                {[
+                  (ENTRY_TYPE_META[liveActionLog.entryType] || ENTRY_TYPE_META.manutenzione)
+                    .shortLabel,
+                  liveActionLog.date,
+                  liveActionLog.km !== undefined
+                    ? `${liveActionLog.km.toLocaleString('it-IT')} km`
+                    : '',
+                  liveActionLog.costEur !== undefined ? formatEur(liveActionLog.costEur) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+              {(liveActionLog.workshop || liveActionLog.notes) && (
+                <div className="text-xs text-slate-600 dark:text-stone-300 mt-1">
+                  {liveActionLog.workshop}
+                  {liveActionLog.workshop && liveActionLog.notes ? ' · ' : ''}
+                  {liveActionLog.notes}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionLog(null)}
+              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400"
+              aria-label="Chiudi"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
           <button
@@ -2829,7 +3467,7 @@ export function CarMobileView({
               setActionLog(null);
               onOpenEditLog(target);
             }}
-            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
           >
             <Pencil className="w-4 h-4 shrink-0" />
             <span>Modifica intervento</span>
@@ -2842,18 +3480,10 @@ export function CarMobileView({
               setActionLog(null);
               onRequestDeleteLog(target);
             }}
-            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+            className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
           >
             <Trash2 className="w-4 h-4 shrink-0" />
             <span>Elimina intervento</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActionLog(null)}
-            className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
-          >
-            Annulla
           </button>
         </SwipeableSheet>
       )}
@@ -2864,28 +3494,38 @@ export function CarMobileView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setActionDocTarget(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85dvh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
           ariaLabel={actionDocTarget.doc.title}
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
-          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-              {actionDocTarget.doc.title}
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto" />
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+                {actionDocTarget.doc.title}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
+                {[
+                  resolveDocumentDisplayFileName(actionDocTarget.doc.fileName, '', ''),
+                  actionDocTarget.doc.fileSize
+                    ? formatFileSize(actionDocTarget.doc.fileSize)
+                    : '',
+                  actionDocTarget.doc.expiryDate
+                    ? `Scad. ${actionDocTarget.doc.expiryDate}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || `${actionDocTarget.doc.provider || 'Auto'} · ${formattedPlate}`}
+              </div>
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
-              {[
-                resolveDocumentDisplayFileName(actionDocTarget.doc.fileName, '', ''),
-                actionDocTarget.doc.fileSize
-                  ? formatFileSize(actionDocTarget.doc.fileSize)
-                  : '',
-                actionDocTarget.doc.expiryDate
-                  ? `Scad. ${actionDocTarget.doc.expiryDate}`
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(' · ') || `${actionDocTarget.doc.provider || 'Auto'} · ${formattedPlate}`}
-            </div>
+            <button
+              type="button"
+              onClick={() => setActionDocTarget(null)}
+              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400"
+              aria-label="Chiudi"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
           {canPreviewDoc(actionDocTarget.doc) && (
@@ -2896,7 +3536,7 @@ export function CarMobileView({
                 setActionDocTarget(null);
                 onPreviewDoc(target);
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
             >
               <Eye className="w-4 h-4 shrink-0" />
               <span>
@@ -2913,9 +3553,9 @@ export function CarMobileView({
               setActionDocTarget(null);
               void onDownloadDoc(target);
             }}
-            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
           >
-            <Download className="w-4 h-4 shrink-0 text-slate-500" />
+            <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
             <span>
               {isPdfDoc(actionDocTarget.doc) && !readOnly
                 ? 'Scarica PDF sul telefono'
@@ -2930,9 +3570,9 @@ export function CarMobileView({
               setActionDocTarget(null);
               onShareDoc(target);
             }}
-            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
           >
-            <Share2 className="w-4 h-4 shrink-0 text-slate-500" />
+            <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
             <span>Condividi</span>
           </button>
 
@@ -2944,9 +3584,9 @@ export function CarMobileView({
                 setActionDocTarget(null);
                 onTriggerUploadForSlot(slotType);
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
             >
-              <Upload className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <Upload className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>Carica nuova versione</span>
             </button>
           )}
@@ -2959,20 +3599,12 @@ export function CarMobileView({
                 setActionDocTarget(null);
                 onRequestDeleteDoc(target);
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
             >
               <Trash2 className="w-4 h-4 shrink-0" />
               <span>Elimina documento</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setActionDocTarget(null)}
-            className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
-          >
-            Annulla
-          </button>
         </SwipeableSheet>
       )}
 

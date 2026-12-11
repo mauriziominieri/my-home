@@ -13,7 +13,10 @@ import {
   Home,
   Image as ImageIcon,
   ImageOff,
+  Layers,
+  LayoutGrid,
   Link2,
+  List,
   Loader2,
   MoreHorizontal,
   Paperclip,
@@ -23,12 +26,14 @@ import {
   RotateCcw,
   Scissors,
   Search,
+  Settings,
   Share2,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -90,11 +95,158 @@ import {
 } from '../utils/researchHelpers';
 import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
 import { triggerHaptic } from '../utils/haptics';
+import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { isTendeDaSoleProduct, TendeDaSoleTaxCard } from './TendeDaSoleTaxCard';
+
+type MobileResearchLayoutMode = 'grid' | 'list';
+type ResearchArtKind = 'list_total' | 'paid' | 'extra' | 'rooms';
+
+const RESEARCHES_MOBILE_LAYOUT_KEY = 'myhome_researches_mobile_layout_v1';
+const RESEARCHES_MOBILE_SHOW_KPI_KEY = 'myhome_researches_mobile_show_kpi_v1';
+
+function readStoredLayout(): MobileResearchLayoutMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    return window.localStorage.getItem(RESEARCHES_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+function readStoredBool(key: string, defaultValue: boolean): boolean {
+  if (typeof window === 'undefined') return defaultValue;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return defaultValue;
+  } catch {
+    return defaultValue;
+  }
+}
+
+const CARD_SURFACE_NEUTRAL =
+  'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)]';
+
+const CARD_SURFACE_EMERALD =
+  'border-emerald-400/75 dark:border-emerald-400/45 bg-gradient-to-b from-emerald-50/90 to-emerald-100/45 dark:from-emerald-950/40 dark:to-emerald-900/45 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.14),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.14)]';
+
+const CARD_SURFACE_AMBER =
+  'border-amber-400/80 dark:border-amber-400/45 bg-gradient-to-b from-amber-50/90 to-amber-100/45 dark:from-amber-950/40 dark:to-amber-900/45 shadow-[0_5px_14px_-3px_rgba(245,158,11,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(253,230,138,0.14)]';
+
+const CARD_SURFACE_SKY =
+  'border-sky-400/75 dark:border-sky-400/45 bg-gradient-to-b from-sky-50/90 to-sky-100/45 dark:from-sky-950/40 dark:to-sky-900/45 shadow-[0_5px_14px_-3px_rgba(14,165,233,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(125,211,252,0.14)]';
+
+const ResearchMetricArt = React.memo(function ResearchMetricArt({
+  kind,
+  className = 'w-11 h-11',
+}: {
+  kind: ResearchArtKind;
+  className?: string;
+}) {
+  const renderArt = () => {
+    switch (kind) {
+      case 'paid':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <rect
+              x="12"
+              y="14"
+              width="16"
+              height="12"
+              rx="2.6"
+              fill="#10b981"
+              stroke="#047857"
+              strokeWidth="1.2"
+            />
+            <circle cx="20" cy="20" r="3" fill="#ecfdf5" stroke="#047857" strokeWidth="1.1" />
+            <path
+              d="M14.2 17.2 H15.6 M24.4 22.8 H25.8"
+              stroke="#ecfdf5"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        );
+      case 'extra':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <path
+              d="M20 11.8 L26.6 14.6 V20 C26.6 24.3 23.7 26.9 20 28.4 C16.3 26.9 13.4 24.3 13.4 20 V14.6 Z"
+              fill="#34d399"
+              stroke="#047857"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.2 20.1 L19.2 22.1 L23.2 17.9"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+      case 'rooms':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+            <path
+              d="M13 19.6 L20 13.5 L27 19.6 V26.2 C27 26.9 26.4 27.4 25.8 27.4 H14.2 C13.6 27.4 13 26.9 13 26.2 Z"
+              fill="#fbbf24"
+              stroke="#b45309"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <rect
+              x="17.8"
+              y="21.2"
+              width="4.4"
+              height="6.2"
+              rx="1"
+              fill="#fffbeb"
+              stroke="#b45309"
+              strokeWidth="1.1"
+            />
+          </>
+        );
+      case 'list_total':
+      default:
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.3" />
+            <path
+              d="M14 16.5 H26 L25 26.5 C24.9 27.1 24.4 27.5 23.8 27.5 H16.2 C15.6 27.5 15.1 27.1 15 26.5 Z"
+              fill="#38bdf8"
+              stroke="#0369a1"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.2 16.5 V14.6 C17.2 13 18.4 12 20 12 C21.6 12 22.8 13 22.8 14.6 V16.5"
+              fill="none"
+              stroke="#0369a1"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        );
+    }
+  };
+
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+      {renderArt()}
+    </svg>
+  );
+});
 
 export interface MobileResearchRoomGroup {
   key: ResearchRoomOrderKey;
@@ -418,7 +570,7 @@ function MobileColorFieldInput({
       <div className="flex items-center gap-2">
         <label
           title="Scegli un colore dalla tavolozza"
-          className="relative inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 shrink-0 overflow-hidden cursor-pointer"
+          className="relative inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong shrink-0 overflow-hidden cursor-pointer"
         >
           <ColorSwatchDot color={value || pickerHex} size="md" />
           <input
@@ -452,14 +604,14 @@ function MobileColorFieldInput({
             }
           }}
           placeholder="Es. Borgogna, Argento, Nero..."
-          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
         />
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
             aria-label="Rimuovi colore"
-            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0"
+            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl bg-slate-100 dark:bg-spesa-subtle shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -481,8 +633,8 @@ function MobileColorFieldInput({
                 }}
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl border transition-colors ${
                   isSelected
-                    ? 'bg-sky-50 border-sky-500 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-slate-100 font-semibold'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                    ? 'bg-emerald-50 border-emerald-500 text-emerald-900 dark:bg-emerald-500/20 dark:border-emerald-400 dark:text-stone-100 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
                 }`}
               >
                 <ColorSwatchDot color={opt} size="sm" />
@@ -531,14 +683,14 @@ function MobileSizeFieldInput({
             }
           }}
           placeholder="Es. 256 GB, 512 GB, 1 TB, M, 42..."
-          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
         />
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
             aria-label="Rimuovi taglia"
-            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0"
+            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl bg-slate-100 dark:bg-spesa-subtle shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -562,8 +714,8 @@ function MobileSizeFieldInput({
                 }}
                 className={`min-h-[38px] px-3 py-1.5 text-xs font-mono rounded-xl border transition-colors ${
                   isSelected
-                    ? 'bg-sky-50 border-sky-500 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-sky-100 font-semibold'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                    ? 'bg-emerald-50 border-emerald-500 text-emerald-900 dark:bg-emerald-500/20 dark:border-emerald-400 dark:text-emerald-100 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
                 }`}
               >
                 {opt}
@@ -701,10 +853,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   draftForm,
   editForm,
 }) => {
-  // Mobile-only overlay states
+  // Mobile-only overlay & view preference states
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [actionItemId, setActionItemId] = useState<string | null>(null);
   const [scrollDetailToVault, setScrollDetailToVault] = useState(false);
@@ -714,6 +867,33 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   const [detailAddAttachOpen, setDetailAddAttachOpen] = useState(false);
   const [detailPaidDraft, setDetailPaidDraft] = useState('');
   const [detailPaidDirty, setDetailPaidDirty] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<MobileResearchLayoutMode>(readStoredLayout);
+  const [showKpis, setShowKpis] = useState<boolean>(() =>
+    readStoredBool(RESEARCHES_MOBILE_SHOW_KPI_KEY, true)
+  );
+
+  const toggleLayoutMode = (mode: MobileResearchLayoutMode) => {
+    triggerHaptic('selection');
+    setLayoutMode(mode);
+    try {
+      window.localStorage.setItem(RESEARCHES_MOBILE_LAYOUT_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleShowKpis = () => {
+    triggerHaptic('selection');
+    setShowKpis((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(RESEARCHES_MOBILE_SHOW_KPI_KEY, next ? 'true' : 'false');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Portaled dock touch/keyboard refs (exact DocumentsMobileView physics)
   const dockPortalRef = useRef<HTMLDivElement | null>(null);
@@ -753,6 +933,84 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       setActionItemId(null);
     }
   }, [actionItemId, actionBaseItem]);
+
+  // Android hardware-back support & locked shell viewport scroll reset
+  const overlayOpen = Boolean(
+    drawerOpen ||
+      addSheetOpen ||
+      filtersOpen ||
+      settingsOpen ||
+      detailItemId ||
+      actionItemId ||
+      draftForm.open ||
+      editForm.editingItem
+  );
+  const wasOverlayOpenRef = useRef(false);
+  const closedByPopstateRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (overlayOpen && !wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = true;
+      closedByPopstateRef.current = false;
+      try {
+        window.history.pushState({ myhomeResearchesMobileOverlay: true }, '');
+      } catch {
+        // ignore
+      }
+    } else if (!overlayOpen && wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = false;
+      scheduleResetLockedMobileViewportScroll();
+      if (!closedByPopstateRef.current && window.history.state?.myhomeResearchesMobileOverlay) {
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+      closedByPopstateRef.current = false;
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    if (!overlayOpen || typeof window === 'undefined') return;
+    const onPopState = () => {
+      closedByPopstateRef.current = true;
+      if (actionItemId) {
+        setActionItemId(null);
+      } else if (editForm.editingItem) {
+        editForm.onClose();
+      } else if (draftForm.open) {
+        draftForm.onClose();
+      } else if (detailItemId) {
+        setDetailItemId(null);
+      } else if (filtersOpen) {
+        setFiltersOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (addSheetOpen) {
+        setAddSheetOpen(false);
+      } else if (drawerOpen) {
+        searchInputRef.current?.blur();
+        setDrawerOpen(false);
+        setDragOffsetY(0);
+        setIsDragging(false);
+      }
+      scheduleResetLockedMobileViewportScroll();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [
+    overlayOpen,
+    actionItemId,
+    editForm,
+    draftForm,
+    detailItemId,
+    filtersOpen,
+    settingsOpen,
+    addSheetOpen,
+    drawerOpen,
+  ]);
 
   // Reset detail-local UI when switching product
   useEffect(() => {
@@ -903,6 +1161,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     setDrawerOpen(false);
     setDragOffsetY(0);
     setIsDragging(false);
+    scheduleResetLockedMobileViewportScroll();
   }
 
   function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
@@ -1022,6 +1281,123 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     return filteredResearches.slice(0, 7);
   }, [searchText, filteredResearches]);
 
+  const assignedRoomsCount = useMemo(
+    () => Object.values(roomStats.counts).filter((cnt) => cnt > 0).length,
+    [roomStats.counts]
+  );
+
+  const heroKpiCards = useMemo(
+    () => [
+      {
+        id: 'list_total',
+        art: 'list_total' as ResearchArtKind,
+        cornerLabel: 'Listino',
+        cornerClass:
+          'border-sky-300/80 bg-sky-100/90 text-sky-900 dark:border-sky-400/35 dark:bg-sky-500/20 dark:text-sky-200',
+        surfaceClass: statusFilter === 'all' ? CARD_SURFACE_NEUTRAL : CARD_SURFACE_SKY,
+        title: 'Totale lista',
+        value: formatEuroIt(pageTotals.listTotal),
+        subtitle: `${pageTotals.itemCount} ${pageTotals.itemCount === 1 ? 'prodotto' : 'prodotti'}`,
+        subToneClass: 'text-slate-600 dark:text-stone-300',
+        onTap: () => {
+          triggerHaptic('selection');
+          setStatusFilter('all');
+        },
+      },
+      {
+        id: 'paid',
+        art: 'paid' as ResearchArtKind,
+        cornerLabel: statusFilter === 'acquistato' ? 'Filtrato' : 'Acquisti',
+        cornerClass:
+          pageTotals.paidCount > 0 || statusFilter === 'acquistato'
+            ? 'border-emerald-300/80 bg-emerald-100/90 text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-500/20 dark:text-emerald-200'
+            : 'border-slate-200 bg-slate-100/90 text-slate-700 dark:border-spesa-border dark:bg-spesa-subtle dark:text-stone-300',
+        surfaceClass:
+          statusFilter === 'acquistato' || pageTotals.paidCount > 0
+            ? CARD_SURFACE_EMERALD
+            : CARD_SURFACE_NEUTRAL,
+        title: 'Pagato reale',
+        value:
+          pageTotals.paidCount > 0
+            ? formatEuroIt(pageTotals.paidTotal)
+            : `${statusCounts.acquistato} acq.`,
+        subtitle:
+          statusCounts.da_acquistare > 0
+            ? `${statusCounts.da_acquistare} da acquistare`
+            : `${statusCounts.acquistato} acquistati`,
+        subToneClass: 'text-emerald-700 dark:text-emerald-300 font-medium',
+        onTap: () => {
+          triggerHaptic('selection');
+          setStatusFilter(
+            statusFilter === 'acquistato'
+              ? 'da_acquistare'
+              : statusFilter === 'da_acquistare'
+                ? 'all'
+                : 'acquistato'
+          );
+        },
+      },
+      {
+        id: 'extra',
+        art: 'extra' as ResearchArtKind,
+        cornerLabel: onlyExtraFamily ? 'Attivo' : 'Polizza',
+        cornerClass: onlyExtraFamily
+          ? 'border-emerald-300/80 bg-emerald-100/90 text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-500/20 dark:text-emerald-200'
+          : 'border-slate-200 bg-slate-100/90 text-slate-700 dark:border-spesa-border dark:bg-spesa-subtle dark:text-stone-300',
+        surfaceClass: onlyExtraFamily ? CARD_SURFACE_EMERALD : CARD_SURFACE_NEUTRAL,
+        title: 'Extra Family',
+        value: `${extraFamilyCount} coperti`,
+        subtitle:
+          allResearches.length > 0
+            ? `su ${allResearches.length} articoli`
+            : 'Nessun articolo',
+        subToneClass: onlyExtraFamily
+          ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+          : 'text-slate-600 dark:text-stone-300',
+        onTap: () => {
+          triggerHaptic('selection');
+          setOnlyExtraFamily((prev) => !prev);
+        },
+      },
+      {
+        id: 'rooms',
+        art: 'rooms' as ResearchArtKind,
+        cornerLabel: groupByRoom ? 'Attivo' : 'Casa',
+        cornerClass: groupByRoom
+          ? 'border-amber-300/80 bg-amber-100/90 text-amber-900 dark:border-amber-400/35 dark:bg-amber-500/20 dark:text-amber-200'
+          : 'border-slate-200 bg-slate-100/90 text-slate-700 dark:border-spesa-border dark:bg-spesa-subtle dark:text-stone-300',
+        surfaceClass: groupByRoom ? CARD_SURFACE_AMBER : CARD_SURFACE_NEUTRAL,
+        title: 'Stanze',
+        value: `${assignedRoomsCount} stanze`,
+        subtitle: groupByRoom ? 'Divisi per stanza' : 'Elenco unico',
+        subToneClass: groupByRoom
+          ? 'text-amber-800 dark:text-amber-300 font-medium'
+          : 'text-slate-600 dark:text-stone-300',
+        onTap: () => {
+          triggerHaptic('selection');
+          onToggleGroupByRoom();
+        },
+      },
+    ],
+    [
+      allResearches.length,
+      assignedRoomsCount,
+      extraFamilyCount,
+      groupByRoom,
+      onToggleGroupByRoom,
+      onlyExtraFamily,
+      pageTotals.itemCount,
+      pageTotals.listTotal,
+      pageTotals.paidCount,
+      pageTotals.paidTotal,
+      setOnlyExtraFamily,
+      setStatusFilter,
+      statusCounts.acquistato,
+      statusCounts.da_acquistare,
+      statusFilter,
+    ]
+  );
+
   const openDetailFor = (itemId: string, scrollToVault = false) => {
     triggerHaptic('light');
     setScrollDetailToVault(scrollToVault);
@@ -1065,19 +1441,19 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
     const statusTintClass =
       effective.status === 'acquistato'
-        ? 'bg-emerald-500/10 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
+        ? 'bg-emerald-500/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
         : effective.status === 'da_acquistare'
-          ? 'bg-sky-500/10 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300'
-          : 'bg-slate-100 text-slate-700 dark:bg-slate-800/90 dark:text-slate-300';
+          ? 'bg-sky-500/12 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300'
+          : 'bg-slate-100 text-slate-700 dark:bg-spesa-subtle dark:text-stone-300';
 
     const containerClass = inGroupedRoom
       ? 'bg-transparent'
       : `rounded-2xl border overflow-hidden transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
           isLocalDraft || hasPendingEdits
-            ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-slate-900'
+            ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-spesa-card'
             : localQueueChange
-              ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-slate-900'
-              : 'border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-slate-900/90'
+              ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-spesa-card'
+              : 'border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95'
         }`;
 
     const attachmentLabel =
@@ -1100,14 +1476,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               openDetailFor(item.id, false);
             }
           }}
-          className="px-4 pt-4 pb-3 flex items-start gap-3.5 cursor-pointer select-none [-webkit-touch-callout:none] active:bg-slate-50/80 dark:active:bg-slate-800/40 transition-colors"
+          className="px-4 pt-4 pb-3 flex items-start gap-3.5 cursor-pointer select-none [-webkit-touch-callout:none] active:bg-slate-50/80 dark:active:bg-spesa-subtle/50 transition-colors"
         >
-          {/* Studio Product Thumbnail (pure white surface when photo exists so e-commerce cutouts melt cleanly) */}
+          {/* Studio Product Thumbnail */}
           <div
-            className={`w-[92px] h-[92px] rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
+            className={`w-[90px] h-[90px] rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
               displayImgUrl
                 ? 'bg-white p-1.5 shadow-[0_1px_4px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] dark:ring-white/10'
-                : 'bg-slate-100 dark:bg-slate-800/75 text-slate-400 dark:text-slate-500'
+                : 'bg-slate-100 dark:bg-spesa-subtle text-slate-400 dark:text-stone-400'
             }`}
           >
             {displayImgUrl ? (
@@ -1134,7 +1510,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           <div className="min-w-0 flex-1">
             {(kickerParts.length > 0 || hasExtraFamily || isRefreshingHere) && (
               <div className="flex items-center justify-between gap-2 mb-1">
-                <span className="text-[11px] font-medium tracking-[0.01em] text-slate-500 dark:text-slate-400 truncate">
+                <span className="text-[11px] font-medium tracking-[0.01em] text-slate-500 dark:text-stone-400 truncate">
                   {kickerParts.join(' · ') || 'Prodotto'}
                 </span>
                 {(hasExtraFamily || isRefreshingHere) && (
@@ -1156,13 +1532,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
             )}
 
-            <h3 className="text-[15px] font-semibold leading-[1.34] tracking-[-0.01em] text-slate-900 dark:text-slate-50 line-clamp-2">
+            <h3 className="text-[15px] font-semibold leading-[1.34] tracking-[-0.01em] text-slate-900 dark:text-stone-50 line-clamp-2">
               {effective.title}
             </h3>
 
             {/* Dominant Price + Paid Price */}
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 mt-2">
-              <span className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-white tabular-nums">
+              <span className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums">
                 {typeof effective.priceEur === 'number'
                   ? formatEuroIt(effective.priceEur)
                   : 'Prezzo n/d'}
@@ -1176,7 +1552,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
             {/* Quiet Variant Subline */}
             {(effective.color || effective.size) && (
-              <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-stone-400 min-w-0">
                 {effective.color && (
                   <span className="inline-flex items-center gap-1.5 min-w-0">
                     <ColorSwatchDot color={effective.color} size="sm" />
@@ -1184,12 +1560,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   </span>
                 )}
                 {effective.color && effective.size && (
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-stone-600">
                     ·
                   </span>
                 )}
                 {effective.size && (
-                  <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                  <span className="font-medium text-slate-600 dark:text-stone-300 shrink-0">
                     {effective.size}
                   </span>
                 )}
@@ -1203,7 +1579,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </div>
 
         {/* Clean Uncluttered Utility Strip */}
-        <div className="mx-4 py-2 border-t border-slate-100 dark:border-slate-800/75 flex items-center justify-between gap-2">
+        <div className="mx-4 py-2 border-t border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
           {!readOnly ? (
             <select
               value={effective.status}
@@ -1213,13 +1589,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 onQuickStatusChange(item, e.target.value as ProductResearchStatus);
               }}
               aria-label={`Stato per ${effective.title}`}
-              className={`min-h-[38px] px-2.5 py-1 rounded-xl border-0 text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:[color-scheme:dark] shrink-0 ${statusTintClass}`}
+              className={`min-h-[38px] px-2.5 py-1 rounded-xl border-0 text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40 dark:[color-scheme:dark] shrink-0 ${statusTintClass}`}
             >
               {RESEARCH_STATUS_OPTIONS.map((opt) => (
                 <option
                   key={opt.value}
                   value={opt.value}
-                  className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                  className="bg-white text-slate-900 dark:bg-spesa-card dark:text-stone-100"
                 >
                   {opt.label}
                 </option>
@@ -1242,7 +1618,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   ? 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
                   : totalAttachmentCount > 0
                     ? 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'text-slate-500 dark:text-stone-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle'
               }`}
             >
               {allDocsLinkOnly ? (
@@ -1271,7 +1647,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 setActionItemId(item.id);
               }}
               aria-label={`Altre azioni per ${effective.title}`}
-              className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -1297,7 +1673,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     ? onDiscardLocalDraft(item.id)
                     : onDiscardPendingCardEdit(item.id)
                 }
-                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl disabled:opacity-50"
+                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-xl disabled:opacity-50"
               >
                 {isLocalDraft ? 'Scarta' : 'Annulla'}
               </button>
@@ -1305,7 +1681,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 type="button"
                 disabled={isSavingPendingHere || savingEdit}
                 onClick={() => onRequestCommitPendingCardEdit(item)}
-                className="flex-[1.4] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 rounded-xl disabled:opacity-50"
+                className="flex-[1.4] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-500 rounded-xl disabled:opacity-50"
               >
                 {isSavingPendingHere || (savingEdit && pendingEditSaveItemId === item.id) ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1434,7 +1810,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       <>
         {/* Scrollable Immersive Sheet */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white dark:bg-slate-900"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white dark:bg-spesa-card"
           data-no-sheet-swipe="true"
         >
           {/* Immersive Studio Hero Showcase */}
@@ -1510,8 +1886,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="px-5 pt-3 pb-4 bg-gradient-to-b from-slate-100/80 to-white dark:from-slate-800/50 dark:to-slate-900">
-              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-600 rounded-full mx-auto mb-2.5" />
+            <div className="px-5 pt-3 pb-4 bg-gradient-to-b from-slate-100/80 to-white dark:from-spesa-subtle/60 dark:to-spesa-card">
+              <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2.5" />
               <div className="flex items-center justify-between gap-2">
                 {hasExtraFamily ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
@@ -1519,7 +1895,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     <span>Extra Family</span>
                   </span>
                 ) : (
-                  <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                  <span className="text-xs font-medium text-slate-400 dark:text-stone-400">
                     Dettaglio prodotto
                   </span>
                 )}
@@ -1527,7 +1903,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   type="button"
                   onClick={() => setDetailItemId(null)}
                   aria-label="Chiudi dettagli"
-                  className="w-9 h-9 -mr-1 inline-flex items-center justify-center rounded-full bg-slate-900/[0.06] dark:bg-white/10 text-slate-600 dark:text-slate-300"
+                  className="w-9 h-9 -mr-1 inline-flex items-center justify-center rounded-full bg-slate-900/[0.06] dark:bg-spesa-subtle text-slate-600 dark:text-stone-300"
                 >
                   <X className="w-4.5 h-4.5" />
                 </button>
@@ -1539,15 +1915,15 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           <div
             className={`${
               displayImgUrl
-                ? '-mt-5 relative z-10 rounded-t-[24px] bg-white dark:bg-slate-900 shadow-[0_-6px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] pt-5'
+                ? '-mt-5 relative z-10 rounded-t-[24px] bg-white dark:bg-spesa-card shadow-[0_-6px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] pt-5'
                 : 'pt-1'
             } px-5 pb-7 space-y-6`}
           >
             {/* Editorial Title + Price + Primary CTA */}
             <div className="space-y-3">
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 {brand && (
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  <span className="font-semibold text-slate-800 dark:text-stone-200">
                     {brand}
                   </span>
                 )}
@@ -1563,14 +1939,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 )}
               </div>
 
-              <h3 className="text-[20px] font-bold leading-[1.26] tracking-[-0.02em] text-slate-950 dark:text-white">
+              <h3 className="text-[20px] font-bold leading-[1.26] tracking-[-0.02em] text-slate-950 dark:text-stone-50">
                 {effective.title}
               </h3>
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-2.5 flex-wrap">
-                    <span className="text-[26px] font-bold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                    <span className="text-[26px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums">
                       {typeof effective.priceEur === 'number'
                         ? formatEuroIt(effective.priceEur)
                         : 'Prezzo n/d'}
@@ -1594,7 +1970,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   href={effective.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-950 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-xs font-semibold shadow-sm shrink-0 transition-colors"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-950 text-white hover:bg-slate-800 dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-stone-200 text-xs font-semibold shadow-sm shrink-0 transition-colors"
                 >
                   <span>Apri {effective.store}</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -1616,7 +1992,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDismissSiteRefreshDiff(baseItem.id)}
-                      className="min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-white/80 dark:bg-slate-900/70"
+                      className="min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-white/80 dark:bg-spesa-canvas/70"
                     >
                       Segna letto
                     </button>
@@ -1649,7 +2025,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             {/* Status Track + iOS Grouped Preferences */}
             <div className="space-y-3">
               {/* Sliding Segmented Control */}
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80">
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-spesa-canvas/85 border border-slate-200/60 dark:border-spesa-border">
                 {RESEARCH_STATUS_OPTIONS.map((opt) => {
                   const active = effective.status === opt.value;
                   return (
@@ -1664,11 +2040,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-semibold transition-all disabled:opacity-60 ${
                         active
                           ? opt.value === 'acquistato'
-                            ? 'bg-emerald-600 text-white shadow-sm dark:bg-emerald-500 dark:text-slate-950'
+                            ? 'bg-emerald-600 text-white shadow-sm dark:bg-emerald-500 dark:text-stone-950'
                             : opt.value === 'da_acquistare'
-                              ? 'bg-sky-600 text-white shadow-sm dark:bg-sky-400 dark:text-slate-950'
-                              : 'bg-white text-slate-950 shadow-sm dark:bg-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-slate-400'
+                              ? 'bg-sky-600 text-white shadow-sm dark:bg-sky-400 dark:text-stone-950'
+                              : 'bg-white text-slate-950 shadow-sm dark:bg-spesa-subtle dark:text-stone-50'
+                          : 'text-slate-600 dark:text-stone-400'
                       }`}
                     >
                       {opt.label}
@@ -1678,7 +2054,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               {/* iOS-Style Grouped Inset Surface (Paid Price, Room, Extra Family) */}
-              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/45 divide-y divide-slate-200/70 dark:divide-slate-700/50 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200/75 dark:border-spesa-border bg-slate-50/90 dark:bg-spesa-canvas/65 divide-y divide-slate-200/70 dark:divide-spesa-border overflow-hidden">
                 {effective.status === 'acquistato' && (
                   <div className="min-h-[50px] px-4 py-2 flex items-center justify-between gap-3">
                     <label
@@ -1706,7 +2082,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                             ? effective.priceEur.toFixed(2)
                             : '0.00'
                         }
-                        className="w-28 min-h-[38px] px-2.5 py-1 text-right text-base font-semibold tabular-nums bg-white dark:bg-slate-900 rounded-xl text-emerald-700 dark:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                        className="w-28 min-h-[38px] px-2.5 py-1 text-right text-base font-semibold tabular-nums bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-xl text-emerald-700 dark:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                       />
                       {!readOnly && detailPaidDirty && (
                         <button
@@ -1716,7 +2092,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                             onStagePaidPrice(baseItem, parseOptionalPriceInput(detailPaidDraft));
                             setDetailPaidDirty(false);
                           }}
-                          className="min-h-[38px] px-3 py-1 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950 text-xs font-semibold shrink-0"
+                          className="min-h-[38px] px-3 py-1 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-xs font-semibold shrink-0"
                         >
                           Salva
                         </button>
@@ -1728,7 +2104,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <div className="min-h-[50px] px-4 py-2 flex items-center justify-between gap-3">
                   <label
                     htmlFor={`detail-room-${baseItem.id}`}
-                    className="text-sm font-medium text-slate-800 dark:text-slate-200 shrink-0"
+                    className="text-sm font-medium text-slate-800 dark:text-stone-200 shrink-0"
                   >
                     Stanza di casa
                   </label>
@@ -1744,7 +2120,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   >
                     <option
                       value=""
-                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                      className="bg-white text-slate-900 dark:bg-spesa-card dark:text-stone-100"
                     >
                       Nessuna
                     </option>
@@ -1752,7 +2128,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       <option
                         key={rm.id}
                         value={rm.id}
-                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        className="bg-white text-slate-900 dark:bg-spesa-card dark:text-stone-100"
                       >
                         {rm.label}
                       </option>
@@ -1775,10 +2151,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       className={`w-4.5 h-4.5 shrink-0 ${
                         hasExtraFamily
                           ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-slate-400 dark:text-slate-500'
+                          : 'text-slate-400 dark:text-stone-400'
                       }`}
                     />
-                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                    <span className="text-sm font-medium text-slate-800 dark:text-stone-200 truncate">
                       Assicurazione Extra Family
                     </span>
                   </span>
@@ -1786,7 +2162,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
                       hasExtraFamily
                         ? 'bg-emerald-600 dark:bg-emerald-500'
-                        : 'bg-slate-300 dark:bg-slate-700'
+                        : 'bg-slate-300 dark:bg-spesa-strong'
                     }`}
                   >
                     <span
@@ -1805,10 +2181,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 {allColors.length > 0 && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                         Colore
                         {effective.color && (
-                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                          <span className="font-normal text-slate-500 dark:text-stone-400">
                             {' '}
                             · {effective.color}
                           </span>
@@ -1864,9 +2240,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                               }}
                               className={`relative w-9 h-9 rounded-full transition-transform active:scale-95 disabled:opacity-65 ${
                                 active
-                                  ? 'ring-2 ring-offset-2 ring-slate-950 dark:ring-white dark:ring-offset-slate-900 scale-105'
+                                  ? 'ring-2 ring-offset-2 ring-slate-950 dark:ring-stone-100 dark:ring-offset-spesa-card scale-105'
                                   : isMissing
-                                    ? 'ring-1 ring-dashed ring-slate-400 dark:ring-slate-500 opacity-60'
+                                    ? 'ring-1 ring-dashed ring-slate-400 dark:ring-stone-500 opacity-60'
                                     : 'ring-1 ring-black/15 dark:ring-white/20'
                               }`}
                               style={{ backgroundColor: swatchHex }}
@@ -1874,7 +2250,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                               {isAdded && !active && (
                                 <span
                                   aria-hidden="true"
-                                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900"
+                                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-spesa-card"
                                 />
                               )}
                             </button>
@@ -1887,7 +2263,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
                 {allSizes.length > 0 && (
                   <div className="space-y-2.5">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                       Taglia / Capacità
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -1912,10 +2288,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                             }}
                             className={`min-h-[44px] min-w-[72px] px-3.5 py-2 rounded-2xl text-left transition-all disabled:opacity-65 ${
                               active
-                                ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950 shadow-sm'
+                                ? 'bg-slate-950 text-white dark:bg-stone-100 dark:text-stone-950 shadow-sm'
                                 : isMissing
-                                  ? 'border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
-                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100'
+                                  ? 'border border-dashed border-slate-300 dark:border-spesa-border-strong text-slate-500 dark:text-stone-400'
+                                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-900 dark:text-stone-100'
                             }`}
                           >
                             <div className="text-xs font-semibold leading-tight">{szOpt}</div>
@@ -1923,8 +2299,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                               <div
                                 className={`text-[11px] tabular-nums mt-0.5 ${
                                   active
-                                    ? 'text-white/80 dark:text-slate-600'
-                                    : 'text-slate-500 dark:text-slate-400'
+                                    ? 'text-white/80 dark:text-stone-600'
+                                    : 'text-slate-500 dark:text-stone-400'
                                 }`}
                               >
                                 {formatEuroIt(cachedSzPrice)}
@@ -1945,7 +2321,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 {techSpecs.length > 0 && (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2 pb-1">
-                      <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                         Specifiche tecniche
                       </h4>
                       {techSpecs.length > 5 && (
@@ -1960,16 +2336,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
+                    <div className="divide-y divide-slate-100 dark:divide-spesa-border border-t border-slate-100 dark:border-spesa-border">
                       {visibleSpecs.map((spec, idx) => (
                         <div
                           key={idx}
                           className="py-2.5 flex items-baseline justify-between gap-4 text-[13px]"
                         >
-                          <span className="text-slate-500 dark:text-slate-400 shrink-0 max-w-[44%]">
+                          <span className="text-slate-500 dark:text-stone-400 shrink-0 max-w-[44%]">
                             {spec.label}
                           </span>
-                          <span className="text-slate-900 dark:text-slate-100 font-medium text-right break-words">
+                          <span className="text-slate-900 dark:text-stone-100 font-medium text-right break-words">
                             {spec.value}
                           </span>
                         </div>
@@ -1980,13 +2356,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
                 {bullets.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                       Dettagli dal sito
                     </h4>
-                    <ul className="space-y-1.5 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <ul className="space-y-1.5 text-[13px] text-slate-600 dark:text-stone-300 leading-relaxed">
                       {bullets.map((b, idx) => (
                         <li key={idx} className="flex items-start gap-2">
-                          <span className="text-slate-400 dark:text-slate-500 mt-1 shrink-0">
+                          <span className="text-slate-400 dark:text-stone-500 mt-1 shrink-0">
                             ·
                           </span>
                           <span>{b.value}</span>
@@ -1997,8 +2373,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 )}
 
                 {effective.notes && (
-                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 px-4 py-3 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1">
+                  <div className="rounded-2xl border border-slate-200/75 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 px-4 py-3 text-[13px] text-slate-700 dark:text-stone-200 leading-relaxed">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-400 block mb-1">
                       Note personali
                     </span>
                     {effective.notes}
@@ -2014,10 +2390,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             {/* Attachments & Vault */}
             <div ref={vaultSectionRef} className="space-y-3 pt-1">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                   Documenti e allegati
                   {totalDocCount > 0 && (
-                    <span className="ml-1.5 text-xs font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                    <span className="ml-1.5 text-xs font-medium text-slate-400 dark:text-stone-400 tabular-nums">
                       {totalDocCount}
                     </span>
                   )}
@@ -2026,7 +2402,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setDetailAddAttachOpen((prev) => !prev)}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200"
                   >
                     {detailAddAttachOpen ? (
                       <>
@@ -2044,7 +2420,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               {!readOnly && showAttachComposer && (
-                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/45 p-3.5 space-y-2.5">
+                <div className="rounded-2xl border border-slate-200/75 dark:border-spesa-border bg-slate-50/90 dark:bg-spesa-canvas/65 p-3.5 space-y-2.5">
                   <select
                     value={selectedAttachType}
                     onChange={(e) =>
@@ -2054,7 +2430,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       }))
                     }
                     aria-label="Tipologia allegato da caricare"
-                    className="w-full min-h-[42px] px-3 py-1.5 text-base sm:text-sm bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-base sm:text-sm bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                   >
                     {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -2068,7 +2444,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       type="button"
                       disabled={isUploadingHere}
                       onClick={() => onTriggerCardFileUpload(baseItem)}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700 text-xs font-semibold disabled:opacity-50"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-spesa-card text-sky-700 dark:text-sky-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-spesa-border-strong text-xs font-semibold disabled:opacity-50"
                     >
                       {isUploadingHere ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -2083,7 +2459,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         type="button"
                         disabled={isUploadingHere}
                         onClick={() => setDetailLinkDrawerOpen((prev) => !prev)}
-                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700 text-xs font-semibold disabled:opacity-50"
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-spesa-card text-indigo-700 dark:text-indigo-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-spesa-border-strong text-xs font-semibold disabled:opacity-50"
                       >
                         <Link2 className="w-4 h-4" />
                         <span>Allega link</span>
@@ -2105,13 +2481,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           }))
                         }
                         placeholder="https://... (PDF, scheda, Google Drive)"
-                        className="w-full min-h-[42px] px-3 py-2 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                        className="w-full min-h-[42px] px-3 py-2 text-base bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                       />
                       <button
                         type="button"
                         disabled={isUploadingHere || !attachLinkValue.trim()}
                         onClick={() => void onCardAttachLink(baseItem)}
-                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white dark:bg-indigo-500 dark:text-slate-950 text-xs font-semibold disabled:opacity-50"
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-xs font-semibold disabled:opacity-50"
                       >
                         {isUploadingHere ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -2155,7 +2531,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         }}
                         className={`p-3 rounded-2xl flex items-center justify-between gap-3 transition-colors ${
                           isExcluded
-                            ? 'border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 opacity-75'
+                            ? 'border border-dashed border-slate-300 dark:border-spesa-border-strong bg-slate-50/70 dark:bg-spesa-canvas/55 opacity-75'
                             : 'bg-emerald-50/75 dark:bg-emerald-950/25 ring-1 ring-emerald-200 dark:ring-emerald-500/35'
                         }`}
                       >
@@ -2163,8 +2539,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           <span
                             className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center shrink-0 ${
                               isExcluded
-                                ? 'border-slate-400 bg-white dark:bg-slate-900'
-                                : 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
+                                ? 'border-slate-400 bg-white dark:bg-spesa-card dark:border-spesa-border-strong'
+                                : 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-stone-950'
                             }`}
                           >
                             {!isExcluded && <Check className="w-3.5 h-3.5" />}
@@ -2173,13 +2549,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                             <div
                               className={`text-xs font-semibold truncate ${
                                 isExcluded
-                                  ? 'line-through text-slate-500 dark:text-slate-400'
-                                  : 'text-slate-900 dark:text-slate-100'
+                                  ? 'line-through text-slate-500 dark:text-stone-400'
+                                  : 'text-slate-900 dark:text-stone-100'
                               }`}
                             >
                               {docLink.title}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400">
                               {meta.label}
                               {docLink.isOlderVersion ? ' · Versione precedente' : ''}
                             </div>
@@ -2271,7 +2647,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         className={`rounded-2xl border overflow-hidden transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] select-none [-webkit-touch-callout:none] ${
                           isLinkOnlyDoc
                             ? 'border-amber-300/80 dark:border-amber-500/35 bg-amber-50/45 dark:bg-amber-950/20'
-                            : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90'
+                            : 'border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card'
                         }`}
                       >
                         <div
@@ -2292,7 +2668,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           }}
                           className={`px-3.5 py-3 flex items-center gap-3 transition-colors ${
                             canOpenCard
-                              ? 'cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/60'
+                              ? 'cursor-pointer active:bg-slate-50 dark:active:bg-spesa-subtle'
                               : ''
                           }`}
                         >
@@ -2315,11 +2691,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                   className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0 mt-0.5"
                                 />
                               )}
-                              <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 break-words min-w-0">
+                              <div className="text-[13.5px] font-semibold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2 break-words min-w-0">
                                 {displayTitle}
                               </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-stone-400 tabular-nums">
                               <span className={categoryTextClass}>{docMeta.label}</span>
                               <span aria-hidden="true">·</span>
                               <span>{fileFormatLabel}</span>
@@ -2347,7 +2723,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                               )}
                             </div>
                             {cleanCustomNote && (
-                              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 line-clamp-1 pt-0.5">
+                              <p className="text-[11.5px] text-slate-500 dark:text-stone-400 line-clamp-1 pt-0.5">
                                 {cleanCustomNote}
                               </p>
                             )}
@@ -2355,7 +2731,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           {canOpenCard && (
                             <span
                               aria-hidden="true"
-                              className="w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0"
+                              className="w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-stone-400 shrink-0"
                             >
                               {openingDocId === docItem.id ? (
                                 <Loader2 className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />
@@ -2367,7 +2743,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         </div>
 
                         {showFooterBar && (
-                          <div className="px-2.5 py-1.5 bg-slate-50/90 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                          <div className="px-2.5 py-1.5 bg-slate-50/90 dark:bg-spesa-canvas/70 border-t border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1 min-w-0 flex-wrap">
                               {!isLinkOnlyDoc && (
                                 <button
@@ -2478,7 +2854,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                     className={`w-9 h-9 rounded-xl inline-flex items-center justify-center active:scale-95 transition-all disabled:opacity-50 ${
                                       docItem.pinned
                                         ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400'
-                                        : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-slate-500 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
+                                        : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-stone-400 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
                                     }`}
                                   >
                                     <Star
@@ -2499,7 +2875,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                     }}
                                     aria-label={`Modifica ${displayTitle}`}
                                     title="Modifica allegato"
-                                    className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 active:scale-95 transition-all disabled:opacity-50"
+                                    className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-stone-400 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 active:scale-95 transition-all disabled:opacity-50"
                                   >
                                     <Pencil className="w-4 h-4" />
                                   </button>
@@ -2514,7 +2890,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                   }}
                                   aria-label={`Elimina ${displayTitle}`}
                                   title="Elimina allegato"
-                                  className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 active:scale-95 transition-all disabled:opacity-50"
+                                  className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-stone-400 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 active:scale-95 transition-all disabled:opacity-50"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -2545,7 +2921,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl border border-dashed border-amber-300 dark:border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/20 flex items-center justify-between gap-2 text-left disabled:opacity-60"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-slate-600 dark:text-slate-300 line-through truncate">
+                          <div className="text-xs font-medium text-slate-600 dark:text-stone-300 line-through truncate">
                             {olderDoc.title}
                           </div>
                           <div className="text-[11px] text-amber-700 dark:text-amber-300">
@@ -2569,7 +2945,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </div>
 
         {/* Sleek Floating Action Footer */}
-        <div className="px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md space-y-2 shrink-0">
+        <div className="px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-spesa-border bg-white/95 dark:bg-spesa-card/95 backdrop-blur-md space-y-2 shrink-0">
           {(isLocalDraft || hasPendingEdits) && !readOnly && (
             <div className="flex items-center gap-2">
               <button
@@ -2580,7 +2956,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     ? onDiscardLocalDraft(baseItem.id)
                     : onDiscardPendingCardEdit(baseItem.id)
                 }
-                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-xl"
+                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-slate-100 dark:bg-spesa-subtle rounded-xl"
               >
                 {isLocalDraft ? 'Scarta bozza' : 'Annulla modifiche'}
               </button>
@@ -2588,7 +2964,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 type="button"
                 disabled={isSavingPendingHere || savingEdit}
                 onClick={() => onRequestCommitPendingCardEdit(baseItem)}
-                className="flex-[1.5] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 dark:bg-sky-400 dark:text-slate-950 rounded-xl"
+                className="flex-[1.5] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 dark:bg-emerald-500 dark:text-stone-950 rounded-xl"
               >
                 <Check className="w-4 h-4" />
                 <span>Salva modifiche</span>
@@ -2624,7 +3000,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   triggerHaptic('light');
                   onRequestRefresh(baseItem);
                 }}
-                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium disabled:opacity-50"
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-stone-300 hover:bg-slate-100/80 dark:hover:bg-spesa-subtle text-[11px] font-medium disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshingHere ? 'animate-spin' : ''}`} />
                 <span>Aggiorna</span>
@@ -2638,7 +3014,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   setDetailItemId(null);
                   onStartEdit(baseItem);
                 }}
-                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-stone-300 hover:bg-slate-100/80 dark:hover:bg-spesa-subtle text-[11px] font-medium"
               >
                 <Pencil className="w-4 h-4" />
                 <span>Modifica</span>
@@ -2650,7 +3026,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 triggerHaptic('light');
                 onRequestShare(effective);
               }}
-              className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+              className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-stone-300 hover:bg-slate-100/80 dark:hover:bg-spesa-subtle text-[11px] font-medium"
             >
               <Share2 className="w-4 h-4" />
               <span>Condividi</span>
@@ -2672,7 +3048,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onCopyUrl(effective)}
-                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-stone-300 hover:bg-slate-100/80 dark:hover:bg-spesa-subtle text-[11px] font-medium"
               >
                 <Copy className="w-4 h-4" />
                 <span>{copiedId === baseItem.id ? 'Copiato' : 'Copia link'}</span>
@@ -2684,14 +3060,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     );
   };
 
-  // Bottom Portaled Search & Action Dock
+  // Bottom Portaled Search & Liquid-Glass Floating Capsule Dock
   const dockNode =
     typeof document !== 'undefined'
       ? createPortal(
           <div
             ref={dockPortalRef}
             className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
-              drawerOpen ? 'top-0 z-[75]' : 'z-[70]'
+              drawerOpen
+                ? 'top-0 z-[75]'
+                : 'z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))]'
             }`}
             style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
           >
@@ -2699,7 +3077,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               <div
                 onClick={closeDrawer}
                 onTouchMove={(e) => e.preventDefault()}
-                className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-slate-950/50 touch-none animate-sheet-backdrop-in"
+                className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/60 backdrop-blur-[2px] touch-none animate-sheet-backdrop-in"
                 aria-hidden="true"
               />
             )}
@@ -2707,10 +3085,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             <div
               className={`pointer-events-auto touch-manipulation ${
                 drawerOpen
-                  ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+                  ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
                       !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
                     }`
-                  : 'px-3.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/85 dark:border-slate-800/85 shadow-[0_-6px_24px_-10px_rgba(15,23,42,0.12)] dark:shadow-[0_-10px_30px_-10px_rgba(0,0,0,0.75)]'
+                  : 'contents'
               }`}
               style={{
                 transform:
@@ -2725,18 +3103,18 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     onTouchStart={(e) => handleSwipeStart(e, false)}
                     onTouchMove={(e) => handleSwipeMove(e, false)}
                     onTouchEnd={handleSwipeEnd}
-                    className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+                    className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-spesa-border select-none touch-none shrink-0"
                   >
-                    <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1.5" />
+                    <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-1.5" />
                     <div className="flex items-center justify-between gap-2 min-h-[28px]">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-stone-400">
                         <ChevronDown className="w-3.5 h-3.5" />
                         <span>Scorri giù per chiudere</span>
                       </div>
                       <button
                         type="button"
                         onClick={closeDrawer}
-                        className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
+                        className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl shrink-0"
                       >
                         Chiudi
                       </button>
@@ -2753,7 +3131,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   >
                     {/* Quick status & view toggles */}
                     <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <div className="text-xs font-semibold text-slate-500 dark:text-stone-400">
                         Filtri rapidi
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -2772,8 +3150,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                 }}
                                 className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
                                   active
-                                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                                    : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
+                                    : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-200'
                                 }`}
                               >
                                 {label}
@@ -2789,8 +3167,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           }}
                           className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
                             onlyExtraFamily
-                              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-500'
-                              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 text-emerald-700 dark:text-emerald-300'
+                              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
+                              : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-emerald-700 dark:text-emerald-300'
                           }`}
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
@@ -2803,23 +3181,23 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     {searchText.trim() && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
                             Risultati ({filteredResearches.length})
                           </span>
                           <button
                             type="button"
                             onClick={closeDrawer}
-                            className="min-h-[36px] px-2 text-xs font-semibold text-sky-600 dark:text-sky-400"
+                            className="min-h-[36px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                           >
                             Vedi in lista
                           </button>
                         </div>
                         {drawerLiveResults.length === 0 ? (
-                          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                          <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 p-4 text-center text-xs text-slate-500 dark:text-stone-400">
                             Nessun prodotto per &ldquo;{searchText.trim()}&rdquo;
                           </div>
                         ) : (
-                          <div className="space-y-1.5">
+                          <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                             {drawerLiveResults.map((item) => {
                               const eff = getEffectiveItem(item);
                               const thumb =
@@ -2834,14 +3212,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                     closeDrawer();
                                     openDetailFor(item.id, false);
                                   }}
-                                  className="w-full min-h-[56px] px-3 py-2 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-3 text-left"
+                                  className="w-full min-h-[56px] px-3 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                                 >
                                   <div className="flex items-center gap-3 min-w-0">
                                     <div
                                       className={`w-10 h-10 rounded-xl shrink-0 flex items-center justify-center overflow-hidden ${
                                         thumb
                                           ? 'bg-white p-1 ring-1 ring-black/[0.06]'
-                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                                          : 'bg-slate-100 dark:bg-spesa-subtle text-slate-400 dark:text-stone-400'
                                       }`}
                                     >
                                       {thumb ? (
@@ -2855,17 +3233,17 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                                       )}
                                     </div>
                                     <div className="min-w-0">
-                                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                                         {eff.title}
                                       </div>
-                                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
                                         {[inferProductBrand(eff), eff.store]
                                           .filter(Boolean)
                                           .join(' · ')}
                                       </div>
                                     </div>
                                   </div>
-                                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 shrink-0 tabular-nums">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-stone-100 shrink-0 tabular-nums">
                                     {typeof eff.priceEur === 'number'
                                       ? formatEuroIt(eff.priceEur)
                                       : 'n/d'}
@@ -2881,7 +3259,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 </div>
               )}
 
-              {/* Bottom Dock Input Bar */}
+              {/* Bottom Dock Input Bar OR Floating Liquid-Glass Capsule */}
               {drawerOpen ? (
                 <form
                   ref={idleFormRef}
@@ -2889,15 +3267,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   onTouchStart={(e) => handleSwipeStart(e, false)}
                   onTouchMove={(e) => handleSwipeMove(e, false)}
                   onTouchEnd={handleSwipeEnd}
-                  className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+                  className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card"
                 >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="shrink-0 w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
-                      aria-hidden="true"
-                    >
-                      <Search className="w-4 h-4" />
-                    </span>
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={searchInputRef}
                       type="search"
@@ -2906,7 +3279,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       onFocus={() => setDrawerOpen(true)}
                       onChange={(e) => setSearchText(e.target.value)}
                       placeholder="Cerca prodotto, marca, stanza, nota..."
-                      className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+                      className="w-full h-11 pl-10 pr-9 rounded-2xl bg-slate-100 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 font-normal focus:outline-none focus:border-emerald-500"
                     />
                     {searchText && (
                       <button
@@ -2918,7 +3291,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           setSearchText('');
                           searchInputRef.current?.focus({ preventScroll: true });
                         }}
-                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl shrink-0"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -2926,19 +3299,23 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   </div>
                 </form>
               ) : (
-                <div className="relative z-10 max-w-lg mx-auto flex items-center gap-2">
+                <div
+                  className="max-w-lg mx-auto pointer-events-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5"
+                  style={{ transform: 'translate3d(0, 0, 0)' }}
+                >
                   <form
                     ref={idleFormRef}
                     onSubmit={handleSearchFormSubmit}
                     onClick={activateDrawerFromClick}
-                    className="flex-1 min-w-0 min-h-[44px] rounded-2xl bg-slate-100/95 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3 flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+                    className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
                   >
                     <span
-                      className="shrink-0 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                      className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-brand-500/14 dark:bg-brand-400/20 border-brand-500/25 dark:border-brand-300/25 text-brand-700 dark:text-brand-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
                       aria-hidden="true"
                     >
-                      <Search className="w-4 h-4" />
+                      <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
                     </span>
+
                     <input
                       ref={searchInputRef}
                       type="search"
@@ -2949,9 +3326,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         if (!drawerOpen) setDrawerOpen(true);
                         setSearchText(e.target.value);
                       }}
-                      placeholder="Cerca prodotti..."
-                      className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+                      placeholder="Cerca..."
+                      className="flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
                     />
+
                     {searchText && (
                       <button
                         type="button"
@@ -2961,45 +3339,50 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           e.stopPropagation();
                           setSearchText('');
                         }}
-                        className="min-w-[36px] min-h-[36px] -mr-1 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                        className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </form>
 
                   <button
                     type="button"
+                    data-bar-action="true"
                     onClick={() => {
                       triggerHaptic('light');
                       setFiltersOpen(true);
                     }}
                     aria-label="Filtri e ordinamento"
-                    className={`relative w-[44px] h-[44px] inline-flex items-center justify-center rounded-2xl border transition-colors shrink-0 ${
+                    className={`shrink-0 max-w-[132px] min-h-[38px] px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
                       activeFilterCount > 0
-                        ? 'bg-sky-50 border-sky-300 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/40 dark:text-sky-300'
-                        : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                        ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
                     }`}
                   >
-                    <SlidersHorizontal className="w-4 h-4" />
-                    {activeFilterCount > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-600 dark:bg-sky-400 text-white dark:text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
-                        {activeFilterCount}
-                      </span>
+                    {activeFilterCount > 0 ? (
+                      <Tag className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
                     )}
+                    <span className="truncate">
+                      {activeFilterCount > 0 ? `Filtri (${activeFilterCount})` : 'Filtri'}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
                   </button>
 
                   {!readOnly && (
                     <button
                       type="button"
+                      data-bar-action="true"
                       onClick={() => {
                         triggerHaptic('light');
                         setAddSheetOpen(true);
                       }}
                       aria-label="Aggiungi prodotto da link o manualmente"
-                      className="w-[44px] h-[44px] inline-flex items-center justify-center rounded-2xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 shadow-sm shrink-0 active:scale-[0.97] transition-transform"
+                      className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
                     >
-                      <Plus className="w-5 h-5" />
+                      <Plus className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -3011,15 +3394,15 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-4 pb-24 min-w-0">
+    <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] min-w-0">
       {/* Compact Header & Clean Summary Strip */}
-      <header className="space-y-1">
+      <header className="space-y-1.5 pt-0.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[22px] font-bold text-slate-950 dark:text-white tracking-tight truncate">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-stone-100 tracking-tight truncate">
             Prodotti
           </h2>
 
-          <div className="flex items-center gap-0.5 shrink-0 -mr-1">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -3029,15 +3412,15 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               aria-pressed={onlyExtraFamily}
               title={`Extra Family (${extraFamilyCount}/${allResearches.length})`}
               aria-label={`Filtra Assicurazione Extra Family (${extraFamilyCount})`}
-              className={`relative w-11 h-11 inline-flex items-center justify-center rounded-xl transition-colors ${
+              className={`relative w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-all active:scale-[0.97] ${
                 onlyExtraFamily
-                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
-                  : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                  ? 'bg-emerald-600 border-emerald-600 text-white dark:bg-emerald-500 dark:border-emerald-500 dark:text-stone-950'
+                  : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border-strong text-emerald-700 dark:text-emerald-400'
               }`}
             >
-              <ShieldCheck className="w-5 h-5" />
+              <ShieldCheck className="w-[18px] h-[18px]" />
               {extraFamilyCount > 0 && !onlyExtraFamily && (
-                <span className="absolute top-1.5 right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950 text-[9px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold flex items-center justify-center tabular-nums leading-none">
                   {extraFamilyCount}
                 </span>
               )}
@@ -3052,13 +3435,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               aria-pressed={groupByRoom}
               title="Dividi per stanze"
               aria-label="Dividi per stanze di casa"
-              className={`w-11 h-11 inline-flex items-center justify-center rounded-xl transition-colors ${
+              className={`w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-all active:scale-[0.97] ${
                 groupByRoom
-                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-emerald-600 border-emerald-600 text-white dark:bg-emerald-500 dark:border-emerald-500 dark:text-stone-950'
+                  : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
               }`}
             >
-              <Home className="w-5 h-5" />
+              <Home className="w-[18px] h-[18px]" />
             </button>
 
             {filteredResearches.length > 0 && (
@@ -3070,22 +3453,43 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 }}
                 title="Copia elenco filtrato"
                 aria-label="Copia elenco filtrato"
-                className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 active:scale-[0.97] transition-all"
               >
                 {listCopied ? (
-                  <Check className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <Check className="w-[18px] h-[18px] text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Copy className="w-5 h-5" />
+                  <Copy className="w-[18px] h-[18px]" />
                 )}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSettingsOpen(true);
+              }}
+              title="Vista e impostazioni Prodotti"
+              aria-label="Vista e impostazioni Prodotti"
+              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+            >
+              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+              {activeFilterCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                  aria-hidden="true"
+                >
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
         {/* Clean Unboxed KPI Summary Line */}
-        <div className="text-[13px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span>
-            <strong className="text-slate-900 dark:text-slate-100 font-semibold">
+            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
               {pageTotals.itemCount}
             </strong>{' '}
             {pageTotals.itemCount === 1 ? 'articolo' : 'articoli'}
@@ -3093,7 +3497,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           <span aria-hidden="true">·</span>
           <span>
             Totale{' '}
-            <strong className="text-slate-900 dark:text-slate-100 font-semibold">
+            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
               {formatEuroIt(pageTotals.listTotal)}
             </strong>
           </span>
@@ -3110,6 +3514,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       </header>
 
       <AccessUnlockBanner
+        warmSurface
         isSignedIn={!readOnly}
         onSignIn={onSignIn}
         pageName="Prodotti"
@@ -3120,17 +3525,89 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         ]}
       />
 
+      {/* Beveled Hero KPI Bento */}
+      {showKpis && (
+        <section aria-label="Riepilogo prodotti">
+          {layoutMode === 'grid' ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              {heroKpiCards.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={card.onTap}
+                  className={`relative overflow-hidden min-h-[132px] rounded-2xl border ${card.surfaceClass} px-3 pt-7 pb-3 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all touch-manipulation select-none`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[10px] font-bold uppercase tracking-wide leading-none tabular-nums ${card.cornerClass}`}
+                  >
+                    {card.cornerLabel}
+                  </span>
+
+                  <ResearchMetricArt kind={card.art} className="w-11 h-11" />
+
+                  <div className="w-full space-y-0.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
+                      {card.title}
+                    </div>
+                    <div className="font-mono text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-tight tabular-nums truncate">
+                      {card.value}
+                    </div>
+                    <div className={`text-[10.5px] truncate tabular-nums ${card.subToneClass}`}>
+                      {card.subtitle}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden shadow-xs">
+              {heroKpiCards.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={card.onTap}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-spesa-subtle transition-colors touch-manipulation"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ResearchMetricArt kind={card.art} className="w-8 h-8 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                        {card.title}
+                      </div>
+                      <div className={`text-[11px] truncate tabular-nums ${card.subToneClass}`}>
+                        {card.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono text-sm font-bold text-slate-900 dark:text-stone-50 tabular-nums">
+                      {card.value}
+                    </div>
+                    <span
+                      className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-md border text-[9.5px] font-bold uppercase tracking-wide leading-none ${card.cornerClass}`}
+                    >
+                      {card.cornerLabel}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Active Filter Summary Strip (only shown when filters/search active) */}
       {hasAnyActiveFilter && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-500/35">
-          <div className="text-xs text-sky-900 dark:text-sky-100 truncate">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35">
+          <div className="text-xs text-emerald-950 dark:text-emerald-100 truncate">
             <span className="font-semibold">Filtri: </span>
             <span>{activeFilterSummaryTokens.join(' · ')}</span>
           </div>
           <button
             type="button"
             onClick={handleClearAllFilters}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-500/40 text-xs font-semibold text-sky-700 dark:text-sky-300 shrink-0"
+            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-emerald-200 dark:border-emerald-500/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
           >
             Azzera
           </button>
@@ -3140,7 +3617,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       {/* Inline Context & Split Sort Strip */}
       {allResearches.length > 0 && (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+          <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
             {filteredResearches.length}{' '}
             {filteredResearches.length === 1 ? 'prodotto' : 'prodotti'}
           </span>
@@ -3172,9 +3649,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
       {/* Main Product Feed */}
       {filteredResearches.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 px-5 py-10 text-center space-y-3">
-          <ShoppingBag className="w-8 h-8 text-slate-400 mx-auto" />
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+        <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 px-5 py-10 text-center space-y-3">
+          <ShoppingBag className="w-8 h-8 text-slate-400 dark:text-stone-400 mx-auto" />
+          <p className="text-sm text-slate-600 dark:text-stone-400">
             {allResearches.length === 0
               ? 'Nessun prodotto ancora salvato. Tocca + in basso per aggiungere un prodotto da link o manualmente.'
               : 'Nessun prodotto corrisponde ai filtri selezionati.'}
@@ -3183,7 +3660,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             <button
               type="button"
               onClick={handleClearAllFilters}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-800 dark:text-stone-100"
             >
               Mostra tutti i prodotti
             </button>
@@ -3191,7 +3668,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             <button
               type="button"
               onClick={() => setAddSheetOpen(true)}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-xs font-semibold"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-xs font-semibold"
             >
               <Plus className="w-4 h-4" />
               <span>Aggiungi prodotto</span>
@@ -3207,7 +3684,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               <section
                 key={group.key}
                 ref={getRoomSectionRef ? getRoomSectionRef(group.key) : undefined}
-                className={`bg-white dark:bg-slate-900/85 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden transition-all ${
+                className={`bg-white dark:bg-spesa-card/95 border border-slate-200 dark:border-spesa-border-strong rounded-2xl overflow-hidden transition-all ${
                   roomDragState?.sectionId === group.key
                     ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
                     : ''
@@ -3222,27 +3699,27 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     }
                     toggleRoomCollapsed(group.key);
                   }}
-                  className={`px-4 py-3 bg-slate-50/75 dark:bg-slate-950/50 flex items-center justify-between gap-2 cursor-pointer select-none [-webkit-touch-callout:none] ${
-                    !isRoomCollapsed ? 'border-b border-slate-200/80 dark:border-slate-800' : ''
+                  className={`px-4 py-3 bg-slate-50/75 dark:bg-spesa-canvas/65 flex items-center justify-between gap-2 cursor-pointer select-none [-webkit-touch-callout:none] ${
+                    !isRoomCollapsed ? 'border-b border-slate-200/80 dark:border-spesa-border' : ''
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     {Boolean(roomDragState) && (
-                      <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                      <GripVertical className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                     )}
-                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-stone-100 truncate">
                       {group.label}
                     </h3>
-                    <span className="text-xs font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                    <span className="text-xs font-medium text-slate-400 dark:text-stone-400 tabular-nums shrink-0">
                       {group.items.length}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                    <span className="text-[13px] font-semibold text-slate-700 dark:text-stone-200 tabular-nums">
                       {formatEuroIt(group.listTotal)}
                     </span>
-                    <span className="w-7 h-7 -mr-1 inline-flex items-center justify-center text-slate-400 dark:text-slate-500">
+                    <span className="w-7 h-7 -mr-1 inline-flex items-center justify-center text-slate-400 dark:text-stone-400">
                       {isRoomCollapsed ? (
                         <ChevronRight className="w-4 h-4" />
                       ) : (
@@ -3253,7 +3730,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 </div>
 
                 {!isRoomCollapsed && (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                     {group.items.map((item) => renderMobileProductItem(item, true))}
                   </div>
                 )}
@@ -3281,14 +3758,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             await onQuickAddSubmit(e);
             setAddSheetOpen(false);
           }}
-          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-          sheetClassName="w-full max-w-lg bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 animate-sheet-slide-up"
           ariaLabel="Aggiungi o aggiorna prodotto da link"
         >
-          <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 inline-flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 inline-flex items-center justify-center shrink-0">
                 {matchedExistingForInput ? (
                   <RefreshCw className="w-4 h-4" />
                 ) : (
@@ -3296,12 +3773,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 )}
               </span>
               <div className="min-w-0">
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-50 truncate">
+                <h3 className="text-base font-bold text-slate-900 dark:text-stone-50 truncate">
                   {matchedExistingForInput
                     ? 'Aggiorna prodotto dal sito'
                     : 'Aggiungi prodotto'}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-stone-400">
                   Incolla il link o scegli l&apos;inserimento manuale
                 </p>
               </div>
@@ -3310,7 +3787,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               type="button"
               onClick={() => setAddSheetOpen(false)}
               aria-label="Chiudi"
-              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 shrink-0"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400 shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
@@ -3327,14 +3804,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 if (linkError) setLinkError(null);
               }}
               placeholder="https://www.amazon.it/... o link negozio"
-              className="w-full min-h-[48px] pl-3.5 pr-11 py-2.5 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+              className="w-full min-h-[48px] pl-3.5 pr-11 py-2.5 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-2xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
             />
             {linkInput && (
               <button
                 type="button"
                 onClick={() => setLinkInput('')}
                 aria-label="Svuota URL"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3352,7 +3829,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   setAddSheetOpen(false);
                   onStartEdit(matchedExistingForInput);
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-spesa-card border border-amber-300 dark:border-amber-500/40 text-xs font-semibold text-amber-900 dark:text-amber-200"
               >
                 Modifica scheda esistente
               </button>
@@ -3373,7 +3850,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           <button
             type="submit"
             disabled={inspecting || !linkInput.trim()}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-500 dark:text-stone-950 text-sm font-semibold disabled:opacity-50"
           >
             {inspecting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -3399,7 +3876,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 await onOpenDraftFromLink(false);
                 setAddSheetOpen(false);
               }}
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 disabled:opacity-45"
             >
               Anteprima prima
             </button>
@@ -3411,7 +3888,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 setAddSheetOpen(false);
                 await onOpenDraftFromLink(true);
               }}
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 disabled:opacity-45"
             >
               Inserimento manuale
             </button>
@@ -3425,21 +3902,24 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           mobileBreakpoint="always"
           portal
           onDismiss={() => setFiltersOpen(false)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-          sheetClassName="w-full max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Filtri e ordinamento prodotti"
         >
-          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
-            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-spesa-border shrink-0">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2.5" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
-                Filtri &amp; Ordine
-              </h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <SlidersHorizontal className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-stone-50 truncate">
+                  Filtri &amp; Ordine
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label="Chiudi filtri"
-                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3461,17 +3941,17 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 aria-pressed={groupByRoom}
                 className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
                   groupByRoom
-                    ? 'bg-sky-50/80 border-sky-300 text-sky-900 dark:bg-sky-950/30 dark:border-sky-500/40 dark:text-sky-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950/60 dark:border-slate-800 dark:text-slate-300'
+                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas/65 dark:border-spesa-border dark:text-stone-200'
                 }`}
               >
                 <span className="inline-flex items-center gap-2.5 text-sm font-medium">
-                  <Home className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <Home className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Dividi per stanze di casa</span>
                 </span>
                 <span
                   className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    groupByRoom ? 'bg-sky-600 dark:bg-sky-400' : 'bg-slate-300 dark:bg-slate-700'
+                    groupByRoom ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
                   }`}
                 >
                   <span
@@ -3492,7 +3972,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
                   onlyExtraFamily
                     ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950/60 dark:border-slate-800 dark:text-slate-300'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas/65 dark:border-spesa-border dark:text-stone-200'
                 }`}
               >
                 <span className="inline-flex items-center gap-2.5 text-sm font-medium">
@@ -3503,7 +3983,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
                     onlyExtraFamily
                       ? 'bg-emerald-600 dark:bg-emerald-500'
-                      : 'bg-slate-300 dark:bg-slate-700'
+                      : 'bg-slate-300 dark:bg-spesa-strong'
                   }`}
                 >
                   <span
@@ -3517,7 +3997,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
             {/* Status Grid */}
             <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                 Stato acquisto
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -3552,8 +4032,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       }}
                       className={`min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold ${
                         active
-                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                          ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
+                          : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-200'
                       }`}
                     >
                       <span>{st.label}</span>
@@ -3567,20 +4047,20 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             {/* Rooms Multi-select */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                   Stanze di casa
                 </span>
                 {selectedRooms.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setSelectedRooms([])}
-                    className="text-xs font-semibold text-sky-600 dark:text-sky-400"
+                    className="text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                   >
                     Tutte le stanze
                   </button>
                 )}
               </div>
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
                 {RESEARCH_ROOMS.map((rm) => {
                   const cnt = roomStats.counts[rm.id] || 0;
                   const active = selectedRooms.includes(rm.id);
@@ -3598,14 +4078,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       }}
                       className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
                         active
-                          ? 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 font-semibold'
-                          : 'bg-white dark:bg-slate-950/40 text-slate-700 dark:text-slate-200'
+                          ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
+                          : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
                       }`}
                     >
                       <span>{rm.label}</span>
-                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
                         <span>{cnt}</span>
-                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
                       </span>
                     </button>
                   );
@@ -3623,15 +4103,15 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     }}
                     className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
                       selectedRooms.includes('none')
-                        ? 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 font-semibold'
-                        : 'bg-white dark:bg-slate-950/40 text-slate-700 dark:text-slate-200'
+                        ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
+                        : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
                     }`}
                   >
                     <span>Non assegnata</span>
-                    <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
                       <span>{roomStats.unassigned}</span>
                       {selectedRooms.includes('none') && (
-                        <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       )}
                     </span>
                   </button>
@@ -3642,7 +4122,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             {/* Category, Brand, Store selects */}
             <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                   Categoria
                 </label>
                 <select
@@ -3650,7 +4130,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   onChange={(e) =>
                     setCategoryFilter(e.target.value as 'all' | ProductResearchCategory)
                   }
-                  className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   <option value="all">Tutte le categorie</option>
                   {RESEARCH_CATEGORY_OPTIONS.map((c) => (
@@ -3663,13 +4143,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
               {(availableBrands.length > 0 || hasUnbranded) && (
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                     Marca
                   </label>
                   <select
                     value={brandFilter}
                     onChange={(e) => setBrandFilter(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                   >
                     <option value="all">Tutte le marche</option>
                     {availableBrands.map((b) => (
@@ -3684,13 +4164,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
               {availableStores.length > 0 && (
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                     Negozio
                   </label>
                   <select
                     value={storeFilter}
                     onChange={(e) => setStoreFilter(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                   >
                     <option value="all">Tutti i negozi</option>
                     {availableStores.map((st) => (
@@ -3703,7 +4183,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               )}
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                   Ordina per
                 </label>
                 <SplitSortControl
@@ -3728,21 +4208,174 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
           </div>
 
-          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleClearAllFilters}
-              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200"
+              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-sm font-semibold text-slate-700 dark:text-stone-200"
             >
               Azzera
             </button>
             <button
               type="button"
               onClick={() => setFiltersOpen(false)}
-              className="flex-[1.5] min-h-[46px] px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold"
+              className="flex-[1.5] min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-sm font-semibold"
             >
               Applica ({filteredResearches.length})
             </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 2B. SETTINGS & LAYOUT SHEET ==================== */}
+      {settingsOpen && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          onDismiss={() => setSettingsOpen(false)}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          ariaLabel="Vista e impostazioni Prodotti"
+        >
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-spesa-border">
+            <h3 className="text-base font-bold text-slate-900 dark:text-stone-50">
+              Vista &amp; Impostazioni
+            </h3>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              aria-label="Chiudi impostazioni"
+              className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="space-y-4 overflow-y-auto overscroll-contain" data-no-sheet-swipe="true">
+            <div className="space-y-1.5">
+              <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                Layout schede riepilogo
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleLayoutMode('grid')}
+                  className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                    layoutMode === 'grid'
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                      : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4 shrink-0" />
+                  <span>Griglia</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleLayoutMode('list')}
+                  className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                    layoutMode === 'list'
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                      : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                  }`}
+                >
+                  <List className="w-4 h-4 shrink-0" />
+                  <span>Elenco</span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showKpis}
+              onClick={toggleShowKpis}
+              className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                  Mostra schede riepilogo
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                  Totale lista, pagato reale, Extra Family e stanze
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                  showKpis ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                    showKpis ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={groupByRoom}
+              onClick={() => {
+                triggerHaptic('selection');
+                onToggleGroupByRoom();
+              }}
+              className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                  Raggruppa per stanza di casa
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                  Organizza l&apos;elenco per stanza con totali separati
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                  groupByRoom ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                    groupByRoom ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            <div className="pt-1 border-t border-slate-100 dark:border-spesa-border space-y-2">
+              {filteredResearches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    void onCopyFilteredList();
+                    setSettingsOpen(false);
+                  }}
+                  className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center gap-3 text-xs font-semibold text-slate-800 dark:text-stone-100"
+                >
+                  <Copy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Copia elenco filtrato ({filteredResearches.length})</span>
+                </button>
+              )}
+
+              {hasAnyActiveFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleClearAllFilters();
+                    setSettingsOpen(false);
+                  }}
+                  className="w-full min-h-[46px] px-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>Azzera tutti i filtri</span>
+                </button>
+              )}
+            </div>
           </div>
         </SwipeableSheet>
       )}
@@ -3753,8 +4386,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           mobileBreakpoint="always"
           portal
           onDismiss={() => setDetailItemId(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Scheda ${getEffectiveItem(detailBaseItem).title}`}
         >
           {renderDetailContent(detailBaseItem)}
@@ -3770,17 +4403,17 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             mobileBreakpoint="always"
             portal
             onDismiss={() => setActionItemId(null)}
-            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-            sheetClassName="w-full max-w-lg bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+            sheetClassName="w-full max-w-lg bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 animate-sheet-slide-up"
             ariaLabel={`Azioni per ${eff.title}`}
           >
-            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
-            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-spesa-border">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2">
+                <div className="text-sm font-bold text-slate-900 dark:text-stone-100 line-clamp-2">
                   {eff.title}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 tabular-nums">
                   {eff.store}
                   {typeof eff.priceEur === 'number' ? ` · ${formatEuroIt(eff.priceEur)}` : ''}
                 </div>
@@ -3789,7 +4422,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 type="button"
                 onClick={() => setActionItemId(null)}
                 aria-label="Chiudi menu azioni"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 shrink-0"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 dark:text-stone-400 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3803,9 +4436,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   setActionItemId(null);
                   openDetailFor(id, false);
                 }}
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-spesa-subtle flex items-center gap-3 text-sm font-semibold text-slate-900 dark:text-stone-100"
               >
-                <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Apri scheda completa &amp; allegati</span>
               </button>
 
@@ -3814,7 +4447,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 target="_blank"
                 rel="noreferrer"
                 onClick={() => setActionItemId(null)}
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
               >
                 <ExternalLink className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 <span>Apri sito {eff.store}</span>
@@ -3828,7 +4461,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     setActionItemId(null);
                     onRequestRefresh(actionBaseItem);
                   }}
-                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200 disabled:opacity-50"
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200 disabled:opacity-50"
                 >
                   <RefreshCw className={`w-4 h-4 text-sky-600 dark:text-sky-400 ${isRefreshingHere ? 'animate-spin' : ''}`} />
                   <span>Aggiorna prezzi e dati dal sito</span>
@@ -3842,9 +4475,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     setActionItemId(null);
                     onStartEdit(actionBaseItem);
                   }}
-                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
                 >
-                  <Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                  <Pencil className="w-4 h-4 text-slate-600 dark:text-stone-300" />
                   <span>Modifica dettagli</span>
                 </button>
               )}
@@ -3855,9 +4488,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   setActionItemId(null);
                   onRequestShare(eff);
                 }}
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
               >
-                <Share2 className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                <Share2 className="w-4 h-4 text-slate-600 dark:text-stone-300" />
                 <span>Condividi / Scarica scheda</span>
               </button>
 
@@ -3867,9 +4500,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   void onCopyUrl(eff);
                   setActionItemId(null);
                 }}
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
               >
-                <Copy className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                <Copy className="w-4 h-4 text-slate-600 dark:text-stone-300" />
                 <span>{copiedId === actionBaseItem.id ? 'Link copiato' : 'Copia URL link'}</span>
               </button>
 
@@ -3904,22 +4537,22 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           onDismiss={draftForm.onClose}
           asForm
           onSubmit={draftForm.onSubmit}
-          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Anteprima e dettagli nuovo prodotto"
         >
-          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
-            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-spesa-border shrink-0">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2.5" />
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
-                <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-stone-50">
+                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Dettagli nuovo prodotto</span>
               </span>
               <button
                 type="button"
                 onClick={draftForm.onClose}
                 aria-label="Chiudi anteprima"
-                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3931,7 +4564,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             data-no-sheet-swipe="true"
           >
             {draftForm.imageUrl && /^https?:\/\/.+/.test(draftForm.imageUrl) && (
-              <div className="w-full h-32 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-center p-2">
+              <div className="w-full h-32 rounded-2xl bg-white border border-slate-200 dark:border-spesa-border-strong flex items-center justify-center p-2">
                 <img
                   src={draftForm.imageUrl}
                   alt={draftForm.title || 'Anteprima'}
@@ -3941,7 +4574,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             )}
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Titolo prodotto *
               </label>
               <input
@@ -3951,13 +4584,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 value={draftForm.title}
                 onChange={(e) => draftForm.setTitle(e.target.value)}
                 placeholder="Es. Lavatrice Samsung..."
-                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Negozio *
                 </label>
                 <input
@@ -3967,11 +4600,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   value={draftForm.store}
                   onChange={(e) => draftForm.setStore(e.target.value)}
                   placeholder="Amazon, IKEA..."
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Prezzo (€)
                 </label>
                 <input
@@ -3983,7 +4616,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   value={draftForm.price}
                   onChange={(e) => draftForm.setPrice(e.target.value)}
                   placeholder="58.00"
-                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
             </div>
@@ -4002,13 +4635,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   value={draftForm.paidPrice}
                   onChange={(e) => draftForm.setPaidPrice(e.target.value)}
                   placeholder="49.90"
-                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
                 />
               </div>
             )}
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Link URL *
               </label>
               <input
@@ -4019,13 +4652,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 value={draftForm.url}
                 onChange={(e) => draftForm.setUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Marca
                 </label>
                 <input
@@ -4033,11 +4666,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={60}
                   value={draftForm.brand}
                   onChange={(e) => draftForm.setBrand(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Modello / ASIN
                 </label>
                 <input
@@ -4045,20 +4678,20 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={80}
                   value={draftForm.model}
                   onChange={(e) => draftForm.setModel(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Stanza
                 </label>
                 <select
                   value={draftForm.room}
                   onChange={(e) => draftForm.setRoom(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   <option value="">Nessuna stanza</option>
                   {RESEARCH_ROOMS.map((rm) => (
@@ -4069,7 +4702,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Stato
                 </label>
                 <select
@@ -4079,7 +4712,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     draftForm.setStatus(next);
                     if (next !== 'acquistato') draftForm.setPaidPrice('');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   {RESEARCH_STATUS_OPTIONS.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -4091,13 +4724,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Categoria
               </label>
               <select
                 value={draftForm.category}
                 onChange={(e) => draftForm.setCategory(e.target.value as ProductResearchCategory)}
-                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
               >
                 {RESEARCH_CATEGORY_OPTIONS.map((c) => (
                   <option key={c.value} value={c.value}>
@@ -4108,7 +4741,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 URL Immagine
               </label>
               <input
@@ -4118,12 +4751,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 value={draftForm.imageUrl}
                 onChange={(e) => draftForm.setImageUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Colore / Finitura
               </label>
               <MobileColorFieldInput
@@ -4146,7 +4779,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Taglia / Capacità
               </label>
               <MobileSizeFieldInput
@@ -4171,23 +4804,23 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Specifiche tecniche (Etichetta: Valore)
               </label>
               <textarea
                 rows={4}
                 value={draftForm.techSpecs}
                 onChange={(e) => draftForm.setTechSpecs(e.target.value)}
-                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Informazioni &amp; Punti chiave
                 </label>
-                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                <span className="text-[11px] font-mono text-slate-500 dark:text-stone-400 tabular-nums">
                   {joinResearchSpecsAndInfo(draftForm.techSpecs, draftForm.infoText).length}/2000
                 </span>
               </div>
@@ -4195,12 +4828,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 rows={4}
                 value={draftForm.infoText}
                 onChange={(e) => draftForm.setInfoText(e.target.value)}
-                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                 Note personali
               </label>
               <input
@@ -4208,7 +4841,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 maxLength={400}
                 value={draftForm.notes}
                 onChange={(e) => draftForm.setNotes(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
 
@@ -4219,7 +4852,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
                 draftForm.familyWarranty
                   ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
               }`}
             >
               <span className="inline-flex items-center gap-2 text-xs font-semibold">
@@ -4235,8 +4868,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </button>
 
             {/* Draft Attachments & Found Documents */}
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <div className="pt-2 border-t border-slate-200 dark:border-spesa-border space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-stone-300">
                 Allega file (PDF, ricevute, foto)
               </div>
               <div className="flex items-center gap-2">
@@ -4245,7 +4878,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   onChange={(e) =>
                     draftForm.setAttachmentType(e.target.value as ArticleAttachmentType)
                   }
-                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -4253,7 +4886,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <label className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-xs font-semibold text-sky-700 dark:text-sky-200 cursor-pointer shrink-0">
+                <label className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-xs font-semibold text-emerald-700 dark:text-emerald-200 cursor-pointer shrink-0">
                   <Upload className="w-4 h-4" />
                   <span>Scegli file</span>
                   <input
@@ -4271,9 +4904,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   {draftForm.attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong"
                     >
-                      <span className="truncate text-xs text-slate-800 dark:text-slate-200">
+                      <span className="truncate text-xs text-slate-800 dark:text-stone-200">
                         {att.file.name} · {formatFileSize(att.file.size)}
                       </span>
                       <button
@@ -4311,7 +4944,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         }
                         className={`w-full min-h-[42px] px-3 py-2 rounded-xl border flex items-center gap-2 text-left text-xs ${
                           isExcluded
-                            ? 'border-dashed border-slate-300 dark:border-slate-700 opacity-70 line-through'
+                            ? 'border-dashed border-slate-300 dark:border-spesa-border-strong opacity-70 line-through'
                             : 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-950/25'
                         }`}
                       >
@@ -4331,19 +4964,19 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
           </div>
 
-          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={draftForm.savingNew}
               onClick={draftForm.onClose}
-              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-sm font-semibold text-slate-700 dark:text-stone-200 disabled:opacity-50"
             >
               Annulla
             </button>
             <button
               type="submit"
               disabled={draftForm.savingNew}
-              className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+              className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-sm font-semibold disabled:opacity-50"
             >
               <Check className="w-4 h-4" />
               <span>{draftForm.savingNew ? 'Salvataggio...' : 'Salva prodotto'}</span>
@@ -4412,22 +5045,22 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               }
               editForm.onSubmit(e, target);
             }}
-            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
-            sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+            sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel={`Modifica ${target.title}`}
           >
-            <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+            <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-spesa-border shrink-0">
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2.5" />
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
-                  <Pencil className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-stone-50">
+                  <Pencil className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Modifica prodotto</span>
                 </span>
                 <button
                   type="button"
                   onClick={editForm.onClose}
                   aria-label="Chiudi modifica"
-                  className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+                  className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4439,7 +5072,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               data-no-sheet-swipe="true"
             >
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Titolo *
                 </label>
                 <input
@@ -4448,12 +5081,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={160}
                   value={editForm.title}
                   onChange={(e) => editForm.setTitle(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Link URL *
                 </label>
                 <input
@@ -4463,13 +5096,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={1000}
                   value={editForm.url}
                   onChange={(e) => editForm.setUrl(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Negozio *
                   </label>
                   <input
@@ -4478,11 +5111,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     maxLength={60}
                     value={editForm.store}
                     onChange={(e) => editForm.setStore(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Prezzo online (€)
                   </label>
                   <input
@@ -4493,7 +5126,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     max="1000000"
                     value={editForm.price}
                     onChange={(e) => editForm.setPrice(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                   />
                 </div>
               </div>
@@ -4511,14 +5144,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     max="1000000"
                     value={editForm.paidPrice}
                     onChange={(e) => editForm.setPaidPrice(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
                   />
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Marca
                   </label>
                   <input
@@ -4526,11 +5159,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     maxLength={60}
                     value={editForm.brand}
                     onChange={(e) => editForm.setBrand(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Modello / Codice
                   </label>
                   <input
@@ -4538,20 +5171,20 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     maxLength={80}
                     value={editForm.model}
                     onChange={(e) => editForm.setModel(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Stanza
                   </label>
                   <select
                     value={editForm.room}
                     onChange={(e) => editForm.setRoom(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                   >
                     <option value="">Nessuna stanza</option>
                     {RESEARCH_ROOMS.map((rm) => (
@@ -4562,7 +5195,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Stato
                   </label>
                   <select
@@ -4572,7 +5205,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       editForm.setStatus(next);
                       if (next !== 'acquistato') editForm.setPaidPrice('');
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                   >
                     {RESEARCH_STATUS_OPTIONS.map((s) => (
                       <option key={s.value} value={s.value}>
@@ -4584,13 +5217,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Categoria
                 </label>
                 <select
                   value={editForm.category}
                   onChange={(e) => editForm.setCategory(e.target.value as ProductResearchCategory)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   {RESEARCH_CATEGORY_OPTIONS.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -4601,7 +5234,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   URL Immagine
                 </label>
                 <input
@@ -4610,12 +5243,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={1000}
                   value={editForm.imageUrl}
                   onChange={(e) => editForm.setImageUrl(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Colore
                 </label>
                 <MobileColorFieldInput
@@ -4638,7 +5271,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Taglia / Capacità
                 </label>
                 <MobileSizeFieldInput
@@ -4663,23 +5296,23 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Specifiche tecniche (Etichetta: Valore)
                 </label>
                 <textarea
                   rows={4}
                   value={editForm.techSpecs}
                   onChange={(e) => editForm.setTechSpecs(e.target.value)}
-                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                     Informazioni &amp; Punti chiave
                   </label>
-                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-stone-400 tabular-nums">
                     {joinResearchSpecsAndInfo(editForm.techSpecs, editForm.infoText).length}/2000
                   </span>
                 </div>
@@ -4687,12 +5320,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   rows={4}
                   value={editForm.infoText}
                   onChange={(e) => editForm.setInfoText(e.target.value)}
-                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Note personali
                 </label>
                 <textarea
@@ -4700,7 +5333,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={400}
                   value={editForm.notes}
                   onChange={(e) => editForm.setNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
 
@@ -4711,7 +5344,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
                   editForm.familyWarranty
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
                 }`}
               >
                 <span className="inline-flex items-center gap-2 text-xs font-semibold">
@@ -4727,12 +5360,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </button>
             </div>
 
-            <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+            <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={editForm.savingEdit}
                 onClick={editForm.onClose}
-                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-sm font-semibold text-slate-700 dark:text-stone-200 disabled:opacity-50"
               >
                 {isDirty ? 'Annulla' : 'Chiudi'}
               </button>
@@ -4740,7 +5373,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <button
                   type="submit"
                   disabled={editForm.savingEdit}
-                  className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+                  className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-sm font-semibold disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
                   <span>{editForm.savingEdit ? 'Salvataggio...' : 'Salva modifiche'}</span>

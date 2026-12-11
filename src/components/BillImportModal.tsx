@@ -306,21 +306,21 @@ export function BillImportModal({
       mobileBreakpoint="sm"
       disabled={savingAll}
       onDismiss={onClose}
-      backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
-      sheetClassName="w-full max-w-4xl max-h-[min(92dvh,100%)] sm:max-h-[min(90vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-4xl max-h-[min(92dvh,100%)] sm:max-h-[min(90vh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
       ariaLabel="Importa bollette da PDF"
     >
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
-          <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+          <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-spesa-strong" />
         </div>
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-start sm:items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-spesa-border flex items-start sm:items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2">
               <FileUp className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
               <span>Importa bollette da PDF</span>
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+            <p className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 leading-relaxed">
               I dati vengono estratti solo dal PDF originale. Se manca un dato puoi correggere la bozza; il PDF deve poter essere archiviato su Firebase prima di registrare la bolletta.
             </p>
           </div>
@@ -328,7 +328,7 @@ export function BillImportModal({
             type="button"
             onClick={onClose}
             aria-label="Chiudi importazione bollette"
-            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl sm:rounded-lg shrink-0"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-1.5 text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-xl sm:rounded-lg shrink-0"
           >
             <X className="w-5 h-5 sm:w-4 sm:h-4" />
           </button>
@@ -337,7 +337,7 @@ export function BillImportModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Upload Bar */}
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-dashed border-sky-400/70 dark:border-sky-500/40 rounded-2xl sm:rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-slate-50 dark:bg-spesa-canvas/70 border border-dashed border-sky-400/70 dark:border-sky-500/40 rounded-2xl sm:rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-2 sm:space-y-1">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                 <Upload className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -769,8 +769,8 @@ export function BillImportModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-slate-50 dark:bg-slate-950/60 shrink-0">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="px-4 sm:px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-slate-200 dark:border-spesa-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-slate-50 dark:bg-spesa-canvas/65 shrink-0">
+          <span className="text-[11px] text-slate-500 dark:text-stone-400">
             {drafts.length > 0
               ? `${drafts.length} ${drafts.length === 1 ? 'bolletta pronta' : 'bollette pronte'} per il salvataggio`
               : 'Puoi importare più bollette insieme'}
@@ -779,7 +779,7 @@ export function BillImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:border-slate-700 rounded-xl sm:rounded-lg"
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 dark:text-stone-300 dark:hover:text-stone-100 dark:bg-spesa-subtle dark:border-spesa-border-strong rounded-xl sm:rounded-lg"
             >
               Chiudi
             </button>
@@ -788,7 +788,7 @@ export function BillImportModal({
                 type="button"
                 disabled={savingAll}
                 onClick={() => void handleSaveAll()}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-50 rounded-xl sm:rounded-lg"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-stone-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-50 rounded-xl sm:rounded-lg"
               >
                 {savingAll ? 'Salvataggio...' : `Salva tutte (${drafts.length}) su Firebase`}
               </button>

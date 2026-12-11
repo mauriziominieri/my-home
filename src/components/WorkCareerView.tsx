@@ -5171,18 +5171,6 @@ export function WorkCareerView({
         onChange={handleOfficialFileInputChange}
       />
 
-      <AccessUnlockBanner
-        isSignedIn={!readOnly}
-        onSignIn={onSignIn}
-        pageName="Lavoro"
-        unlockedFeatures={[
-          'Lettura automatica dai cedolini PDF criptati nel Vault',
-          isTeacherPa
-            ? 'Storico RAL/CU NoiPA, Accessori Scuola, TFS e simulatore pensione'
-            : 'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
-        ]}
-      />
-
       <WorkCareerMobileView
         activeHolder={activeHolder}
         onChangeActiveHolder={setActiveHolder}
@@ -5190,6 +5178,7 @@ export function WorkCareerView({
         effectiveProfile={effectiveProfile}
         isTeacherPa={isTeacherPa}
         readOnly={readOnly}
+        onSignIn={onSignIn}
         analytics={analytics}
         availableWorkYears={availableWorkYears}
         selectedWorkYear={selectedWorkYear}
@@ -5268,6 +5257,17 @@ export function WorkCareerView({
       />
 
       <div className="hidden md:block space-y-5">
+      <AccessUnlockBanner
+        isSignedIn={!readOnly}
+        onSignIn={onSignIn}
+        pageName="Lavoro"
+        unlockedFeatures={[
+          'Lettura automatica dai cedolini PDF criptati nel Vault',
+          isTeacherPa
+            ? 'Storico RAL/CU NoiPA, Accessori Scuola, TFS e simulatore pensione'
+            : 'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
+        ]}
+      />
       {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="space-y-2 sm:space-y-1.5">
@@ -5491,21 +5491,21 @@ export function WorkCareerView({
           portal
           asForm
           onSubmit={handleSubmitPayslip}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-lg max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-stone-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-lg max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xl overflow-hidden"
         >
           <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
           </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-spesa-border flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                 {editingPayslipId ? 'Modifica Busta Paga' : 'Nuova Busta Paga'}
               </h3>
               <button
                 type="button"
                 aria-label="Chiudi scheda busta paga"
                 onClick={() => setShowPayslipModal(false)}
-                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5513,7 +5513,7 @@ export function WorkCareerView({
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 text-xs">
               <div className="grid grid-cols-3 gap-2.5">
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Anno</span>
+                  <span className="font-semibold text-stone-700 dark:text-stone-300">Anno</span>
                   <input
                     type="number"
                     min={1990}
@@ -5521,15 +5521,15 @@ export function WorkCareerView({
                     required
                     value={payYear}
                     onChange={(e) => setPayYear(Number(e.target.value))}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Mese</span>
+                  <span className="font-semibold text-stone-700 dark:text-stone-300">Mese</span>
                   <select
                     value={payMonth}
                     onChange={(e) => setPayMonth(Number(e.target.value))}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
                   >
                     {ITALIAN_MONTHS.map((mName, idx) => (
                       <option key={mName} value={idx + 1}>
@@ -5539,13 +5539,13 @@ export function WorkCareerView({
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Mensilità</span>
+                  <span className="font-semibold text-stone-700 dark:text-stone-300">Mensilità</span>
                   <select
                     value={paySpecialTag}
                     onChange={(e) =>
                       setPaySpecialTag(e.target.value as '' | 'Tredicesima' | 'Quattordicesima')
                     }
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
                   >
                     <option value="">Ordinaria</option>
                     <option value="Tredicesima">13ª Tredicesima</option>
@@ -5566,11 +5566,11 @@ export function WorkCareerView({
                     placeholder="es. 2150,00"
                     value={payNet}
                     onChange={(e) => setPayNet(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="font-semibold text-stone-700 dark:text-stone-300">
                     Lordo competenze (€)
                   </span>
                   <input
@@ -5579,50 +5579,50 @@ export function WorkCareerView({
                     placeholder="es. 3100,00"
                     value={payGross}
                     onChange={(e) => setPayGross(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">IRPEF (€)</span>
+                  <span className="text-stone-600 dark:text-stone-400">IRPEF (€)</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={payIrpef}
                     onChange={(e) => setPayIrpef(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">INPS Dip. (€)</span>
+                  <span className="text-stone-600 dark:text-stone-400">INPS Dip. (€)</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={payInps}
                     onChange={(e) => setPayInps(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">TFR mese (€)</span>
+                  <span className="text-stone-600 dark:text-stone-400">TFR mese (€)</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={payTfr}
                     onChange={(e) => setPayTfr(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">Straord./Premi (€)</span>
+                  <span className="text-stone-600 dark:text-stone-400">Straord./Premi (€)</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={payOvertime}
                     onChange={(e) => setPayOvertime(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
               </div>
@@ -5638,7 +5638,7 @@ export function WorkCareerView({
                     placeholder="es. 21"
                     value={payMealVouchersCount}
                     onChange={(e) => setPayMealVouchersCount(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -5651,46 +5651,46 @@ export function WorkCareerView({
                     placeholder="es. 147,00"
                     value={payMealVouchersTotal}
                     onChange={(e) => setPayMealVouchersTotal(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </label>
               </div>
 
               <label className="block space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                <span className="font-semibold text-stone-700 dark:text-stone-300">
                   Azienda / Datore di Lavoro
                 </span>
                 <input
                   type="text"
                   value={payCompany}
                   onChange={(e) => setPayCompany(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Note</span>
+                <span className="font-semibold text-stone-700 dark:text-stone-300">Note</span>
                 <input
                   type="text"
                   placeholder="es. Scatto anzianità, bonus, conguaglio..."
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
                 />
               </label>
             </div>
-            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200 dark:border-spesa-border flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowPayslipModal(false)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong text-xs font-semibold text-stone-600 dark:text-stone-300"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingPayslip}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {savingPayslip && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Salva Busta Paga</span>
@@ -5705,16 +5705,16 @@ export function WorkCareerView({
           onDismiss={() => setInspectingPayslipId(null)}
           mobileBreakpoint="sm"
           portal
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-3xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-stone-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-3xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xl overflow-hidden"
         >
           <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
           </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2 shrink-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-spesa-border flex items-start justify-between gap-2 shrink-0">
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
                   {formatPayslipPeriodLabel(inspectingPayslip)} ·{' '}
                   {formatCedolinoHolderLabel(inspectingPayslip.holder)}
                 </h3>
@@ -5736,7 +5736,7 @@ export function WorkCareerView({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
                 {(inspectingPayslip.company &&
                 !isCorruptedPayslipCompanyLabel(inspectingPayslip.company)
                   ? inspectingPayslip.company
@@ -5754,7 +5754,7 @@ export function WorkCareerView({
                   setGlossaryCategory('all');
                   setShowGlossaryModal(true);
                 }}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-spesa-strong whitespace-nowrap"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="sm:hidden">Guida</span>
@@ -5764,7 +5764,7 @@ export function WorkCareerView({
                 type="button"
                 aria-label="Chiudi scheda cedolino"
                 onClick={() => setInspectingPayslipId(null)}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5776,7 +5776,7 @@ export function WorkCareerView({
             adjacentInspectingPayslips.next ||
             (!readOnly && inspectingLinkedDoc?.attachmentKey) ||
             (inspectingPayslip.sourceDocId && onOpenDocuments)) && (
-            <div className="px-4 sm:px-5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="px-4 sm:px-5 py-2 border-b border-stone-200/80 dark:border-spesa-border bg-stone-50/70 dark:bg-spesa-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -5785,7 +5785,7 @@ export function WorkCareerView({
                     adjacentInspectingPayslips.prev &&
                     openInspectPayslipModal(adjacentInspectingPayslips.prev)
                   }
-                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-[11px] font-semibold text-stone-700 dark:text-stone-200 disabled:opacity-40"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Precedente</span>
@@ -5797,7 +5797,7 @@ export function WorkCareerView({
                     adjacentInspectingPayslips.next &&
                     openInspectPayslipModal(adjacentInspectingPayslips.next)
                   }
-                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-[11px] font-semibold text-stone-700 dark:text-stone-200 disabled:opacity-40"
                 >
                   <span>Successivo</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -5813,7 +5813,7 @@ export function WorkCareerView({
                       setInspectingPayslipId(null);
                       setInteractivePayslipEntryId(targetId);
                     }}
-                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-brand-500/40 bg-brand-600/10 dark:bg-brand-400/15 text-[11px] font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 transition-colors"
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-emerald-500/40 bg-emerald-600/10 dark:bg-emerald-400/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/18 transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Spiega sul PDF</span>
@@ -5839,15 +5839,15 @@ export function WorkCareerView({
           <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-4 text-xs">
             {/* Simple Equation Summary */}
             {inspectingPayslip.grossPayEur !== undefined && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/80 dark:bg-spesa-subtle px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-stone-700 dark:text-stone-300">
                   Conto semplice del mese:
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono font-semibold tabular-nums">
                   <span className="px-2 py-0.5 rounded bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300">
                     +{formatEur(inspectingPayslip.grossPayEur, 2)} lordo
                   </span>
-                  <span className="text-slate-400">−</span>
+                  <span className="text-stone-400">−</span>
                   <span className="px-2 py-0.5 rounded bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300">
                     {formatEur(
                       inspectingPayslip.totalDeductionsEur ??
@@ -5860,7 +5860,7 @@ export function WorkCareerView({
                     )}{' '}
                     tasse/INPS
                   </span>
-                  <span className="text-slate-400">=</span>
+                  <span className="text-stone-400">=</span>
                   <span className="px-2 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold">
                     {formatEur(inspectingPayslip.netPayEur, 2)} in banca
                   </span>
@@ -5903,7 +5903,7 @@ export function WorkCareerView({
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-emerald-700 dark:text-emerald-300">
                   Netto in Banca
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                   {formatEur(inspectingPayslip.netPayEur, 2)}
                 </div>
               </div>
@@ -5911,7 +5911,7 @@ export function WorkCareerView({
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
                   Lordo Guadagnato
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                   {formatEur(inspectingPayslip.grossPayEur, 2)}
                 </div>
               </div>
@@ -5919,7 +5919,7 @@ export function WorkCareerView({
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-rose-700 dark:text-rose-300">
                   Tasse & Pensione
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                   {formatEur(
                     inspectingPayslip.totalDeductionsEur ??
                       (inspectingPayslip.irpefPaidEur !== undefined ||
@@ -5966,7 +5966,7 @@ export function WorkCareerView({
                         <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
                           Detrazioni Art. 13
                         </div>
-                        <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                           {formatEur(inspectingPayslip.irpefDeductionsEur ?? 0, 2)}
                         </div>
                         <div className="text-[10px] font-mono text-amber-700 dark:text-amber-300">
@@ -5980,7 +5980,7 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
                         Buoni Pasto
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {total ? `+${formatEur(total, 2)}` : '—'}
                       </div>
                       {count > 0 ? (
@@ -6001,7 +6001,7 @@ export function WorkCareerView({
                     ? 'TFS / TFR Mese'
                     : 'TFR del Mese'}
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                   {formatEur(inspectingPayslip.tfrMonthEur, 2)}
                 </div>
               </div>
@@ -6011,7 +6011,7 @@ export function WorkCareerView({
                     ? 'TFS / Previdenza'
                     : 'Salvadanaio TFR'}
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                   {formatEur(inspectingPayslip.tfrFundTotalEur, 2)}
                 </div>
               </div>
@@ -6066,55 +6066,55 @@ export function WorkCareerView({
               inspectingPayslip.workedHours ||
               inspectingPayslip.tfrDestinationDetected ||
               inspectingPayslip.fondoPensioneName) && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/70 dark:bg-spesa-subtle p-3 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                   Il Tuo Contratto & Giorni Lavorati
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {inspectingPayslip.contractType && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Tipo Contratto</div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="text-[10px] text-stone-500">Tipo Contratto</div>
+                      <div className="font-semibold text-stone-800 dark:text-stone-200">
                         {formatContractTypeLabel(inspectingPayslip.contractType)}
                       </div>
                     </div>
                   )}
                   {inspectingPayslip.ccnlName && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Contratto Nazionale</div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="text-[10px] text-stone-500">Contratto Nazionale</div>
+                      <div className="font-semibold text-stone-800 dark:text-stone-200">
                         {inspectingPayslip.ccnlName}
                       </div>
                     </div>
                   )}
                   {inspectingPayslip.level && (
                     <div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-stone-500">
                         {isTeacherPa || inspectingPayslip.holder === 'roberta'
                           ? 'Qualifica / Fascia'
                           : 'Livello'}
                       </div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="font-semibold text-stone-800 dark:text-stone-200">
                         {inspectingPayslip.level}
                       </div>
                     </div>
                   )}
                   {inspectingPayslip.hireDate && (
                     <div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-stone-500">
                         {isTeacherPa || inspectingPayslip.holder === 'roberta'
                           ? 'In ruolo / dal'
                           : 'Assunto dal'}
                       </div>
-                      <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="font-mono font-semibold text-stone-800 dark:text-stone-200">
                         {inspectingPayslip.hireDate}
                       </div>
                     </div>
                   )}
                   {inspectingPayslip.partTimePct && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Orario</div>
-                      <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="text-[10px] text-stone-500">Orario</div>
+                      <div className="font-mono font-semibold text-stone-800 dark:text-stone-200">
                         {inspectingPayslip.partTimePct < 100
                           ? `Part-Time ${inspectingPayslip.partTimePct}%`
                           : 'Tempo Pieno 100%'}
@@ -6124,8 +6124,8 @@ export function WorkCareerView({
                   {(inspectingPayslip.workedDays !== undefined ||
                     inspectingPayslip.workedHours !== undefined) && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Giorni Pagati</div>
-                      <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="text-[10px] text-stone-500">Giorni Pagati</div>
+                      <div className="font-mono font-semibold text-stone-800 dark:text-stone-200">
                         {[
                           inspectingPayslip.workedDays !== undefined
                             ? `${inspectingPayslip.workedDays} gg`
@@ -6141,12 +6141,12 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.tfrDestinationDetected && (
                     <div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-stone-500">
                         {isTeacherPa || inspectingPayslip.holder === 'roberta'
                           ? 'Regime TFS / Previdenza'
                           : 'Dove va il TFR'}
                       </div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="font-semibold text-stone-800 dark:text-stone-200">
                         {inspectingPayslip.tfrDestinationDetected === 'fondo_pensione'
                           ? inspectingPayslip.fondoPensioneName ||
                             (isTeacherPa || inspectingPayslip.holder === 'roberta'
@@ -6166,9 +6166,9 @@ export function WorkCareerView({
 
             {/* Fixed Salary Elements */}
             {inspectingPayslip.fixedElements && inspectingPayslip.fixedElements.length > 0 && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                     Stipendio Fisso di Base ({inspectingPayslip.fixedElements.length})
                   </span>
                   <button
@@ -6186,18 +6186,18 @@ export function WorkCareerView({
                   {inspectingPayslip.fixedElements.map((fe, idx) => (
                     <div
                       key={`${fe.label}-${idx}`}
-                      className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2 space-y-0.5"
+                      className="rounded-lg bg-stone-50 dark:bg-spesa-subtle border border-stone-200/80 dark:border-spesa-border px-2.5 py-2 space-y-0.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
+                        <span className="font-medium text-stone-700 dark:text-stone-300 truncate">
                           {fe.label}
                         </span>
-                        <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 shrink-0">
+                        <span className="font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100 shrink-0">
                           {formatEur(fe.amountEur, 2)}
                         </span>
                       </div>
                       {showLineExplanations && (
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                        <p className="text-[10px] text-stone-500 dark:text-stone-400 leading-snug">
                           {explainPayslipLineItem(fe.label)}
                         </p>
                       )}
@@ -6244,10 +6244,10 @@ export function WorkCareerView({
               };
 
               return (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                  <div className="px-3 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="rounded-xl border border-stone-200 dark:border-spesa-border overflow-hidden">
+                  <div className="px-3 py-2.5 bg-stone-50 dark:bg-spesa-subtle border-b border-stone-200 dark:border-spesa-border space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                      <span className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                         Ogni Singola Riga del Cedolino ({allLines.length})
                       </span>
                       <div className="flex items-center gap-3">
@@ -6290,8 +6290,8 @@ export function WorkCareerView({
                               }}
                               className={`min-h-[40px] sm:min-h-[34px] px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                                 inspectLineFilter === tab.id
-                                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
+                                  : 'bg-white dark:bg-spesa-card border border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300'
                               }`}
                             >
                               {tab.label}
@@ -6299,13 +6299,13 @@ export function WorkCareerView({
                           ))}
                         </div>
                         <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="search"
                             value={inspectLineQuery}
                             onChange={(e) => setInspectLineQuery(e.target.value)}
                             placeholder="Cerca voce o codice (es. IRPEF, ticket, ferie, 1001...)"
-                            className="w-full min-h-[44px] sm:min-h-[38px] pl-8 pr-3 py-1.5 text-base sm:text-[11px] rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                            className="w-full min-h-[44px] sm:min-h-[38px] pl-8 pr-3 py-1.5 text-base sm:text-[11px] rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-stone-900 dark:text-stone-100"
                           />
                         </div>
                       </div>
@@ -6315,7 +6315,7 @@ export function WorkCareerView({
                   {filteredLines.length > 0 ? (
                     <>
                       {/* Smartphone Line Cards (no nested scroll trap) */}
-                      <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+                      <div className="sm:hidden divide-y divide-stone-100 dark:divide-spesa-border">
                         {filteredLines.map((li, i) => {
                           const k = resolveKind(li);
                           const isDed = k === 'trattenuta';
@@ -6324,7 +6324,7 @@ export function WorkCareerView({
                           const badgeClass = isTicket
                             ? 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300'
                             : isInfo
-                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              ? 'bg-stone-100 dark:bg-spesa-strong text-stone-600 dark:text-stone-300'
                               : isDed
                                 ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'
                                 : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300';
@@ -6346,7 +6346,7 @@ export function WorkCareerView({
                           const valueColor = isTicket
                             ? 'text-orange-600 dark:text-orange-400'
                             : isInfo
-                              ? 'text-slate-700 dark:text-slate-300'
+                              ? 'text-stone-700 dark:text-stone-300'
                               : isDed
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-emerald-700 dark:text-emerald-300';
@@ -6362,17 +6362,17 @@ export function WorkCareerView({
                                       {badgeLabel}
                                     </span>
                                     {li.code && (
-                                      <span className="font-mono text-[10px] text-slate-400">
+                                      <span className="font-mono text-[10px] text-stone-400">
                                         Cod. {li.code}
                                       </span>
                                     )}
                                     {li.quantityOrBase && (
-                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-stone-100 dark:bg-spesa-strong text-stone-600 dark:text-stone-300">
                                         {li.quantityOrBase}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                                  <div className="font-semibold text-stone-900 dark:text-stone-100 leading-snug">
                                     {li.description}
                                   </div>
                                 </div>
@@ -6383,7 +6383,7 @@ export function WorkCareerView({
                                 </span>
                               </div>
                               {showLineExplanations && (
-                                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-950/60 rounded-lg px-2.5 py-1.5">
+                                <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed bg-stone-50 dark:bg-spesa-subtle rounded-lg px-2.5 py-1.5">
                                   {explainPayslipLineItem(li.description, {
                                     isDeduction: isDed,
                                     kind: k,
@@ -6398,7 +6398,7 @@ export function WorkCareerView({
                       {/* Desktop Table */}
                       <div className="hidden sm:block overflow-x-auto max-h-72 overflow-y-auto">
                         <table className="w-full text-xs border-collapse">
-                          <thead className="sticky top-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase text-slate-500">
+                          <thead className="sticky top-0 bg-white dark:bg-spesa-card border-b border-stone-200 dark:border-spesa-border text-[10px] uppercase text-stone-500">
                             <tr>
                               <th className="text-left py-1.5 px-2.5">Cod.</th>
                               <th className="text-left py-1.5 px-2">Voce & Spiegazione</th>
@@ -6407,7 +6407,7 @@ export function WorkCareerView({
                               <th className="text-right py-1.5 px-2.5">- Tolti</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                          <tbody className="divide-y divide-stone-100 dark:divide-spesa-border">
                             {filteredLines.map((li, i) => {
                               const k = resolveKind(li);
                               const isDed = k === 'trattenuta';
@@ -6415,10 +6415,10 @@ export function WorkCareerView({
                               const isInfo = k === 'informativa';
                               return (
                                 <tr key={`${li.code || 'row'}-${i}`}>
-                                  <td className="py-2 px-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap align-top">
+                                  <td className="py-2 px-2.5 font-mono text-[11px] text-stone-400 whitespace-nowrap align-top">
                                     {li.code || '—'}
                                   </td>
-                                  <td className="py-2 px-2 text-slate-800 dark:text-slate-200 align-top">
+                                  <td className="py-2 px-2 text-stone-800 dark:text-stone-200 align-top">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="font-medium">{li.description}</span>
                                       {isTicket && (
@@ -6427,13 +6427,13 @@ export function WorkCareerView({
                                         </span>
                                       )}
                                       {isInfo && (
-                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-stone-100 dark:bg-spesa-strong text-stone-600 dark:text-stone-300">
                                           Info / Azienda
                                         </span>
                                       )}
                                     </div>
                                     {showLineExplanations && (
-                                      <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                                      <div className="text-[10px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">
                                         {explainPayslipLineItem(li.description, {
                                           isDeduction: isDed,
                                           kind: k,
@@ -6441,7 +6441,7 @@ export function WorkCareerView({
                                       </div>
                                     )}
                                   </td>
-                                  <td className="py-2 px-2 text-right font-mono text-slate-500 whitespace-nowrap align-top">
+                                  <td className="py-2 px-2 text-right font-mono text-stone-500 whitespace-nowrap align-top">
                                     {li.quantityOrBase || '—'}
                                   </td>
                                   <td
@@ -6449,7 +6449,7 @@ export function WorkCareerView({
                                       isTicket
                                         ? 'text-orange-600 dark:text-orange-400 font-semibold'
                                         : isInfo
-                                          ? 'text-slate-500 dark:text-slate-400'
+                                          ? 'text-stone-500 dark:text-stone-400'
                                           : 'text-emerald-700 dark:text-emerald-300'
                                     }`}
                                   >
@@ -6472,7 +6472,7 @@ export function WorkCareerView({
                       </div>
                     </>
                   ) : (
-                    <div className="p-3.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="p-3.5 text-[11px] text-stone-500 dark:text-stone-400">
                       {allLines.length > 0
                         ? 'Nessuna voce in questo filtro.'
                         : inspectingPayslip.parsedFromPdf
@@ -6494,9 +6494,9 @@ export function WorkCareerView({
               inspectingPayslip.ytdGrossEur !== undefined ||
               inspectingPayslip.ytdInpsEur !== undefined ||
               inspectingPayslip.ytdIrpefEur !== undefined) && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                     Tasse, Pensione & Totali da Inizio Anno
                   </span>
                   <button
@@ -6512,48 +6512,48 @@ export function WorkCareerView({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                   {inspectingPayslip.taxableInpsEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Base per Pensione INPS</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Base per Pensione INPS</span>
                       <span className="font-mono font-semibold">
                         {formatEur(inspectingPayslip.taxableInpsEur, 2)}
                       </span>
                     </div>
                   )}
                   {inspectingPayslip.taxableIrpefEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Base per Tasse IRPEF</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Base per Tasse IRPEF</span>
                       <span className="font-mono font-semibold">
                         {formatEur(inspectingPayslip.taxableIrpefEur, 2)}
                       </span>
                     </div>
                   )}
                   {inspectingPayslip.irpefGrossEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Tassa prima degli sconti</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Tassa prima degli sconti</span>
                       <span className="font-mono font-semibold">
                         {formatEur(inspectingPayslip.irpefGrossEur, 2)}
                       </span>
                     </div>
                   )}
                   {inspectingPayslip.irpefDeductionsEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Sconto Lavoratore</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Sconto Lavoratore</span>
                       <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                         -{formatEur(inspectingPayslip.irpefDeductionsEur, 2)}
                       </span>
                     </div>
                   )}
                   {inspectingPayslip.regionalSurtaxEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Tassa Regione</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Tassa Regione</span>
                       <span className="font-mono font-semibold">
                         {formatEur(inspectingPayslip.regionalSurtaxEur, 2)}
                       </span>
                     </div>
                   )}
                   {inspectingPayslip.municipalSurtaxEur !== undefined && (
-                    <div className="flex justify-between gap-2 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Tassa Comune</span>
+                    <div className="flex justify-between gap-2 bg-stone-50 dark:bg-spesa-subtle px-2.5 py-2 rounded-lg">
+                      <span className="text-stone-500">Tassa Comune</span>
                       <span className="font-mono font-semibold">
                         {formatEur(inspectingPayslip.municipalSurtaxEur, 2)}
                       </span>
@@ -6561,7 +6561,7 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.ytdGrossEur !== undefined && (
                     <div className="flex justify-between gap-2 bg-indigo-50/50 dark:bg-indigo-500/5 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Lordo da inizio anno</span>
+                      <span className="text-stone-500">Lordo da inizio anno</span>
                       <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
                         {formatEur(inspectingPayslip.ytdGrossEur, 2)}
                       </span>
@@ -6569,7 +6569,7 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.ytdInpsEur !== undefined && (
                     <div className="flex justify-between gap-2 bg-indigo-50/50 dark:bg-indigo-500/5 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">INPS da inizio anno</span>
+                      <span className="text-stone-500">INPS da inizio anno</span>
                       <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
                         {formatEur(inspectingPayslip.ytdInpsEur, 2)}
                       </span>
@@ -6577,7 +6577,7 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.ytdIrpefEur !== undefined && (
                     <div className="flex justify-between gap-2 bg-indigo-50/50 dark:bg-indigo-500/5 px-2.5 py-2 rounded-lg">
-                      <span className="text-slate-500">Tasse IRPEF da inizio anno</span>
+                      <span className="text-stone-500">Tasse IRPEF da inizio anno</span>
                       <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
                         {formatEur(inspectingPayslip.ytdIrpefEur, 2)}
                       </span>
@@ -6594,8 +6594,8 @@ export function WorkCareerView({
                 inspectingPayslip.leaveBalances.rolResiduo !== undefined ||
                 inspectingPayslip.leaveBalances.rolMaturate !== undefined ||
                 inspectingPayslip.leaveBalances.exFestResiduo !== undefined) && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                <div className="rounded-xl border border-stone-200 dark:border-spesa-border p-3 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                     Vacanze (Ferie) & Permessi Pagati (P.A.R. / ROL)
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -6637,10 +6637,10 @@ export function WorkCareerView({
                       item ? (
                         <div
                           key={item.label}
-                          className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 space-y-1.5"
+                          className="rounded-lg bg-stone-50 dark:bg-spesa-subtle border border-stone-200/80 dark:border-spesa-border p-2.5 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                            <span className="font-bold text-stone-800 dark:text-stone-200">
                               {item.label}
                             </span>
                             <span className="font-mono font-bold text-sky-700 dark:text-sky-300">
@@ -6650,7 +6650,7 @@ export function WorkCareerView({
                           {(item.ap !== undefined ||
                             item.maturate !== undefined ||
                             item.godute !== undefined) && (
-                            <div className="text-[10px] font-mono text-slate-500 flex flex-wrap gap-x-2.5 gap-y-1">
+                            <div className="text-[10px] font-mono text-stone-500 flex flex-wrap gap-x-2.5 gap-y-1">
                               {item.ap !== undefined && <span>Anno scorso: {item.ap}</span>}
                               {item.maturate !== undefined && <span>Maturate: {item.maturate}</span>}
                               {item.godute !== undefined && <span>Usate: {item.godute}</span>}
@@ -6660,7 +6660,7 @@ export function WorkCareerView({
                       ) : null
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 pt-0.5">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400 pt-0.5">
                     Conto semplice: ore/giorni avanzati dall’anno scorso + quelli maturati quest’anno − quelli già usati = quello che ti resta da fare!
                   </p>
                 </div>
@@ -6670,7 +6670,7 @@ export function WorkCareerView({
             {!readOnly ? (
               <form onSubmit={handleSaveInspectNote} className="space-y-1.5 pt-1">
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  <span className="text-[11px] font-semibold text-stone-600 dark:text-stone-400">
                     Nota personale (opzionale — non modifica i dati certificati PDF)
                   </span>
                   <div className="flex gap-2">
@@ -6679,12 +6679,12 @@ export function WorkCareerView({
                       value={inspectNoteDraft}
                       onChange={(e) => setInspectNoteDraft(e.target.value)}
                       placeholder="es. Rimborso spese trasferta, premio produzione..."
-                      className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] px-3 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] px-3 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
                     />
                     <button
                       type="submit"
                       disabled={savingInspectNote}
-                      className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold text-xs inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                      className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
                     >
                       {savingInspectNote && <Loader2 className="w-3 h-3 animate-spin" />}
                       Salva nota
@@ -6694,18 +6694,18 @@ export function WorkCareerView({
               </form>
             ) : (
               inspectingPayslip.notes && (
-                <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                <div className="text-[11px] text-stone-600 dark:text-stone-400">
                   <strong>Note:</strong> {inspectingPayslip.notes}
                 </div>
               )
             )}
           </div>
 
-          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200 dark:border-spesa-border flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setInspectingPayslipId(null)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
             >
               Chiudi
             </button>
@@ -6719,16 +6719,16 @@ export function WorkCareerView({
           onDismiss={() => setInspectingCuDocId(null)}
           mobileBreakpoint="sm"
           portal
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-4xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-stone-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-4xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xl overflow-hidden"
         >
           <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
           </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start sm:items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-spesa-border flex items-start sm:items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 truncate">
                   Radiografia Completa · {inspectingCuDoc.title}
                 </h3>
                 {inspectingCuRal && (
@@ -6741,7 +6741,7 @@ export function WorkCareerView({
                   Dato certificato non modificabile
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
                 {[
                   inspectingCuRal?.company || inspectingCuDoc.provider,
                   formatCedolinoHolderLabel(activeHolder),
@@ -6756,15 +6756,15 @@ export function WorkCareerView({
               type="button"
               aria-label="Chiudi radiografia CU"
               onClick={() => setInspectingCuDocId(null)}
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {((!readOnly && inspectingCuDoc.attachmentKey) || onOpenDocuments) && (
-            <div className="px-4 sm:px-5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="px-4 sm:px-5 py-2 border-b border-stone-200/80 dark:border-spesa-border bg-stone-50/70 dark:bg-spesa-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] text-stone-500 dark:text-stone-400">
                 Riepilogo annuale ufficiale spiegato in italiano semplice.
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -6777,7 +6777,7 @@ export function WorkCareerView({
                       setInspectingCuDocId(null);
                       setInteractiveCuDocId(id);
                     }}
-                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-brand-500/40 bg-brand-600/10 dark:bg-brand-400/15 text-[11px] font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 transition-colors"
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-emerald-500/40 bg-emerald-600/10 dark:bg-emerald-400/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/18 transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Spiega sul PDF</span>
@@ -6841,7 +6841,7 @@ export function WorkCareerView({
                         box: 'Punto 1 / 2',
                         title: 'Redditi di lavoro dipendente (Imponibile IRPEF)',
                         amountLabel: formatEur(r.taxableIrpefEur, 2),
-                        toneClass: 'text-slate-900 dark:text-slate-100',
+                        toneClass: 'text-stone-900 dark:text-stone-100',
                         explanation:
                           'È il lordo fiscale dell’anno su cui lo Stato calcola l’IRPEF (corrisponde circa alla RAL meno i contributi INPS già pagati da te). Va nel modello 730/Redditi.',
                       },
@@ -6865,7 +6865,7 @@ export function WorkCareerView({
                         box: 'Punto 361',
                         title: 'IRPEF Lorda (tassa prima degli sconti)',
                         amountLabel: formatEur(r.irpefGrossEur, 2),
-                        toneClass: 'text-slate-700 dark:text-slate-300',
+                        toneClass: 'text-stone-700 dark:text-stone-300',
                         explanation:
                           'L’imposta calcolata a scaglioni sul tuo reddito (Punto 1/2) prima di applicare le detrazioni fiscali per lavoro dipendente o familiari.',
                       },
@@ -6985,8 +6985,8 @@ export function WorkCareerView({
                 <>
                   {/* Annual equation */}
                   {equationBase > 0 && r.netAnnualEur !== undefined && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    <div className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/80 dark:bg-spesa-subtle px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-stone-700 dark:text-stone-300">
                         Conto semplice dell’anno {r.year}:
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5 font-mono font-semibold tabular-nums">
@@ -6995,17 +6995,17 @@ export function WorkCareerView({
                         </span>
                         {r.inpsWorkerEur !== undefined && r.inpsWorkerEur > 0 && (
                           <>
-                            <span className="text-slate-400">−</span>
+                            <span className="text-stone-400">−</span>
                             <span className="px-2 py-0.5 rounded bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300">
                               {formatEur(r.inpsWorkerEur, 2)} INPS
                             </span>
                           </>
                         )}
-                        <span className="text-slate-400">−</span>
+                        <span className="text-stone-400">−</span>
                         <span className="px-2 py-0.5 rounded bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300">
                           {formatEur(totalIrpefAndAddiz, 2)} tasse
                         </span>
-                        <span className="text-slate-400">=</span>
+                        <span className="text-stone-400">=</span>
                         <span className="px-2 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold">
                           {formatEur(r.netAnnualEur, 2)} netti
                         </span>
@@ -7019,7 +7019,7 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-emerald-700 dark:text-emerald-300">
                         Netto Annuo CU
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {formatEur(r.netAnnualEur, 2)}
                       </div>
                     </div>
@@ -7027,15 +7027,15 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
                         RAL / Imp. INPS
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {formatEur(r.ralEur, 2)}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2.5">
-                      <div className="text-[10px] uppercase tracking-wide font-semibold text-slate-600 dark:text-slate-300">
+                    <div className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/80 dark:bg-spesa-subtle p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-stone-600 dark:text-stone-300">
                         Imp. IRPEF (P. 1/2)
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {formatEur(r.taxableIrpefEur, 2)}
                       </div>
                     </div>
@@ -7043,7 +7043,7 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-rose-700 dark:text-rose-300">
                         IRPEF + Addiz.
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {formatEur(totalIrpefAndAddiz, 2)}
                       </div>
                     </div>
@@ -7051,7 +7051,7 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
                         INPS Lavoratore
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {formatEur(r.inpsWorkerEur, 2)}
                       </div>
                     </div>
@@ -7059,31 +7059,31 @@ export function WorkCareerView({
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
                         TFR (P. 806–813)
                       </div>
-                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      <div className="text-base font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100 mt-0.5">
                         {totalTfr > 0 ? formatEur(totalTfr, 2) : '—'}
                       </div>
                     </div>
                   </div>
 
                   {/* Detailed plain-Italian box-by-box breakdown */}
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                    <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                  <div className="rounded-xl border border-stone-200 dark:border-spesa-border overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-stone-50 dark:bg-spesa-subtle border-b border-stone-200 dark:border-spesa-border flex items-center justify-between gap-2">
+                      <span className="font-bold text-stone-800 dark:text-stone-200">
                         Ogni Casella della CU Spiegata ({boxes.length})
                       </span>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-stone-500">
                         Estratta automaticamente dal PDF
                       </span>
                     </div>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    <div className="divide-y divide-stone-100 dark:divide-spesa-border">
                       {boxes.map((item) => (
                         <div key={item.box} className="p-3 sm:px-3.5 space-y-1">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-stone-100 dark:bg-spesa-strong text-stone-700 dark:text-stone-300 shrink-0">
                                 {item.box}
                               </span>
-                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="font-semibold text-stone-900 dark:text-stone-100">
                                 {item.title}
                               </span>
                             </div>
@@ -7093,7 +7093,7 @@ export function WorkCareerView({
                               {item.amountLabel}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                          <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
                             {item.explanation}
                           </p>
                         </div>
@@ -7103,16 +7103,16 @@ export function WorkCareerView({
                 </>
               );
             })() : (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
-                <p className="font-semibold text-slate-700 dark:text-slate-300">
+              <div className="rounded-xl border border-dashed border-stone-300 dark:border-spesa-border-strong p-5 text-center space-y-2">
+                <p className="font-semibold text-stone-700 dark:text-stone-300">
                   Dati numerici della CU non ancora associati a questo profilo.
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
                   Puoi comunque aprire la vista interattiva <strong>Spiega sul PDF</strong> per
                   leggere tutte le caselle direttamente sulle pagine originali.
                 </p>
                 {inspectingCuDoc.notes && (
-                  <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                  <p className="text-[11px] font-mono text-stone-600 dark:text-stone-300">
                     {inspectingCuDoc.notes}
                   </p>
                 )}
@@ -7120,11 +7120,11 @@ export function WorkCareerView({
             )}
           </div>
 
-          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200 dark:border-spesa-border flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setInspectingCuDocId(null)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
             >
               Chiudi
             </button>
@@ -7143,21 +7143,21 @@ export function WorkCareerView({
           portal
           asForm
           onSubmit={handleSubmitProfile}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-2xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-stone-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xl overflow-hidden"
         >
           <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
           </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-spesa-border flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                 Profilo Lavoro & Parametri Pensione · {formatCedolinoHolderLabel(activeHolder)}
               </h3>
               <button
                 type="button"
                 aria-label="Chiudi profilo lavoro"
                 onClick={() => setShowProfileModal(false)}
-                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 shrink-0"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -7191,21 +7191,21 @@ export function WorkCareerView({
               </div>
 
               {/* Read-only PDF / CF derived identity & contract summary */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-3">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/70 dark:bg-spesa-subtle p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                     Identità & Contratto (Solo Lettura da Documenti)
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-stone-200/70 dark:bg-spesa-strong text-stone-600 dark:text-stone-300">
                     <Lock className="w-2.5 h-2.5 text-sky-500" />
                     Auto-calcolato
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Anno Nascita</div>
-                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">Anno Nascita</div>
+                    <div className="font-mono font-bold text-stone-900 dark:text-stone-100">
                       {profileDraft.birthYear} ({analytics.currentAge} anni)
                     </div>
                     <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
@@ -7213,9 +7213,9 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Genere (Requisito INPS)</div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">Genere (Requisito INPS)</div>
+                    <div className="font-semibold text-stone-900 dark:text-stone-100">
                       {profileDraft.gender === 'F' ? 'Donna (41a 10m ant.)' : 'Uomo (42a 10m ant.)'}
                     </div>
                     <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
@@ -7223,11 +7223,11 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">
                       {isTeacherPa ? 'Inizio Carriera / Ruolo' : 'Inizio Lavoro'}
                     </div>
-                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                    <div className="font-mono font-bold text-stone-900 dark:text-stone-100">
                       Dal {profileDraft.workStartYear}
                     </div>
                     <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
@@ -7235,11 +7235,11 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">
                       {isTeacherPa ? 'Ente / Amministrazione' : 'Azienda'}
                     </div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                       {profileDraft.companyName ||
                         (isTeacherPa ? 'Ministero Istruzione e Merito (NoiPA)' : 'Da cedolino PDF')}
                     </div>
@@ -7248,9 +7248,9 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">CCNL & Mensilità</div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">CCNL & Mensilità</div>
+                    <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                       {profileDraft.ccnlName || (isTeacherPa ? 'Istruzione e Ricerca' : '—')} ·{' '}
                       {profileDraft.mensilitaCount} mens.
                     </div>
@@ -7259,11 +7259,11 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">
+                  <div className="rounded-lg border border-stone-200/80 dark:border-spesa-border bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">
                       {isTeacherPa ? 'Qualifica / Fascia' : 'Contratto & Livello'}
                     </div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                       {formatContractTypeLabel(profileDraft.contractType)}
                       {profileDraft.currentLevel ? ` · ${profileDraft.currentLevel}` : ''}
                     </div>
@@ -7288,35 +7288,35 @@ export function WorkCareerView({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Montante INPS</div>
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">Montante INPS</div>
                     <div className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
                       {profileDraft.priorInpsMontanteEur > 0
                         ? formatEur(profileDraft.priorInpsMontanteEur, 0)
                         : `${formatEur(analytics.currentEstimatedInpsMontanteEur, 0)} (stima)`}
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="text-[10px] text-stone-500 truncate">
                       {profileDraft.inpsSourceDocLabel ||
                         (profileDraft.priorInpsMontanteEur > 0
                           ? 'Da Estratto Conto INPS'
                           : 'Calcolato in automatico')}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Contributi INPS rilevati</div>
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">Contributi INPS rilevati</div>
                     <div className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
                       {profileDraft.inpsTotalContributiveYears
                         ? `${profileDraft.inpsTotalContributiveYears} anni`
                         : `${analytics.totalContributiveYearsToday} anni (stima)`}
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="text-[10px] text-stone-500 truncate">
                       {profileDraft.inpsMontanteRefDate
                         ? `Aggiornato al ${profileDraft.inpsMontanteRefDate}`
                         : `Dal ${profileDraft.workStartYear}`}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-spesa-card px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-stone-500">
                       {isTeacherPa ? 'TFS / Fondo Espero' : 'Destinazione TFR & Saldo'}
                     </div>
                     <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
@@ -7333,7 +7333,7 @@ export function WorkCareerView({
                                 ? 'INPS Tesoreria'
                                 : 'In Azienda'}
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="text-[10px] text-stone-500 truncate">
                       {profileDraft.fondoSourceDocLabel ||
                         profileDraft.fondoPensioneName ||
                         (isTeacherPa ? 'Da NoiPA / Prospetto Espero' : 'Da Cedolino / Prospetto')}
@@ -7343,19 +7343,19 @@ export function WorkCareerView({
               </div>
 
               {/* Editable Future Simulation Assumptions ONLY */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
+              <div className="rounded-xl border border-stone-200 dark:border-spesa-border p-3.5 space-y-3">
                 <div>
-                  <div className="font-bold text-slate-800 dark:text-slate-200">
+                  <div className="font-bold text-stone-800 dark:text-stone-200">
                     Ipotesi Future per il Simulatore Pensione
                   </div>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">
                     Questi valori non esistono nei documenti perché riguardano scelte e scenari futuri.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <label className="space-y-1">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold text-stone-700 dark:text-stone-300">
                       Età Pensione Target
                     </span>
                     <input
@@ -7369,11 +7369,11 @@ export function WorkCareerView({
                           targetRetirementAge: Number(e.target.value) || 67,
                         }))
                       }
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Crescita RAL %</span>
+                    <span className="text-stone-600 dark:text-stone-400">Crescita RAL %</span>
                     <input
                       type="number"
                       step="0.2"
@@ -7386,11 +7386,11 @@ export function WorkCareerView({
                           expectedSalaryGrowthPct: Number(e.target.value) || 0,
                         }))
                       }
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Rendimento Fondo %</span>
+                    <span className="text-stone-600 dark:text-stone-400">Rendimento Fondo %</span>
                     <input
                       type="number"
                       step="0.5"
@@ -7403,11 +7403,11 @@ export function WorkCareerView({
                           expectedFundYieldPct: Number(e.target.value) || 0,
                         }))
                       }
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">
+                    <span className="text-stone-600 dark:text-stone-400">
                       {isTeacherPa ? 'Extra Fondo Espero %' : 'Extra Fondo %'}
                     </span>
                     <input
@@ -7422,24 +7422,24 @@ export function WorkCareerView({
                           fondoPensioneExtraPct: Number(e.target.value) || 0,
                         }))
                       }
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-stone-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-900 dark:text-stone-100 font-mono"
                     />
                   </label>
                 </div>
               </div>
             </div>
-            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200 dark:border-spesa-border flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowProfileModal(false)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong text-xs font-semibold text-stone-600 dark:text-stone-300"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Salva Profilo</span>
@@ -7450,37 +7450,37 @@ export function WorkCareerView({
 
       {/* Delete confirmation modal */}
       {pendingDeleteId && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-stone-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card p-5 space-y-4 shadow-2xl">
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
               <div className="space-y-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                   Eliminare {pendingDeleteId.label}?
                 </h3>
                 {pendingDeleteId.deleteType === 'official_doc' ? (
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-stone-600 dark:text-stone-400">
                     Verrà eliminato il PDF originale da Documenti e rimosso dall’archivio di Lavoro.
                   </p>
                 ) : pendingDeleteId.sourceDocId && onDeleteSourceDocument ? (
                   <>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                    <p className="text-xs text-stone-600 dark:text-stone-400">
                       {alsoDeleteSourceDoc
                         ? 'Verrà rimossa la busta paga da Lavoro e anche il PDF originale archiviato in Documenti.'
                         : 'Verrà rimosso solo il record dai grafici di Lavoro (il PDF in Documenti resterà archiviato).'}
                     </p>
-                    <label className="flex items-center gap-2 pt-1 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                    <label className="flex items-center gap-2 pt-1 text-xs font-medium text-stone-700 dark:text-stone-200 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={alsoDeleteSourceDoc}
                         onChange={(e) => setAlsoDeleteSourceDoc(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500"
+                        className="h-4 w-4 rounded border-stone-300 dark:border-spesa-border-strong text-rose-600 focus:ring-rose-500"
                       />
                       <span>Elimina anche il PDF originale da Documenti</span>
                     </label>
                   </>
                 ) : (
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-stone-600 dark:text-stone-400">
                     Verrà rimosso solo il record statistico da Lavoro.
                   </p>
                 )}
@@ -7491,7 +7491,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDeleteId(null)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong text-xs font-semibold text-stone-600 dark:text-stone-300"
               >
                 Annulla
               </button>
@@ -7511,15 +7511,15 @@ export function WorkCareerView({
 
       {/* Delete RAL year confirmation modal */}
       {pendingDeleteRalYear !== null && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-stone-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card p-5 space-y-4 shadow-2xl">
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                   Rimuovere la RAL dell’anno {pendingDeleteRalYear}?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
+                <p className="text-xs text-stone-600 dark:text-stone-400">
                   L’anno verrà rimosso dallo storico manuale precedente; i dati da cedolini, CU o
                   INPS restano calcolati in automatico.
                 </p>
@@ -7530,7 +7530,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDeleteRalYear(null)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-stone-200 dark:border-spesa-border-strong text-xs font-semibold text-stone-600 dark:text-stone-300"
               >
                 Annulla
               </button>
@@ -7554,19 +7554,19 @@ export function WorkCareerView({
           onDismiss={() => setShowGlossaryModal(false)}
           mobileBreakpoint="sm"
           portal
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-3xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-stone-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-3xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xl overflow-hidden"
         >
           <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
           </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Guida Semplice alla Busta Paga</span>
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-stone-500 dark:text-stone-400">
                 Ogni parola difficile spiegata in parole semplici, senza parole complicate.
               </p>
             </div>
@@ -7574,15 +7574,15 @@ export function WorkCareerView({
               type="button"
               aria-label="Chiudi guida busta paga"
               onClick={() => setShowGlossaryModal(false)}
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5 shrink-0">
+          <div className="px-4 sm:px-5 py-3 border-b border-stone-200/80 dark:border-spesa-border space-y-2.5 shrink-0">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={glossaryQuery}
@@ -7592,7 +7592,7 @@ export function WorkCareerView({
                     ? 'Cerca qualsiasi parola (es. R.P.D., F.I.S., Fondo Espero, TFS, IRPEF, Carta Docente...)'
                     : 'Cerca qualsiasi parola (es. ticket, Metasalute, F.A.P., P.A.R., TFR, scatti...)'
                 }
-                className="w-full min-h-[44px] sm:min-h-[38px] pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] sm:min-h-[38px] pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-stone-300 dark:border-spesa-border-strong bg-stone-50 dark:bg-spesa-subtle text-stone-900 dark:text-stone-100"
               />
             </div>
 
@@ -7612,8 +7612,8 @@ export function WorkCareerView({
                   onClick={() => setGlossaryCategory(tab.id)}
                   className={`min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     glossaryCategory === tab.id
-                      ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
+                      ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900'
+                      : 'bg-stone-100 dark:bg-spesa-subtle text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-spesa-strong'
                   }`}
                 >
                   {tab.label}
@@ -7624,7 +7624,7 @@ export function WorkCareerView({
 
           <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3">
             {filteredGlossaryEntries.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                 Nessuna voce trovata per "{glossaryQuery}". Prova con parole come "ticket",
                 "Metasalute", "F.A.P.", "TFR" o "ferie".
               </div>
@@ -7632,24 +7632,24 @@ export function WorkCareerView({
               filteredGlossaryEntries.map((entry) => (
                 <div
                   key={entry.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-1.5"
+                  className="rounded-xl border border-stone-200 dark:border-spesa-border bg-stone-50/70 dark:bg-spesa-subtle p-3.5 space-y-1.5"
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h4 className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-slate-100">
+                    <h4 className="text-xs sm:text-[13px] font-bold text-stone-900 dark:text-stone-100">
                       {entry.term}
                     </h4>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] text-stone-500 dark:text-stone-400">
                       {PAYSLIP_GLOSSARY_CATEGORY_LABELS[entry.category]}
                     </span>
                   </div>
                   <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     {entry.shortMeaning}
                   </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                     {entry.detail}
                   </p>
                   {entry.formula && (
-                    <div className="pt-1 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                    <div className="pt-1 text-[11px] font-mono text-stone-700 dark:text-stone-300">
                       Formula: {entry.formula}
                     </div>
                   )}
@@ -7658,11 +7658,11 @@ export function WorkCareerView({
             )}
           </div>
 
-          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200 dark:border-spesa-border flex justify-end shrink-0">
             <button
               type="button"
               onClick={() => setShowGlossaryModal(false)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold"
             >
               Chiudi
             </button>

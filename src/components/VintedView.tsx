@@ -956,19 +956,19 @@ export function VintedView({
           disabled={saving}
           onSubmit={handleSubmit}
           onDismiss={closeForm}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto'}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
                 {editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto'}
               </h3>
               <button
                 type="button"
                 onClick={closeForm}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
                 aria-label="Chiudi modale vendita"
               >
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -977,7 +977,7 @@ export function VintedView({
 
             <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               <label className="space-y-1 sm:col-span-2 lg:col-span-2">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                <span className="text-slate-600 dark:text-stone-400 font-medium">
                   Articolo venduto *
                 </span>
                 <input
@@ -987,16 +987,16 @@ export function VintedView({
                   placeholder="Es. Giacca Zara / Scarpe Nike Air..."
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Categoria</span>
+                <span className="text-slate-600 dark:text-stone-400 font-medium">Categoria</span>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as VintedItemCategory)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
                 >
                   {VINTED_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -1008,7 +1008,7 @@ export function VintedView({
 
               <div className="grid grid-cols-2 gap-3 sm:contents">
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">
                     Prezzo vendita (€) *
                   </span>
                   <input
@@ -1018,12 +1018,12 @@ export function VintedView({
                     placeholder="25,00"
                     value={salePrice}
                     onChange={(e) => setSalePrice(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">
                     Data vendita *
                   </span>
                   <input
@@ -1032,17 +1032,17 @@ export function VintedView({
                     placeholder="GG/MM/AAAA"
                     value={saleDate}
                     onChange={(e) => setSaleDate(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
               </div>
 
               <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Stato ordine</span>
+                <span className="text-slate-600 dark:text-stone-400 font-medium">Stato ordine</span>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as VintedSaleStatus)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
                 >
                   {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
                     <option key={st} value={st}>
@@ -1054,7 +1054,7 @@ export function VintedView({
 
               <div className="grid grid-cols-2 gap-3 sm:contents">
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">
                     Costo acquisto (€ opz.)
                   </span>
                   <input
@@ -1063,12 +1063,12 @@ export function VintedView({
                     placeholder="0,00"
                     value={originalCost}
                     onChange={(e) => setOriginalCost(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">
                     Imballo / Boost (€ opz.)
                   </span>
                   <input
@@ -1077,17 +1077,17 @@ export function VintedView({
                     placeholder="0,00"
                     value={extraCosts}
                     onChange={(e) => setExtraCosts(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">
                     Profitto netto (€)
                   </span>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 cursor-pointer py-0.5">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 cursor-pointer py-0.5">
                     <input
                       type="checkbox"
                       checked={manualProfitOverride}
@@ -1097,7 +1097,7 @@ export function VintedView({
                           setManualProfit(String(computedPreviewProfit));
                         }
                       }}
-                      className="w-4 h-4 rounded accent-teal-600"
+                      className="w-4 h-4 rounded accent-emerald-600"
                     />
                     <span>Manuale</span>
                   </label>
@@ -1108,7 +1108,7 @@ export function VintedView({
                     inputMode="decimal"
                     value={manualProfit}
                     onChange={(e) => setManualProfit(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-emerald-400 dark:border-emerald-500/50 rounded-xl sm:rounded-lg font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-emerald-400 dark:border-emerald-500/50 rounded-xl sm:rounded-lg font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-500"
                   />
                 ) : (
                   <div className="w-full min-h-[44px] sm:min-h-[34px] px-3 py-2 flex items-center bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-xl sm:rounded-lg font-mono text-sm sm:text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
@@ -1119,32 +1119,32 @@ export function VintedView({
 
               <div className="grid grid-cols-2 gap-3 sm:contents">
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">Brand / Marca</span>
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">Brand / Marca</span>
                   <input
                     type="text"
                     maxLength={60}
                     placeholder="Es. Nike / Zara"
                     value={brand}
                     onChange={(e) => setBrand(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">Taglia / Misura</span>
+                  <span className="text-slate-600 dark:text-stone-400 font-medium">Taglia / Misura</span>
                   <input
                     type="text"
                     maxLength={30}
                     placeholder="Es. M / 42"
                     value={size}
                     onChange={(e) => setSize(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                   />
                 </label>
               </div>
 
               <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                <span className="text-slate-600 dark:text-stone-400 font-medium">
                   Acquirente Vinted (opz.)
                 </span>
                 <input
@@ -1153,35 +1153,35 @@ export function VintedView({
                   placeholder="Username acquirente"
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                 />
               </label>
 
               <label className="space-y-1 sm:col-span-2 lg:col-span-3">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
+                <span className="text-slate-600 dark:text-stone-400 font-medium">Note (opz.)</span>
                 <input
                   type="text"
                   maxLength={240}
                   placeholder="Es. Venduto con bundle, corriere InPost..."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
                 />
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/60 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={closeForm}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-60"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl disabled:opacity-60"
               >
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva vendita'}
               </button>
@@ -1196,30 +1196,30 @@ export function VintedView({
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Eliminare &quot;{pendingDelete.title}&quot;?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-stone-300">
                   La vendita verrà rimossa dallo storico Vinted su Firebase.
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-slate-100 dark:bg-spesa-subtle hover:bg-slate-200 dark:hover:bg-spesa-strong rounded-xl"
               >
                 Annulla
               </button>
@@ -1242,20 +1242,20 @@ export function VintedView({
           mobileBreakpoint="sm"
           disabled={csvImporting}
           onDismiss={closeCsvImportModal}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 backdrop-blur-[2px] sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-lg bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Importa vendite Vinted da CSV"
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden" />
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 sm:hidden" />
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>Importa vendite da Excel / CSV</span>
             </h3>
             <button
               type="button"
               onClick={closeCsvImportModal}
-              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
               aria-label="Chiudi importazione CSV"
             >
               <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -1263,17 +1263,17 @@ export function VintedView({
           </div>
 
           <div className="p-4 sm:p-5 space-y-4 text-xs">
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-slate-600 dark:text-stone-300 leading-relaxed">
               Carica il file <span className="font-mono font-semibold">.csv</span> esportato dal foglio Excel Vinted: vengono importati gli articoli con stato{' '}
               <strong>VENDUTO</strong> e <strong>IN CORSO</strong>, evitando automaticamente eventuali duplicati già presenti.
             </p>
 
-            <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-teal-500 cursor-pointer transition-colors">
-              <Upload className="w-6 h-6 text-teal-600 dark:text-teal-400" />
-              <span className="font-semibold text-slate-800 dark:text-slate-200 text-center">
+            <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-spesa-border-strong bg-slate-50/70 dark:bg-spesa-canvas/60 hover:border-emerald-500 cursor-pointer transition-colors">
+              <Upload className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
+              <span className="font-semibold text-slate-800 dark:text-stone-200 text-center">
                 {csvFileName || 'Seleziona file CSV dal dispositivo'}
               </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] text-slate-500 dark:text-stone-400">
                 Formato supportato: CSV UTF-8 con colonne PRODOTTO, DATA, STATO, VENDITA...
               </span>
               <input
@@ -1291,38 +1291,38 @@ export function VintedView({
             )}
 
             {csvPreviewSummary && (
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/70 p-3.5 space-y-2.5">
                 <div className="grid grid-cols-2 gap-2 tabular-nums">
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Venduti</div>
-                    <div className="font-bold text-slate-900 dark:text-slate-100">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Venduti</div>
+                    <div className="font-bold text-slate-900 dark:text-stone-100">
                       {csvPreviewSummary.soldCount}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">In corso</div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">In corso</div>
                     <div className="font-bold text-sky-700 dark:text-sky-300">
                       {csvPreviewSummary.inProgressCount}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Nuovi da aggiungere</div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Nuovi da aggiungere</div>
                     <div className="font-bold text-emerald-700 dark:text-emerald-300">
                       {csvPreviewSummary.uniqueToAdd.length}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Già presenti / Non venduti</div>
-                    <div className="font-semibold text-slate-700 dark:text-slate-300">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Già presenti / Non venduti</div>
+                    <div className="font-semibold text-slate-700 dark:text-stone-300">
                       {csvPreviewSummary.duplicateCount} / {csvPreviewSummary.unsoldSkippedCount}
                     </div>
                   </div>
                 </div>
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    Incasso CSV: <strong className="text-slate-800 dark:text-slate-200">{formatEur(csvPreviewSummary.totalRevenueEur)}</strong>
+                <div className="pt-2 border-t border-slate-200 dark:border-spesa-border flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="text-slate-500 dark:text-stone-400">
+                    Incasso CSV: <strong className="text-slate-800 dark:text-stone-200">{formatEur(csvPreviewSummary.totalRevenueEur)}</strong>
                   </span>
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-slate-500 dark:text-stone-400">
                     Profitto+Rec.: <strong className="text-emerald-700 dark:text-emerald-300">{formatEur(csvPreviewSummary.totalNetEur)}</strong>
                   </span>
                 </div>
@@ -1330,12 +1330,12 @@ export function VintedView({
             )}
           </div>
 
-          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/60 flex items-center justify-end gap-2">
             <button
               type="button"
               disabled={csvImporting}
               onClick={closeCsvImportModal}
-              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl"
             >
               Annulla
             </button>
@@ -1347,7 +1347,7 @@ export function VintedView({
                 csvPreviewSummary.uniqueToAdd.length === 0
               }
               onClick={() => void handleConfirmCsvImport()}
-              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-50"
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl disabled:opacity-50"
             >
               {csvImporting ? (
                 <>

@@ -584,9 +584,9 @@ export function RecurringDocumentsSection({
       <div
         className={`${
           embeddedInSection ? 'px-3.5 py-2.5' : 'px-4 sm:px-5 py-3'
-        } bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3`}
+        } bg-slate-50/75 dark:bg-spesa-canvas/65 border-b border-slate-200/80 dark:border-spesa-border flex flex-wrap items-center justify-between gap-3`}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-stone-300 tabular-nums">
           <span>
             <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
               {stats.upToDate}/{stats.trackedCount}
@@ -595,7 +595,7 @@ export function RecurringDocumentsSection({
           </span>
           {stats.dueOrMissing > 0 && (
             <>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+              <span aria-hidden="true" className="text-slate-300 dark:text-stone-700">
                 ·
               </span>
               <span className="font-medium text-amber-700 dark:text-amber-400">
@@ -603,16 +603,16 @@ export function RecurringDocumentsSection({
               </span>
             </>
           )}
-          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+          <span aria-hidden="true" className="text-slate-300 dark:text-stone-700">
             ·
           </span>
-          <span className="text-slate-500 dark:text-slate-400">
+          <span className="text-slate-500 dark:text-stone-400">
             {stats.totalArchived} {stats.totalArchived === 1 ? 'copia salvata' : 'copie salvate'}
           </span>
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/90 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-spesa-subtle/75 border border-slate-200/70 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
             {(
               [
                 { id: 'all', label: 'Tutti' },
@@ -627,8 +627,8 @@ export function RecurringDocumentsSection({
                 onClick={() => setCadenceFilter(tab.id)}
                 className={`min-h-[36px] md:min-h-0 px-3 md:px-2.5 py-1.5 md:py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   cadenceFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-spesa-card dark:text-stone-100'
+                    : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100'
                 }`}
               >
                 {tab.label}
@@ -640,7 +640,7 @@ export function RecurringDocumentsSection({
             <button
               type="button"
               onClick={openNewCustom}
-              className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 md:px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 md:px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Nuovo</span>
@@ -653,8 +653,8 @@ export function RecurringDocumentsSection({
       <div
         className={
           embeddedInSection
-            ? 'divide-y divide-slate-200/80 dark:divide-slate-800 bg-transparent grid grid-cols-1'
-            : 'p-2.5 sm:p-4 lg:p-5 bg-slate-50/40 dark:bg-slate-950/30 grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-3.5 sm:gap-4'
+            ? 'divide-y divide-slate-200/80 dark:divide-spesa-border bg-transparent grid grid-cols-1'
+            : 'p-2.5 sm:p-4 lg:p-5 bg-slate-50/40 dark:bg-spesa-canvas/35 grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-3.5 sm:gap-4'
         }
       >
         {filteredSummaries.map(({ template: tpl, matchedDocs, state, statusLabel }) => {
@@ -733,7 +733,7 @@ export function RecurringDocumentsSection({
               className={
                 embeddedInSection
                   ? 'bg-transparent px-3.5 py-4 flex flex-col gap-3.5'
-                  : `bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4 ${
+                  : `bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4 ${
                       isCedolinoCard ? 'lg:col-span-2' : ''
                     }`
               }
@@ -748,7 +748,7 @@ export function RecurringDocumentsSection({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <h3 className="text-[15.5px] sm:text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-snug">
+                    <h3 className="text-[15.5px] sm:text-base font-semibold tracking-tight text-slate-900 dark:text-stone-100 leading-snug">
                       {tpl.title}
                     </h3>
                     <span className={`text-xs whitespace-nowrap tabular-nums ${statusClass}`}>
@@ -756,12 +756,12 @@ export function RecurringDocumentsSection({
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-500 dark:text-stone-400 mt-1 leading-relaxed">
                     {tpl.subtitle}
                   </p>
 
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                  <div className="text-xs text-slate-500 dark:text-stone-400 mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                    <span className="font-medium text-slate-700 dark:text-stone-200">
                       {cedolinoProviderSummary}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -801,16 +801,16 @@ export function RecurringDocumentsSection({
                       <button
                         type="button"
                         onClick={() => openCustomizeModal(tpl, 'maurizio')}
-                        className="w-full sm:w-auto min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+                        className="w-full sm:w-auto min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle hover:bg-slate-50 dark:hover:bg-spesa-subtle/80 text-slate-700 dark:text-stone-200 transition-colors whitespace-nowrap shrink-0"
                       >
-                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400 shrink-0" />
                         <span>Personalizza Maurizio / Roberta</span>
                       </button>
                     )}
                   </div>
 
                   {matchedDocs.length === 0 && (
-                    <span className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <span className="text-xs text-slate-500 dark:text-stone-400 leading-relaxed">
                       Mese, anno e intestatario vengono riconosciuti e cifrati E2EE in automatico.
                     </span>
                   )}
@@ -832,7 +832,7 @@ export function RecurringDocumentsSection({
                       <button
                         type="button"
                         onClick={() => openCustomizeModal(tpl)}
-                        className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
+                        className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap truncate"
                       >
                         <Link2 className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">Imposta link portale</span>
@@ -844,9 +844,9 @@ export function RecurringDocumentsSection({
                         href={tpl.secondaryPortalUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
+                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 dark:text-stone-100 transition-colors whitespace-nowrap truncate"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-stone-400" />
                         <span className="truncate">{tpl.secondaryPortalLabel}</span>
                       </a>
                     )}
@@ -855,7 +855,7 @@ export function RecurringDocumentsSection({
                       <button
                         type="button"
                         onClick={() => triggerQuickUpload(tpl)}
-                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
+                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle hover:bg-slate-50 dark:hover:bg-spesa-subtle/80 text-slate-800 dark:text-stone-100 transition-colors whitespace-nowrap truncate"
                       >
                         <Upload className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
                         <span>Carica PDF</span>
@@ -864,7 +864,7 @@ export function RecurringDocumentsSection({
                   </div>
 
                   {/* Utility Row: Dove cliccare toggle + Personalizza */}
-                  <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+                  <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-spesa-border">
                     <button
                       type="button"
                       onClick={() =>
@@ -886,7 +886,7 @@ export function RecurringDocumentsSection({
                       <button
                         type="button"
                         onClick={() => openCustomizeModal(tpl)}
-                        className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5 md:w-3 md:h-3" />
                         <span>Personalizza</span>
@@ -897,10 +897,10 @@ export function RecurringDocumentsSection({
                   {/* Expandable Step-by-Step Guide */}
                   {guideOpen && (
                     <ol
-                      className={`rounded-xl px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 ${
+                      className={`rounded-xl px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-stone-300 ${
                         embeddedInSection
-                          ? 'bg-slate-50 dark:bg-slate-800/45'
-                          : 'bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800'
+                          ? 'bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/70 dark:border-spesa-border'
+                          : 'bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200/80 dark:border-spesa-border'
                       }`}
                     >
                       {tpl.steps.map((step, idx) => (
@@ -1056,7 +1056,7 @@ export function RecurringDocumentsSection({
                             className={
                               embeddedInSection
                                 ? 'space-y-1'
-                                : 'rounded-xl border border-slate-200/75 dark:border-slate-800/90 bg-white dark:bg-slate-900/80 overflow-hidden'
+                                : 'rounded-xl border border-slate-200/75 dark:border-spesa-border bg-white dark:bg-spesa-card/85 overflow-hidden'
                             }
                           >
                             <button
@@ -1068,10 +1068,10 @@ export function RecurringDocumentsSection({
                                 }))
                               }
                               aria-expanded={isYearOpen}
-                              className={`w-full min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors ${
+                              className={`w-full min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-stone-100 transition-colors ${
                                 embeddedInSection
-                                  ? 'rounded-xl bg-slate-100/85 dark:bg-slate-800/60 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/50'
+                                  ? 'rounded-xl bg-slate-100/85 dark:bg-spesa-subtle/60 hover:bg-slate-200/70 dark:hover:bg-spesa-subtle'
+                                  : 'hover:bg-slate-50/90 dark:hover:bg-spesa-subtle/50'
                               }`}
                             >
                               <span className="flex items-center gap-1.5 tabular-nums">
@@ -1082,17 +1082,17 @@ export function RecurringDocumentsSection({
                                 )}
                                 <span>Anno {group.label}</span>
                               </span>
-                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums">
                                 {sortedItems.length} {sortedItems.length === 1 ? 'mese' : 'mesi'}
                               </span>
                             </button>
 
                             {isYearOpen && (
                               <div
-                                className={`divide-y divide-slate-100 dark:divide-slate-800/80 ${
+                                className={`divide-y divide-slate-100 dark:divide-spesa-border ${
                                   embeddedInSection
                                     ? 'pt-0.5'
-                                    : 'border-t border-slate-100 dark:border-slate-800/90'
+                                    : 'border-t border-slate-100 dark:border-spesa-border'
                                 }`}
                               >
                                 {sortedItems.map(({ doc, month, year, specialTag }) => {
@@ -1167,7 +1167,7 @@ export function RecurringDocumentsSection({
                                       key={doc.id}
                                       className={`${
                                         embeddedInSection ? 'px-0.5 py-2' : 'px-2.5 sm:px-3.5 py-2'
-                                      } flex items-center justify-between gap-2 text-xs hover:bg-slate-50/75 dark:hover:bg-slate-800/35 transition-colors`}
+                                      } flex items-center justify-between gap-2 text-xs hover:bg-slate-50/75 dark:hover:bg-spesa-subtle/40 transition-colors`}
                                     >
                                       <button
                                         type="button"
@@ -1311,9 +1311,9 @@ export function RecurringDocumentsSection({
                       : holderBlocks.filter((b) => b.key === cedolinoHolderFilter);
 
                   return (
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 space-y-3.5">
+                    <div className="pt-3 border-t border-slate-100 dark:border-spesa-border space-y-3.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="inline-flex max-w-full items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/85 border border-slate-200/70 dark:border-slate-700/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        <div className="inline-flex max-w-full items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-spesa-subtle/75 border border-slate-200/70 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                           {(
                             [
                               {
@@ -1336,8 +1336,8 @@ export function RecurringDocumentsSection({
                               onClick={() => setCedolinoHolderFilter(tab.id)}
                               className={`min-h-[36px] md:min-h-[30px] px-3 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 tabular-nums ${
                                 cedolinoHolderFilter === tab.id
-                                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white'
-                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-spesa-card dark:text-stone-100'
+                                  : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100'
                               }`}
                             >
                               {tab.label}
@@ -1375,8 +1375,8 @@ export function RecurringDocumentsSection({
                               key={block.key}
                               className={
                                 embeddedInSection
-                                  ? 'pt-3.5 border-t border-slate-200/75 dark:border-slate-800/80 first:pt-0 first:border-t-0 space-y-2.5'
-                                  : `rounded-xl bg-slate-50/80 dark:bg-slate-950/45 border border-slate-200/75 dark:border-slate-800/80 p-3 sm:p-4 space-y-2.5 sm:space-y-3 ${
+                                  ? 'pt-3.5 border-t border-slate-200/75 dark:border-spesa-border first:pt-0 first:border-t-0 space-y-2.5'
+                                  : `rounded-xl bg-slate-50/80 dark:bg-spesa-canvas/55 border border-slate-200/75 dark:border-spesa-border p-3 sm:p-4 space-y-2.5 sm:space-y-3 ${
                                       block.key === 'unassigned' && cedolinoHolderFilter === 'all'
                                         ? 'lg:col-span-2'
                                         : ''
@@ -1393,16 +1393,16 @@ export function RecurringDocumentsSection({
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-baseline gap-1.5 min-w-0">
-                                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight truncate">
+                                      <span className="text-sm font-semibold text-slate-900 dark:text-stone-100 leading-tight truncate">
                                         {block.label}
                                       </span>
                                       {holderProvider && (
-                                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                                        <span className="text-xs font-medium text-slate-500 dark:text-stone-400 truncate">
                                           · {holderProvider}
                                         </span>
                                       )}
                                     </div>
-                                    <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
+                                    <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums mt-0.5 truncate">
                                       {block.docs.length}{' '}
                                       {block.docs.length === 1 ? 'cedolino' : 'cedolini'}
                                       {block.latest ? ` · Ultimo: ${block.latest}` : ''}
@@ -1414,7 +1414,7 @@ export function RecurringDocumentsSection({
                                   <button
                                     type="button"
                                     onClick={() => triggerQuickUpload(tpl, block.holder)}
-                                    className="min-h-[36px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-brand-400 dark:hover:border-brand-500 text-slate-700 dark:text-slate-200 shadow-2xs transition-colors whitespace-nowrap shrink-0"
+                                    className="min-h-[36px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong hover:border-brand-400 dark:hover:border-brand-500 text-slate-700 dark:text-stone-200 shadow-2xs transition-colors whitespace-nowrap shrink-0"
                                   >
                                     <Upload className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
                                     <span>Carica</span>
@@ -1438,7 +1438,7 @@ export function RecurringDocumentsSection({
                                           href={holderCfg.portalUrl}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-brand-400 dark:hover:border-brand-500 text-slate-800 dark:text-slate-100 transition-colors min-w-0"
+                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong hover:border-brand-400 dark:hover:border-brand-500 text-slate-800 dark:text-stone-100 transition-colors min-w-0"
                                         >
                                           <ExternalLink className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
                                           <span className="truncate">{holderCfg.portalLabel}</span>
@@ -1450,9 +1450,9 @@ export function RecurringDocumentsSection({
                                           href={holderCfg.secondaryPortalUrl}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-200/75 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 transition-colors min-w-0"
+                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-200/75 hover:bg-slate-200 text-slate-700 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 dark:text-stone-200 transition-colors min-w-0"
                                         >
-                                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-stone-400" />
                                           <span className="truncate">
                                             {holderCfg.secondaryPortalLabel}
                                           </span>
@@ -1461,7 +1461,7 @@ export function RecurringDocumentsSection({
                                     </div>
                                   )}
 
-                                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80">
+                                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-spesa-border">
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -1486,7 +1486,7 @@ export function RecurringDocumentsSection({
                                       <button
                                         type="button"
                                         onClick={() => openCustomizeModal(tpl, block.holder!)}
-                                        className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                                        className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-spesa-subtle transition-colors"
                                       >
                                         <Pencil className="w-3 h-3 shrink-0" />
                                         <span>
@@ -1500,10 +1500,10 @@ export function RecurringDocumentsSection({
 
                                   {holderGuideOpen && (
                                     <ol
-                                      className={`rounded-xl px-3 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 ${
+                                      className={`rounded-xl px-3 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-stone-300 ${
                                         embeddedInSection
-                                          ? 'bg-slate-50 dark:bg-slate-800/45'
-                                          : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800'
+                                          ? 'bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/70 dark:border-spesa-border'
+                                          : 'bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border'
                                       }`}
                                     >
                                       {holderCfg.steps.map((step, idx) => (
@@ -1526,8 +1526,8 @@ export function RecurringDocumentsSection({
                                 <div
                                   className={`rounded-xl px-4 py-4 text-center space-y-2 ${
                                     embeddedInSection
-                                      ? 'bg-slate-50/90 dark:bg-slate-800/40'
-                                      : 'border border-dashed border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 py-5'
+                                      ? 'bg-slate-50/90 dark:bg-spesa-canvas/55 border border-slate-200/70 dark:border-spesa-border'
+                                      : 'border border-dashed border-slate-200 dark:border-spesa-border bg-white/60 dark:bg-spesa-card/45 py-5'
                                   }`}
                                 >
                                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1561,8 +1561,8 @@ export function RecurringDocumentsSection({
                 }
 
                 return (
-                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-spesa-border space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-stone-400">
                       <span>Archivio per anno e mese</span>
                       <span className="tabular-nums font-normal">
                         {matchedDocs.length} mensilità
@@ -1574,8 +1574,8 @@ export function RecurringDocumentsSection({
               })()}
 
               {matchedDocs.length > 0 && tpl.cadence !== 'mensile' && (
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <div className="pt-2 border-t border-slate-100 dark:border-spesa-border space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-stone-400">
                     <span>Copie archiviate</span>
                     {matchedDocs.length > 2 && (
                       <button
@@ -1596,8 +1596,8 @@ export function RecurringDocumentsSection({
                   <div
                     className={
                       embeddedInSection
-                        ? 'divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80'
-                        : 'divide-y divide-slate-100 dark:divide-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 overflow-hidden'
+                        ? 'divide-y divide-slate-100 dark:divide-spesa-border border-t border-slate-100 dark:border-spesa-border'
+                        : 'divide-y divide-slate-100 dark:divide-spesa-border rounded-xl border border-slate-200/80 dark:border-spesa-border bg-slate-50/60 dark:bg-spesa-canvas/55 overflow-hidden'
                     }
                   >
                     {visibleDocs.map((doc) => {
@@ -1729,20 +1729,20 @@ export function RecurringDocumentsSection({
           disabled={savingConfig}
           onSubmit={handleSaveCustomize}
           onDismiss={() => setEditingTemplate(null)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-stone-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Personalizza ${editingTemplate.title}`}
         >
           <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
           </div>
 
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              <h2 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                 Personalizza portale e guida
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
                 {editingTemplate.title}
               </p>
             </div>
@@ -1750,7 +1750,7 @@ export function RecurringDocumentsSection({
               type="button"
               aria-label="Chiudi"
               onClick={() => setEditingTemplate(null)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-stone-100"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1783,7 +1783,7 @@ export function RecurringDocumentsSection({
                 return (
                   <>
                     {/* Maurizio / Roberta switcher preserving edits in both tabs */}
-                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/60">
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-spesa-subtle/80 border border-slate-200/70 dark:border-spesa-border">
                       {(
                         [
                           {
@@ -1811,8 +1811,8 @@ export function RecurringDocumentsSection({
                             onClick={() => setEditCedolinoHolder(person.id)}
                             className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-lg flex items-center gap-2.5 text-left transition-all ${
                               isSelected
-                                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 shadow-2xs'
+                                : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100'
                             }`}
                           >
                             <span
@@ -1824,7 +1824,7 @@ export function RecurringDocumentsSection({
                               <div className="text-xs font-semibold leading-tight truncate">
                                 {person.label}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                              <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-tight truncate">
                                 {personDraftCompany || 'Da configurare'}
                               </div>
                             </div>
@@ -1834,7 +1834,7 @@ export function RecurringDocumentsSection({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         Azienda / Ente ({activeHolderLabel})
                       </label>
                       <input
@@ -1847,13 +1847,13 @@ export function RecurringDocumentsSection({
                             ? 'Es. Azienda di Maurizio, Zucchetti...'
                             : 'Es. Azienda di Roberta, NoiPA, Comune...'
                         }
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                           Testo bottone principale
                         </label>
                         <input
@@ -1862,11 +1862,11 @@ export function RecurringDocumentsSection({
                           value={activeDraft.portalLabel}
                           onChange={(e) => updateActiveDraft({ portalLabel: e.target.value })}
                           placeholder="Es. Apri Portale Cedolini"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                           URL diretto pagina portale
                         </label>
                         <input
@@ -1874,14 +1874,14 @@ export function RecurringDocumentsSection({
                           value={activeDraft.portalUrl}
                           onChange={(e) => updateActiveDraft({ portalUrl: e.target.value })}
                           placeholder="https://..."
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                           Secondo bottone (opzionale)
                         </label>
                         <input
@@ -1892,11 +1892,11 @@ export function RecurringDocumentsSection({
                             updateActiveDraft({ secondaryPortalLabel: e.target.value })
                           }
                           placeholder="Es. NoiPA / Portale Presenze"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                           URL secondo bottone
                         </label>
                         <input
@@ -1906,13 +1906,13 @@ export function RecurringDocumentsSection({
                             updateActiveDraft({ secondaryPortalUrl: e.target.value })
                           }
                           placeholder="https://..."
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                         />
                       </div>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         Passaggi &ldquo;Dove cliccare&rdquo; — {activeHolderLabel} (una riga per
                         passaggio)
                       </label>
@@ -1922,7 +1922,7 @@ export function RecurringDocumentsSection({
                         value={activeDraft.stepsText}
                         onChange={(e) => updateActiveDraft({ stepsText: e.target.value })}
                         placeholder={'1. Accedi al portale HR\n2. Vai su Documenti → Cedolini\n3. Scarica il PDF e caricalo qui'}
-                        className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 leading-relaxed"
+                        className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500 leading-relaxed"
                       />
                     </div>
 
@@ -1932,13 +1932,13 @@ export function RecurringDocumentsSection({
                           type="button"
                           disabled={savingConfig}
                           onClick={() => void handleResetTemplateToDefault()}
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Ripristina predefiniti ({activeHolderLabel})</span>
                         </button>
                       ) : (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="text-[11px] text-slate-500 dark:text-stone-400">
                           Puoi configurare sia Maurizio sia Roberta prima di premere Salva.
                         </span>
                       )}
@@ -1951,7 +1951,7 @@ export function RecurringDocumentsSection({
                 {!editingTemplate.isBuiltIn && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1 sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         Titolo documento *
                       </label>
                       <input
@@ -1960,17 +1960,17 @@ export function RecurringDocumentsSection({
                         maxLength={80}
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                       />
                     </div>
                     <div className="space-y-1 sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         Frequenza
                       </label>
                       <select
                         value={editCadence}
                         onChange={(e) => setEditCadence(e.target.value as RecurringCadence)}
-                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
                       >
                         <option value="annuale">Annuale</option>
                         <option value="mensile">Mensile</option>
@@ -1981,7 +1981,7 @@ export function RecurringDocumentsSection({
                 )}
 
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                     Ente / Banca / Azienda
                   </label>
                   <input
@@ -1990,13 +1990,13 @@ export function RecurringDocumentsSection({
                     value={editProvider}
                     onChange={(e) => setEditProvider(e.target.value)}
                     placeholder="Es. Poste Italiane, Intesa Sanpaolo, Zucchetti..."
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                       Testo bottone principale
                     </label>
                     <input
@@ -2005,11 +2005,11 @@ export function RecurringDocumentsSection({
                       value={editPortalLabel}
                       onChange={(e) => setEditPortalLabel(e.target.value)}
                       placeholder="Es. Apri pagina ISEE Poste"
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                       URL diretto pagina portale
                     </label>
                     <input
@@ -2017,7 +2017,7 @@ export function RecurringDocumentsSection({
                       value={editPortalUrl}
                       onChange={(e) => setEditPortalUrl(e.target.value)}
                       placeholder="https://..."
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                     />
                   </div>
                 </div>
@@ -2025,7 +2025,7 @@ export function RecurringDocumentsSection({
                 {editingTemplate.isBuiltIn && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         Secondo bottone (opzionale)
                       </label>
                       <input
@@ -2034,11 +2034,11 @@ export function RecurringDocumentsSection({
                         value={editSecondaryLabel}
                         onChange={(e) => setEditSecondaryLabel(e.target.value)}
                         placeholder="Es. Area Personale"
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                         URL secondo bottone
                       </label>
                       <input
@@ -2046,14 +2046,14 @@ export function RecurringDocumentsSection({
                         value={editSecondaryUrl}
                         onChange={(e) => setEditSecondaryUrl(e.target.value)}
                         placeholder="https://..."
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                       />
                     </div>
                   </div>
                 )}
 
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                     Passaggi &ldquo;Dove cliccare&rdquo; (una riga per passaggio)
                   </label>
                   <textarea
@@ -2062,7 +2062,7 @@ export function RecurringDocumentsSection({
                     value={editStepsText}
                     onChange={(e) => setEditStepsText(e.target.value)}
                     placeholder={'1. Entra su Area Personale\n2. Vai su Richiesta ISEE → Richiedi online\n3. Scarica il PDF'}
-                    className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 leading-relaxed"
+                    className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500 leading-relaxed"
                   />
                 </div>
 
@@ -2072,7 +2072,7 @@ export function RecurringDocumentsSection({
                       type="button"
                       disabled={savingConfig}
                       onClick={() => void handleResetTemplateToDefault()}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Ripristina predefiniti</span>
@@ -2095,11 +2095,11 @@ export function RecurringDocumentsSection({
             )}
           </div>
 
-          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setEditingTemplate(null)}
-              className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+              className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100"
             >
               Annulla
             </button>
@@ -2122,20 +2122,20 @@ export function RecurringDocumentsSection({
           disabled={savingConfig}
           onSubmit={handleCreateCustomTemplate}
           onDismiss={() => setShowNewCustomModal(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-stone-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Nuovo documento periodico"
         >
           <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
           </div>
 
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              <h2 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                 Nuovo documento periodico
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
                 Aggiungi banca, portale aziendale o certificato con link diretto
               </p>
             </div>
@@ -2143,7 +2143,7 @@ export function RecurringDocumentsSection({
               type="button"
               aria-label="Chiudi"
               onClick={() => setShowNewCustomModal(false)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-stone-100"
             >
               <X className="w-5 h-5" />
             </button>
@@ -2157,7 +2157,7 @@ export function RecurringDocumentsSection({
             )}
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                 Nome documento *
               </label>
               <input
@@ -2167,19 +2167,19 @@ export function RecurringDocumentsSection({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Es. Giacenza Media Fineco / Estratto Conto INPS"
-                className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Frequenza
                 </label>
                 <select
                   value={newCadence}
                   onChange={(e) => setNewCadence(e.target.value as RecurringCadence)}
-                  className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
                 >
                   <option value="annuale">Annuale</option>
                   <option value="mensile">Mensile</option>
@@ -2187,13 +2187,13 @@ export function RecurringDocumentsSection({
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Categoria archivio
                 </label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value as HomeDocumentCategory)}
-                  className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
                 >
                   {DOCUMENT_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -2205,7 +2205,7 @@ export function RecurringDocumentsSection({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                 Ente / Banca / Azienda
               </label>
               <input
@@ -2214,13 +2214,13 @@ export function RecurringDocumentsSection({
                 value={newProvider}
                 onChange={(e) => setNewProvider(e.target.value)}
                 placeholder="Es. Fineco Bank, INPS, Azienda..."
-                className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Testo bottone
                 </label>
                 <input
@@ -2229,11 +2229,11 @@ export function RecurringDocumentsSection({
                   value={newPortalLabel}
                   onChange={(e) => setNewPortalLabel(e.target.value)}
                   placeholder="Es. Apri Home Banking"
-                  className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   URL pagina portale
                 </label>
                 <input
@@ -2241,13 +2241,13 @@ export function RecurringDocumentsSection({
                   value={newPortalUrl}
                   onChange={(e) => setNewPortalUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                  className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                 Promemoria &ldquo;Dove cliccare&rdquo; (una riga per passaggio)
               </label>
               <textarea
@@ -2256,16 +2256,16 @@ export function RecurringDocumentsSection({
                 value={newStepsText}
                 onChange={(e) => setNewStepsText(e.target.value)}
                 placeholder={'Menu Documenti → Certificazione ISEE\nScarica PDF e salva qui'}
-                className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 leading-relaxed"
+                className="w-full px-3.5 py-2.5 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-brand-500 leading-relaxed"
               />
             </div>
           </div>
 
-          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowNewCustomModal(false)}
-              className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+              className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100"
             >
               Annulla
             </button>

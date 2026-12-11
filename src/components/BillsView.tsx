@@ -4619,18 +4619,18 @@ export function BillsView({
         <SwipeableSheet
           mobileBreakpoint="md"
           onDismiss={() => setMobileActionTarget(null)}
-          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel={mobileActionTarget.title}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2" />
 
-            <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                <div className="text-sm font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
                   {mobileActionTarget.title}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug break-words mt-0.5 tabular-nums">
+                <div className="text-xs text-slate-500 dark:text-stone-400 leading-snug break-words mt-0.5 tabular-nums">
                   {mobileActionTarget.subtitle}
                 </div>
               </div>
@@ -4638,7 +4638,7 @@ export function BillsView({
                 className={`font-mono text-base font-bold tabular-nums shrink-0 ${
                   mobileActionTarget.kind === 'gse'
                     ? 'text-emerald-700 dark:text-emerald-300'
-                    : 'text-slate-900 dark:text-slate-100'
+                    : 'text-slate-900 dark:text-stone-100'
                 }`}
               >
                 {mobileActionTarget.amountLabel}
@@ -4854,7 +4854,7 @@ export function BillsView({
             <button
               type="button"
               onClick={() => setMobileActionTarget(null)}
-              className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
+              className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 mt-1"
             >
               Annulla
             </button>
@@ -4872,16 +4872,16 @@ export function BillsView({
             setShowGseForm(false);
             setEditingGsePayment(null);
           }}
-          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingGsePayment ? 'Modifica bonifico GSE' : 'Nuovo bonifico GSE'}
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
             </div>
 
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-stone-100">
                 {editingGsePayment ? 'Modifica bonifico GSE' : 'Nuovo bonifico GSE'}
               </h3>
               <button
@@ -4891,7 +4891,7 @@ export function BillsView({
                   setShowGseForm(false);
                   setEditingGsePayment(null);
                 }}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:text-stone-400 dark:hover:text-stone-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -4899,7 +4899,7 @@ export function BillsView({
 
             <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm md:text-xs">
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Data accredito *
                 </span>
                 <input
@@ -4907,12 +4907,12 @@ export function BillsView({
                   required
                   value={gDate}
                   onChange={(e) => setGDate(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Importo (€) *
                 </span>
                 <input
@@ -4923,19 +4923,19 @@ export function BillsView({
                   placeholder="Es. 185.40"
                   value={gAmount}
                   onChange={(e) => setGAmount(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Tipologia accredito
                 </span>
                 <select
                   aria-label="Tipologia bonifico GSE"
                   value={gType}
                   onChange={(e) => setGType(e.target.value as GsePaymentType)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
                 >
                   <option value="altro">Bonifico GSE</option>
                   <option value="acconto">Acconto GSE</option>
@@ -4944,7 +4944,7 @@ export function BillsView({
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Riferimento / CRO (opz.)
                 </span>
                 <input
@@ -4952,12 +4952,12 @@ export function BillsView({
                   placeholder="Numero CRO o note brevi"
                   value={gReference}
                   onChange={(e) => setGReference(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
                 />
               </label>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -4968,14 +4968,14 @@ export function BillsView({
                   setGType('altro');
                   setGReference('');
                 }}
-                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={gseSaving}
-                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
+                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
               >
                 {gseSaving
                   ? 'Salvataggio...'
@@ -4995,23 +4995,23 @@ export function BillsView({
           disabled={tariSaving}
           onSubmit={handleSubmitTariEdit}
           onDismiss={() => setEditingTariBill(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Modifica avviso TARI"
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
             </div>
 
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-stone-100">
                 Modifica avviso TARI
               </h3>
               <button
                 type="button"
                 aria-label="Chiudi"
                 onClick={() => setEditingTariBill(null)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:text-stone-400 dark:hover:text-stone-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5019,7 +5019,7 @@ export function BillsView({
 
             <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm md:text-xs">
               <label className="sm:col-span-2 space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Periodo / Titolo *
                 </span>
                 <input
@@ -5028,12 +5028,12 @@ export function BillsView({
                   placeholder="Es. Gen – Dic 2025"
                   value={tPeriod}
                   onChange={(e) => setTPeriod(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-indigo-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Importo totale (€) *
                 </span>
                 <input
@@ -5044,12 +5044,12 @@ export function BillsView({
                   placeholder="Es. 260.00"
                   value={tTotalPaid}
                   onChange={(e) => setTTotalPaid(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-indigo-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Anno *
                 </span>
                 <input
@@ -5059,19 +5059,19 @@ export function BillsView({
                   max="2100"
                   value={tYear}
                   onChange={(e) => setTYear(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-indigo-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Scadenza
                 </span>
                 <input
                   type="date"
                   value={tDueDate}
                   onChange={(e) => setTDueDate(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-indigo-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-indigo-500"
                 />
               </label>
 
@@ -5082,24 +5082,24 @@ export function BillsView({
                   onChange={(e) => setTPaid(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                <span className="text-xs font-medium text-slate-700 dark:text-stone-300">
                   Avviso già pagato
                 </span>
               </label>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingTariBill(null)}
-                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={tariSaving}
-                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-400 dark:hover:bg-indigo-300 rounded-xl disabled:opacity-60"
+                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-400 dark:hover:bg-indigo-300 rounded-xl disabled:opacity-60"
               >
                 {tariSaving ? 'Salvataggio...' : 'Salva modifiche'}
               </button>
@@ -5115,23 +5115,23 @@ export function BillsView({
           disabled={waterSaving}
           onSubmit={handleSubmitWaterEdit}
           onDismiss={() => setEditingWaterBill(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Modifica bolletta acqua"
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
             </div>
 
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-stone-100">
                 Modifica bolletta acqua
               </h3>
               <button
                 type="button"
                 aria-label="Chiudi"
                 onClick={() => setEditingWaterBill(null)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:text-stone-400 dark:hover:text-stone-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5139,7 +5139,7 @@ export function BillsView({
 
             <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm md:text-xs">
               <label className="sm:col-span-2 space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Periodo stimato *
                 </span>
                 <input
@@ -5148,12 +5148,12 @@ export function BillsView({
                   placeholder="Es. Lug – Nov 2026"
                   value={wPeriod}
                   onChange={(e) => setWPeriod(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-cyan-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Consumo stimato (m³) *
                 </span>
                 <input
@@ -5164,12 +5164,12 @@ export function BillsView({
                   placeholder="Es. 12.0"
                   value={wCubicMeters}
                   onChange={(e) => setWCubicMeters(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-cyan-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Totale pagato (€) *
                 </span>
                 <input
@@ -5180,24 +5180,24 @@ export function BillsView({
                   placeholder="Es. 50.47"
                   value={wTotalPaid}
                   onChange={(e) => setWTotalPaid(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-cyan-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Data emissione
                 </span>
                 <input
                   type="date"
                   value={wIssueDate}
                   onChange={(e) => setWIssueDate(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-cyan-500"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Anno *
                 </span>
                 <input
@@ -5207,12 +5207,12 @@ export function BillsView({
                   max="2100"
                   value={wYear}
                   onChange={(e) => setWYear(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-cyan-500"
                 />
               </label>
 
               <label className="sm:col-span-2 space-y-1">
-                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="block text-xs font-medium text-slate-600 dark:text-stone-400">
                   Quota fissa inclusa (€)
                 </span>
                 <input
@@ -5221,23 +5221,23 @@ export function BillsView({
                   step="0.01"
                   value={wFixedCostEur}
                   onChange={(e) => setWFixedCostEur(e.target.value)}
-                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong rounded-xl font-mono text-slate-900 dark:text-stone-100 focus:outline-none focus:border-cyan-500"
                 />
               </label>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingWaterBill(null)}
-                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={waterSaving}
-                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-400 dark:hover:bg-cyan-300 rounded-xl disabled:opacity-60"
+                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-stone-950 bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-400 dark:hover:bg-cyan-300 rounded-xl disabled:opacity-60"
               >
                 {waterSaving ? 'Salvataggio...' : 'Salva modifiche'}
               </button>
@@ -5291,30 +5291,30 @@ export function BillsView({
           mobileBreakpoint="md"
           disabled={deletingBill}
           onDismiss={() => setPendingBillDelete(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingBillDelete.label}`}
         >
-            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Eliminare {pendingBillDelete.label}?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
                   Verranno rimossi sia i dati che l&apos;eventuale file allegato dall&apos;archivio (e dalla sezione Documenti).
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deletingBill}
                 onClick={() => setPendingBillDelete(null)}
-                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-strong rounded-xl"
               >
                 Annulla
               </button>

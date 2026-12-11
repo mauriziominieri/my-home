@@ -139,13 +139,13 @@ const CATEGORY_STYLES: Record<
   },
   contratto_info: {
     overlayIdle:
-      'bg-slate-500/10 hover:bg-slate-500/20 border border-slate-500/45 hover:border-slate-600',
+      'bg-stone-500/10 hover:bg-stone-500/20 border border-stone-500/45 hover:border-stone-600',
     overlaySelected:
-      'bg-slate-500/24 border-2 border-slate-700 ring-2 ring-slate-500/45 shadow-md',
-    badgeBg: 'bg-slate-500/15 dark:bg-slate-700/60',
-    badgeText: 'text-slate-700 dark:text-slate-300',
-    accentText: 'text-slate-700 dark:text-slate-300',
-    calloutBorder: 'border-slate-400/70 dark:border-slate-600',
+      'bg-stone-500/24 border-2 border-stone-700 ring-2 ring-stone-500/45 shadow-md',
+    badgeBg: 'bg-stone-500/15 dark:bg-spesa-strong/80',
+    badgeText: 'text-stone-700 dark:text-stone-300',
+    accentText: 'text-stone-700 dark:text-stone-300',
+    calloutBorder: 'border-stone-400/70 dark:border-spesa-border-strong',
     shortLabel: 'Contratto',
   },
 };
@@ -294,7 +294,7 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
   return (
     <div
       ref={wrapperRef}
-      className="relative flex flex-col items-center bg-white sm:rounded-lg border-y sm:border border-slate-200 dark:border-slate-800 shadow-sm mx-auto"
+      className="relative flex flex-col items-center bg-white sm:rounded-lg border-y sm:border border-stone-200 dark:border-spesa-border shadow-sm mx-auto"
       style={{
         width: `${pageDims.width}px`,
       }}
@@ -349,7 +349,7 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
           <div
             onClick={(e) => e.stopPropagation()}
             style={calloutStyle}
-            className={`hidden lg:block absolute z-30 bg-white/97 dark:bg-slate-900/97 backdrop-blur-md border-2 ${CATEGORY_STYLES[selectedOnThisPage.category].calloutBorder} rounded-xl shadow-2xl p-3.5 text-left`}
+            className={`hidden lg:block absolute z-30 bg-white/97 dark:bg-spesa-card/97 backdrop-blur-md border-2 ${CATEGORY_STYLES[selectedOnThisPage.category].calloutBorder} rounded-xl shadow-2xl p-3.5 text-left`}
           >
             <div className="flex items-start justify-between gap-2 mb-1.5">
               <div className="min-w-0">
@@ -358,7 +358,7 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
                 >
                   {PAYSLIP_HOTSPOT_CATEGORY_LABELS[selectedOnThisPage.category]}
                 </span>
-                <h4 className="mt-1 text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                <h4 className="mt-1 text-xs font-bold text-stone-900 dark:text-stone-100 leading-snug">
                   {selectedOnThisPage.title}
                 </h4>
               </div>
@@ -366,7 +366,7 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
                 type="button"
                 onClick={onClearSelection}
                 aria-label="Chiudi scheda voce"
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 rounded-lg hover:bg-stone-100 dark:hover:bg-spesa-strong shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -380,33 +380,33 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
               </div>
             )}
 
-            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            <p className="text-xs text-stone-700 dark:text-stone-200 leading-relaxed">
               {selectedOnThisPage.explanation}
             </p>
 
             {selectedOnThisPage.formula && (
-              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-stone-100 dark:bg-spesa-subtle border border-stone-200 dark:border-spesa-border-strong text-[11px] font-mono text-stone-700 dark:text-stone-300 tabular-nums">
                 {selectedOnThisPage.formula}
               </div>
             )}
 
             {canStep && (
-              <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="mt-2.5 pt-2 border-t border-stone-100 dark:border-spesa-border flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => onStepHotspot(-1)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-spesa-strong rounded-lg"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Prec.</span>
                 </button>
-                <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+                <span className="text-[10px] font-mono text-stone-400 dark:text-stone-500 tabular-nums">
                   {hotspotPositionLabel}
                 </span>
                 <button
                   type="button"
                   onClick={() => onStepHotspot(1)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-spesa-strong rounded-lg"
                 >
                   <span>Succ.</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -417,7 +417,7 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
         )}
       </div>
 
-      <div className="w-full px-3 py-1 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 text-[10px] font-mono text-slate-400 dark:text-slate-500 flex items-center justify-between tabular-nums">
+      <div className="w-full px-3 py-1 bg-stone-50 dark:bg-spesa-card border-t border-stone-100 dark:border-spesa-border text-[10px] font-mono text-stone-400 dark:text-stone-500 flex items-center justify-between tabular-nums">
         <span>
           Pagina {pageNumber} di {pdfDoc.numPages}
         </span>
@@ -742,17 +742,17 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
       role="dialog"
       aria-modal="true"
       aria-label={`Lettura guidata ${target.title}`}
-      className="fixed inset-0 z-[95] flex flex-col bg-slate-100 dark:bg-slate-950"
+      className="fixed inset-0 z-[95] flex flex-col bg-stone-100 dark:bg-spesa-canvas"
     >
       {/* Top Bar */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 pt-[max(0.5rem,calc(env(safe-area-inset-top)+0.25rem))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-4">
+      <div className="bg-white dark:bg-spesa-card border-b border-stone-200 dark:border-spesa-border shrink-0 pt-[max(0.5rem,calc(env(safe-area-inset-top)+0.25rem))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-600/12 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 shrink-0">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-emerald-600/12 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-300 shrink-0">
                 <Sparkles className="w-3.5 h-3.5" />
               </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+              <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
                 {target.title}
               </h2>
               {isCuCud && (
@@ -767,7 +767,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate pl-8 tabular-nums">
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate pl-8 tabular-nums">
               {analyzing
                 ? 'Analisi coordinate voci sul PDF in corso...'
                 : allHotspots.length > 0
@@ -795,8 +795,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 title={showOverlays ? 'Nascondi riquadri sul PDF' : 'Mostra riquadri sul PDF'}
                 className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-xl border transition-colors ${
                   showOverlays
-                    ? 'bg-brand-600/10 dark:bg-brand-400/15 border-brand-500/40 text-brand-700 dark:text-brand-300'
-                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    ? 'bg-emerald-600/10 dark:bg-emerald-400/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-stone-50 dark:bg-spesa-subtle border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300'
                 }`}
               >
                 {showOverlays ? (
@@ -811,23 +811,23 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
             )}
 
             {pdfDoc && (
-              <div className="hidden sm:inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
+              <div className="hidden sm:inline-flex items-center rounded-xl border border-stone-200 dark:border-spesa-border-strong bg-stone-50 dark:bg-spesa-subtle p-0.5">
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
                   aria-label="Riduci zoom"
-                  className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
+                  className="p-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white rounded-lg"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-1.5 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                <span className="px-1.5 font-mono text-[11px] font-semibold text-stone-700 dark:text-stone-200 tabular-nums">
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(2.25, Number((z + 0.25).toFixed(2))))}
                   aria-label="Aumenta zoom"
-                  className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
+                  className="p-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white rounded-lg"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -839,7 +839,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 type="button"
                 onClick={onOpenFullBreakdown}
                 title="Apri Radiografia Tabellare"
-                className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-xl border border-stone-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-spesa-strong transition-colors"
               >
                 <Layers className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 <span className="hidden md:inline">Radiografia</span>
@@ -856,7 +856,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 }
                 aria-label="Scarica PDF"
                 title="Scarica PDF"
-                className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+                className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl transition-colors"
               >
                 <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 <span className="hidden sm:inline">Scarica</span>
@@ -867,7 +867,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               type="button"
               onClick={onClose}
               aria-label="Chiudi cedolino guidato"
-              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-spesa-strong rounded-xl transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -882,8 +882,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               onClick={() => setCategoryFilter('all')}
               className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors tabular-nums ${
                 categoryFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-950'
+                  : 'bg-stone-100 dark:bg-spesa-subtle text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-spesa-strong'
               }`}
             >
               Tutte ({allHotspots.length})
@@ -906,7 +906,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                     className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors tabular-nums ${
                       active
                         ? `${st.badgeBg} ${st.badgeText} ring-1 ring-current/30`
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        : 'bg-stone-100 dark:bg-spesa-subtle text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-spesa-strong'
                     }`}
                   >
                     {st.shortLabel} ({categoryCounts[cat]})
@@ -921,18 +921,18 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
                   aria-label="Riduci zoom"
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  className="p-1.5 rounded-lg bg-stone-100 dark:bg-spesa-subtle text-stone-600 dark:text-stone-300"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                <span className="text-[11px] font-mono text-stone-600 dark:text-stone-300 tabular-nums">
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(2.25, Number((z + 0.25).toFixed(2))))}
                   aria-label="Aumenta zoom"
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  className="p-1.5 rounded-lg bg-stone-100 dark:bg-spesa-subtle text-stone-600 dark:text-stone-300"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -951,8 +951,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
           className="flex-1 min-w-0 min-h-0 overflow-auto py-2 sm:py-4 px-1.5 sm:px-4 space-y-3"
         >
           {loading ? (
-            <div className="h-full min-h-[280px] flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-7 h-7 animate-spin text-brand-600 dark:text-brand-400" />
+            <div className="h-full min-h-[280px] flex flex-col items-center justify-center gap-3 text-stone-500 dark:text-stone-400">
+              <Loader2 className="w-7 h-7 animate-spin text-emerald-600 dark:text-emerald-400" />
               <span className="text-xs font-medium">
                 {isEncryptedFile
                   ? `Decifratura sicura ${isCuCud ? 'CU' : 'documento'} in corso...`
@@ -960,12 +960,12 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               </span>
             </div>
           ) : error ? (
-            <div className="max-w-md mx-auto my-8 p-5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/60 rounded-2xl text-center space-y-3">
+            <div className="max-w-md mx-auto my-8 p-5 bg-white dark:bg-spesa-card border border-rose-200 dark:border-rose-800/60 rounded-2xl text-center space-y-3">
               <AlertTriangle className="w-7 h-7 text-rose-500 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <div className="text-sm font-semibold text-stone-900 dark:text-stone-100">
                 Lettura guidata non disponibile
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{error}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400">{error}</p>
             </div>
           ) : pdfDoc ? (
             <>
@@ -1047,11 +1047,11 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
 
         {/* Desktop Synchronized Inspector Sidebar */}
         {pdfDoc && allHotspots.length > 0 && (
-          <aside className="hidden lg:flex w-[360px] xl:w-[400px] shrink-0 flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-hidden">
+          <aside className="hidden lg:flex w-[360px] xl:w-[400px] shrink-0 flex-col bg-white dark:bg-spesa-card border-l border-stone-200 dark:border-spesa-border overflow-hidden">
             {/* Sidebar header & search */}
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+            <div className="p-3 border-b border-stone-200 dark:border-spesa-border space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                   {isCuCud ? `Punti sulla CU (${filteredHotspots.length})` : `Voci sul Cedolino (${filteredHotspots.length})`}
                 </h3>
                 {filteredHotspots.length > 0 && (
@@ -1060,18 +1060,18 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                       type="button"
                       onClick={() => handleStepHotspot(-1)}
                       aria-label="Voce precedente"
-                      className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="p-1 rounded-lg border border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-spesa-strong"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 px-1 tabular-nums">
+                    <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400 px-1 tabular-nums">
                       {hotspotPositionLabel}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleStepHotspot(1)}
                       aria-label="Voce successiva"
-                      className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="p-1 rounded-lg border border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-spesa-strong"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1080,7 +1080,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
@@ -1090,14 +1090,14 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                       ? 'Cerca punto CU, voce o cifra (es. Punto 1, IRPEF, 361)...'
                       : 'Cerca voce, codice o cifra (es. 2308, IRPEF)...'
                   }
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-stone-50 dark:bg-spesa-subtle border border-stone-200 dark:border-spesa-border-strong rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                 />
               </div>
             </div>
 
             {/* Active Voice Explanation Card */}
             {selectedHotspot ? (
-              <div className="p-3.5 bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+              <div className="p-3.5 bg-stone-50/80 dark:bg-spesa-subtle/80 border-b border-stone-200 dark:border-spesa-border space-y-2 shrink-0">
                 <div className="flex items-start justify-between gap-2">
                   <span
                     className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${CATEGORY_STYLES[selectedHotspot.category].badgeBg} ${CATEGORY_STYLES[selectedHotspot.category].badgeText}`}
@@ -1107,13 +1107,13 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                   <button
                     type="button"
                     onClick={() => setSelectedHotspotId(null)}
-                    className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    className="text-[11px] font-semibold text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
                   >
                     Deseleziona
                   </button>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                  <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 leading-snug">
                     {selectedHotspot.title}
                   </h4>
                   {selectedHotspot.amountLabel && (
@@ -1124,25 +1124,25 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
                   {selectedHotspot.explanation}
                 </p>
                 {selectedHotspot.formula && (
-                  <div className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                  <div className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-spesa-card border border-stone-200 dark:border-spesa-border-strong text-[11px] font-mono text-stone-700 dark:text-stone-300 tabular-nums">
                     {selectedHotspot.formula}
                   </div>
                 )}
               </div>
             ) : (
-              <div className="px-3.5 py-2.5 bg-brand-600/6 dark:bg-brand-400/8 border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
+              <div className="px-3.5 py-2.5 bg-emerald-600/6 dark:bg-emerald-400/8 border-b border-stone-200 dark:border-spesa-border text-[11px] text-stone-600 dark:text-stone-300 shrink-0">
                 Clicca direttamente su qualsiasi riquadro colorato sul documento PDF (oppure scegli una voce qui sotto) per leggerne il significato esatto.
               </div>
             )}
 
             {/* Scrollable Voice List */}
-            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-stone-100 dark:divide-spesa-border">
               {filteredHotspots.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
                   Nessuna voce trovata per il filtro corrente.
                 </div>
               ) : (
@@ -1159,8 +1159,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                       }}
                       className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start justify-between gap-2.5 ${
                         isSelected
-                          ? 'bg-brand-600/8 dark:bg-brand-400/12'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          ? 'bg-emerald-600/8 dark:bg-emerald-400/12'
+                          : 'hover:bg-stone-50 dark:hover:bg-spesa-subtle'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -1171,15 +1171,15 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                             {st.shortLabel}
                           </span>
                           {pdfDoc.numPages > 1 && (
-                            <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                            <span className="text-[10px] font-mono text-stone-400 tabular-nums">
                               Pag. {hotspot.pageNumber}
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        <div className="text-xs font-bold text-stone-900 dark:text-stone-100 leading-snug">
                           {hotspot.title}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                        <div className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2 mt-0.5">
                           {hotspot.shortMeaning}
                         </div>
                       </div>
@@ -1201,7 +1201,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
 
       {/* Mobile Bottom Docked Explainer (<lg) */}
       {pdfDoc && allHotspots.length > 0 && (
-        <div className="lg:hidden shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] shadow-[0_-6px_24px_rgba(15,23,42,0.12)]">
+        <div className="lg:hidden shrink-0 bg-white dark:bg-spesa-card border-t border-stone-200 dark:border-spesa-border pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] shadow-[0_-6px_24px_rgba(12,10,9,0.16)]">
           {selectedHotspot ? (
             <div className="py-2.5 max-h-[34dvh] overflow-y-auto space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -1227,18 +1227,18 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                         type="button"
                         onClick={() => handleStepHotspot(-1)}
                         aria-label="Voce precedente"
-                        className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
-                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 px-1 tabular-nums">
+                      <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400 px-1 tabular-nums">
                         {hotspotPositionLabel}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleStepHotspot(1)}
                         aria-label="Voce successiva"
-                        className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-stone-200 dark:border-spesa-border-strong text-stone-600 dark:text-stone-300"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -1248,7 +1248,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                     type="button"
                     onClick={() => setMobileListOpen(true)}
                     aria-label="Apri elenco voci"
-                    className="min-h-[36px] px-2 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                    className="min-h-[36px] px-2 inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-spesa-border-strong text-[11px] font-semibold text-stone-700 dark:text-stone-200"
                   >
                     <ListFilter className="w-3.5 h-3.5" />
                     <span>Voci</span>
@@ -1257,21 +1257,21 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                     type="button"
                     onClick={() => setSelectedHotspotId(null)}
                     aria-label="Chiudi spiegazione"
-                    className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
-              <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+              <h4 className="text-xs font-bold text-stone-900 dark:text-stone-100 leading-snug">
                 {selectedHotspot.title}
               </h4>
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
                 {selectedHotspot.explanation}
               </p>
               {selectedHotspot.formula && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                <div className="px-2.5 py-1.5 rounded-lg bg-stone-100 dark:bg-spesa-subtle border border-stone-200 dark:border-spesa-border-strong text-[11px] font-mono text-stone-700 dark:text-stone-300 tabular-nums">
                   {selectedHotspot.formula}
                 </div>
               )}
@@ -1279,10 +1279,10 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
           ) : (
             <div className="py-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                <div className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
                   Tocca un riquadro colorato sul PDF
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
                   Oppure sfoglia tutte le {filteredHotspots.length} voci spiegate
                 </div>
               </div>
@@ -1290,7 +1290,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 <button
                   type="button"
                   onClick={() => handleStepHotspot(1)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1"
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 text-xs font-bold inline-flex items-center gap-1"
                 >
                   <span>Inizia</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -1298,7 +1298,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 <button
                   type="button"
                   onClick={() => setMobileListOpen(true)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl border border-stone-200 dark:border-spesa-border-strong bg-stone-50 dark:bg-spesa-subtle text-xs font-semibold text-stone-700 dark:text-stone-200 inline-flex items-center gap-1.5"
                 >
                   <ListFilter className="w-3.5 h-3.5" />
                   <span>Elenco</span>
@@ -1312,21 +1312,24 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
       {/* Mobile Full Voice Index Drawer */}
       {mobileListOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-[96] bg-slate-950/60 backdrop-blur-xs flex items-end"
+          className="lg:hidden fixed inset-0 z-[96] bg-stone-950/60 backdrop-blur-xs flex items-end"
           onClick={() => setMobileListOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full h-[80dvh] bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            className="w-full h-[80dvh] bg-white dark:bg-spesa-card rounded-t-3xl border-t border-stone-200 dark:border-spesa-border-strong flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
           >
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <div className="pt-2.5 pb-0.5 flex justify-center shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-spesa-border-strong" />
+            </div>
+            <div className="px-4 py-3 border-b border-stone-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                   {isCuCud
                     ? `Tutti i punti sulla CU (${filteredHotspots.length})`
                     : `Tutte le voci sul cedolino (${filteredHotspots.length})`}
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
                   Tocca una voce per evidenziarla subito sul PDF
                 </p>
               </div>
@@ -1334,26 +1337,26 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                 type="button"
                 onClick={() => setMobileListOpen(false)}
                 aria-label="Chiudi elenco voci"
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-stone-500 dark:text-stone-400 rounded-xl hover:bg-stone-100 dark:hover:bg-spesa-strong"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div className="p-3 border-b border-stone-100 dark:border-spesa-border shrink-0">
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cerca voce o codice..."
-                  className="w-full pl-9 pr-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="w-full pl-9 pr-3 py-2 text-base sm:text-xs bg-stone-50 dark:bg-spesa-subtle border border-stone-200 dark:border-spesa-border-strong rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                 />
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-stone-100 dark:divide-spesa-border">
               {filteredHotspots.map((hotspot) => {
                 const st = CATEGORY_STYLES[hotspot.category];
                 const isSelected = hotspot.id === selectedHotspotId;
@@ -1367,8 +1370,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                     }}
                     className={`w-full text-left px-4 py-3 flex items-start justify-between gap-3 transition-colors ${
                       isSelected
-                        ? 'bg-brand-600/10 dark:bg-brand-400/15'
-                        : 'active:bg-slate-100 dark:active:bg-slate-800'
+                        ? 'bg-emerald-600/10 dark:bg-emerald-400/15'
+                        : 'active:bg-stone-100 dark:active:bg-spesa-strong'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -1377,10 +1380,10 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                       >
                         {st.shortLabel}
                       </span>
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                      <div className="text-xs font-bold text-stone-900 dark:text-stone-100 leading-snug">
                         {hotspot.title}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                      <div className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2 mt-0.5">
                         {hotspot.shortMeaning}
                       </div>
                     </div>

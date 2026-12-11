@@ -18,34 +18,32 @@ import {
   YAxis,
 } from 'recharts';
 import {
-  AlertTriangle,
   ArrowUpRight,
-  Award,
   BookOpen,
-  Briefcase,
-  Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
-  Euro,
   Eye,
   FileText,
   FileUp,
-  GraduationCap,
   Landmark,
+  Layers,
+  LayoutGrid,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
-  PieChart as PieChartIcon,
   PiggyBank,
+  Plus,
   RotateCcw,
   Search,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   Trash2,
-  TrendingUp,
-  Utensils,
   X,
 } from 'lucide-react';
 import {
@@ -67,11 +65,171 @@ import {
 } from '../utils/recurringDocuments';
 import { resolveDocumentDisplayFileName } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
+import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
+import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type WorkMobileTab = 'riepilogo' | 'grafici' | 'archivio' | 'pensione';
 export type WorkPayslipSortKey = 'period' | 'net_pay';
+
+type MobileWorkLayoutMode = 'grid' | 'list';
+type WorkArtKind = 'net' | 'benefit' | 'school' | 'ral' | 'tfr';
+type ActiveWorkSheet = 'settings' | 'controls' | null;
+
+const WORK_MOBILE_LAYOUT_KEY = 'myhome_work_mobile_layout_v1';
+const WORK_MOBILE_SHOW_KPI_KEY = 'myhome_work_mobile_show_kpi_v1';
+
+function readStoredLayout(): MobileWorkLayoutMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    return window.localStorage.getItem(WORK_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+function readStoredBool(key: string, defaultValue: boolean): boolean {
+  if (typeof window === 'undefined') return defaultValue;
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === null) return defaultValue;
+    return val !== 'false';
+  } catch {
+    return defaultValue;
+  }
+}
+
+const CARD_SURFACE_NEUTRAL =
+  'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)]';
+
+const CARD_SURFACE_EMERALD =
+  'border-emerald-400/75 dark:border-emerald-400/45 bg-gradient-to-b from-emerald-50/90 to-emerald-100/45 dark:from-emerald-950/40 dark:to-emerald-900/45 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.14),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.14)]';
+
+const CARD_SURFACE_AMBER =
+  'border-amber-400/80 dark:border-amber-400/45 bg-gradient-to-b from-amber-50/90 to-amber-100/45 dark:from-amber-950/40 dark:to-amber-900/45 shadow-[0_5px_14px_-3px_rgba(245,158,11,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(253,230,138,0.14)]';
+
+const CARD_SURFACE_SKY =
+  'border-sky-400/75 dark:border-sky-400/45 bg-gradient-to-b from-sky-50/90 to-sky-100/45 dark:from-sky-950/40 dark:to-sky-900/45 shadow-[0_5px_14px_-3px_rgba(14,165,233,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(125,211,252,0.14)]';
+
+const CARD_SURFACE_INDIGO =
+  'border-indigo-400/75 dark:border-indigo-400/45 bg-gradient-to-b from-indigo-50/90 to-indigo-100/45 dark:from-indigo-950/40 dark:to-indigo-900/45 shadow-[0_5px_14px_-3px_rgba(99,102,241,0.15),0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(165,180,252,0.14)]';
+
+const WorkMetricArt = React.memo(function WorkMetricArt({
+  kind,
+  className = 'w-11 h-11',
+}: {
+  kind: WorkArtKind;
+  className?: string;
+}) {
+  const renderArt = () => {
+    switch (kind) {
+      case 'net':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#d1fae5" stroke="#059669" strokeWidth="1.3" />
+            <rect
+              x="11.8"
+              y="14.2"
+              width="16.4"
+              height="11.6"
+              rx="2.4"
+              fill="#34d399"
+              stroke="#047857"
+              strokeWidth="1.2"
+            />
+            <circle cx="20" cy="20" r="3.1" fill="#ecfdf5" stroke="#047857" strokeWidth="1.1" />
+            <path
+              d="M14.2 17.2 H15.6 M24.4 22.8 H25.8"
+              stroke="#ecfdf5"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </>
+        );
+      case 'school':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#ccfbf1" stroke="#0d9488" strokeWidth="1.3" />
+            <path
+              d="M20 12.6 L28.5 16.8 L20 21 L11.5 16.8 Z"
+              fill="#2dd4bf"
+              stroke="#0f766e"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M14.5 18.8 V23.6 C14.5 25.1 17 26.4 20 26.4 C23 26.4 25.5 25.1 25.5 23.6 V18.8"
+              fill="#5eead4"
+              stroke="#0f766e"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path d="M27.4 17.4 V23.2" stroke="#0f766e" strokeWidth="1.3" strokeLinecap="round" />
+          </>
+        );
+      case 'benefit':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+            <rect
+              x="12"
+              y="14.5"
+              width="16"
+              height="11"
+              rx="2.3"
+              fill="#fbbf24"
+              stroke="#b45309"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M15.4 18.2 H24.6 M15.4 21.8 H21.6"
+              stroke="#fffbeb"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </>
+        );
+      case 'ral':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.3" />
+            <rect x="13" y="21" width="3.4" height="5.5" rx="1" fill="#38bdf8" stroke="#0369a1" strokeWidth="1" />
+            <rect x="18.3" y="17.5" width="3.4" height="9" rx="1" fill="#0ea5e9" stroke="#0369a1" strokeWidth="1" />
+            <rect x="23.6" y="13.5" width="3.4" height="13" rx="1" fill="#0284c7" stroke="#075985" strokeWidth="1" />
+          </>
+        );
+      case 'tfr':
+      default:
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#e0e7ff" stroke="#4f46e5" strokeWidth="1.3" />
+            <path
+              d="M20 12 L26.5 14.8 V20 C26.5 24.2 23.6 26.8 20 28.2 C16.4 26.8 13.5 24.2 13.5 20 V14.8 Z"
+              fill="#818cf8"
+              stroke="#3730a3"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.2 20.2 L19.2 22.2 L23.2 18"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        );
+    }
+  };
+
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+      {renderArt()}
+    </svg>
+  );
+});
 
 export interface WorkCareerMobileViewProps {
   activeHolder: WorkHolderId;
@@ -80,6 +238,7 @@ export interface WorkCareerMobileViewProps {
   effectiveProfile: WorkCareerProfile;
   isTeacherPa: boolean;
   readOnly: boolean;
+  onSignIn?: () => void;
   analytics: WorkCareerAnalytics;
   availableWorkYears: number[];
   selectedWorkYear: 'all' | number;
@@ -230,6 +389,18 @@ export interface WorkCareerMobileViewProps {
   onOpenDocuments?: () => void;
 }
 
+interface WorkKpiCardConfig {
+  id: string;
+  art: WorkArtKind;
+  cornerLabel: string;
+  cornerClass: string;
+  title: string;
+  value: string;
+  sub: string;
+  surfaceClass: string;
+  onClick?: () => void;
+}
+
 const barTooltipCursor = {
   fill: 'rgba(56, 189, 248, 0.08)',
   stroke: 'rgba(56, 189, 248, 0.32)',
@@ -297,6 +468,7 @@ export function WorkCareerMobileView({
   effectiveProfile,
   isTeacherPa,
   readOnly,
+  onSignIn,
   analytics,
   availableWorkYears,
   selectedWorkYear,
@@ -314,7 +486,6 @@ export function WorkCareerMobileView({
   yearFilteredAnnualSeries,
   yearFilteredPayslipSeries,
   sortedFilteredPayslipSeries,
-  payslipBySourceDocId,
   yearFilteredOfficialCareerDocs,
   cuAnnualYears,
   selectedBreakdownPeriod,
@@ -364,9 +535,13 @@ export function WorkCareerMobileView({
   const [activeTab, setActiveTab] = useState<WorkMobileTab>('riepilogo');
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [showControlSheet, setShowControlSheet] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<ActiveWorkSheet>(null);
   const [actionPayslip, setActionPayslip] = useState<WorkPayslipEntry | null>(null);
   const [actionOfficialDoc, setActionOfficialDoc] = useState<HomeDocumentRecord | null>(null);
+  const [layoutMode, setLayoutMode] = useState<MobileWorkLayoutMode>(readStoredLayout);
+  const [showKpis, setShowKpis] = useState<boolean>(() =>
+    readStoredBool(WORK_MOBILE_SHOW_KPI_KEY, true)
+  );
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -379,6 +554,23 @@ export function WorkCareerMobileView({
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef(0);
   const dragAllowedRef = useRef(false);
+
+  // Persist layout & KPI visibility
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORK_MOBILE_LAYOUT_KEY, layoutMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [layoutMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORK_MOBILE_SHOW_KPI_KEY, String(showKpis));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showKpis]);
 
   // Long-press haptic refs
   const longPressTimerRef = useRef<number | null>(null);
@@ -470,7 +662,7 @@ export function WorkCareerMobileView({
 
   function getHapticCardClass(itemKey: string): string {
     if (holdingKey === itemKey) {
-      return 'scale-[0.97] ring-2 ring-brand-400/80 dark:ring-brand-400/70 shadow-md shadow-brand-500/15';
+      return 'scale-[0.97] ring-2 ring-sky-400/80 dark:ring-sky-400/70 shadow-md shadow-sky-500/15';
     }
     if (popKey === itemKey) {
       return 'animate-haptic-pop ring-2 ring-emerald-400/85 dark:ring-emerald-300/80 shadow-md shadow-emerald-500/20';
@@ -483,14 +675,65 @@ export function WorkCareerMobileView({
     return (
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-brand-500/20 dark:bg-brand-400/20 overflow-hidden"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-sky-500/20 dark:bg-sky-400/20 overflow-hidden"
       >
-        <span className="block h-full w-full bg-gradient-to-r from-brand-500 to-emerald-500 dark:from-brand-400 dark:to-emerald-400 animate-haptic-hold-fill" />
+        <span className="block h-full w-full bg-gradient-to-r from-sky-500 to-emerald-500 dark:from-sky-400 dark:to-emerald-400 animate-haptic-hold-fill" />
       </span>
     );
   }
 
-  // VisualViewport rAF sync for iOS Safari keyboard
+  // Android hardware-back support & scroll lock reset for drawer & swipeable sheets
+  const overlayOpen = Boolean(drawerOpen || activeSheet || actionPayslip || actionOfficialDoc);
+  const wasOverlayOpenRef = useRef(false);
+  const closedByPopstateRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (overlayOpen && !wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = true;
+      closedByPopstateRef.current = false;
+      try {
+        window.history.pushState({ myhomeWorkMobileOverlay: true }, '');
+      } catch {
+        // ignore
+      }
+    } else if (!overlayOpen && wasOverlayOpenRef.current) {
+      wasOverlayOpenRef.current = false;
+      scheduleResetLockedMobileViewportScroll();
+      if (!closedByPopstateRef.current && window.history.state?.myhomeWorkMobileOverlay) {
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+      closedByPopstateRef.current = false;
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    if (!overlayOpen || typeof window === 'undefined') return;
+    const onPopState = () => {
+      closedByPopstateRef.current = true;
+      if (actionPayslip) {
+        setActionPayslip(null);
+      } else if (actionOfficialDoc) {
+        setActionOfficialDoc(null);
+      } else if (activeSheet) {
+        setActiveSheet(null);
+      } else if (drawerOpen) {
+        inputRef.current?.blur();
+        setDrawerOpen(false);
+        setDragOffsetY(0);
+        setIsDragging(false);
+      }
+      scheduleResetLockedMobileViewportScroll();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [overlayOpen, activeSheet, actionPayslip, actionOfficialDoc, drawerOpen]);
+
+  // VisualViewport rAF sync for 60fps iOS Safari keyboard
   useEffect(() => {
     const portalEl = portalRef.current;
     if (!drawerOpen || typeof window === 'undefined' || !portalEl) {
@@ -537,102 +780,137 @@ export function WorkCareerMobileView({
     };
   }, [drawerOpen]);
 
-  // Lock background scroll while dock search drawer open
+  // Instant first-tap activation on iOS even during/after scroll
   useEffect(() => {
-    if (!drawerOpen || typeof document === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const formEl = idleFormRef.current;
+    if (!formEl || drawerOpen) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      idleTapStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      const start = idleTapStartRef.current;
+      idleTapStartRef.current = null;
+      if (!start || e.changedTouches.length === 0) return;
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (dx * dx + dy * dy > 16 * 16) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button[data-bar-action="true"]')) return;
+
+      e.preventDefault();
+      lastTouchActivateRef.current = Date.now();
+      triggerHaptic('light');
+      setDrawerOpen(true);
+      inputRef.current?.focus({ preventScroll: true });
+    };
+
+    const handleTouchCancel = () => {
+      idleTapStartRef.current = null;
+    };
+
+    formEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+    formEl.addEventListener('touchend', handleTouchEnd, { passive: false });
+    formEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
     return () => {
-      document.body.style.overflow = prevOverflow;
+      formEl.removeEventListener('touchstart', handleTouchStart);
+      formEl.removeEventListener('touchend', handleTouchEnd);
+      formEl.removeEventListener('touchcancel', handleTouchCancel);
     };
   }, [drawerOpen]);
 
-  function openSearchDrawer(focusInput: boolean) {
-    setDragOffsetY(0);
-    setIsDragging(false);
+  function activateDrawerFromClick(e: React.MouseEvent<HTMLFormElement>) {
+    if (drawerOpen) return;
+    if (Date.now() - lastTouchActivateRef.current < 450) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button[data-bar-action="true"]')) return;
+    triggerHaptic('light');
     setDrawerOpen(true);
-    if (focusInput) {
-      window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
-    }
+    inputRef.current?.focus({ preventScroll: true });
   }
 
   function closeSearchDrawer() {
+    inputRef.current?.blur();
     setDrawerOpen(false);
     setDragOffsetY(0);
     setIsDragging(false);
-    inputRef.current?.blur();
+    scheduleResetLockedMobileViewportScroll();
   }
 
-  function handleIdleTouchStart(e: React.TouchEvent) {
-    const t = e.touches[0];
-    idleTapStartRef.current = { x: t.clientX, y: t.clientY };
-  }
-
-  function handleIdleTouchEnd(e: React.TouchEvent) {
-    if ((e.target as HTMLElement).closest('button')) {
-      idleTapStartRef.current = null;
+  function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
+    if (e.touches.length !== 1) return;
+    if (
+      fromScrollContainer &&
+      resultsScrollRef.current &&
+      resultsScrollRef.current.scrollTop > 4
+    ) {
+      dragAllowedRef.current = false;
       return;
     }
-    const start = idleTapStartRef.current;
-    idleTapStartRef.current = null;
-    if (start) {
-      const t = e.changedTouches[0];
-      const dx = Math.abs(t.clientX - start.x);
-      const dy = Math.abs(t.clientY - start.y);
-      if (dx > 12 || dy > 12) return;
-    }
-    lastTouchActivateRef.current = Date.now();
-    inputRef.current?.focus();
-    openSearchDrawer(true);
-  }
-
-  function handleIdleClick(e: React.MouseEvent) {
-    if ((e.target as HTMLElement).closest('button')) return;
-    if (Date.now() - lastTouchActivateRef.current < 450) return;
-    inputRef.current?.focus();
-    openSearchDrawer(true);
-  }
-
-  function handleDrawerTouchStart(e: React.TouchEvent) {
-    if (e.touches.length !== 1) return;
-    const scrollEl = resultsScrollRef.current;
-    const target = e.target as HTMLElement;
-    const isHandle = Boolean(target.closest('[data-dock-handle]'));
-    dragAllowedRef.current = isHandle || !scrollEl || scrollEl.scrollTop <= 2;
+    dragAllowedRef.current = true;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartTimeRef.current = Date.now();
-    setIsDragging(false);
   }
 
-  function handleDrawerTouchMove(e: React.TouchEvent) {
+  function handleSwipeMove(e: React.TouchEvent, fromScrollContainer = false) {
     if (!dragAllowedRef.current || touchStartYRef.current === null) return;
-    const dy = e.touches[0].clientY - touchStartYRef.current;
-    if (dy > 6) {
-      setIsDragging(true);
-      setDragOffsetY(dy);
-    }
-  }
-
-  function handleDrawerTouchEnd() {
-    const startY = touchStartYRef.current;
-    touchStartYRef.current = null;
-    dragAllowedRef.current = false;
-    if (startY === null) return;
-    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
-    const velocity = dragOffsetY / elapsed;
-    if (dragOffsetY > 85 || (dragOffsetY > 24 && velocity > 0.45)) {
-      closeSearchDrawer();
-    } else {
+    if (
+      fromScrollContainer &&
+      resultsScrollRef.current &&
+      resultsScrollRef.current.scrollTop > 4
+    ) {
+      dragAllowedRef.current = false;
       setIsDragging(false);
       setDragOffsetY(0);
+      return;
     }
+    const delta = e.touches[0].clientY - touchStartYRef.current;
+    if (delta > 8) {
+      setIsDragging(true);
+      setDragOffsetY(Math.min(delta, 260));
+    } else if (dragOffsetY > 0) {
+      setDragOffsetY(0);
+    }
+  }
+
+  function handleSwipeEnd() {
+    if (!dragAllowedRef.current || touchStartYRef.current === null) {
+      setIsDragging(false);
+      setDragOffsetY(0);
+      return;
+    }
+    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
+    const velocity = dragOffsetY / elapsed;
+    const shouldClose = dragOffsetY > 44 || (dragOffsetY > 20 && velocity > 0.35);
+
+    touchStartYRef.current = null;
+    dragAllowedRef.current = false;
+    setIsDragging(false);
+
+    if (shouldClose) {
+      closeSearchDrawer();
+    } else {
+      setDragOffsetY(0);
+    }
+  }
+
+  function handleSearchFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    closeSearchDrawer();
   }
 
   // Search matching items across payslips + official CU/INPS/Fondo docs
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const matchedPayslips = useMemo(() => {
     const base = sortedFilteredPayslipSeries;
-    if (!normalizedSearch) return base.slice(0, 12);
+    if (!normalizedSearch) return base.slice(0, 10);
     return base.filter((m) => {
       const haystack = [m.label, m.shortLabel, m.company || '', m.specialTag || '', String(m.year)]
         .join(' ')
@@ -643,7 +921,7 @@ export function WorkCareerMobileView({
 
   const matchedOfficialDocs = useMemo(() => {
     const base = yearFilteredOfficialCareerDocs;
-    if (!normalizedSearch) return base.slice(0, 8);
+    if (!normalizedSearch) return base.slice(0, 6);
     return base.filter((d) => {
       const k = getOfficialCareerDocKind(d);
       const haystack = [d.title, d.fileName || '', d.provider || '', formatOfficialDocKindShort(k)]
@@ -726,6 +1004,86 @@ export function WorkCareerMobileView({
       ? `${effectiveProfile.fondoPensioneName || 'Fondo'} · ${formatYearsMonths(analytics.totalContributiveYearsToday)}`
       : `${formatYearsMonths(analytics.totalContributiveYearsToday)} contrib.`;
 
+  const heroKpiCards = useMemo<WorkKpiCardConfig[]>(
+    () => [
+      {
+        id: 'net',
+        art: 'net',
+        cornerLabel: scopedYearKpis ? `NETTO ${scopedYearKpis.year}` : 'NETTO',
+        cornerClass:
+          'border-emerald-300/75 dark:border-emerald-400/35 bg-emerald-100/85 dark:bg-emerald-950/85 text-emerald-900 dark:text-emerald-200',
+        title: scopedYearKpis ? `Netto ${scopedYearKpis.year}` : 'Netto in Banca',
+        value: heroNetTitle,
+        sub: heroNetSubtitle,
+        surfaceClass: CARD_SURFACE_EMERALD,
+        onClick: () => {
+          triggerHaptic('selection');
+          setActiveTab('grafici');
+        },
+      },
+      {
+        id: 'benefit',
+        art: isTeacherPa ? 'school' : 'benefit',
+        cornerLabel: isTeacherPa ? 'SCUOLA' : 'TICKET',
+        cornerClass:
+          'border-amber-300/80 dark:border-amber-400/35 bg-amber-100/85 dark:bg-amber-950/85 text-amber-900 dark:text-amber-200',
+        title: heroSecondLabel,
+        value: heroSecondValue,
+        sub: heroSecondSub,
+        surfaceClass: CARD_SURFACE_AMBER,
+        onClick: () => {
+          triggerHaptic('selection');
+          setActiveTab('grafici');
+        },
+      },
+      {
+        id: 'ral',
+        art: 'ral',
+        cornerLabel: scopedYearKpis ? `RAL ${scopedYearKpis.year}` : 'LORDO',
+        cornerClass:
+          'border-sky-300/75 dark:border-sky-400/35 bg-sky-100/85 dark:bg-sky-950/85 text-sky-900 dark:text-sky-200',
+        title: scopedYearKpis ? `RAL ${scopedYearKpis.year}` : 'Lordo Annuo (RAL)',
+        value: heroRalValue,
+        sub: heroRalSub,
+        surfaceClass: CARD_SURFACE_SKY,
+        onClick: () => {
+          triggerHaptic('selection');
+          setActiveTab('archivio');
+          onChangeDataTab('ral');
+        },
+      },
+      {
+        id: 'tfr',
+        art: 'tfr',
+        cornerLabel: isTeacherPa ? 'TFS / ANNI' : 'TFR / ANNI',
+        cornerClass:
+          'border-indigo-300/75 dark:border-indigo-400/35 bg-indigo-100/85 dark:bg-indigo-950/85 text-indigo-900 dark:text-indigo-200',
+        title: isTeacherPa ? 'TFS / TFR & Anni' : 'TFR & Anni',
+        value: heroTfrValue,
+        sub: heroTfrSub,
+        surfaceClass: CARD_SURFACE_INDIGO,
+        onClick: () => {
+          triggerHaptic('selection');
+          setActiveTab('pensione');
+        },
+      },
+    ],
+    [
+      scopedYearKpis,
+      heroNetTitle,
+      heroNetSubtitle,
+      isTeacherPa,
+      heroSecondLabel,
+      heroSecondValue,
+      heroSecondSub,
+      heroRalValue,
+      heroRalSub,
+      heroTfrValue,
+      heroTfrSub,
+      onChangeDataTab,
+    ]
+  );
+
   // Pension progress bars
   const anticipataProgressPct = Math.min(
     100,
@@ -753,6 +1111,12 @@ export function WorkCareerMobileView({
     (d) => getOfficialCareerDocKind(d) === 'fondo_pensione'
   );
 
+  const activeSettingsOrFilterBadgeCount =
+    (selectedWorkYear !== 'all' ? 1 : 0) +
+    (layoutMode !== 'grid' ? 1 : 0) +
+    (!showKpis ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0);
+
   const tabs: Array<{ id: WorkMobileTab; label: string }> = [
     { id: 'riepilogo', label: 'Riepilogo' },
     { id: 'grafici', label: 'Grafici' },
@@ -769,7 +1133,7 @@ export function WorkCareerMobileView({
     }
   }, [activeTab]);
 
-  // Helper to jump to payslip detail from dock
+  // Helper to jump to payslip / doc from search drawer
   function handleJumpToPayslip(entry: WorkPayslipEntry) {
     closeSearchDrawer();
     triggerHaptic('selection');
@@ -787,16 +1151,357 @@ export function WorkCareerMobileView({
     }
   }
 
+  // ==================== PORTALED FLOATING LIQUID-GLASS CAPSULE & SEARCH DRAWER ====================
+  const bottomDockPortalNode = (
+    <div
+      ref={portalRef}
+      className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end ${
+        drawerOpen
+          ? 'top-0 bottom-0 z-[75]'
+          : 'bottom-0 z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pointer-events-none'
+      }`}
+      style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
+    >
+      {drawerOpen && (
+        <div
+          onClick={closeSearchDrawer}
+          onTouchMove={(e) => e.preventDefault()}
+          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/60 touch-none animate-sheet-backdrop-in"
+          aria-hidden="true"
+        />
+      )}
+
+      <div
+        className={
+          drawerOpen
+            ? `pointer-events-auto touch-manipulation max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card/96 border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.85)] ${
+                !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
+              }`
+            : ''
+        }
+        style={{
+          transform: drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+          transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
+        }}
+      >
+        {/* Open Drawer Body Above Input */}
+        {drawerOpen && (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {/* Swipe-Down Handle */}
+            <div
+              onTouchStart={(e) => handleSwipeStart(e, false)}
+              onTouchMove={(e) => handleSwipeMove(e, false)}
+              onTouchEnd={handleSwipeEnd}
+              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-spesa-border select-none touch-none shrink-0"
+            >
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-1.5" />
+              <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-stone-400">
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  <span>Scorri giù per chiudere</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeSearchDrawer}
+                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
+                >
+                  Chiudi
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={resultsScrollRef}
+              onTouchStart={(e) => handleSwipeStart(e, true)}
+              onTouchMove={(e) => handleSwipeMove(e, true)}
+              onTouchEnd={handleSwipeEnd}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-3.5"
+            >
+              {/* Quick Navigation Shortcuts */}
+              <div className="grid grid-cols-2 gap-2">
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={uploadingOfficialDocs}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      closeSearchDrawer();
+                      onTriggerOfficialUpload();
+                    }}
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 font-semibold text-xs flex items-center gap-2 active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <FileUp className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Carica PDF</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    closeSearchDrawer();
+                    onOpenGlossary();
+                  }}
+                  className={`min-h-[46px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98] ${
+                    readOnly ? 'col-span-2' : ''
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Guida Voci</span>
+                </button>
+              </div>
+
+              {/* Search Results */}
+              {matchedPayslips.length === 0 && matchedOfficialDocs.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-spesa-border p-4 text-center text-xs text-slate-500 dark:text-stone-400">
+                  Nessun cedolino o documento trovato per &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+              ) : (
+                <>
+                  {matchedPayslips.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="px-0.5 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                          {normalizedSearch ? 'Cedolini trovati' : 'Ultimi cedolini'} ({matchedPayslips.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            closeSearchDrawer();
+                            setActiveTab('archivio');
+                            onChangeDataTab('cedolini');
+                          }}
+                          className="min-h-[32px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          Vedi tutti
+                        </button>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
+                        {matchedPayslips.slice(0, 8).map((m) => {
+                          const entry = payslips.find((p) => p.id === m.entryId);
+                          return (
+                            <button
+                              key={m.key}
+                              type="button"
+                              onClick={() => entry && handleJumpToPayslip(entry)}
+                              className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                                  {m.label}
+                                  {m.specialTag ? ` · ${m.specialTag}` : ''}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                                  {m.company || savedProfile.companyName || 'Cedolino'}
+                                </div>
+                              </div>
+                              <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                                {formatEur(m.netPayEur, 2)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedOfficialDocs.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="px-0.5 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                          CU, INPS &amp; Fondo ({matchedOfficialDocs.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            closeSearchDrawer();
+                            setActiveTab('archivio');
+                            onChangeDataTab('cu_docs');
+                          }}
+                          className="min-h-[32px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          Vedi archivio
+                        </button>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
+                        {matchedOfficialDocs.slice(0, 6).map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => handleJumpToDoc(d)}
+                            className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                                {resolveDocumentDisplayFileName(
+                                  d.title,
+                                  d.fileName,
+                                  'Documento'
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                                {formatOfficialDocKindShort(getOfficialCareerDocKind(d))}
+                              </div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Single-Row Floating Liquid-Glass Capsule (idle) OR Full-Width Search Input (drawer open) */}
+        {drawerOpen ? (
+          <form
+            ref={idleFormRef}
+            onSubmit={handleSearchFormSubmit}
+            onTouchStart={(e) => handleSwipeStart(e, false)}
+            onTouchMove={(e) => handleSwipeMove(e, false)}
+            onTouchEnd={handleSwipeEnd}
+            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-spesa-border"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cerca cedolini, CU o INPS..."
+                className="w-full h-11 pl-10 pr-9 rounded-2xl bg-slate-100 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 font-normal focus:outline-none focus:border-emerald-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Cancella ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSearchQuery('');
+                    inputRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <div
+            className="max-w-lg mx-auto pointer-events-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5"
+            style={{ transform: 'translate3d(0, 0, 0)' }}
+          >
+            <form
+              ref={idleFormRef}
+              onSubmit={handleSearchFormSubmit}
+              onClick={activateDrawerFromClick}
+              className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+            >
+              <span
+                className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-brand-500/14 dark:bg-brand-400/20 border-brand-500/25 dark:border-brand-300/25 text-brand-700 dark:text-brand-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
+                aria-hidden="true"
+              >
+                <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
+              </span>
+
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => {
+                  if (!drawerOpen) setDrawerOpen(true);
+                  setSearchQuery(e.target.value);
+                }}
+                placeholder="Cerca..."
+                className="flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Svuota ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSearchQuery('');
+                  }}
+                  className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActiveSheet('controls');
+              }}
+              aria-label="Filtri e azioni lavoro"
+              className={`shrink-0 max-w-[132px] min-h-[38px] px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
+                selectedWorkYear !== 'all'
+                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
+                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
+              }`}
+            >
+              {selectedWorkYear !== 'all' ? (
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+              )}
+              <span className="truncate">
+                {selectedWorkYear !== 'all' ? String(selectedWorkYear) : 'Filtri'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
+            </button>
+
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={uploadingOfficialDocs}
+                onClick={() => {
+                  triggerHaptic('light');
+                  onTriggerOfficialUpload();
+                }}
+                aria-label="Carica PDF Cedolino o CU"
+                title="Carica PDF Cedolino o CU"
+                className="shrink-0 w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all disabled:opacity-60"
+              >
+                {uploadingOfficialDocs ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="md:hidden pb-24 space-y-3.5 select-none [-webkit-touch-callout:none]">
-      {/* Compact Clean Header */}
-      <header className="space-y-2.5">
+    <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-3.5 select-none [-webkit-touch-callout:none]">
+      {/* ==================== NATIVE MOBILE HEADER ==================== */}
+      <header className="space-y-2.5 pt-0.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight truncate">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
               {isTeacherPa ? 'Scuola & Carriera' : 'Lavoro & Carriera'}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+            <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
               {[
                 savedProfile.companyName ||
                   (isTeacherPa ? 'NoiPA · MIM' : 'Profilo carriera'),
@@ -818,7 +1523,7 @@ export function WorkCareerMobileView({
                 onOpenGlossary();
               }}
               aria-label="Guida facile voci cedolino"
-              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 flex items-center justify-center active:scale-95 transition-transform"
+              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-emerald-600 dark:text-emerald-400 flex items-center justify-center active:scale-[0.97] transition-transform"
             >
               <BookOpen className="w-[18px] h-[18px]" />
             </button>
@@ -830,16 +1535,35 @@ export function WorkCareerMobileView({
                   onOpenProfileSettings();
                 }}
                 aria-label="Profilo e impostazioni pensione"
-                className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 flex items-center justify-center active:scale-95 transition-transform"
+                className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-indigo-600 dark:text-indigo-400 flex items-center justify-center active:scale-[0.97] transition-transform"
               >
                 <SlidersHorizontal className="w-[18px] h-[18px]" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActiveSheet('settings');
+              }}
+              aria-label="Vista e impostazioni Lavoro"
+              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+            >
+              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+              {activeSettingsOrFilterBadgeCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                  aria-hidden="true"
+                >
+                  {activeSettingsOrFilterBadgeCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Full-width 2-col Holder Switcher */}
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        {/* Full-width 2-col Holder Switcher (Warm Segmented) */}
+        <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
           {(['maurizio', 'roberta'] as WorkHolderId[]).map((h) => {
             const active = activeHolder === h;
             return (
@@ -852,10 +1576,10 @@ export function WorkCareerMobileView({
                     onChangeActiveHolder(h);
                   }
                 }}
-                className={`min-h-[42px] rounded-lg text-[13px] font-semibold transition-all whitespace-nowrap ${
+                className={`min-h-[42px] rounded-xl text-[13px] transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                    : 'text-slate-600 dark:text-stone-300 font-medium'
                 }`}
               >
                 {formatCedolinoHolderLabel(h)}
@@ -873,10 +1597,10 @@ export function WorkCareerMobileView({
                 triggerHaptic('selection');
                 onSelectWorkYear('all');
               }}
-              className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[38px] px-3.5 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 selectedWorkYear === 'all'
-                  ? 'bg-brand-600 text-white dark:bg-brand-500 shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
+                  : 'bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
               }`}
             >
               Tutti gli anni
@@ -889,10 +1613,10 @@ export function WorkCareerMobileView({
                   triggerHaptic('selection');
                   onSelectWorkYear(yr);
                 }}
-                className={`min-h-[38px] px-3 rounded-xl text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[38px] px-3.5 rounded-2xl text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                   selectedWorkYear === yr
-                    ? 'bg-brand-600 text-white dark:bg-brand-500 shadow-xs'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
+                    : 'bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
                 }`}
               >
                 {yr}
@@ -901,8 +1625,8 @@ export function WorkCareerMobileView({
           </div>
         )}
 
-        {/* Swipeable 4-Tab Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        {/* Warm Segmented 4-Tab Bar */}
+        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -916,10 +1640,10 @@ export function WorkCareerMobileView({
                   triggerHaptic('selection');
                   setActiveTab(tab.id);
                 }}
-                className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 transition-all tabular-nums ${
                   active
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                    : 'text-slate-600 dark:text-stone-300 font-medium'
                 }`}
               >
                 {tab.label}
@@ -929,16 +1653,29 @@ export function WorkCareerMobileView({
         </div>
       </header>
 
+      <AccessUnlockBanner
+        warmSurface
+        isSignedIn={!readOnly}
+        onSignIn={onSignIn}
+        pageName="Lavoro"
+        unlockedFeatures={[
+          'Lettura automatica dai cedolini PDF criptati nel Vault',
+          isTeacherPa
+            ? 'Storico RAL/CU NoiPA, Accessori Scuola, TFS e simulatore pensione'
+            : 'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
+        ]}
+      />
+
       {/* Feedback Notice */}
       {notice && (
         <div
           role={notice.tone === 'warn' ? 'alert' : 'status'}
           className={`rounded-2xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 ${
             notice.tone === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+              ? 'bg-emerald-50 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
               : notice.tone === 'warn'
-                ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200'
-                : 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-200'
+                ? 'bg-amber-50 dark:bg-amber-500/12 border-amber-200 dark:border-amber-500/35 text-amber-800 dark:text-amber-200'
+                : 'bg-sky-50 dark:bg-sky-500/12 border-sky-200 dark:border-sky-500/35 text-sky-800 dark:text-sky-200'
           }`}
         >
           <span className="leading-snug">{notice.text}</span>
@@ -956,82 +1693,114 @@ export function WorkCareerMobileView({
       {/* ==================== TAB 1: RIEPILOGO ==================== */}
       {activeTab === 'riepilogo' && (
         <div className="space-y-3.5">
-          {/* 2x2 Hero KPI Bento */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate font-medium">
-                  {scopedYearKpis ? `Netto ${scopedYearKpis.year}` : 'Netto in Banca'}
-                </span>
-                <Euro className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              </div>
-              <div className="text-xl font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
-                {heroNetTitle}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {heroNetSubtitle}
-              </div>
-            </div>
+          {/* Beveled Hero Bento KPI Grid / List */}
+          {showKpis && (
+            <section>
+              {layoutMode === 'grid' ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {heroKpiCards.map((card) => {
+                    const interactive = Boolean(card.onClick);
+                    const TagEl = interactive ? 'button' : 'div';
+                    return (
+                      <TagEl
+                        key={card.id}
+                        {...(interactive
+                          ? {
+                              type: 'button' as const,
+                              onClick: card.onClick,
+                            }
+                          : {})}
+                        className={`relative overflow-hidden min-h-[132px] rounded-2xl border ${card.surfaceClass} px-3 pt-7 pb-3 flex flex-col items-center justify-between text-center ${
+                          interactive
+                            ? 'active:scale-[0.96] transition-all touch-manipulation select-none'
+                            : ''
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[10px] font-bold uppercase tracking-wide leading-none tabular-nums ${card.cornerClass}`}
+                        >
+                          {card.cornerLabel}
+                        </span>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate font-medium">{heroSecondLabel}</span>
-                {isTeacherPa ? (
-                  <GraduationCap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                ) : (
-                  <Utensils className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                )}
-              </div>
-              <div className="text-xl font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums truncate">
-                {heroSecondValue}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {heroSecondSub}
-              </div>
-            </div>
+                        <WorkMetricArt kind={card.art} className="w-11 h-11" />
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate font-medium">
-                  {scopedYearKpis ? `RAL ${scopedYearKpis.year}` : 'Lordo Annuo (RAL)'}
-                </span>
-                <TrendingUp className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-              </div>
-              <div className="text-xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums truncate">
-                {heroRalValue}
-              </div>
-              <div className="text-[11px] text-sky-700 dark:text-sky-300 truncate tabular-nums">
-                {heroRalSub}
-              </div>
-            </div>
+                        <div className="w-full space-y-0.5">
+                          <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
+                            {card.title}
+                          </div>
+                          <div className="font-mono text-[19px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-tight tabular-nums truncate">
+                            {card.value}
+                          </div>
+                          <div className="text-[10.5px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
+                            {card.sub}
+                          </div>
+                        </div>
+                      </TagEl>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {heroKpiCards.map((card) => {
+                    const interactive = Boolean(card.onClick);
+                    const TagEl = interactive ? 'button' : 'div';
+                    return (
+                      <TagEl
+                        key={card.id}
+                        {...(interactive
+                          ? {
+                              type: 'button' as const,
+                              onClick: card.onClick,
+                            }
+                          : {})}
+                        className={`w-full min-h-[68px] rounded-2xl border ${card.surfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-3 text-left ${
+                          interactive
+                            ? 'active:scale-[0.985] transition-all touch-manipulation select-none'
+                            : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <WorkMetricArt kind={card.art} className="w-10 h-10 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-semibold text-slate-700 dark:text-stone-200 truncate">
+                                {card.title}
+                              </span>
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-stone-500 shrink-0">
+                                · {card.cornerLabel}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
+                              {card.sub}
+                            </div>
+                          </div>
+                        </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate font-medium">
-                  {isTeacherPa ? 'TFS / TFR & Anni' : 'TFR & Anni'}
-                </span>
-                <PiggyBank className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
-              </div>
-              <div className="text-xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums truncate">
-                {heroTfrValue}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                {heroTfrSub}
-              </div>
-            </div>
-          </div>
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          <div className="text-base font-bold text-slate-900 dark:text-stone-50 leading-tight">
+                            {card.value}
+                          </div>
+                        </div>
+                      </TagEl>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Pension Preview Card */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
                   Pensione stimata a {effectiveProfile.targetRetirementAge} anni (
                   {analytics.targetRetirementYear})
                 </div>
-                <div className="text-2xl font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                <div className="text-2xl font-mono font-bold text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                   {formatEur(analytics.targetProjection?.estimatedMonthlyPensionTotalNetEur, 0)}
-                  <span className="text-xs font-sans font-normal text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-sans font-normal text-slate-500 dark:text-stone-400">
                     {' '}
                     / mese netti
                   </span>
@@ -1050,18 +1819,18 @@ export function WorkCareerMobileView({
               </button>
             </div>
 
-            <div className="space-y-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-spesa-border">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Anticipata ({analytics.earlyRetirementYear} · {analytics.earlyRetirementAge}a)
                   </span>
-                  <span className="font-mono text-slate-700 dark:text-slate-200">
+                  <span className="font-mono text-slate-700 dark:text-stone-200">
                     {analytics.totalContributiveYearsToday.toFixed(1).replace('.', ',')} /{' '}
                     {analytics.earlyRetirementRequiredYears.toFixed(1).replace('.', ',')} anni
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-spesa-subtle overflow-hidden">
                   <div
                     className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400"
                     style={{ width: `${anticipataProgressPct}%` }}
@@ -1071,14 +1840,14 @@ export function WorkCareerMobileView({
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Vecchiaia ({analytics.oldAgeRetirementYear} · {analytics.oldAgeRetirementAge}a)
                   </span>
-                  <span className="font-mono text-slate-700 dark:text-slate-200">
+                  <span className="font-mono text-slate-700 dark:text-stone-200">
                     tra {oldAgeRemainingYears} anni
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-spesa-subtle overflow-hidden">
                   <div
                     className="h-full rounded-full bg-indigo-500 dark:bg-indigo-400"
                     style={{ width: `${oldAgeProgressPct}%` }}
@@ -1090,12 +1859,12 @@ export function WorkCareerMobileView({
 
           {/* Leave / PA Quick Strip when available */}
           {(analytics.latestLeaveBalances || isTeacherPa) && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-2.5`}>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                <span className="text-xs font-bold text-slate-900 dark:text-stone-100">
                   {isTeacherPa ? 'Dettaglio Scuola & Ferie' : 'Saldo Ferie, Permessi & ROL'}
                 </span>
-                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                <span className="text-[11px] font-mono text-slate-500 dark:text-stone-400 tabular-nums">
                   {analytics.latestLeaveBalances?.unit === 'giorni'
                     ? 'Saldo in giorni'
                     : analytics.latestLeaveBalances?.unit === 'ore'
@@ -1105,9 +1874,9 @@ export function WorkCareerMobileView({
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 {analytics.latestLeaveBalances?.ferieResiduo !== undefined && (
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Ferie Res.</div>
-                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                    <div className="text-[10px] text-slate-500 dark:text-stone-400">Ferie Res.</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                       {analytics.latestLeaveBalances.ferieResiduo}
                       {analytics.latestLeaveBalances.unit === 'giorni'
                         ? ' g'
@@ -1118,9 +1887,9 @@ export function WorkCareerMobileView({
                   </div>
                 )}
                 {analytics.latestLeaveBalances?.rolResiduo !== undefined && (
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">ROL Res.</div>
-                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                    <div className="text-[10px] text-slate-500 dark:text-stone-400">ROL Res.</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                       {analytics.latestLeaveBalances.rolResiduo}
                       {analytics.latestLeaveBalances.unit === 'giorni'
                         ? ' g'
@@ -1131,9 +1900,9 @@ export function WorkCareerMobileView({
                   </div>
                 )}
                 {analytics.latestLeaveBalances?.exFestResiduo !== undefined && (
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Ex Fest.</div>
-                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                    <div className="text-[10px] text-slate-500 dark:text-stone-400">Ex Fest.</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                       {analytics.latestLeaveBalances.exFestResiduo}
                       {analytics.latestLeaveBalances.unit === 'giorni'
                         ? ' g'
@@ -1148,14 +1917,14 @@ export function WorkCareerMobileView({
           )}
 
           {/* Official PDF Sync & Upload Card */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <div className="text-xs font-bold text-slate-900 dark:text-stone-100 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>Documenti ufficiali PDF (Cifrati E2EE)</span>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400 mt-0.5 leading-relaxed">
                   Carica cedolini, CU, Estratto Conto INPS o Fondo Pensione: ogni dato si aggiorna
                   da solo.
                 </p>
@@ -1166,8 +1935,8 @@ export function WorkCareerMobileView({
               <div
                 className={`rounded-xl border px-2.5 py-2 flex items-center gap-1.5 ${
                   hasInpsDoc
-                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-500 dark:text-stone-400'
                 }`}
               >
                 {hasInpsDoc ? (
@@ -1180,8 +1949,8 @@ export function WorkCareerMobileView({
               <div
                 className={`rounded-xl border px-2.5 py-2 flex items-center gap-1.5 ${
                   hasCuDoc
-                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-500 dark:text-stone-400'
                 }`}
               >
                 {hasCuDoc ? (
@@ -1194,8 +1963,8 @@ export function WorkCareerMobileView({
               <div
                 className={`rounded-xl border px-2.5 py-2 flex items-center gap-1.5 ${
                   hasFondoDoc
-                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-500 dark:text-stone-400'
                 }`}
               >
                 {hasFondoDoc ? (
@@ -1216,7 +1985,7 @@ export function WorkCareerMobileView({
                     triggerHaptic('selection');
                     onTriggerOfficialUpload();
                   }}
-                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {uploadingOfficialDocs ? (
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -1232,7 +2001,7 @@ export function WorkCareerMobileView({
                   triggerHaptic('selection');
                   setActiveTab('archivio');
                 }}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
               >
                 <span>Apri Archivio</span>
                 <ChevronRight className="w-4 h-4" />
@@ -1240,11 +2009,11 @@ export function WorkCareerMobileView({
             </div>
           </div>
 
-          {/* Latest Payslips Shortcut (if any) */}
+          {/* Latest Payslips Shortcut */}
           {sortedFilteredPayslipSeries.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} overflow-hidden`}>
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-stone-100">
                   Ultimi cedolini rilevati
                 </span>
                 <button
@@ -1254,13 +2023,13 @@ export function WorkCareerMobileView({
                     setActiveTab('archivio');
                     onChangeDataTab('cedolini');
                   }}
-                  className="min-h-[36px] px-2 text-xs font-semibold text-brand-600 dark:text-brand-400 inline-flex items-center gap-1"
+                  className="min-h-[36px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"
                 >
                   <span>Vedi tutti</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                 {sortedFilteredPayslipSeries.slice(0, 3).map((m) => {
                   const fullEntry = payslips.find((p) => p.id === m.entryId);
                   return (
@@ -1268,14 +2037,14 @@ export function WorkCareerMobileView({
                       key={m.key}
                       type="button"
                       onClick={() => fullEntry && onInspectPayslip(fullEntry)}
-                      className="w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-slate-800/40"
+                      className="w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-spesa-subtle/55"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
                           {m.label}
                           {m.specialTag ? ` · ${m.specialTag}` : ''}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
                           {[
                             m.company || savedProfile.companyName || 'Cedolino',
                             m.grossPayEur > 0 ? `Lordo ${formatEur(m.grossPayEur, 0)}` : '',
@@ -1288,7 +2057,7 @@ export function WorkCareerMobileView({
                         <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400 tabular-nums">
                           {formatEur(m.netPayEur, 2)}
                         </span>
-                        <ChevronRight className="w-4 h-4 text-slate-400" />
+                        <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500" />
                       </div>
                     </button>
                   );
@@ -1303,26 +2072,26 @@ export function WorkCareerMobileView({
       {activeTab === 'grafici' && (
         <div className="space-y-3.5">
           {/* 1. Crescita Netto */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Crescita del Netto
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   {netGrowthMode === 'monthly'
                     ? 'Netto busta mese per mese'
                     : 'Netto annuo reale (cedolini + CU)'}
                 </p>
               </div>
-              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-[11px] shrink-0">
+              <div className="inline-flex rounded-xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong p-1 text-[11px] shrink-0">
                 <button
                   type="button"
                   onClick={() => onChangeNetGrowthMode('monthly')}
-                  className={`min-h-[34px] px-2.5 rounded-lg font-semibold ${
+                  className={`min-h-[34px] px-2.5 rounded-lg transition-colors ${
                     netGrowthMode === 'monthly'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300 font-medium'
                   }`}
                 >
                   Mensile
@@ -1330,10 +2099,10 @@ export function WorkCareerMobileView({
                 <button
                   type="button"
                   onClick={() => onChangeNetGrowthMode('annual')}
-                  className={`min-h-[34px] px-2.5 rounded-lg font-semibold ${
+                  className={`min-h-[34px] px-2.5 rounded-lg transition-colors ${
                     netGrowthMode === 'annual'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300 font-medium'
                   }`}
                 >
                   Annuo
@@ -1343,7 +2112,7 @@ export function WorkCareerMobileView({
 
             {netGrowthMode === 'monthly' && netGrowthAnalytics.hasSpecialMonthly && (
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">
+                <span className="text-slate-500 dark:text-stone-400">
                   Escludi 13ª / 14ª dal trend
                 </span>
                 <button
@@ -1352,7 +2121,7 @@ export function WorkCareerMobileView({
                   className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold ${
                     netTrendExcludeSpecial
                       ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
                   }`}
                 >
                   {netTrendExcludeSpecial ? 'Solo mesi normali' : 'Tutti i mesi'}
@@ -1361,24 +2130,24 @@ export function WorkCareerMobileView({
             )}
 
             <div className="grid grid-cols-3 gap-2 text-center pt-1">
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2">
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Inizio</div>
-                <div className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2">
+                <div className="text-[10px] text-slate-500 dark:text-stone-400">Inizio</div>
+                <div className="font-mono font-bold text-xs text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                   {netGrowthMode === 'monthly'
                     ? formatEur(netGrowthAnalytics.firstMonthly?.netPayEur, 0)
                     : formatEur(netGrowthAnalytics.firstAnnual?.netAnnualEur, 0)}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2">
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Attuale</div>
+              <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2">
+                <div className="text-[10px] text-slate-500 dark:text-stone-400">Attuale</div>
                 <div className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
                   {netGrowthMode === 'monthly'
                     ? formatEur(netGrowthAnalytics.lastMonthly?.netPayEur, 0)
                     : formatEur(netGrowthAnalytics.lastAnnual?.netAnnualEur, 0)}
                 </div>
               </div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2">
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">Crescita</div>
+              <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2">
+                <div className="text-[10px] text-slate-500 dark:text-stone-400">Crescita</div>
                 <div className="font-mono font-bold text-xs text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
                   {netGrowthMode === 'monthly'
                     ? formatPct(netGrowthAnalytics.monthlyGainPct, true)
@@ -1469,7 +2238,7 @@ export function WorkCareerMobileView({
                 </ResponsiveContainer>
               </div>
             ) : (
-              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-500 dark:text-stone-400">
                 Carica almeno un cedolino o CU PDF per visualizzare il grafico.
               </div>
             )}
@@ -1477,12 +2246,12 @@ export function WorkCareerMobileView({
 
           {/* 2. Andamento Mensile */}
           {filteredMonthlySeries.length > 0 && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Buste Paga Mensili
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   Netto in tasca, tasse IRPEF/INPS e potere d&apos;acquisto
                 </p>
               </div>
@@ -1544,27 +2313,27 @@ export function WorkCareerMobileView({
 
           {/* 3. Scuola Compensi OR Buoni Pasto */}
           {isTeacherPa ? (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Compensi Accessori Scuola
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   R.P.D. fissa, F.I.S., ore eccedenti e Carta Docente
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">R.P.D. Mese</div>
+                <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                  <div className="text-[10px] text-slate-500 dark:text-stone-400">R.P.D. Mese</div>
                   <div className="font-mono font-bold text-sm text-teal-600 dark:text-teal-400 tabular-nums mt-0.5">
                     {formatEur(analytics.latestRpdFixedEur, 2)}
                   </div>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                  <div className="text-[10px] text-slate-500 dark:text-stone-400">
                     Accessori rilevati
                   </div>
-                  <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  <div className="font-mono font-bold text-sm text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                     {formatEur(analytics.totalAccessoriScuolaEur, 0)}
                   </div>
                 </div>
@@ -1619,27 +2388,27 @@ export function WorkCareerMobileView({
             </section>
           ) : (
             hasAnyTicketData && (
-              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                     Ticket &amp; Buoni Pasto
                   </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-500 dark:text-stone-400">
                     Valore esentasse aggiuntivo in busta
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                    <div className="text-[10px] text-slate-500 dark:text-stone-400">
                       Totale {ticketDisplayStats.targetYear}
                     </div>
                     <div className="font-mono font-bold text-sm text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
                       {formatEur(ticketDisplayStats.yearEur, 0)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Media mese</div>
-                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-2.5">
+                    <div className="text-[10px] text-slate-500 dark:text-stone-400">Media mese</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 dark:text-stone-100 tabular-nums mt-0.5">
                       {formatEur(ticketDisplayStats.avgMonthEur, 0)}
                     </div>
                   </div>
@@ -1684,12 +2453,12 @@ export function WorkCareerMobileView({
 
           {/* 4. Crescita Annua (RAL vs Netto) */}
           {yearFilteredAnnualSeries.length > 0 && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Crescita Annua (RAL vs Netto)
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   Evoluzione lorda e netta anno per anno
                 </p>
               </div>
@@ -1735,13 +2504,13 @@ export function WorkCareerMobileView({
 
           {/* 5. Radiografia Busta */}
           {breakdownMetrics && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                     Dove Vanno i Tuoi Soldi
                   </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                     {breakdownMetrics.titleLabel}
                   </p>
                 </div>
@@ -1754,7 +2523,7 @@ export function WorkCareerMobileView({
                     else if (v.startsWith('cu_')) onChangeBreakdownPeriod(v as `cu_${number}`);
                     else onChangeBreakdownPeriod(Number(v));
                   }}
-                  className="min-h-[38px] max-w-[145px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100"
+                  className="min-h-[38px] max-w-[145px] px-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-canvas text-xs font-medium text-slate-800 dark:text-stone-100"
                 >
                   {analytics.monthlySeries.length > 0 && <option value="latest">Ultimo mese</option>}
                   {analytics.monthlySeries.length > 1 && <option value="all">Cumulativo</option>}
@@ -1842,14 +2611,14 @@ export function WorkCareerMobileView({
       {activeTab === 'archivio' && (
         <div className="space-y-3">
           {/* Sub-Tabs */}
-          <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="grid grid-cols-3 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong text-xs">
             <button
               type="button"
               onClick={() => onChangeDataTab('cedolini')}
-              className={`min-h-[40px] px-2 rounded-lg font-semibold whitespace-nowrap ${
+              className={`min-h-[40px] px-2 rounded-xl whitespace-nowrap transition-colors ${
                 dataTab === 'cedolini'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                  : 'text-slate-600 dark:text-stone-300 font-medium'
               }`}
             >
               Cedolini ({yearFilteredPayslipSeries.length})
@@ -1857,10 +2626,10 @@ export function WorkCareerMobileView({
             <button
               type="button"
               onClick={() => onChangeDataTab('cu_docs')}
-              className={`min-h-[40px] px-2 rounded-lg font-semibold whitespace-nowrap ${
+              className={`min-h-[40px] px-2 rounded-xl whitespace-nowrap transition-colors ${
                 dataTab === 'cu_docs'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                  : 'text-slate-600 dark:text-stone-300 font-medium'
               }`}
             >
               CU &amp; INPS ({yearFilteredOfficialCareerDocs.length})
@@ -1868,10 +2637,10 @@ export function WorkCareerMobileView({
             <button
               type="button"
               onClick={() => onChangeDataTab('ral')}
-              className={`min-h-[40px] px-2 rounded-lg font-semibold whitespace-nowrap ${
+              className={`min-h-[40px] px-2 rounded-xl whitespace-nowrap transition-colors ${
                 dataTab === 'ral'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                  : 'text-slate-600 dark:text-stone-300 font-medium'
               }`}
             >
               Storico RAL ({yearFilteredAnnualSeries.length})
@@ -1898,7 +2667,7 @@ export function WorkCareerMobileView({
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200"
                   >
                     Pulisci filtro
                   </button>
@@ -1906,16 +2675,16 @@ export function WorkCareerMobileView({
               </div>
 
               {matchedPayslips.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-6 text-center space-y-3">
-                  <FileText className="w-8 h-8 mx-auto text-slate-400" />
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
+                <div className={`rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/75 dark:bg-spesa-card/65 p-6 text-center space-y-3`}>
+                  <FileText className="w-8 h-8 mx-auto text-slate-400 dark:text-stone-500" />
+                  <div className="text-xs text-slate-600 dark:text-stone-400">
                     Nessun cedolino presente per questa selezione.
                   </div>
                   {!readOnly && (
                     <button
                       type="button"
                       onClick={onTriggerOfficialUpload}
-                      className="min-h-[44px] px-4 rounded-xl bg-brand-600 text-white text-xs font-semibold inline-flex items-center gap-2"
+                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-semibold inline-flex items-center gap-2"
                     >
                       <FileUp className="w-4 h-4" />
                       <span>Carica Cedolini PDF</span>
@@ -1923,7 +2692,7 @@ export function WorkCareerMobileView({
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
                   {(normalizedSearch ? matchedPayslips : sortedFilteredPayslipSeries).map((m) => {
                     const fullEntry = payslips.find((p) => p.id === m.entryId);
                     const hasPdf = Boolean(
@@ -1948,7 +2717,7 @@ export function WorkCareerMobileView({
                           className="flex-1 min-w-0 text-left space-y-0.5 py-0.5"
                         >
                           <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            <span className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                               {m.label}
                             </span>
                             {m.specialTag && (
@@ -1957,7 +2726,7 @@ export function WorkCareerMobileView({
                               </span>
                             )}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                          <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
                             {[
                               m.company || savedProfile.companyName || 'Busta paga',
                               m.grossPayEur > 0 ? `Lordo ${formatEur(m.grossPayEur, 0)}` : '',
@@ -1976,7 +2745,7 @@ export function WorkCareerMobileView({
                               {formatEur(m.netPayEur, 2)}
                             </div>
                             {hasPdf && (
-                              <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
+                              <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
                                 PDF cifrato
                               </div>
                             )}
@@ -1990,7 +2759,7 @@ export function WorkCareerMobileView({
                                 triggerHaptic('selection');
                                 setActionPayslip(fullEntry);
                               }}
-                              className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 active:bg-slate-100 dark:active:bg-spesa-subtle"
                             >
                               <MoreHorizontal className="w-4 h-4" />
                             </button>
@@ -2007,16 +2776,16 @@ export function WorkCareerMobileView({
           {dataTab === 'cu_docs' && (
             <>
               {yearFilteredOfficialCareerDocs.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-6 text-center space-y-3">
-                  <Landmark className="w-8 h-8 mx-auto text-slate-400" />
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/75 dark:bg-spesa-card/65 p-6 text-center space-y-3">
+                  <Landmark className="w-8 h-8 mx-auto text-slate-400 dark:text-stone-500" />
+                  <div className="text-xs text-slate-600 dark:text-stone-400">
                     Nessun documento CU, Estratto INPS o Fondo Pensione caricato.
                   </div>
                   {!readOnly && (
                     <button
                       type="button"
                       onClick={onTriggerOfficialUpload}
-                      className="min-h-[44px] px-4 rounded-xl bg-brand-600 text-white text-xs font-semibold inline-flex items-center gap-2"
+                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-semibold inline-flex items-center gap-2"
                     >
                       <FileUp className="w-4 h-4" />
                       <span>Carica CU / INPS PDF</span>
@@ -2024,7 +2793,7 @@ export function WorkCareerMobileView({
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
                   {(normalizedSearch ? matchedOfficialDocs : yearFilteredOfficialCareerDocs).map(
                     (doc) => {
                       const docKind = getOfficialCareerDocKind(doc);
@@ -2051,10 +2820,10 @@ export function WorkCareerMobileView({
                             }}
                             className="flex-1 min-w-0 text-left space-y-0.5 py-0.5"
                           >
-                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            <div className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                               {resolveDocumentDisplayFileName(doc.title, doc.fileName, 'Documento')}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
                               {[
                                 formatOfficialDocKindShort(docKind),
                                 doc.provider || '',
@@ -2073,7 +2842,7 @@ export function WorkCareerMobileView({
                               triggerHaptic('selection');
                               setActionOfficialDoc(doc);
                             }}
-                            className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                            className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 active:bg-slate-100 dark:active:bg-spesa-subtle shrink-0"
                           >
                             <MoreHorizontal className="w-4 h-4" />
                           </button>
@@ -2089,11 +2858,11 @@ export function WorkCareerMobileView({
           {dataTab === 'ral' && (
             <div className="space-y-2.5">
               {yearFilteredAnnualSeries.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/75 dark:bg-spesa-card/65 p-6 text-center text-xs text-slate-500 dark:text-stone-400">
                   Nessuno storico RAL disponibile.
                 </div>
               ) : (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden`}>
                   {[...yearFilteredAnnualSeries].reverse().map((row) => {
                     const isDeletableManual = savedProfile.ralHistory.some(
                       (r) => r.year === row.year
@@ -2118,7 +2887,7 @@ export function WorkCareerMobileView({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-baseline gap-2 flex-wrap">
-                              <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100 tabular-nums">
+                              <span className="font-mono font-bold text-base text-slate-900 dark:text-stone-100 tabular-nums">
                                 {row.year}
                               </span>
                               <span className="font-mono font-bold text-sm text-sky-700 dark:text-sky-300 tabular-nums">
@@ -2130,7 +2899,7 @@ export function WorkCareerMobileView({
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
                               {[
                                 row.company || '',
                                 row.workedDays ? `${row.workedDays} gg` : '',
@@ -2154,7 +2923,7 @@ export function WorkCareerMobileView({
                                 onRequestDeleteRalYear(row.year);
                               }}
                               aria-label={`Rimuovi anno ${row.year}`}
-                              className="w-11 h-11 -mr-2 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                              className="w-11 h-11 -mr-2 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -2175,7 +2944,7 @@ export function WorkCareerMobileView({
                               <button
                                 type="button"
                                 onClick={() => onOpenInteractiveCuDoc(cuDoc.id)}
-                                className="min-h-[38px] px-3 rounded-xl bg-brand-600/10 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                                className="min-h-[38px] px-3 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
                               >
                                 <Sparkles className="w-3.5 h-3.5" />
                                 <span>Sul PDF</span>
@@ -2197,13 +2966,13 @@ export function WorkCareerMobileView({
       {activeTab === 'pensione' && (
         <div className="space-y-3.5">
           {/* What-If Interactive Simulator */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5">
+          <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3.5`}>
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Simulatore What-If Pensione
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   Sposta gli slider per vedere la rendita reale a {effectiveProfile.targetRetirementAge} anni
                 </p>
               </div>
@@ -2211,7 +2980,7 @@ export function WorkCareerMobileView({
                 <button
                   type="button"
                   onClick={onResetWhatIf}
-                  className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+                  className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Reset</span>
@@ -2223,7 +2992,7 @@ export function WorkCareerMobileView({
               {/* Target Age */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Età uscita target
                   </span>
                   <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
@@ -2246,7 +3015,7 @@ export function WorkCareerMobileView({
               {/* Salary Growth */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Crescita annua stipendio
                   </span>
                   <span className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
@@ -2269,7 +3038,7 @@ export function WorkCareerMobileView({
               {/* Extra Fund % */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Contributo extra fondo
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
@@ -2292,7 +3061,7 @@ export function WorkCareerMobileView({
               {/* Fund Yield */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                  <span className="text-slate-600 dark:text-stone-300 font-medium">
                     Rendimento annuo fondo
                   </span>
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
@@ -2313,16 +3082,16 @@ export function WorkCareerMobileView({
               </div>
 
               {/* TFR Mode Switcher */}
-              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+              <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong text-xs">
                 <button
                   type="button"
                   onClick={() =>
                     onChangeWhatIfTfrMode(isTeacherPa ? 'inps_tesoreria' : 'azienda')
                   }
-                  className={`min-h-[40px] px-2 rounded-lg font-semibold ${
+                  className={`min-h-[40px] px-2 rounded-xl transition-colors ${
                     effectiveProfile.tfrDestination !== 'fondo_pensione'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300 font-medium'
                   }`}
                 >
                   {isTeacherPa ? 'TFS / INPS' : 'TFR Azienda'}
@@ -2330,10 +3099,10 @@ export function WorkCareerMobileView({
                 <button
                   type="button"
                   onClick={() => onChangeWhatIfTfrMode('fondo_pensione')}
-                  className={`min-h-[40px] px-2 rounded-lg font-semibold ${
+                  className={`min-h-[40px] px-2 rounded-xl transition-colors ${
                     effectiveProfile.tfrDestination === 'fondo_pensione'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300 font-medium'
                   }`}
                 >
                   {effectiveProfile.fondoPensioneName || 'Fondo Pensione'}
@@ -2346,7 +3115,7 @@ export function WorkCareerMobileView({
                 type="button"
                 disabled={savingWhatIf}
                 onClick={() => void onSaveWhatIfToProfile()}
-                className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
                 <span>{savingWhatIf ? 'Salvataggio...' : 'Salva parametri nel profilo'}</span>
@@ -2356,12 +3125,12 @@ export function WorkCareerMobileView({
 
           {/* Projection Area Chart */}
           {analytics.projectionSeries.length > 0 && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Crescita Montante Fino a {effectiveProfile.targetRetirementAge} Anni
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   INPS stimato vs Salvadanaio TFR / Fondo
                 </p>
               </div>
@@ -2431,12 +3200,12 @@ export function WorkCareerMobileView({
 
           {/* Scenario Comparison Bar + Cards */}
           {analytics.scenarios.length > 0 && (
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <section className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} p-4 space-y-3`}>
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Confronto Scenari Pensione
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
                   Stipendio netto finale vs pensione netta mensile
                 </p>
               </div>
@@ -2487,13 +3256,13 @@ export function WorkCareerMobileView({
                 {analytics.scenarios.map((sc) => (
                   <div
                     key={sc.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex items-center justify-between gap-2"
+                    className="rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 p-3 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      <div className="text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
                         {sc.label}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                      <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate tabular-nums">
                         {sc.year} ({sc.age} anni) · Copertura {sc.replacementRatePct}%
                       </div>
                     </div>
@@ -2501,7 +3270,7 @@ export function WorkCareerMobileView({
                       <div className="font-mono font-bold text-sm text-indigo-600 dark:text-indigo-400 tabular-nums">
                         {formatEur(sc.monthlyTotalNetEur, 0)}/m
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      <div className="text-[10px] text-slate-500 dark:text-stone-400 font-mono tabular-nums">
                         TFR/F. {formatEur(sc.tfrOrFundEur, 0)}
                       </div>
                     </div>
@@ -2513,47 +3282,125 @@ export function WorkCareerMobileView({
         </div>
       )}
 
-      {/* ==================== SHEET: CONTROLLI & NAVIGAZIONE RAPIDA ==================== */}
-      {showControlSheet && (
+      {/* ==================== SHEET: IMPOSTAZIONI & CONTROLLI RAPIDI ==================== */}
+      {activeSheet && (
         <SwipeableSheet
           portal
           mobileBreakpoint="md"
-          onDismiss={() => setShowControlSheet(false)}
-          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
-          ariaLabel="Filtri e azioni lavoro"
+          onDismiss={() => setActiveSheet(null)}
+          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          ariaLabel={
+            activeSheet === 'settings' ? 'Vista e impostazioni Lavoro' : 'Filtri e azioni lavoro'
+          }
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Filtri &amp; Azioni Rapide
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-spesa-border">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
+              {activeSheet === 'settings' ? 'Vista e impostazioni' : 'Filtri & azioni rapide'}
             </h3>
             <button
               type="button"
-              onClick={() => setShowControlSheet(false)}
-              className="w-11 h-11 -mr-2 rounded-xl flex items-center justify-center text-slate-400"
-              aria-label="Chiudi"
+              onClick={() => setActiveSheet(null)}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white"
             >
-              <X className="w-5 h-5" />
+              Chiudi
             </button>
           </div>
 
+          {activeSheet === 'settings' && (
+            <div className="space-y-4">
+              {/* Layout Schede KPI */}
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Layout riepilogo
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setLayoutMode('grid');
+                    }}
+                    className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                      layoutMode === 'grid'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <LayoutGrid className="w-4 h-4 shrink-0" />
+                    <span>Griglia</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setLayoutMode('list');
+                    }}
+                    className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                      layoutMode === 'list'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <List className="w-4 h-4 shrink-0" />
+                    <span>Elenco</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mostra schede riepilogo KPI */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showKpis}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setShowKpis((prev) => !prev);
+                }}
+                className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                    Mostra schede riepilogo
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                    Netto, {isTeacherPa ? 'accessori scuola' : 'ticket'}, RAL e {isTeacherPa ? 'TFS' : 'TFR'} in primo piano
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                    showKpis ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                      showKpis ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+          )}
+
           {availableWorkYears.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Filtra Anno
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                Filtra per anno
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic('selection');
                     onSelectWorkYear('all');
-                    setShowControlSheet(false);
+                    setActiveSheet(null);
                   }}
                   className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold ${
                     selectedWorkYear === 'all'
-                      ? 'bg-brand-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                      : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                   }`}
                 >
                   Tutti gli anni
@@ -2563,13 +3410,14 @@ export function WorkCareerMobileView({
                     key={yr}
                     type="button"
                     onClick={() => {
+                      triggerHaptic('selection');
                       onSelectWorkYear(yr);
-                      setShowControlSheet(false);
+                      setActiveSheet(null);
                     }}
-                    className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-semibold ${
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-mono font-semibold tabular-nums ${
                       selectedWorkYear === yr
-                        ? 'bg-brand-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
                     }`}
                   >
                     {yr}
@@ -2579,15 +3427,15 @@ export function WorkCareerMobileView({
             </div>
           )}
 
-          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
             {!readOnly && (
               <button
                 type="button"
                 onClick={() => {
-                  setShowControlSheet(false);
+                  setActiveSheet(null);
                   onTriggerOfficialUpload();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950"
               >
                 <FileUp className="w-4 h-4 shrink-0" />
                 <span>Carica PDF (Cedolini / CU / INPS)</span>
@@ -2596,10 +3444,10 @@ export function WorkCareerMobileView({
             <button
               type="button"
               onClick={() => {
-                setShowControlSheet(false);
+                setActiveSheet(null);
                 onOpenGlossary();
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
             >
               <BookOpen className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>Guida Facile Voci Busta Paga</span>
@@ -2608,10 +3456,10 @@ export function WorkCareerMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowControlSheet(false);
+                  setActiveSheet(null);
                   onOpenProfileSettings();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
               >
                 <SlidersHorizontal className="w-4 h-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <span>Impostazioni Profilo &amp; Pensione</span>
@@ -2621,12 +3469,12 @@ export function WorkCareerMobileView({
               <button
                 type="button"
                 onClick={() => {
-                  setShowControlSheet(false);
+                  setActiveSheet(null);
                   onOpenDocuments();
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-sm font-medium text-slate-800 dark:text-stone-100"
               >
-                <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500" />
+                <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
                 <span>Apri sezione Documenti</span>
               </button>
             )}
@@ -2640,18 +3488,18 @@ export function WorkCareerMobileView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setActionPayslip(null)}
-          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Azioni cedolino"
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
-          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-2">
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto" />
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              <div className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                 {actionPayslip.month}/{actionPayslip.year}
                 {actionPayslip.specialTag ? ` · ${actionPayslip.specialTag}` : ''}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 tabular-nums">
                 {actionPayslip.company || savedProfile.companyName || 'Cedolino'} · Netto{' '}
                 <strong className="text-emerald-600 dark:text-emerald-400">
                   {formatEur(actionPayslip.netPayEur, 2)}
@@ -2661,7 +3509,7 @@ export function WorkCareerMobileView({
             <button
               type="button"
               onClick={() => setActionPayslip(null)}
-              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400"
+              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400"
               aria-label="Chiudi"
             >
               <X className="w-5 h-5" />
@@ -2675,7 +3523,7 @@ export function WorkCareerMobileView({
               setActionPayslip(null);
               onInspectPayslip(p);
             }}
-            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
+            className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
           >
             <Eye className="w-4 h-4 shrink-0" />
             <span>Radiografia completa voci</span>
@@ -2691,7 +3539,7 @@ export function WorkCareerMobileView({
                   setActionPayslip(null);
                   onOpenInteractivePayslip(id);
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 dark:bg-emerald-500/15"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>Spiega voci direttamente sul PDF</span>
@@ -2706,9 +3554,9 @@ export function WorkCareerMobileView({
                 setActionPayslip(null);
                 onEditPayslip(p);
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
             >
-              <Pencil className="w-4 h-4 shrink-0 text-slate-500" />
+              <Pencil className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
               <span>Modifica cedolino</span>
             </button>
           )}
@@ -2726,7 +3574,7 @@ export function WorkCareerMobileView({
                   deleteType: 'payslip',
                 });
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
             >
               <Trash2 className="w-4 h-4 shrink-0" />
               <span>Elimina cedolino</span>
@@ -2741,21 +3589,21 @@ export function WorkCareerMobileView({
           portal
           mobileBreakpoint="md"
           onDismiss={() => setActionOfficialDoc(null)}
-          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Azioni documento carriera"
         >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
-          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-2">
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto" />
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              <div className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                 {resolveDocumentDisplayFileName(
                   actionOfficialDoc.title,
                   actionOfficialDoc.fileName,
                   'Documento'
                 )}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5">
                 {formatOfficialDocKindShort(getOfficialCareerDocKind(actionOfficialDoc))}
                 {actionOfficialDoc.issueDate ? ` · ${actionOfficialDoc.issueDate}` : ''}
               </div>
@@ -2763,7 +3611,7 @@ export function WorkCareerMobileView({
             <button
               type="button"
               onClick={() => setActionOfficialDoc(null)}
-              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400"
+              className="w-10 h-10 -mr-1 rounded-xl flex items-center justify-center text-slate-400 dark:text-stone-400"
               aria-label="Chiudi"
             >
               <X className="w-5 h-5" />
@@ -2778,7 +3626,7 @@ export function WorkCareerMobileView({
                 setActionOfficialDoc(null);
                 onInspectCuDoc(id);
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15"
             >
               <Eye className="w-4 h-4 shrink-0" />
               <span>Vedi tutte le voci CU</span>
@@ -2795,7 +3643,7 @@ export function WorkCareerMobileView({
                   setActionOfficialDoc(null);
                   onOpenInteractiveCuDoc(id);
                 }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 dark:bg-emerald-500/15"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>Spiega voci direttamente sul PDF</span>
@@ -2809,9 +3657,9 @@ export function WorkCareerMobileView({
                 setActionOfficialDoc(null);
                 onOpenDocuments();
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium text-slate-800 dark:text-stone-100 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
             >
-              <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500 dark:text-stone-400" />
               <span>Apri in Documenti</span>
             </button>
           )}
@@ -2829,7 +3677,7 @@ export function WorkCareerMobileView({
                   deleteType: 'official_doc',
                 });
               }}
-              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+              className="min-h-[48px] w-full flex items-center gap-3 px-3.5 rounded-2xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
             >
               <Trash2 className="w-4 h-4 shrink-0" />
               <span>Elimina documento</span>
@@ -2839,212 +3687,7 @@ export function WorkCareerMobileView({
       )}
 
       {/* ==================== BOTTOM THUMB-DOCK (PORTALED) ==================== */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={portalRef}
-            className={`md:hidden fixed inset-x-0 ${
-              drawerOpen
-                ? 'top-0 h-[100dvh] z-[75] flex flex-col justify-end overflow-hidden bg-slate-950/50 backdrop-blur-[2px]'
-                : 'bottom-0 z-[70] pointer-events-none'
-            }`}
-            onClick={(e) => {
-              if (drawerOpen && e.target === e.currentTarget) {
-                closeSearchDrawer();
-              }
-            }}
-          >
-            <div
-              className={`w-full pointer-events-auto bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 shadow-[0_-10px_30px_-12px_rgba(15,23,42,0.22)] ${
-                drawerOpen ? 'rounded-t-3xl flex flex-col max-h-full overflow-hidden' : ''
-              }`}
-              style={
-                drawerOpen && dragOffsetY > 0
-                  ? {
-                      transform: `translateY(${dragOffsetY}px)`,
-                      transition: isDragging ? 'none' : 'transform 200ms ease-out',
-                    }
-                  : undefined
-              }
-              onTouchStart={drawerOpen ? handleDrawerTouchStart : undefined}
-              onTouchMove={drawerOpen ? handleDrawerTouchMove : undefined}
-              onTouchEnd={drawerOpen ? handleDrawerTouchEnd : undefined}
-              onTouchCancel={drawerOpen ? handleDrawerTouchEnd : undefined}
-            >
-              {drawerOpen && (
-                <>
-                  <div
-                    data-dock-handle="true"
-                    className="pt-2.5 pb-1 flex flex-col items-center gap-1.5 shrink-0"
-                  >
-                    <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-                  </div>
-
-                  <div
-                    ref={resultsScrollRef}
-                    className="flex-1 min-h-0 overflow-y-auto px-3 pb-2 space-y-2.5"
-                  >
-                    {matchedPayslips.length === 0 && matchedOfficialDocs.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                        Nessun cedolino o documento trovato per &quot;{searchQuery}&quot;.
-                      </div>
-                    ) : (
-                      <>
-                        {matchedPayslips.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              Cedolini ({matchedPayslips.length})
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-                              {matchedPayslips.slice(0, 8).map((m) => {
-                                const entry = payslips.find((p) => p.id === m.entryId);
-                                return (
-                                  <button
-                                    key={m.key}
-                                    type="button"
-                                    onClick={() => entry && handleJumpToPayslip(entry)}
-                                    className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-50 dark:active:bg-slate-800/60"
-                                  >
-                                    <div className="min-w-0">
-                                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                        {m.label}
-                                        {m.specialTag ? ` · ${m.specialTag}` : ''}
-                                      </div>
-                                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                        {m.company || savedProfile.companyName || 'Cedolino'}
-                                      </div>
-                                    </div>
-                                    <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                                      {formatEur(m.netPayEur, 2)}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {matchedOfficialDocs.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              CU, INPS &amp; Fondo ({matchedOfficialDocs.length})
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
-                              {matchedOfficialDocs.slice(0, 6).map((d) => (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  onClick={() => handleJumpToDoc(d)}
-                                  className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-50 dark:active:bg-slate-800/60"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                      {resolveDocumentDisplayFileName(
-                                        d.title,
-                                        d.fileName,
-                                        'Documento'
-                                      )}
-                                    </div>
-                                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                      {formatOfficialDocKindShort(getOfficialCareerDocKind(d))}
-                                    </div>
-                                  </div>
-                                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
-
-              <form
-                ref={idleFormRef}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  inputRef.current?.blur();
-                }}
-                onTouchStart={!drawerOpen ? handleIdleTouchStart : undefined}
-                onTouchEnd={!drawerOpen ? handleIdleTouchEnd : undefined}
-                onClick={!drawerOpen ? handleIdleClick : undefined}
-                className="flex items-center gap-2 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shrink-0"
-              >
-                <div className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3">
-                  <Search className="w-4 h-4 text-slate-400 shrink-0" />
-                  <input
-                    ref={inputRef}
-                    type="search"
-                    enterKeyHint="search"
-                    value={searchQuery}
-                    onFocus={() => !drawerOpen && openSearchDrawer(false)}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cerca cedolini, CU o INPS..."
-                    className="flex-1 min-w-0 bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Cancella ricerca"
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    if (drawerOpen) closeSearchDrawer();
-                    setShowControlSheet(true);
-                  }}
-                  aria-label="Filtri e azioni lavoro"
-                  className="relative w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  {selectedWorkYear !== 'all' && (
-                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400" />
-                  )}
-                </button>
-
-                {drawerOpen ? (
-                  <button
-                    type="button"
-                    onClick={closeSearchDrawer}
-                    aria-label="Chiudi ricerca"
-                    className="h-11 px-3.5 rounded-2xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-semibold shrink-0"
-                  >
-                    Chiudi
-                  </button>
-                ) : !readOnly ? (
-                  <button
-                    type="button"
-                    disabled={uploadingOfficialDocs}
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      onTriggerOfficialUpload();
-                    }}
-                    aria-label="Carica PDF"
-                    className="h-11 px-3.5 rounded-2xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform disabled:opacity-60"
-                  >
-                    {uploadingOfficialDocs ? (
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    ) : (
-                      <FileUp className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>Carica PDF</span>
-                  </button>
-                ) : null}
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      {typeof document !== 'undefined' ? createPortal(bottomDockPortalNode, document.body) : null}
     </div>
   );
 }
