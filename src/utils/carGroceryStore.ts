@@ -1601,17 +1601,23 @@ function parsePlacesSpecToken(raw?: string): Array<{ place: string; price: numbe
 export const GRISBI_QUICK_FLAVOR_PRESETS = [
   'Cioccolato',
   'Limone',
-  'Nocciola',
-  'Pistacchio',
-  'Vaniglia',
 ] as const;
 
-function matchesGrisbiPilotName(raw: string): boolean {
+const BISCUIT_VARIANT_NAME_REGEX =
+  /\b(?:grisb[iy](?:['’]?s)?|biscott[io]|biscottin[io]|biscuits?|bisott[io]|frollin[io]|cookies?|gocciol\w*|abbracc\w*|pan\s+di\s+stelle|macin[ae]|ritornell[io]|baiocch[io]|nascondin[io]|ringo|oreo|filipinos|togo|mikado|wafer\w*|loacker|savoiard[io]|pavesin[io]|digestive|mcvitie\w*|mc\s+vitie\w*|oro\s+saiwa|oro\s+ciok|orociok|petit|novellin[io]|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|spicchi\s+di\s+sole|canestrell[io]|cantucc\w*|amarett[io]|kinder\s+cards|nutella\s+biscuits?|pan\s+di\s+zenzero|speculoos|lotus|batticuor[ie]|cuor\s+di\s+mela|settembrin[io]|tenerezze|scacchier[ie]|rigol[io]|cioccograno|gran\s+turchese|granturchese|oswego|krumir[io]|lingue\s+di\s+gatto|baci\s+di\s+dama|pasticcin[io]|brutti\s+ma\s+buoni|happy\s+bianco)\b/;
+
+const BISCUIT_VARIANT_EXCLUDE_REGEX =
+  /\b(?:fett[ae]\s+biscottat[ae]|biscottat[ae]|macinat[oaie]|crema\s+spalmabile|crema\s+(?:pan\s+di\s+stelle|baiocchi|gocciole|lotus|speculoos)|gelat[io]|tort[ae]|farina|lievit\w*)\b/;
+
+function matchesBiscuitVariantName(raw: string): boolean {
   const normalized = raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-  return /\bgrisb[iy](?:['’]?s)?\b/.test(normalized);
+  if (!normalized || BISCUIT_VARIANT_EXCLUDE_REGEX.test(normalized)) {
+    return false;
+  }
+  return BISCUIT_VARIANT_NAME_REGEX.test(normalized);
 }
 
 export function isVariantPilotProduct(
@@ -1621,9 +1627,9 @@ export function isVariantPilotProduct(
     if (Array.isArray(itemOrName.variants) && itemOrName.variants.length > 0) {
       return true;
     }
-    return matchesGrisbiPilotName(itemOrName.name || '');
+    return matchesBiscuitVariantName(itemOrName.name || '');
   }
-  return matchesGrisbiPilotName(itemOrName || '');
+  return matchesBiscuitVariantName(itemOrName || '');
 }
 
 export function buildVariantSelectionKey(productId: string, variantId: string): string {

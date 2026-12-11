@@ -667,7 +667,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   {
     pattern:
-      /\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b/,
+      /^(?!.*\b(?:gocciol\w*|grisb[iì]|oreo|baiocch[io]|ringo|togo|mikado|wafer\w*|loacker)\b).*(?:\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b)/,
     key: 'cookie_coconut',
   },
   { pattern: /\b(togo)\b/, key: 'cookie_togo' },
@@ -2043,67 +2043,181 @@ function renderArtVector(
         </>
       );
 
-    case 'cookie_gocciole':
+    case 'cookie_gocciole': {
+      const isCoconut = /\b(?:cocco|coconut)\b/.test(combinedNorm);
+      const isExtraDark = /\b(?:extra\s*dark|dark|fondent\w*|cacao|nero)\b/.test(combinedNorm);
+      const isCaramel = /\b(?:caramell\w*|caramel|mou|toffee|salat\w*)\b/.test(combinedNorm);
+      const isCrisp = /\b(?:crisp\w*|cereali|riso|soffi\w*|croccant\w*)\b/.test(combinedNorm);
+      const isIntegral = /\b(?:integral\w*|avena|crusca|fibr[ae])\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isOrange = /\b(?:aranci\w*|orange)\b/.test(combinedNorm);
+      const isLemon = /\b(?:limon\w*|lemon|agrum\w*)\b/.test(combinedNorm);
+      const isBerry = /\b(?:wild|fragol\w*|lampon\w*|mirtill\w*|ciliegi\w*|amaren\w*|frutti\s*di\s*bosco)\b/.test(
+        combinedNorm
+      );
+      const isHazelnut = /\b(?:nocciol\w*|giandui\w*)\b/.test(combinedNorm);
+      const isWhite = /\b(?:bianc[oa]|white|vanigli\w*|latte)\b/.test(combinedNorm);
+
+      const rimFill = isExtraDark
+        ? '#3f2014'
+        : isCoconut
+          ? '#c59c66'
+          : isCaramel
+            ? '#b4621c'
+            : isIntegral
+              ? '#8d5b32'
+              : isHazelnut
+                ? '#a36837'
+                : isCrisp
+                  ? '#b87735'
+                  : '#bd8244';
+      const rimStroke = isExtraDark
+        ? '#241009'
+        : isCoconut
+          ? '#966d39'
+          : isCaramel
+            ? '#7c3d0c'
+            : isIntegral
+              ? '#5f3a1c'
+              : '#925824';
+      const faceFill = isExtraDark
+        ? '#5b2f1f'
+        : isCoconut
+          ? '#ead2a7'
+          : isCaramel
+            ? '#dc8933'
+            : isIntegral
+              ? '#ad7647'
+              : isHazelnut
+                ? '#c78a52'
+                : isCrisp
+                  ? '#dea35b'
+                  : '#dfaa6c';
+      const domeFill = isExtraDark
+        ? '#733f2b'
+        : isCoconut
+          ? '#f8e9ca'
+          : isCaramel
+            ? '#f0aa54'
+            : isIntegral
+              ? '#c59060'
+              : isHazelnut
+                ? '#dba36d'
+                : isCrisp
+                  ? '#f0c482'
+                  : '#ecc189';
+      const detailColor = isExtraDark ? '#2a120a' : isIntegral ? '#5e3819' : '#a86d32';
+      const dropMain = isExtraDark
+        ? '#160905'
+        : isWhite
+          ? '#fffdf5'
+          : isHazelnut
+            ? '#522611'
+            : '#2d160d';
+      const dropAccent = isCaramel
+        ? '#f59e0b'
+        : isPistachio
+          ? '#65a30d'
+          : isOrange
+            ? '#f97316'
+            : isLemon
+              ? '#eab308'
+              : isBerry
+                ? '#e11d48'
+                : dropMain;
+      const dropRing = isExtraDark
+        ? '#3b1c11'
+        : isWhite
+          ? '#b8864b'
+          : isCaramel
+            ? '#9a3412'
+            : '#8f5623';
+      const dropGloss = isWhite ? '#ffffff' : '#f8ead8';
+
       return (
         <>
-          {/* Gocciole Pavesi: upright tilted golden teardrop shortbread with embedded dark chocolate drops */}
-          {/* Outer baked shortbread rim & subtle warm shadow */}
+          {/* Gocciole Pavesi: upright tilted teardrop shortbread styled per flavor */}
           <path
             d="M8.8 22.8 C8.9 18.5 11.8 15.8 15.2 13.6 C18.2 11.7 19.5 8.5 21.8 6.4 C23.3 5.0 26.2 5.0 27.9 6.5 C30.8 9.2 31.6 15.6 30.4 22.2 C28.8 30.2 23.2 34.6 16.8 34.3 C11.4 34.0 8.6 29.2 8.8 22.8 Z"
-            fill="#bd8244"
-            stroke="#925824"
+            fill={rimFill}
+            stroke={rimStroke}
             strokeWidth="1.05"
             strokeLinejoin="round"
           />
-          {/* Main golden toasted shortbread face */}
           <path
             d="M9.9 22.7 C10.0 18.9 12.6 16.5 15.8 14.5 C18.6 12.7 19.9 9.7 22.1 7.6 C23.3 6.4 25.8 6.4 27.2 7.7 C29.7 10.1 30.4 16.0 29.3 22.0 C27.8 29.3 22.7 33.3 16.9 33.0 C12.2 32.7 9.7 28.5 9.9 22.7 Z"
-            fill="#dfaa6c"
+            fill={faceFill}
           />
-          {/* Soft warm upper dome highlight matching baked shortbread relief */}
           <path
             d="M11.6 21.8 C11.8 18.7 14.1 16.8 16.9 15.0 C19.3 13.5 20.6 10.8 22.5 8.9 C23.5 7.9 25.4 7.9 26.3 8.9 C27.2 12.4 26.1 17.6 22.8 21.4 C19.5 25.1 14.2 26.2 11.6 21.8 Z"
-            fill="#ecc189"
+            fill={domeFill}
             opacity="0.76"
           />
-          {/* Fine baked crumb speckles & subtle surface cracks */}
           <path
             d="M16.2 21.4 L19.4 22.6 M22.4 16.4 L24.2 15.6"
-            stroke="#a86d32"
+            stroke={detailColor}
             strokeWidth="0.65"
             strokeLinecap="round"
             opacity="0.55"
           />
-          <circle cx="17.8" cy="14.2" r="0.45" fill="#9c5d24" opacity="0.52" />
-          <circle cx="26.2" cy="18.6" r="0.45" fill="#9c5d24" opacity="0.52" />
-          <circle cx="14.6" cy="29.4" r="0.45" fill="#9c5d24" opacity="0.5" />
-          <circle cx="24.8" cy="24.2" r="0.45" fill="#9c5d24" opacity="0.5" />
+          <circle cx="17.8" cy="14.2" r={isIntegral ? 0.62 : 0.45} fill={detailColor} opacity={isIntegral ? 0.78 : 0.52} />
+          <circle cx="26.2" cy="18.6" r={isIntegral ? 0.62 : 0.45} fill={detailColor} opacity={isIntegral ? 0.78 : 0.52} />
+          <circle cx="14.6" cy="29.4" r={isIntegral ? 0.6 : 0.45} fill={detailColor} opacity={isIntegral ? 0.76 : 0.5} />
+          <circle cx="24.8" cy="24.2" r={isIntegral ? 0.6 : 0.45} fill={detailColor} opacity={isIntegral ? 0.76 : 0.5} />
+          {isIntegral && (
+            <>
+              <circle cx="22.8" cy="9.4" r="0.55" fill="#4f2d14" opacity="0.72" />
+              <circle cx="18.6" cy="24.8" r="0.52" fill="#4f2d14" opacity="0.7" />
+              <circle cx="26.8" cy="22.0" r="0.5" fill="#4f2d14" opacity="0.68" />
+            </>
+          )}
 
-          {/* Embedded glossy 3D dark chocolate drops matching real Gocciole layout */}
+          {/* Crisp white coconut shavings for Gocciole Coconut */}
+          {isCoconut && (
+            <g>
+              <rect x="20.4" y="8.2" width="3.0" height="1.15" rx="0.55" transform="rotate(-24 21.9 8.8)" fill="#ffffff" stroke="#bae6fd" strokeWidth="0.28" />
+              <rect x="17.2" y="19.6" width="3.3" height="1.2" rx="0.6" transform="rotate(18 18.8 20.2)" fill="#ffffff" stroke="#bae6fd" strokeWidth="0.28" />
+              <rect x="24.5" y="17.0" width="2.9" height="1.15" rx="0.55" transform="rotate(-35 26 17.6)" fill="#ffffff" stroke="#bae6fd" strokeWidth="0.28" />
+              <rect x="13.8" y="29.0" width="3.1" height="1.15" rx="0.55" transform="rotate(-14 15.3 29.6)" fill="#ffffff" stroke="#bae6fd" strokeWidth="0.28" />
+              <rect x="23.4" y="23.2" width="2.7" height="1.05" rx="0.52" transform="rotate(28 24.7 23.7)" fill="#f8fafc" stroke="#bae6fd" strokeWidth="0.25" />
+              <circle cx="29.6" cy="28.6" r="4.1" fill="#5c3317" stroke="#3d200d" strokeWidth="0.65" />
+              <circle cx="29.6" cy="28.6" r="2.9" fill="#ffffff" />
+              <circle cx="29.6" cy="28.6" r="1.5" fill="#e0f2fe" />
+            </g>
+          )}
+
+          {/* Puffed crispy cereal pearls for Gocciole Crisp */}
+          {isCrisp && (
+            <g>
+              <ellipse cx="22.0" cy="9.2" rx="1.35" ry="0.95" transform="rotate(-20 22 9.2)" fill="#fef3c7" stroke="#b45309" strokeWidth="0.4" />
+              <ellipse cx="18.6" cy="20.6" rx="1.45" ry="1.0" transform="rotate(16 18.6 20.6)" fill="#fef3c7" stroke="#b45309" strokeWidth="0.4" />
+              <ellipse cx="26.0" cy="18.2" rx="1.3" ry="0.95" transform="rotate(-28 26 18.2)" fill="#fef3c7" stroke="#b45309" strokeWidth="0.4" />
+              <ellipse cx="15.8" cy="29.2" rx="1.35" ry="0.9" transform="rotate(12 15.8 29.2)" fill="#fef3c7" stroke="#b45309" strokeWidth="0.4" />
+              <ellipse cx="24.8" cy="23.8" rx="1.2" ry="0.85" transform="rotate(-12 24.8 23.8)" fill="#fde68a" stroke="#b45309" strokeWidth="0.38" />
+            </g>
+          )}
+
+          {/* Embedded glossy chocolate / flavor drops */}
           <g>
-            {/* Upper-right prominent drop */}
-            <circle cx="25.8" cy="12.2" r="2.35" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
-            <circle cx="25.1" cy="11.4" r="0.72" fill="#f8ead8" opacity="0.82" />
+            <circle cx="25.8" cy="12.2" r="2.35" fill={dropMain} stroke={dropRing} strokeWidth="0.45" />
+            <circle cx="25.1" cy="11.4" r="0.72" fill={dropGloss} opacity="0.85" />
 
-            {/* Center-left prominent drop */}
-            <circle cx="14.8" cy="18.0" r="2.2" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
-            <circle cx="14.1" cy="17.2" r="0.68" fill="#f8ead8" opacity="0.8" />
+            <circle cx="14.8" cy="18.0" r="2.2" fill={dropAccent} stroke={dropRing} strokeWidth="0.45" />
+            <circle cx="14.1" cy="17.2" r="0.68" fill={dropGloss} opacity="0.85" />
 
-            {/* Lower-left medium drop */}
-            <circle cx="12.4" cy="25.6" r="1.75" fill="#361b10" stroke="#8f5623" strokeWidth="0.4" />
-            <circle cx="11.8" cy="25.0" r="0.54" fill="#f8ead8" opacity="0.78" />
+            <circle cx="12.4" cy="25.6" r="1.75" fill={dropMain} stroke={dropRing} strokeWidth="0.4" />
+            <circle cx="11.8" cy="25.0" r="0.54" fill={dropGloss} opacity="0.8" />
 
-            {/* Lower-center-right prominent drop */}
-            <circle cx="21.4" cy="26.6" r="2.2" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
-            <circle cx="20.7" cy="25.8" r="0.68" fill="#f8ead8" opacity="0.82" />
+            <circle cx="21.4" cy="26.6" r="2.2" fill={dropAccent} stroke={dropRing} strokeWidth="0.45" />
+            <circle cx="20.7" cy="25.8" r="0.68" fill={dropGloss} opacity="0.85" />
 
-            {/* Small authentic embedded chocolate flecks */}
-            <circle cx="18.8" cy="11.0" r="0.85" fill="#3a1d11" stroke="#8f5623" strokeWidth="0.3" />
-            <circle cx="21.2" cy="20.4" r="0.8" fill="#3a1d11" />
-            <circle cx="17.4" cy="31.2" r="0.9" fill="#3a1d11" stroke="#8f5623" strokeWidth="0.3" />
+            <circle cx="18.8" cy="11.0" r="0.85" fill={dropAccent} stroke={dropRing} strokeWidth="0.3" />
+            <circle cx="21.2" cy="20.4" r="0.8" fill={dropMain} />
+            <circle cx="17.4" cy="31.2" r="0.9" fill={dropMain} stroke={dropRing} strokeWidth="0.3" />
           </g>
         </>
       );
+    }
 
     case 'cookie_pandistelle':
       return (
@@ -2356,63 +2470,97 @@ function renderArtVector(
         </>
       );
 
-    case 'cookie_oreo':
+    case 'cookie_oreo': {
+      const isGolden = /\b(?:golden|dorat[oa]|vaniglia\s+dorat\w*)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|strawberry|lampon\w*|mirtill\w*|frutti\s*di\s*bosco)\b/.test(combinedNorm);
+      const isMint = /\b(?:menta|mint)\b/.test(combinedNorm);
+      const isLemon = /\b(?:limon\w*|lemon)\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isCaramel = /\b(?:caramell\w*|caramel|arachid\w*|peanut|nocciol\w*)\b/.test(combinedNorm);
+      const isChocCream = /\b(?:cioccolat\w*|cacao|dark|fondent\w*|brownie)\b/.test(combinedNorm);
+
+      const shellBase = isGolden ? '#d9a45b' : '#241915';
+      const shellFront = isGolden ? '#e4b36d' : '#2b1e1a';
+      const shellStroke = isGolden ? '#9a6827' : '#140d0b';
+      const shellRidge = isGolden ? '#f3cf95' : '#4d3932';
+      const shellEmboss = isGolden ? '#a77431' : '#6d544b';
+      const shellText = isGolden ? '#8c5c1f' : '#8c7166';
+      const cremeFill = isBerry
+        ? '#fda4af'
+        : isMint
+          ? '#6ee7b7'
+          : isLemon
+            ? '#fef08a'
+            : isPistachio
+              ? '#bef264'
+              : isCaramel
+                ? '#f59e0b'
+                : isChocCream
+                  ? '#6b341a'
+                  : '#f8fafc';
+      const cremeStroke = isBerry
+        ? '#f43f5e'
+        : isMint
+          ? '#10b981'
+          : isLemon
+            ? '#eab308'
+            : isPistachio
+              ? '#65a30d'
+              : isCaramel
+                ? '#b45309'
+                : isChocCream
+                  ? '#451a03'
+                  : '#cbd5e1';
+
       return (
         <>
-          {/* Oreo: dark ridged cocoa wafer slid open to show thick white vanilla creme + embossed OREO medallion */}
-          {/* Bottom-right cocoa wafer edge */}
-          <circle cx="23.6" cy="21.0" r="10.8" fill="#241915" stroke="#140d0b" strokeWidth="0.9" />
+          <circle cx="23.6" cy="21.0" r="10.8" fill={shellBase} stroke={shellStroke} strokeWidth="0.9" />
           <circle
             cx="23.6"
             cy="21.0"
             r="10.1"
             fill="none"
-            stroke="#42302a"
+            stroke={shellRidge}
             strokeWidth="1.2"
             strokeDasharray="1.25 1.15"
           />
-          {/* Thick white vanilla creme filling */}
-          <circle cx="22.8" cy="20.6" r="9.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.7" />
+          <circle cx="22.8" cy="20.6" r="9.6" fill={cremeFill} stroke={cremeStroke} strokeWidth="0.7" />
           <path
             d="M27.4 13.4 A8.8 8.8 0 0 1 25.0 29.0"
             fill="none"
-            stroke="#e2e8f0"
+            stroke={cremeStroke}
             strokeWidth="1.3"
             strokeLinecap="round"
+            opacity="0.55"
           />
-          {/* Top-left front dark Oreo cocoa wafer */}
-          <circle cx="16.2" cy="19.2" r="10.9" fill="#2b1e1a" stroke="#140d0b" strokeWidth="0.95" />
-          {/* Ridged scalloped wafer rim */}
+          <circle cx="16.2" cy="19.2" r="10.9" fill={shellFront} stroke={shellStroke} strokeWidth="0.95" />
           <circle
             cx="16.2"
             cy="19.2"
             r="10.1"
             fill="none"
-            stroke="#4d3932"
+            stroke={shellRidge}
             strokeWidth="1.3"
             strokeDasharray="1.3 1.1"
           />
-          {/* Inner wafer face & embossed decorative border */}
-          <circle cx="16.2" cy="19.2" r="8.8" fill="#241915" stroke="#4f3b34" strokeWidth="0.65" />
+          <circle cx="16.2" cy="19.2" r="8.8" fill={shellBase} stroke={shellRidge} strokeWidth="0.65" />
           <circle
             cx="16.2"
             cy="19.2"
             r="6.7"
             fill="none"
-            stroke="#5c463e"
+            stroke={shellEmboss}
             strokeWidth="1.25"
             strokeDasharray="0.95 1.7"
             strokeLinecap="round"
           />
-          {/* Embossed Nabisco double-cross crest above medallion */}
           <path
             d="M16.2 13.7 L16.2 16.4 M14.6 14.5 L17.8 14.5 M14.3 15.5 L18.1 15.5"
-            stroke="#6d544b"
+            stroke={shellEmboss}
             strokeWidth="0.75"
             strokeLinecap="round"
           />
-          {/* Central OREO oval medallion */}
-          <ellipse cx="16.2" cy="19.4" rx="4.5" ry="2.45" fill="#291d19" stroke="#6d544b" strokeWidth="0.75" />
+          <ellipse cx="16.2" cy="19.4" rx="4.5" ry="2.45" fill={shellFront} stroke={shellEmboss} strokeWidth="0.75" />
           <text
             x="16.2"
             y="19.6"
@@ -2422,28 +2570,64 @@ function renderArtVector(
             fontWeight="900"
             letterSpacing="0.25"
             fontFamily="var(--font-sans)"
-            fill="#8c7166"
+            fill={shellText}
           >
             OREO
           </text>
-          {/* Subtle top specular rim so dark wafer stands out cleanly */}
           <path
             d="M8.8 12.6 A10.7 10.7 0 0 1 22.8 11.4"
             fill="none"
-            stroke="#785e54"
+            stroke={shellText}
             strokeWidth="0.7"
             strokeLinecap="round"
             opacity="0.55"
           />
         </>
       );
+    }
 
-    case 'cookie_sandwich':
+    case 'cookie_sandwich': {
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|lampon\w*|mirtill\w*|frutti\s*di\s*bosco)\b/.test(combinedNorm);
+      const isLemon = /\b(?:limon\w*|lemon)\b/.test(combinedNorm);
+      const isCoconut = /\b(?:cocco|coconut)\b/.test(combinedNorm);
+      const isCaramel = /\b(?:caramell\w*|caramel)\b/.test(combinedNorm);
+      const isHazelnut = /\b(?:nocciol\w*|giandui\w*)\b/.test(combinedNorm);
+      const isCocoa = /\b(?:cacao|cioccolat\w*|dark|fondent\w*)\b/.test(combinedNorm);
+
+      const creamFill = isPistachio
+        ? '#a3e635'
+        : isBerry
+          ? '#fb7185'
+          : isLemon
+            ? '#fde047'
+            : isCoconut
+              ? '#ffffff'
+              : isCaramel
+                ? '#f59e0b'
+                : isHazelnut
+                  ? '#7c3f1d'
+                  : isCocoa
+                    ? '#4a1f0d'
+                    : '#fef3c7';
+      const creamStroke = isPistachio
+        ? '#65a30d'
+        : isBerry
+          ? '#e11d48'
+          : isLemon
+            ? '#ca8a04'
+            : isCoconut
+              ? '#bae6fd'
+              : isCaramel
+                ? '#b45309'
+                : isHazelnut || isCocoa
+                  ? '#2f1207'
+                  : '#e2e8f0';
+
       return (
         <>
-          {/* Ringo / Baiocchi filled sandwich cookie */}
           <circle cx="19" cy="22" r="10.5" fill="#451a03" />
-          <ellipse cx="20.2" cy="19.8" rx="10.2" ry="9.8" fill="#fef3c7" stroke="#e2e8f0" strokeWidth="0.9" />
+          <ellipse cx="20.2" cy="19.8" rx="10.2" ry="9.8" fill={creamFill} stroke={creamStroke} strokeWidth="0.95" />
           <circle cx="21" cy="17.5" r="10.5" fill="#f59e0b" stroke="#b45309" strokeWidth="1.1" />
           <circle cx="21" cy="17.5" r="8.2" fill="#fbbf24" />
           <circle cx="17.8" cy="15.5" r="1.2" fill="#92400e" />
@@ -2451,6 +2635,7 @@ function renderArtVector(
           <circle cx="21" cy="20" r="1.3" fill="#92400e" />
         </>
       );
+    }
 
     case 'cookie_grisbi': {
       const isLemon = /\b(?:limon\w*|lemon|cedr\w*|agrum\w*)\b/.test(combinedNorm);
@@ -2786,18 +2971,45 @@ function renderArtVector(
         </>
       );
 
-    case 'wafer':
+    case 'wafer': {
+      const isVanilla = /\b(?:vanigli\w*|latte|panna|bianc[oa])\b/.test(combinedNorm);
+      const isCoconut = /\b(?:cocco|coconut)\b/.test(combinedNorm);
+      const isLemon = /\b(?:limon\w*|lemon)\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|lampon\w*|mirtill\w*|frutti\s*di\s*bosco)\b/.test(combinedNorm);
+      const isDark = /\b(?:dark|fondent\w*|cacao)\b/.test(combinedNorm);
+      const isHazelnut = /\b(?:nocciol\w*|napolitaner|giandui\w*)\b/.test(combinedNorm);
+
+      const outerFill = isDark ? '#5c2c16' : '#d97706';
+      const layerTop = isDark ? '#783c21' : '#fbbf24';
+      const layerMid = isDark ? '#6a331a' : '#f59e0b';
+      const creamFill = isCoconut
+        ? '#f8fafc'
+        : isVanilla
+          ? '#fef3c7'
+          : isLemon
+            ? '#facc15'
+            : isPistachio
+              ? '#84cc16'
+              : isBerry
+                ? '#f43f5e'
+                : isHazelnut
+                  ? '#7c3f1d'
+                  : isDark
+                    ? '#281007'
+                    : '#451a03';
+
       return (
         <>
-          {/* Layered crispy hazelnut/cocoa wafer bars */}
-          <rect x="8.5" y="13" width="23" height="17" rx="2.5" transform="rotate(-10 20 21.5)" fill="#d97706" />
-          <rect x="9.5" y="15.5" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill="#fbbf24" />
-          <rect x="9.5" y="19" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill="#451a03" />
-          <rect x="9.5" y="21.6" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill="#f59e0b" />
-          <rect x="9.5" y="25" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill="#451a03" />
-          <path d="M13 13.5 L16 28.5 M19 12.5 L22 27.5 M25 11.5 L28 26.5" stroke="#92400e" strokeWidth="0.9" opacity="0.45" />
+          <rect x="8.5" y="13" width="23" height="17" rx="2.5" transform="rotate(-10 20 21.5)" fill={outerFill} />
+          <rect x="9.5" y="15.5" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill={layerTop} />
+          <rect x="9.5" y="19" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill={creamFill} />
+          <rect x="9.5" y="21.6" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill={layerMid} />
+          <rect x="9.5" y="25" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill={creamFill} />
+          <path d="M13 13.5 L16 28.5 M19 12.5 L22 27.5 M25 11.5 L28 26.5" stroke={isDark ? '#2d1208' : '#92400e'} strokeWidth="0.9" opacity="0.45" />
         </>
       );
+    }
 
     case 'savoiardi':
       return (
@@ -2809,18 +3021,56 @@ function renderArtVector(
         </>
       );
 
-    case 'cookie':
+    case 'cookie': {
+      const isDark = /\b(?:dark|fondent\w*|cacao|nero)\b/.test(combinedNorm);
+      const isCaramel = /\b(?:caramell\w*|caramel|mou)\b/.test(combinedNorm);
+      const isIntegral = /\b(?:integral\w*|avena|crusca)\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isLemon = /\b(?:limon\w*|lemon)\b/.test(combinedNorm);
+      const isOrange = /\b(?:aranci\w*|orange)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|lampon\w*|mirtill\w*|frutti\s*di\s*bosco)\b/.test(combinedNorm);
+      const isWhite = /\b(?:bianc[oa]|white|vanigli\w*|latte)\b/.test(combinedNorm);
+
+      const outer = isDark
+        ? '#451a03'
+        : isIntegral
+          ? '#8d5b32'
+          : isCaramel
+            ? '#b45309'
+            : '#d97706';
+      const inner = isDark
+        ? '#6b2f17'
+        : isIntegral
+          ? '#b07b4c'
+          : isCaramel
+            ? '#d97706'
+            : '#f59e0b';
+      const chip = isDark
+        ? '#1f0c05'
+        : isPistachio
+          ? '#65a30d'
+          : isLemon
+            ? '#fef08a'
+            : isOrange
+              ? '#ea580c'
+              : isBerry
+                ? '#e11d48'
+                : isWhite
+                  ? '#fffbeb'
+                  : '#451a03';
+
       return (
         <>
-          <circle cx="20" cy="20" r="12" fill="#d97706" />
-          <circle cx="20" cy="20" r="10.2" fill="#f59e0b" />
-          <circle cx="15.5" cy="15.5" r="1.9" fill="#451a03" />
-          <circle cx="24" cy="15" r="1.6" fill="#451a03" />
-          <circle cx="19.5" cy="21" r="2" fill="#451a03" />
-          <circle cx="14.5" cy="24.5" r="1.5" fill="#451a03" />
-          <circle cx="25" cy="24.5" r="1.8" fill="#451a03" />
+          <circle cx="20" cy="20" r="12" fill={outer} />
+          <circle cx="20" cy="20" r="10.2" fill={inner} />
+          <circle cx="15.5" cy="15.5" r="1.9" fill={chip} />
+          <circle cx="24" cy="15" r="1.6" fill={chip} />
+          <circle cx="19.5" cy="21" r="2" fill={chip} />
+          <circle cx="14.5" cy="24.5" r="1.5" fill={chip} />
+          <circle cx="25" cy="24.5" r="1.8" fill={chip} />
         </>
       );
+    }
 
     case 'croissant':
       return (

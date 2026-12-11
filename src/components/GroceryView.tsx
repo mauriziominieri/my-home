@@ -1025,9 +1025,13 @@ export function GroceryView({
   const [formVariants, setFormVariants] = useState<GroceryProductVariant[]>([]);
   const [activeFormVariantId, setActiveFormVariantId] = useState<string | null>(null);
   const [formVariantListIds, setFormVariantListIds] = useState<string[]>([]);
+  const [formVariantQtyInputs, setFormVariantQtyInputs] = useState<Record<string, string>>({});
   const [addingFlavorOpen, setAddingFlavorOpen] = useState(false);
   const [newFlavorDraft, setNewFlavorDraft] = useState('');
   const newFlavorInputRef = useRef<HTMLInputElement | null>(null);
+  const [renamingFlavorId, setRenamingFlavorId] = useState<string | null>(null);
+  const [renamingFlavorDraft, setRenamingFlavorDraft] = useState('');
+  const renameFlavorInputRef = useRef<HTMLInputElement | null>(null);
   const [activeCatalogVariants, setActiveCatalogVariants] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
@@ -1925,8 +1929,11 @@ export function GroceryView({
     setFormVariants([]);
     setActiveFormVariantId(null);
     setFormVariantListIds([]);
+    setFormVariantQtyInputs({});
     setAddingFlavorOpen(false);
     setNewFlavorDraft('');
+    setRenamingFlavorId(null);
+    setRenamingFlavorDraft('');
     lastOtherFormInputRef.current = null;
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
@@ -2794,14 +2801,29 @@ export function GroceryView({
     };
   }
 
+  function applyPendingFlavorRename(
+    baseVariants: GroceryProductVariant[]
+  ): GroceryProductVariant[] {
+    if (!renamingFlavorId) return baseVariants;
+    const clean = renamingFlavorDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return baseVariants;
+    const formatted = clean.charAt(0).toUpperCase() + clean.slice(1);
+    const hasCollision = baseVariants.some(
+      (v) => v.id !== renamingFlavorId && v.label.toLowerCase() === formatted.toLowerCase()
+    );
+    if (hasCollision) return baseVariants;
+    return baseVariants.map((v) => (v.id === renamingFlavorId ? { ...v, label: formatted } : v));
+  }
+
   function mergeActiveMatrixIntoVariants(baseVariants: GroceryProductVariant[]): GroceryProductVariant[] {
     if (baseVariants.length === 0) return [];
+    const withRename = applyPendingFlavorRename(baseVariants);
     const snap = extractMatrixSnapshot();
     const targetId =
-      activeFormVariantId && baseVariants.some((v) => v.id === activeFormVariantId)
+      activeFormVariantId && withRename.some((v) => v.id === activeFormVariantId)
         ? activeFormVariantId
-        : baseVariants[0].id;
-    const updated = baseVariants.map((v) =>
+        : withRename[0].id;
+    const updated = withRename.map((v) =>
       v.id === targetId
         ? {
             ...v,
@@ -2820,15 +2842,74 @@ export function GroceryView({
     return sanitizeGroceryProductVariants(updated, nonFood, snap.isLooseTarget, snap.nextUnit);
   }
 
+  function startRenamingFormVariant(variant: GroceryProductVariant) {
+    triggerHaptic('selection');
+    flushSync(() => {
+      setAddingFlavorOpen(false);
+      setNewFlavorDraft('');
+      setRenamingFlavorId(variant.id);
+      setRenamingFlavorDraft(variant.label);
+    });
+    const input = renameFlavorInputRef.current;
+    if (input) {
+      try {
+        input.focus({ preventScroll: true });
+      } catch {
+        input.focus();
+      }
+      input.select();
+      scheduleKeyboardScrollIntoView(input, { force: true });
+    }
+  }
+
+  function handleCommitRenameFormVariant() {
+    if (!renamingFlavorId) return;
+    const clean = renamingFlavorDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) {
+      setRenamingFlavorId(null);
+      setRenamingFlavorDraft('');
+      return;
+    }
+    const formatted = clean.charAt(0).toUpperCase() + clean.slice(1);
+    const hasCollision = formVariants.some(
+      (v) => v.id !== renamingFlavorId && v.label.toLowerCase() === formatted.toLowerCase()
+    );
+    if (hasCollision) return;
+    triggerHaptic('selection');
+    setFormVariants((prev) =>
+      prev.map((v) => (v.id === renamingFlavorId ? { ...v, label: formatted } : v))
+    );
+    setRenamingFlavorId(null);
+    setRenamingFlavorDraft('');
+  }
+
+  function parseFormNormalQty(raw: string): number {
+    const clean = raw.trim().replace(',', '.').replace(/[^0-9.]/g, '');
+    if (!clean) return 1;
+    const num = Number.parseFloat(clean);
+    if (!Number.isFinite(num) || num <= 0) return 1;
+    return Math.min(99, Math.round(num * 1000) / 1000);
+  }
+
+  function snapshotFormVariantQtyInputs(): Record<string, string> {
+    if (!activeFormVariantId) return { ...formVariantQtyInputs };
+    return { ...formVariantQtyInputs, [activeFormVariantId]: listQtyInput };
+  }
+
   function handleSelectFormVariant(variantId: string) {
     if (variantId === activeFormVariantId) return;
     const merged = mergeActiveMatrixIntoVariants(formVariants);
     const target = merged.find((v) => v.id === variantId);
     if (!target) return;
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
     triggerHaptic('selection');
     setFormVariants(merged);
     setActiveFormVariantId(target.id);
+    setFormVariantQtyInputs(nextQtyDrafts);
+    setListQtyInput(nextQtyDrafts[target.id] ?? '1');
     setAddingFlavorOpen(false);
+    setRenamingFlavorId(null);
+    setRenamingFlavorDraft('');
     applyMatrixFieldsFromSource(target, {
       prodName: name,
       prodCategory: category,
@@ -2842,10 +2923,13 @@ export function GroceryView({
     if (!clean) return;
     const formattedLabel = clean.charAt(0).toUpperCase() + clean.slice(1);
     const merged = mergeActiveMatrixIntoVariants(formVariants);
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
     const existing = merged.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase());
     if (existing) {
       setFormVariants(merged);
       setActiveFormVariantId(existing.id);
+      setFormVariantQtyInputs(nextQtyDrafts);
+      setListQtyInput(nextQtyDrafts[existing.id] ?? '1');
       setAddingFlavorOpen(false);
       setNewFlavorDraft('');
       applyMatrixFieldsFromSource(existing, {
@@ -2882,10 +2966,12 @@ export function GroceryView({
           ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
         };
         const cleanList = sanitizeGroceryProductVariants([onlyVar], nonFood, snap.isLooseTarget, snap.nextUnit);
+        const onlyVarId = cleanList[0]?.id ?? onlyVar.id;
         setFormVariants(cleanList);
-        setActiveFormVariantId(cleanList[0]?.id ?? onlyVar.id);
+        setActiveFormVariantId(onlyVarId);
+        setFormVariantQtyInputs({ [onlyVarId]: listQtyInput });
         if (inShoppingList) {
-          setFormVariantListIds([cleanList[0]?.id ?? onlyVar.id]);
+          setFormVariantListIds([onlyVarId]);
         }
         setAddingFlavorOpen(false);
         setNewFlavorDraft('');
@@ -2920,6 +3006,8 @@ export function GroceryView({
       const targetAdded = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
       setFormVariants(cleanList);
       setActiveFormVariantId(targetAdded.id);
+      setFormVariantQtyInputs({ [cleanList[0].id]: listQtyInput, [targetAdded.id]: '1' });
+      setListQtyInput('1');
       if (inShoppingList && formVariantListIds.length === 0) {
         setFormVariantListIds([cleanList[0].id]);
       }
@@ -2947,6 +3035,8 @@ export function GroceryView({
     const addedVar = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
     setFormVariants(cleanList);
     setActiveFormVariantId(addedVar.id);
+    setFormVariantQtyInputs({ ...nextQtyDrafts, [addedVar.id]: '1' });
+    setListQtyInput('1');
     setAddingFlavorOpen(false);
     setNewFlavorDraft('');
     applyMatrixFieldsFromSource(addedVar, {
@@ -2960,15 +3050,23 @@ export function GroceryView({
   function handleRemoveFormVariant(variantId: string) {
     const merged = mergeActiveMatrixIntoVariants(formVariants);
     const remaining = merged.filter((v) => v.id !== variantId);
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
+    delete nextQtyDrafts[variantId];
     triggerHaptic('light');
     setFormVariants(remaining);
     setFormVariantListIds((prev) => prev.filter((id) => id !== variantId));
+    setFormVariantQtyInputs(nextQtyDrafts);
+    setRenamingFlavorId(null);
+    setRenamingFlavorDraft('');
     if (remaining.length > 0) {
       const nextActive =
         activeFormVariantId === variantId
           ? remaining[0]
           : remaining.find((v) => v.id === activeFormVariantId) ?? remaining[0];
       setActiveFormVariantId(nextActive.id);
+      if (activeFormVariantId === variantId) {
+        setListQtyInput(nextQtyDrafts[nextActive.id] ?? '1');
+      }
       applyMatrixFieldsFromSource(nextActive, {
         prodName: name,
         prodCategory: category,
@@ -2977,17 +3075,8 @@ export function GroceryView({
       });
     } else {
       setActiveFormVariantId(null);
+      setListQtyInput('1');
     }
-  }
-
-  function toggleFormVariantInList(variantId: string) {
-    triggerHaptic('selection');
-    setFormVariantListIds((prev) => {
-      const exists = prev.includes(variantId);
-      const next = exists ? prev.filter((id) => id !== variantId) : [...prev, variantId];
-      setInShoppingList(next.length > 0);
-      return next;
-    });
   }
 
   function openEditForm(
@@ -3037,8 +3126,18 @@ export function GroceryView({
         ? sanitizeShoppingListIds(localListRef.current.variantSelections?.[item.id] ?? [])
         : []
     );
+    const initialVarQtyInputs: Record<string, string> = {};
+    for (const v of existingVariants) {
+      const vQty = localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, v.id)];
+      if (vQty !== undefined && vQty > 0) {
+        initialVarQtyInputs[v.id] = String(Math.round(vQty * 1000) / 1000);
+      }
+    }
+    setFormVariantQtyInputs(initialVarQtyInputs);
     setAddingFlavorOpen(false);
     setNewFlavorDraft('');
+    setRenamingFlavorId(null);
+    setRenamingFlavorDraft('');
 
     const matrixSource = startVariant ?? item;
     const itemIsLiquid =
@@ -3052,7 +3151,9 @@ export function GroceryView({
     });
 
     setInShoppingList(localIdsSet.has(item.id));
-    const existingListQty = localListRef.current.quantities?.[item.id];
+    const existingListQty = startVariant
+      ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startVariant.id)]
+      : localListRef.current.quantities?.[item.id];
     const existingListPieceCount = localListRef.current.pieceCounts?.[item.id];
     const existingListWeighed = localListRef.current.weighedPrices?.[item.id];
     setListQtyInput(
@@ -3633,9 +3734,18 @@ export function GroceryView({
       const formListState = computeFormListState(isLooseTarget);
       const finalVariants = nextCatalogPayload.variants ?? [];
       const finalVariantIdSet = new Set(finalVariants.map((v) => v.id));
+      const mergedVarQtyInputs = finalVariants.length > 0 ? snapshotFormVariantQtyInputs() : {};
       let nextFormVarIds = sanitizeShoppingListIds(formVariantListIds).filter((vid) =>
         finalVariantIdSet.has(vid)
       );
+      if (!isLooseTarget && finalVariants.length > 0) {
+        for (const v of finalVariants) {
+          const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[v.id] ?? '1');
+          if (parsedVarQty > 1 && !nextFormVarIds.includes(v.id)) {
+            nextFormVarIds = [...nextFormVarIds, v.id];
+          }
+        }
+      }
       const wantsInList = formListState.effectiveInShoppingList || nextFormVarIds.length > 0;
       if (wantsInList && finalVariants.length > 0 && nextFormVarIds.length === 0) {
         const fallbackVid =
@@ -3666,7 +3776,7 @@ export function GroceryView({
           delete nextWeighed[dropQuickId];
         }
 
-        if (effectiveInShoppingList) {
+        if (effectiveInShoppingList && finalVariants.length === 0) {
           if (formListState.nextWeighedPrice !== undefined) {
             nextWeighed[targetId] = formListState.nextWeighedPrice;
           } else if (formListState.nextPieceCount !== undefined) {
@@ -3690,20 +3800,32 @@ export function GroceryView({
       ) => {
         const nextVariantSelections = { ...(prevVariantSelections || {}) };
         const nextVariantQuantities = { ...(prevVariantQuantities || {}) };
+        const keyPrefix = `${targetId}::`;
         if (finalVariants.length > 0 && nextFormVarIds.length > 0) {
           nextVariantSelections[targetId] = nextFormVarIds;
           const keepKeys = new Set(
             nextFormVarIds.map((vid) => buildVariantSelectionKey(targetId, vid))
           );
           for (const k of Object.keys(nextVariantQuantities)) {
-            if (k.startsWith(`${targetId}:`) && !keepKeys.has(k)) {
+            if (k.startsWith(keyPrefix) && !keepKeys.has(k)) {
               delete nextVariantQuantities[k];
+            }
+          }
+          if (!isLooseTarget) {
+            for (const vid of nextFormVarIds) {
+              const selKey = buildVariantSelectionKey(targetId, vid);
+              const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[vid] ?? '1');
+              if (Math.abs(parsedVarQty - 1) >= 0.0005) {
+                nextVariantQuantities[selKey] = parsedVarQty;
+              } else {
+                delete nextVariantQuantities[selKey];
+              }
             }
           }
         } else {
           delete nextVariantSelections[targetId];
           for (const k of Object.keys(nextVariantQuantities)) {
-            if (k.startsWith(`${targetId}:`)) {
+            if (k.startsWith(keyPrefix)) {
               delete nextVariantQuantities[k];
             }
           }
@@ -3741,10 +3863,24 @@ export function GroceryView({
         const prevVariantListIds = sanitizeShoppingListIds(
           localListRef.current.variantSelections?.[editingId] ?? []
         );
+        const prevVariantQuantities = localListRef.current.variantQuantities ?? {};
+        const previewVarMeta = applyVariantSelectionsForId(
+          editingId,
+          localListRef.current.variantSelections,
+          prevVariantQuantities
+        );
+        const varQtyPrefix = `${editingId}::`;
+        const allVarQtyKeys = new Set([
+          ...Object.keys(prevVariantQuantities).filter((k) => k.startsWith(varQtyPrefix)),
+          ...Object.keys(previewVarMeta.variantQuantities).filter((k) => k.startsWith(varQtyPrefix)),
+        ]);
+        const variantQtyChanged = Array.from(allVarQtyKeys).some(
+          (k) => prevVariantQuantities[k] !== previewVarMeta.variantQuantities[k]
+        );
         const variantListChanged =
-          finalVariants.length > 0
+          (finalVariants.length > 0
             ? JSON.stringify(nextFormVarIds) !== JSON.stringify(prevVariantListIds)
-            : prevVariantListIds.length > 0;
+            : prevVariantListIds.length > 0) || variantQtyChanged;
         const prevQty = localListRef.current.quantities?.[editingId];
         const prevPieceCount = localListRef.current.pieceCounts?.[editingId];
         const prevWeighed = localListRef.current.weighedPrices?.[editingId];
@@ -4552,8 +4688,13 @@ export function GroceryView({
     });
   }
 
-  function toggleVariantShoppingList(rawItem: GroceryProduct, variantId: string) {
+  function toggleVariantShoppingList(
+    rawItem: GroceryProduct,
+    variantId: string,
+    options?: { moveToCart?: boolean }
+  ) {
     if (readOnly) return;
+    const moveToCart = options?.moveToCart ?? true;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     const variant = item.variants?.find((v) => v.id === variantId);
     if (!variant) {
@@ -4582,23 +4723,25 @@ export function GroceryView({
         wasSessionAdded = true;
       }
       recordLocalEvent('removed', [dispName]);
-      pushRemovedEntries(
-        `${dispName} nel carrello`,
-        [
-          {
-            entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            kind: 'catalog',
-            productId: item.id,
-            variantId: variant.id,
-            variantLabel: variant.label,
-            ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
-            name: dispName,
-            category: item.category,
-            removedAt: Date.now(),
-          },
-        ],
-        false
-      );
+      if (moveToCart) {
+        pushRemovedEntries(
+          `${dispName} nel carrello`,
+          [
+            {
+              entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'catalog',
+              productId: item.id,
+              variantId: variant.id,
+              variantLabel: variant.label,
+              ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
+              name: dispName,
+              category: item.category,
+              removedAt: Date.now(),
+            },
+          ],
+          false
+        );
+      }
     }
 
     updateLocalList((prev) => {
@@ -4611,23 +4754,25 @@ export function GroceryView({
       }
       let nextCart = prev.cartItems || [];
       if (isCurrentlyIn) {
-        nextCart = upsertCartEntry(prev.cartItems, {
-          id: `c_${selKey}`,
-          kind: 'catalog',
-          productId: item.id,
-          variantId: variant.id,
-          variantLabel: variant.label,
-          name: dispName,
-          category: item.category,
-          unit: variant.unit || item.unit,
-          ...(item.nonFood ? { nonFood: true } : {}),
-          ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
-          ...(variant.buyPlace || item.buyPlace
-            ? { buyPlace: variant.buyPlace || item.buyPlace }
-            : {}),
-          quantity: prevQty && prevQty > 0 ? prevQty : 1,
-          ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
-        });
+        if (moveToCart) {
+          nextCart = upsertCartEntry(prev.cartItems, {
+            id: `c_${selKey}`,
+            kind: 'catalog',
+            productId: item.id,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            name: dispName,
+            category: item.category,
+            unit: variant.unit || item.unit,
+            ...(item.nonFood ? { nonFood: true } : {}),
+            ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
+            ...(variant.buyPlace || item.buyPlace
+              ? { buyPlace: variant.buyPlace || item.buyPlace }
+              : {}),
+            quantity: prevQty && prevQty > 0 ? prevQty : 1,
+            ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
+          });
+        }
         delete nextVariantQuantities[selKey];
       }
       const nextIds =
@@ -4637,7 +4782,7 @@ export function GroceryView({
             : [...prev.ids, item.id]
           : prev.ids.filter((id) => id !== item.id);
       const stats =
-        isCurrentlyIn && nextSel.length === 0 && !wasSessionAdded
+        isCurrentlyIn && moveToCart && nextSel.length === 0 && !wasSessionAdded
           ? incrementBoughtStats(prev, [item.id])
           : undefined;
       return {
@@ -4650,6 +4795,68 @@ export function GroceryView({
         ...incrementTouchedStats(prev, [item.id]),
       };
     });
+  }
+
+  function toggleVariantCart(rawItem: GroceryProduct, variantId: string) {
+    if (readOnly) return;
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
+    const variant = item.variants?.find((v) => v.id === variantId);
+    if (!variant) return;
+    const selKey = buildVariantSelectionKey(item.id, variant.id);
+    const currentSel = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[item.id] ?? []
+    );
+    if (currentSel.includes(variant.id)) {
+      toggleVariantShoppingList(item, variant.id, { moveToCart: true });
+      return;
+    }
+    const dispName = formatProductVariantDisplayName(item.name, variant.label);
+    const isAlreadyInCart = (localListRef.current.cartItems ?? []).some(
+      (c) =>
+        c.id === `c_${selKey}` ||
+        (c.kind === 'catalog' && c.productId === item.id && (c.variantId ?? '') === variant.id)
+    );
+    updateLocalList((prev) => {
+      const prevCart = sanitizeCartGroceryItems(prev.cartItems);
+      const nextCart = isAlreadyInCart
+        ? prevCart.filter(
+            (c) =>
+              !(
+                c.id === `c_${selKey}` ||
+                (c.kind === 'catalog' &&
+                  c.productId === item.id &&
+                  (c.variantId ?? '') === variant.id)
+              )
+          )
+        : upsertCartEntry(prevCart, {
+            id: `c_${selKey}`,
+            kind: 'catalog',
+            productId: item.id,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            name: dispName,
+            category: item.category,
+            unit: variant.unit || item.unit,
+            ...(item.nonFood ? { nonFood: true } : {}),
+            ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
+            ...(variant.buyPlace || item.buyPlace
+              ? { buyPlace: variant.buyPlace || item.buyPlace }
+              : {}),
+            quantity: 1,
+          });
+      const stats = !isAlreadyInCart ? incrementBoughtStats(prev, [item.id]) : undefined;
+      return {
+        ids: prev.ids,
+        quickItems: prev.quickItems,
+        cartItems: nextCart,
+        ...stats,
+        ...incrementTouchedStats(prev, [item.id]),
+      };
+    });
+    if (!isAlreadyInCart) {
+      recordLocalEvent('removed', [dispName]);
+      notifyQuick(`${dispName} nel carrello`);
+    }
   }
 
   function ensureVariantInShoppingList(rawItem: GroceryProduct, variantId: string) {
@@ -6209,6 +6416,7 @@ export function GroceryView({
         cartItems={activeCartItems}
         onSetItemQuantity={setItemQuantity}
         onToggleVariantShoppingList={toggleVariantShoppingList}
+        onToggleVariantCart={toggleVariantCart}
         onEnsureVariantInShoppingList={ensureVariantInShoppingList}
         onSetVariantQuantity={setVariantQuantity}
         activeCatalogVariants={activeCatalogVariants}
@@ -8144,7 +8352,7 @@ export function GroceryView({
                               category={item.category}
                               notes={
                                 [
-                                  item.variants?.find((v) => v.id === item.activeVariantId)?.label,
+                                  item.variants?.[0]?.label,
                                   item.notes,
                                 ]
                                   .filter(Boolean)
@@ -8288,7 +8496,9 @@ export function GroceryView({
                                                 ...prev,
                                                 [item.id]: variant.id,
                                               }));
-                                              toggleVariantShoppingList(item, variant.id);
+                                              toggleVariantShoppingList(item, variant.id, {
+                                                moveToCart: false,
+                                              });
                                             }}
                                             title={
                                               isVarInList
@@ -8835,7 +9045,16 @@ export function GroceryView({
                       <GroceryProductArt
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
-                        notes={[activeFormVariant?.label, notes].filter(Boolean).join(' ')}
+                        notes={[
+                          renamingFlavorId && renamingFlavorId === activeFormVariant?.id
+                            ? renamingFlavorDraft.trim() || activeFormVariant.label
+                            : addingFlavorOpen && newFlavorDraft.trim()
+                              ? newFlavorDraft.trim()
+                              : activeFormVariant?.label,
+                          notes,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
                         className="w-10 h-10 sm:w-[60px] sm:h-[60px]"
                       />
                     )}
@@ -8848,7 +9067,16 @@ export function GroceryView({
                       <GroceryProductArt
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
-                        notes={[activeFormVariant?.label, notes].filter(Boolean).join(' ')}
+                        notes={[
+                          renamingFlavorId && renamingFlavorId === activeFormVariant?.id
+                            ? renamingFlavorDraft.trim() || activeFormVariant.label
+                            : addingFlavorOpen && newFlavorDraft.trim()
+                              ? newFlavorDraft.trim()
+                              : activeFormVariant?.label,
+                          notes,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
                         className="w-5 h-5 sm:w-6 sm:h-6"
                       />
                     </span>
@@ -9340,222 +9568,322 @@ export function GroceryView({
                       </p>
                     )}
 
-                    {isVariantPilotProduct({ name, variants: formVariants }) && (
-                      <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100">
-                            <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                            <span>Gusti</span>
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums">
-                            {formVariants.length > 0
-                              ? `${formVariants.length} ${formVariants.length === 1 ? 'gusto' : 'gusti'}${
-                                  formVariantListIds.length > 0
-                                    ? ` · ${formVariantListIds.length} in lista`
-                                    : ''
-                                }`
-                              : 'Aggiungi un gusto'}
-                          </span>
-                        </div>
+                    {isVariantPilotProduct({ name, variants: formVariants }) &&
+                      (() => {
+                        const normalizedFlavorProdName = name
+                          .normalize('NFD')
+                          .replace(/[\u0300-\u036f]/g, '')
+                          .toLowerCase();
+                        const basePresets = /\bgrisb[iy](?:['’]?s)?\b/.test(
+                          normalizedFlavorProdName
+                        )
+                          ? GRISBI_QUICK_FLAVOR_PRESETS
+                          : [];
+                        const remainingPresets = basePresets
+                          .filter(
+                            (preset) =>
+                              !formVariants.some(
+                                (v) => v.label.toLowerCase() === preset.toLowerCase()
+                              )
+                          )
+                          .slice(0, 3);
+                        const openNewFlavorInput = () => {
+                          triggerHaptic('selection');
+                          flushSync(() => {
+                            setRenamingFlavorId(null);
+                            setRenamingFlavorDraft('');
+                            setAddingFlavorOpen(true);
+                          });
+                          const input = newFlavorInputRef.current;
+                          if (input) {
+                            try {
+                              input.focus({ preventScroll: true });
+                            } catch {
+                              input.focus();
+                            }
+                            scheduleKeyboardScrollIntoView(input, { force: true });
+                          }
+                        };
+                        const hasUpperContent =
+                          formVariants.length > 0 || remainingPresets.length > 0;
+                        const isFlavorInputOpen = addingFlavorOpen || renamingFlavorId !== null;
+                        const cleanRenameDraft = renamingFlavorDraft.replace(/\s+/g, ' ').trim();
+                        const renameHasCollision =
+                          Boolean(renamingFlavorId && cleanRenameDraft) &&
+                          formVariants.some(
+                            (v) =>
+                              v.id !== renamingFlavorId &&
+                              v.label.toLowerCase() === cleanRenameDraft.toLowerCase()
+                          );
 
-                        <div className="divide-y divide-slate-200/80 dark:divide-spesa-border">
-                          <div className="p-2.5 space-y-2">
+                        const selectedFormVariant = activeFormVariant ?? formVariants[0] ?? null;
+
+                        return (
+                          <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
+                                <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>Gusti</span>
+                                {formVariants.length > 0 && (
+                                  <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
+                                    · {formVariants.length}
+                                    {formVariantListIds.length > 0 && (
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        {' '}
+                                        · {formVariantListIds.length} in lista
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
+                              </span>
+                              {!isFlavorInputOpen ? (
+                                <div className="flex items-center gap-1 -mr-1 shrink-0">
+                                  {selectedFormVariant && (
+                                    <button
+                                      type="button"
+                                      onClick={() => startRenamingFormVariant(selectedFormVariant)}
+                                      aria-label={`Rinomina gusto ${selectedFormVariant.label}`}
+                                      title={`Rinomina gusto ${selectedFormVariant.label}`}
+                                      className="h-6 w-6 sm:w-auto sm:px-1.5 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                    >
+                                      <Pencil className="w-3 h-3 shrink-0" />
+                                      <span className="hidden sm:inline">Rinomina</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={openNewFlavorInput}
+                                    className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span>Nuovo</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddingFlavorOpen(false);
+                                    setNewFlavorDraft('');
+                                    setRenamingFlavorId(null);
+                                    setRenamingFlavorDraft('');
+                                  }}
+                                  aria-label={
+                                    renamingFlavorId ? 'Chiudi rinomina gusto' : 'Chiudi aggiunta gusto'
+                                  }
+                                  className="w-6 h-6 -mr-0.5 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
                             {formVariants.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div
+                                role="tablist"
+                                aria-label="Gusti disponibili"
+                                className={`grid ${
+                                  formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                                } gap-1.5 p-2.5`}
+                              >
                                 {formVariants.map((v) => {
                                   const isSelected =
                                     v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
                                   const isInVarList = formVariantListIds.includes(v.id);
-                                  const minVarPrice = [v.priceIns, v.priceMd, v.priceConad].filter(
-                                    (p): p is number => typeof p === 'number' && p > 0
-                                  );
+                                  const minVarPrice = [
+                                    v.priceIns,
+                                    v.priceMd,
+                                    v.priceConad,
+                                  ].filter((p): p is number => typeof p === 'number' && p > 0);
                                   const bestVarPrice =
                                     minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
                                   return (
                                     <div
                                       key={v.id}
-                                      className={`inline-flex items-stretch rounded-xl border transition-all overflow-hidden ${
+                                      className={`flex items-center min-w-0 w-full rounded-xl border transition-all ${
                                         isSelected
-                                          ? 'border-slate-900 bg-slate-900 text-white dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950 shadow-xs'
-                                          : 'border-slate-200/95 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 shadow-2xs'
+                                          ? 'bg-white dark:bg-spesa-subtle text-slate-950 dark:text-white border-slate-700/80 dark:border-stone-200/75 ring-1 ring-slate-900/10 dark:ring-white/15 shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                                          : 'bg-white/60 dark:bg-white/[0.03] text-slate-600 dark:text-stone-400 border-slate-200/90 dark:border-spesa-border hover:bg-white dark:hover:bg-white/[0.06] hover:border-slate-300 dark:hover:border-spesa-border-strong hover:text-slate-900 dark:hover:text-stone-100'
                                       }`}
                                     >
                                       <button
                                         type="button"
+                                        role="tab"
+                                        aria-selected={isSelected}
                                         onClick={() => handleSelectFormVariant(v.id)}
-                                        className="min-h-[36px] sm:min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform"
+                                        className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                          isSelected
+                                            ? 'pl-2.5 pr-0.5 font-semibold'
+                                            : 'px-2.5 font-medium'
+                                        }`}
                                       >
                                         {isInVarList && (
-                                          <Check
-                                            className={`w-3.5 h-3.5 shrink-0 ${
-                                              isSelected
-                                                ? 'text-emerald-400 dark:text-emerald-600'
-                                                : 'text-emerald-600 dark:text-emerald-400'
-                                            }`}
-                                            strokeWidth={2.75}
-                                          />
+                                          <>
+                                            <span
+                                              aria-hidden="true"
+                                              className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
+                                            />
+                                            <span className="sr-only">in lista</span>
+                                          </>
                                         )}
-                                        <span>{v.label}</span>
+                                        <span className="truncate">{v.label}</span>
                                         {bestVarPrice !== null && (
                                           <span
-                                            className={`font-mono tabular-nums text-[10.5px] font-medium ${
+                                            className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
                                               isSelected
-                                                ? 'text-white/75 dark:text-stone-600'
-                                                : 'text-slate-400 dark:text-stone-400'
+                                                ? 'text-slate-500 dark:text-stone-300'
+                                                : 'text-slate-400 dark:text-stone-500'
                                             }`}
                                           >
                                             {formatPriceEur(bestVarPrice)}
                                           </span>
                                         )}
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveFormVariant(v.id)}
-                                        aria-label={`Rimuovi gusto ${v.label}`}
-                                        className={`px-2 inline-flex items-center justify-center border-l transition-colors ${
-                                          isSelected
-                                            ? 'border-white/15 text-white/65 hover:text-rose-300 dark:border-stone-950/15 dark:text-stone-500 dark:hover:text-rose-600'
-                                            : 'border-slate-200/80 text-slate-400 hover:text-rose-600 dark:border-spesa-border dark:text-stone-500 dark:hover:text-rose-400'
-                                        }`}
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
+                                      {isSelected && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveFormVariant(v.id)}
+                                          aria-label={`Rimuovi gusto ${v.label}`}
+                                          title="Rimuovi gusto"
+                                          className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
                                     </div>
                                   );
                                 })}
                               </div>
                             )}
 
-                            {(() => {
-                              const remainingPresets = GRISBI_QUICK_FLAVOR_PRESETS.filter(
-                                (preset) =>
-                                  !formVariants.some(
-                                    (v) => v.label.toLowerCase() === preset.toLowerCase()
-                                  )
-                              );
-                              return (
-                                <div className="flex flex-wrap items-center gap-1.5">
+                            {remainingPresets.length > 0 && (
+                              <div
+                                className={`flex flex-nowrap items-center justify-between gap-2 px-3 py-2 bg-white/45 dark:bg-spesa-card/30 ${
+                                  formVariants.length > 0
+                                    ? 'border-t border-slate-200/70 dark:border-spesa-border/80'
+                                    : ''
+                                }`}
+                              >
+                                <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 shrink-0">
+                                  Suggeriti
+                                </span>
+                                <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                   {remainingPresets.map((preset) => (
                                     <button
                                       key={preset}
                                       type="button"
                                       onClick={() => handleAddFormVariant(preset)}
-                                      className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-xl border border-slate-200/90 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/65 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11.5px] font-medium text-slate-600 dark:text-stone-300 inline-flex items-center gap-1 active:scale-95 transition-all"
+                                      className="min-h-[30px] sm:min-h-[26px] px-2.5 py-0.5 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/85 dark:border-spesa-border-strong hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11px] font-medium text-slate-700 dark:text-stone-200 shadow-[0_1px_1px_rgba(15,23,42,0.03)] inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
                                     >
-                                      <Plus className="w-3 h-3 text-slate-400 dark:text-stone-400 shrink-0" />
+                                      <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                       <span>{preset}</span>
                                     </button>
                                   ))}
-                                  {!addingFlavorOpen && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setAddingFlavorOpen(true);
-                                        window.requestAnimationFrame(() =>
-                                          newFlavorInputRef.current?.focus({ preventScroll: true })
-                                        );
-                                      }}
-                                      className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-xl border border-slate-200/90 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/65 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11.5px] font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1 active:scale-95 transition-all"
-                                    >
-                                      <Plus className="w-3 h-3 shrink-0" />
-                                      <span>Altro gusto</span>
-                                    </button>
-                                  )}
                                 </div>
-                              );
-                            })()}
+                              </div>
+                            )}
+
+                            {!hasUpperContent && !addingFlavorOpen && (
+                              <button
+                                type="button"
+                                onClick={openNewFlavorInput}
+                                className="group w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-white/55 dark:bg-spesa-card/40 hover:bg-white/90 dark:hover:bg-spesa-card/80 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-[0.99]"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110" />
+                                <span>
+                                  {priceIns.trim() ||
+                                  priceMd.trim() ||
+                                  priceConad.trim() ||
+                                  customStoreRows.length > 0 ||
+                                  packGramsByStore.ins.trim() ||
+                                  packGramsByStore.md.trim() ||
+                                  packGramsByStore.conad.trim()
+                                    ? 'Aggiungi un gusto alternativo'
+                                    : 'Aggiungi un gusto'}
+                                </span>
+                              </button>
+                            )}
+
+                            {renamingFlavorId !== null && (
+                              <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
+                                <input
+                                  ref={renameFlavorInputRef}
+                                  type="text"
+                                  maxLength={40}
+                                  placeholder="Nuovo nome gusto..."
+                                  aria-label="Rinomina gusto"
+                                  value={renamingFlavorDraft}
+                                  onChange={(e) => setRenamingFlavorDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      handleCommitRenameFormVariant();
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setRenamingFlavorId(null);
+                                      setRenamingFlavorDraft('');
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!cleanRenameDraft || renameHasCollision}
+                                  onClick={handleCommitRenameFormVariant}
+                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                >
+                                  Rinomina
+                                </button>
+                              </div>
+                            )}
 
                             {addingFlavorOpen && (
-                              <div className="flex items-center gap-1.5 pt-0.5">
+                              <div
+                                className={`flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 ${
+                                  hasUpperContent
+                                    ? 'border-t border-slate-200/80 dark:border-spesa-border'
+                                    : ''
+                                }`}
+                              >
                                 <input
                                   ref={newFlavorInputRef}
                                   type="text"
                                   maxLength={40}
-                                  placeholder="Es. Caffè, Cocco, Caramello..."
+                                  placeholder="Nome del gusto..."
                                   aria-label="Nuovo gusto"
                                   value={newFlavorDraft}
                                   onChange={(e) => setNewFlavorDraft(e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
-                                      handleAddFormVariant(newFlavorDraft);
+                                      e.stopPropagation();
+                                      if (newFlavorDraft.trim()) {
+                                        handleAddFormVariant(newFlavorDraft);
+                                      }
                                     } else if (e.key === 'Escape') {
                                       e.preventDefault();
+                                      e.stopPropagation();
                                       setAddingFlavorOpen(false);
                                       setNewFlavorDraft('');
                                     }
                                   }}
-                                  className="flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-slate-400 dark:focus:border-stone-400"
+                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
                                 />
                                 <button
                                   type="button"
                                   disabled={!newFlavorDraft.trim()}
                                   onClick={() => handleAddFormVariant(newFlavorDraft)}
-                                  className="min-h-[40px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-xs font-semibold text-white shrink-0 transition-colors"
+                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
                                 >
                                   Aggiungi
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAddingFlavorOpen(false);
-                                    setNewFlavorDraft('');
-                                  }}
-                                  aria-label="Annulla aggiunta gusto"
-                                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 transition-colors"
-                                >
-                                  <X className="w-4 h-4" />
                                 </button>
                               </div>
                             )}
                           </div>
-
-                          {activeFormVariant && (() => {
-                            const isActiveVarInList = formVariantListIds.includes(
-                              activeFormVariant.id
-                            );
-                            return (
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={isActiveVarInList}
-                                onClick={() => toggleFormVariantInList(activeFormVariant.id)}
-                                className="w-full min-h-[44px] px-3 py-2 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2.5 text-left transition-colors active:scale-[0.995]"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <ShoppingBasket
-                                    className={`w-4 h-4 shrink-0 transition-colors ${
-                                      isActiveVarInList
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-slate-400 dark:text-stone-400'
-                                    }`}
-                                  />
-                                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                                    Da comprare · {activeFormVariant.label}
-                                  </span>
-                                </div>
-                                <span
-                                  aria-hidden="true"
-                                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${
-                                    isActiveVarInList
-                                      ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300 shadow-[0_1px_2px_rgba(16,185,129,0.1)]'
-                                      : 'bg-neutral-300/90 dark:bg-neutral-700/90 border-neutral-300 dark:border-neutral-600 shadow-xs'
-                                  }`}
-                                >
-                                  <span
-                                    className={`h-4 w-4 rounded-full shadow-xs transition-transform ${
-                                      isActiveVarInList
-                                        ? 'translate-x-5 bg-white dark:bg-spesa-canvas'
-                                        : 'translate-x-0.5 bg-white dark:bg-neutral-200'
-                                    }`}
-                                  />
-                                </span>
-                              </button>
-                            );
-                          })()}
-                        </div>
-                      </div>
-                    )}
+                        );
+                      })()}
 
                     {/* Unified Transposed Supermarket-Rows Price Matrix + Inline Add Store */}
                     {(() => {
