@@ -143,10 +143,7 @@ import {
   repairTariBillsFromVault,
   repairWaterBillsFromVault,
 } from './utils/waterBillRepair';
-import {
-  installGlobalMobileKeyboardScroll,
-  scheduleResetLockedMobileViewportScroll,
-} from './utils/mobileKeyboardScroll';
+import { installGlobalMobileKeyboardScroll } from './utils/mobileKeyboardScroll';
 
 function normalizeResearchStatus(raw: unknown): ProductResearchStatus {
   if (raw === 'da_acquistare' || raw === 'acquistato' || raw === 'da_valutare') {
@@ -766,7 +763,6 @@ import {
   SimulatedQueueContext,
 } from './components/SimulatedOpsQueueList';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
-import { MobileNavigationSheet } from './components/MobileNavigationSheet';
 import {
   readSpesaOfflineSnapshotFromIdb,
   writeSpesaArticlesToIdb,
@@ -1466,55 +1462,6 @@ export default function App() {
   const showQuotaBanner = firestoreQuotaExceeded && !quotaBannerDismissed;
   const [activeNav, setActiveNav] = useState<NavSection>(() => resolveInitialNavSection());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const wasMobileMenuOpenRef = useRef(false);
-  const mobileMenuClosedByPopstateRef = useRef(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (mobileMenuOpen && !wasMobileMenuOpenRef.current) {
-      wasMobileMenuOpenRef.current = true;
-      mobileMenuClosedByPopstateRef.current = false;
-      try {
-        window.history.pushState({ myhomeMobileMenuOverlay: true }, '');
-      } catch {
-        // ignore
-      }
-    } else if (!mobileMenuOpen && wasMobileMenuOpenRef.current) {
-      wasMobileMenuOpenRef.current = false;
-      scheduleResetLockedMobileViewportScroll();
-      if (
-        !mobileMenuClosedByPopstateRef.current &&
-        window.history.state?.myhomeMobileMenuOverlay
-      ) {
-        try {
-          window.history.back();
-        } catch {
-          // ignore
-        }
-      }
-      mobileMenuClosedByPopstateRef.current = false;
-    }
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    if (!mobileMenuOpen || typeof window === 'undefined') return;
-    const onPopState = () => {
-      mobileMenuClosedByPopstateRef.current = true;
-      setMobileMenuOpen(false);
-      scheduleResetLockedMobileViewportScroll();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener('popstate', onPopState);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('popstate', onPopState);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [mobileMenuOpen]);
 
   useEffect(() => {
     return subscribeFirestoreQuotaExceeded((active) => {
@@ -10135,7 +10082,7 @@ export default function App() {
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-[45] backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
+        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
           sidebarPinned
             ? 'md:w-60'
             : 'md:w-14 hover:md:w-60 hover:shadow-2xl hover:shadow-slate-900/15 dark:hover:shadow-black/60'
@@ -10363,22 +10310,210 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Mobile Bottom-Left Section Switcher + Categorized Grid Bottom Sheet */}
-      <MobileNavigationSheet
-        open={mobileMenuOpen}
-        onOpen={() => setMobileMenuOpen(true)}
-        onClose={() => setMobileMenuOpen(false)}
-        activeNav={activeNav}
-        onSelectSection={navigateToSection}
-        dueRemindersCount={dueRemindersToday.length}
-        hasWhatsappBotAlert={hasWhatsappBotAlert}
-        user={user ? { displayName: user.displayName, email: user.email } : null}
-        onSignIn={handleSignIn}
-        onSignOut={() => {
-          void handleSignOut();
-        }}
-        installButtonNode={<PWAInstallButton variant="drawer" />}
-      />
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[95] md:hidden flex">
+          <div
+            className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/80 dark:border-white/[0.08]">
+            <div className="min-h-[calc(4.125rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
+              <div className="inline-flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 bg-brand-500/15 text-brand-600 dark:text-brand-400">
+                  <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
+                </span>
+                <span className="font-bold tracking-tight text-slate-900 dark:text-slate-100 text-[15px]">
+                  my-home
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Chiudi menu"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-full transition-colors active:scale-95 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-stone-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 pb-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {[SIDEBAR_DAILY_ITEMS, SIDEBAR_HOME_ITEMS].map((group, groupIdx) => (
+                <div
+                  key={`mobile-nav-grp-${groupIdx}`}
+                  className={
+                    groupIdx > 0
+                      ? 'pt-2 mt-2 border-t border-stone-200/70 dark:border-white/[0.08] space-y-1'
+                      : 'space-y-1'
+                  }
+                >
+                  {group.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeNav === item.id;
+                    const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
+                    const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          navigateToSection(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-xl whitespace-nowrap ${
+                          active
+                            ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {(badgeCount > 0 || showWaAlert) && (
+                          <span
+                            className={`text-[11px] font-mono font-semibold tabular-nums ${
+                              active
+                                ? 'text-white/90 dark:text-slate-950/90'
+                                : showWaAlert
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              <div className="pt-2 mt-2 border-t border-stone-200/70 dark:border-white/[0.08] space-y-1">
+                <button
+                  type="button"
+                  aria-expanded={sidebarMoreOpen}
+                  onClick={() => setSidebarMoreOpen((prev) => !prev)}
+                  className={`w-full min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-xl whitespace-nowrap ${
+                    SIDEBAR_MORE_IDS.has(activeNav) && !sidebarMoreOpen
+                      ? 'bg-brand-500/12 text-brand-700 dark:bg-brand-400/15 dark:text-brand-300'
+                      : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <LayoutGrid className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Altre sezioni ({SIDEBAR_MORE_ITEMS.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                      sidebarMoreOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {sidebarMoreOpen && (
+                  <div className="space-y-1 pl-2">
+                    {SIDEBAR_MORE_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeNav === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            navigateToSection(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-[13.5px] font-medium rounded-xl whitespace-nowrap ${
+                            active
+                              ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </nav>
+            <div className="px-3 py-2 border-t border-stone-200/70 dark:border-white/[0.08] grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigateToSection('info');
+                  setMobileMenuOpen(false);
+                }}
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  activeNav === 'info'
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'border-stone-200/80 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Info Utili</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigateToSection('impostazioni');
+                  setMobileMenuOpen(false);
+                }}
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  activeNav === 'impostazioni'
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'border-stone-200/80 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>Impostazioni</span>
+              </button>
+            </div>
+            <div className="border-t border-slate-200 dark:border-slate-800 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <PWAInstallButton variant="drawer" containerClassName="px-3 pt-2.5 pb-1" />
+              <div className="px-3 pt-2 pb-0.5">
+                {user ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {user.displayName || 'Proprietario'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {user.email}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void handleSignOut();
+                      }}
+                      aria-label="Esci"
+                      title="Esci"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 rounded-xl transition-colors shrink-0"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Esci</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleSignIn();
+                    }}
+                    className="w-full min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+                  >
+                    <span>Accedi con Google</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <div
@@ -10402,20 +10537,36 @@ export default function App() {
       >
         <header className="shrink-0 min-h-[calc(4.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.95rem)] pb-2 md:pt-[env(safe-area-inset-top)] md:pb-0 px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-[color-mix(in_srgb,var(--surface-canvas)_86%,white_14%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_86%,transparent)]">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span
-              className={`md:hidden font-bold tracking-tight truncate ${
-                activeNav === 'home'
-                  ? 'text-[17px] text-slate-900 dark:text-stone-50'
-                  : 'text-[15px] text-slate-700 dark:text-stone-300'
-              }`}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Apri menu"
+              className="md:hidden relative w-11 h-11 -ml-2 inline-flex items-center justify-center rounded-full text-slate-800 dark:text-stone-100 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] active:scale-95 transition-all shrink-0"
             >
-              my-home
-            </span>
+              <svg className="w-[21px] h-[21px]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3.5 6H16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                <path d="M3.5 10H13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                <path d="M3.5 14H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+              </svg>
+              {(dueRemindersToday.length > 0 || hasWhatsappBotAlert) && (
+                <span
+                  className={`absolute top-2.5 right-2.5 w-2 h-2 rounded-full ring-2 ring-[var(--surface-canvas)] ${
+                    hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'
+                  }`}
+                />
+              )}
+            </button>
 
             {activeNav === 'home' && (
-              <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
-                <span className="font-medium text-slate-400 dark:text-stone-400 shrink-0">my-home</span>
-              </div>
+              <>
+                <span className="md:hidden text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 truncate">
+                  my-home
+                </span>
+
+                <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
+                  <span className="font-medium text-slate-400 dark:text-stone-400 shrink-0">my-home</span>
+                </div>
+              </>
             )}
           </div>
 
