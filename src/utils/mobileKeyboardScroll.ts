@@ -1231,67 +1231,84 @@ export function attachOverlayVisualViewportSync(
     const vvTop = computeBackdropTop(vv.offsetTop);
     const effectiveSheetVvHeight = rawVvHeight;
     const isBottomSheetViewport = window.innerWidth < 640;
-    const underKeyboardExtPx =
-      extendSheetBehindKeyboard && kbOpen && isBottomSheetViewport
-        ? Math.max(0, Math.round(window.innerHeight - (vvTop + effectiveSheetVvHeight)))
-        : 0;
 
-    const prevPadBottom = Number.parseFloat(sheetEl.style.paddingBottom) || 0;
-    const isReturningFromKeyboard = wasKbOpen && !kbOpen;
-    if (isReturningFromKeyboard) {
-      const prevHeight =
-        Number.parseFloat(backdropEl.style.height) || backdropEl.getBoundingClientRect().height;
-      if (prevPadBottom > 24 || (prevHeight > 0 && effectiveSheetVvHeight > prevHeight + 24)) {
+    if (!kbOpen) {
+      const prevPadBottom = Number.parseFloat(sheetEl.style.paddingBottom) || 0;
+      const isReturningFromKeyboard = wasKbOpen;
+      backdropEl.style.top = '';
+      backdropEl.style.height = '';
+      backdropEl.style.bottom = '';
+      sheetEl.style.maxHeight = '';
+      if (isReturningFromKeyboard && prevPadBottom > 24) {
         clearKbReturnAnimation();
-        backdropEl.style.transition =
-          'height 250ms cubic-bezier(0.32, 0.72, 0, 1), top 250ms cubic-bezier(0.32, 0.72, 0, 1)';
         sheetEl.style.transition =
           'max-height 250ms cubic-bezier(0.32, 0.72, 0, 1), padding-bottom 250ms cubic-bezier(0.32, 0.72, 0, 1)';
-        void backdropEl.offsetHeight;
+        void sheetEl.offsetHeight;
+        sheetEl.style.paddingBottom = '0px';
         kbReturnAnimTimerId = window.setTimeout(() => {
           kbReturnAnimTimerId = null;
-          backdropEl.style.transition = '';
           sheetEl.style.transition = '';
-        }, 270);
+          sheetEl.style.paddingBottom = '';
+        }, 260);
+      } else {
+        clearKbReturnAnimation();
+        sheetEl.style.paddingBottom = '';
       }
-    } else if (kbOpen) {
+
+      if (wasKbOpen) {
+        scheduleResetLockedMobileViewportScroll();
+      }
+      wasKbOpen = false;
+    } else {
       clearKbReturnAnimation();
-    }
+      const cs = window.getComputedStyle(backdropEl);
+      const padTop = Number.parseFloat(cs.paddingTop) || 0;
+      const padBottom = Number.parseFloat(cs.paddingBottom) || 0;
+      const nextTop = `${vvTop}px`;
 
-    const cs = window.getComputedStyle(backdropEl);
-    const padTop = Number.parseFloat(cs.paddingTop) || 0;
-    const padBottom = Number.parseFloat(cs.paddingBottom) || 0;
+      let underKeyboardExtPx = 0;
+      if (extendSheetBehindKeyboard && isBottomSheetViewport) {
+        if (backdropEl.style.top !== nextTop) {
+          backdropEl.style.top = nextTop;
+        }
+        if (backdropEl.style.height !== '') {
+          backdropEl.style.height = '';
+        }
+        if (backdropEl.style.bottom !== '0px') {
+          backdropEl.style.bottom = '0px';
+        }
+        const layoutBottom = Math.max(
+          window.innerHeight,
+          document.documentElement.clientHeight,
+          Math.round(backdropEl.getBoundingClientRect().bottom)
+        );
+        underKeyboardExtPx = Math.max(0, Math.round(layoutBottom - (vvTop + effectiveSheetVvHeight)));
+      } else {
+        const nextHeight = `${effectiveSheetVvHeight}px`;
+        if (backdropEl.style.top !== nextTop) {
+          backdropEl.style.top = nextTop;
+        }
+        if (backdropEl.style.height !== nextHeight) {
+          backdropEl.style.height = nextHeight;
+        }
+        if (backdropEl.style.bottom !== 'auto') {
+          backdropEl.style.bottom = 'auto';
+        }
+      }
 
-    const nextTop = `${vvTop}px`;
-    const nextHeight = `${effectiveSheetVvHeight + underKeyboardExtPx}px`;
-    if (backdropEl.style.top !== nextTop) {
-      backdropEl.style.top = nextTop;
-    }
-    if (backdropEl.style.height !== nextHeight) {
-      backdropEl.style.height = nextHeight;
-    }
-    if (backdropEl.style.bottom !== 'auto') {
-      backdropEl.style.bottom = 'auto';
-    }
+      const nextPadBottom = underKeyboardExtPx > 0 ? `${underKeyboardExtPx}px` : '';
+      if (sheetEl.style.paddingBottom !== nextPadBottom) {
+        sheetEl.style.paddingBottom = nextPadBottom;
+      }
 
-    const nextPadBottom = underKeyboardExtPx > 0 ? `${underKeyboardExtPx}px` : '';
-    if (sheetEl.style.paddingBottom !== nextPadBottom) {
-      sheetEl.style.paddingBottom = nextPadBottom;
+      const availableInnerHeight = Math.max(180, effectiveSheetVvHeight - padTop - padBottom);
+      const targetMaxHeight = Math.floor(availableInnerHeight - 4) + underKeyboardExtPx;
+      const nextMaxHeight = `${Math.max(180, targetMaxHeight)}px`;
+      if (sheetEl.style.maxHeight !== nextMaxHeight) {
+        sheetEl.style.maxHeight = nextMaxHeight;
+      }
+      wasKbOpen = true;
     }
-
-    const availableInnerHeight = Math.max(180, effectiveSheetVvHeight - padTop - padBottom);
-    const targetMaxHeight = kbOpen
-      ? Math.floor(availableInnerHeight - 4) + underKeyboardExtPx
-      : Math.floor(availableInnerHeight * 0.96);
-    const nextMaxHeight = `${Math.max(180, targetMaxHeight)}px`;
-    if (sheetEl.style.maxHeight !== nextMaxHeight) {
-      sheetEl.style.maxHeight = nextMaxHeight;
-    }
-
-    if (wasKbOpen && !kbOpen) {
-      scheduleResetLockedMobileViewportScroll();
-    }
-    wasKbOpen = kbOpen;
 
     const active = document.activeElement;
     if (sheetEl.contains(active) && isFirstFocusScrollAllowed(active)) {

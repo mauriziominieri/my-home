@@ -128,6 +128,10 @@ export type GroceryArtKey =
   | 'cookie_macine'
   | 'cookie_ritornelli'
   | 'cookie_oro'
+  | 'cookie_digestive'
+  | 'cookie_misura'
+  | 'cookie_orociok'
+  | 'cookie_nascondini'
   | 'cookie_oreo'
   | 'cookie_sandwich'
   | 'cookie_grisbi'
@@ -692,8 +696,12 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(filipinos)\b/, key: 'cookie_filipinos' },
   { pattern: /\b(oreo)\b/, key: 'cookie_oreo' },
   { pattern: /\b(baiocch[io]|ringo)\b/, key: 'cookie_sandwich' },
+  { pattern: /\b(digestive|mcvitie\w*|mc\s+vitie\w*)\b/, key: 'cookie_digestive' },
+  { pattern: /^(?!.*\bsu\s+misura\b).*\bmisura\b/, key: 'cookie_misura' },
+  { pattern: /\b(oro\s+ciok|orociok)\b/, key: 'cookie_orociok' },
+  { pattern: /\b(nascondin[io])\b/, key: 'cookie_nascondini' },
   {
-    pattern: /\b(oro\s+saiwa|oro\s+ciok|petit|novellin[io]|digestive|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|misura|spicchi\s+di\s+sole|nascondin[io])\b/,
+    pattern: /\b(oro\s+saiwa|petit|novellin[io]|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|spicchi\s+di\s+sole)\b/,
     key: 'cookie_oro',
   },
   {
@@ -1110,7 +1118,8 @@ export function resolveGroceryArtKey(
 function renderArtVector(
   artKey: GroceryArtKey,
   isWholeGrain = false,
-  productName = ''
+  productName = '',
+  combinedNorm = ''
 ): React.ReactNode {
   switch (artKey) {
     case 'apple':
@@ -2163,6 +2172,190 @@ function renderArtVector(
         </>
       );
 
+    case 'cookie_digestive':
+      return (
+        <>
+          {/* McVitie's Digestive: iconic vivid red box with navy+gold ribbon crest + golden round wheatmeal biscuits */}
+          {/* Top 3D box lid */}
+          <path d="M5.2 7.4 L8.4 5.0 L30.2 5.0 L28.8 7.4 Z" fill="#ef4444" stroke="#991b1b" strokeWidth="0.65" strokeLinejoin="round" />
+          {/* Main crimson-red McVitie's carton */}
+          <rect x="4.5" y="7.2" width="24.5" height="18.8" rx="2.0" fill="#dc2626" stroke="#991b1b" strokeWidth="0.8" />
+          {/* Subtle Union Jack corner detail on top-right of carton */}
+          <path d="M23.2 7.4 L28.7 7.4 L28.7 12.2 L23.2 7.4 Z" fill="#1e3a8a" />
+          <path d="M24.2 7.4 L28.7 11.4 M26.8 7.4 L28.7 9.1" stroke="#ffffff" strokeWidth="1.0" />
+          <path d="M24.6 7.4 L28.7 11.0" stroke="#ef4444" strokeWidth="0.55" />
+          {/* Signature yellow-rimmed royal-navy McVitie's crest ribbon */}
+          <path
+            d="M7.2 13.8 C11.5 11.8 18.8 11.2 22.8 12.4 L22.0 16.8 C17.8 17.8 10.6 18.0 6.5 17.2 Z"
+            fill="#1e3a8a"
+            stroke="#facc15"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <text
+            x="14.6"
+            y="14.9"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="3.35"
+            fontWeight="900"
+            letterSpacing="0.1"
+            fontFamily="var(--font-sans)"
+            fill="#ffffff"
+          >
+            McVitie&apos;s
+          </text>
+          {/* Crisp white Digestive title below banner */}
+          <text
+            x="14.0"
+            y="21.0"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="3.45"
+            fontWeight="800"
+            fontFamily="var(--font-sans)"
+            fill="#ffffff"
+          >
+            Digestive
+          </text>
+          {/* Golden wheat stalk accent */}
+          <path d="M29.2 31.2 L35.2 26.8" stroke="#ca8a04" strokeWidth="1.0" strokeLinecap="round" />
+          <ellipse cx="32.2" cy="29.0" rx="1.4" ry="0.7" transform="rotate(-35 32.2 29.0)" fill="#facc15" />
+          <ellipse cx="34.2" cy="27.5" rx="1.4" ry="0.7" transform="rotate(-35 34.2 27.5)" fill="#facc15" />
+          {/* Back wheatmeal biscuit */}
+          <circle cx="29.2" cy="25.0" r="7.4" fill="#b45309" stroke="#78350f" strokeWidth="0.75" />
+          <circle cx="29.2" cy="25.0" r="6.3" fill="#d98a3c" />
+          {/* Front iconic round golden wheatmeal Digestive biscuit */}
+          <circle cx="24.2" cy="27.0" r="8.6" fill="#c27429" stroke="#78350f" strokeWidth="0.85" />
+          <circle cx="24.2" cy="27.0" r="7.4" fill="#e6a252" />
+          <circle cx="24.2" cy="27.0" r="6.1" fill="none" stroke="#b45309" strokeWidth="0.6" strokeDasharray="1.1 1.2" opacity="0.65" />
+          {/* Characteristic Digestive docking holes & toasted bran speckles */}
+          <circle cx="24.2" cy="22.8" r="0.65" fill="#78350f" />
+          <circle cx="21.2" cy="24.2" r="0.65" fill="#78350f" />
+          <circle cx="27.2" cy="24.2" r="0.65" fill="#78350f" />
+          <circle cx="20.4" cy="27.2" r="0.65" fill="#78350f" />
+          <circle cx="28.0" cy="27.2" r="0.65" fill="#78350f" />
+          <circle cx="21.6" cy="30.0" r="0.65" fill="#78350f" />
+          <circle cx="26.8" cy="30.0" r="0.65" fill="#78350f" />
+          <circle cx="24.2" cy="31.2" r="0.65" fill="#78350f" />
+          <circle cx="24.2" cy="27.0" r="0.7" fill="#78350f" />
+          {/* Specular baked highlight */}
+          <path d="M18.6 23.0 A6.8 6.8 0 0 1 26.8 20.8" fill="none" stroke="#fde68a" strokeWidth="1.0" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
+    case 'cookie_misura':
+      return (
+        <>
+          {/* Misura Biscotti Integrali: kraft-brown stand-up pouch + cream circle medallion + navy MiSURA + wholemeal biscuits */}
+          {/* Golden wheat ears peeking behind upper-right and lower-left of pouch */}
+          <path d="M27.8 14.5 L33.4 9.0 M11.5 23.5 L6.4 20.2" stroke="#d97706" strokeWidth="1.15" strokeLinecap="round" />
+          <ellipse cx="31.6" cy="10.7" rx="1.6" ry="0.8" transform="rotate(-45 31.6 10.7)" fill="#fbbf24" />
+          <ellipse cx="29.8" cy="12.5" rx="1.6" ry="0.8" transform="rotate(-45 29.8 12.5)" fill="#f59e0b" />
+          <ellipse cx="7.8" cy="21.1" rx="1.5" ry="0.75" transform="rotate(32 7.8 21.1)" fill="#fbbf24" />
+          {/* Kraft-brown stand-up pouch silhouette */}
+          <path
+            d="M8.8 5.2 L29.2 5.2 L31.2 33.4 C31.3 34.4 30.4 35.2 29.3 35.2 L8.7 35.2 C7.6 35.2 6.7 34.4 6.8 33.4 Z"
+            fill="#b6865c"
+            stroke="#7c5331"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+          {/* Right gusset side shadow */}
+          <path d="M28.2 7.4 L30.8 34.6 L28.8 34.8 L27.0 7.4 Z" fill="#8f623d" opacity="0.7" />
+          {/* Top crimp seal band */}
+          <rect x="8.6" y="4.8" width="20.8" height="2.6" rx="0.7" fill="#c99c72" stroke="#7c5331" strokeWidth="0.65" />
+          {/* Subtle green nature arc at top of medallion */}
+          <path d="M10.8 15.0 A8.9 8.9 0 0 1 26.8 15.0" fill="none" stroke="#2d7a64" strokeWidth="1.5" strokeLinecap="round" />
+          {/* Cream-white circular Misura medallion */}
+          <circle cx="18.8" cy="18.6" r="8.6" fill="#fcfaf2" stroke="#e5dcc8" strokeWidth="0.75" />
+          {/* Terracotta INTEGRALI accent bar */}
+          <text
+            x="18.8"
+            y="13.8"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="2.35"
+            fontWeight="800"
+            letterSpacing="0.15"
+            fontFamily="var(--font-sans)"
+            fill="#c25e42"
+          >
+            INTEGRALI
+          </text>
+          {/* Deep navy MiSURA wordmark */}
+          <text
+            x="18.8"
+            y="18.3"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="4.25"
+            fontWeight="900"
+            letterSpacing="0.15"
+            fontFamily="var(--font-sans)"
+            fill="#1b3668"
+          >
+            MiSURA
+          </text>
+          <text
+            x="18.8"
+            y="22.4"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="2.2"
+            fontWeight="800"
+            fontFamily="var(--font-sans)"
+            fill="#334155"
+          >
+            FIBRE
+          </text>
+          {/* Back-right round wholegrain Misura biscuit */}
+          <circle cx="29.4" cy="25.2" r="5.3" fill="#9a6432" stroke="#6b401b" strokeWidth="0.7" />
+          <circle cx="29.4" cy="25.2" r="4.4" fill="#bd864b" />
+          {/* Front round bran-speckled Misura wholegrain biscuit */}
+          <circle cx="22.4" cy="29.4" r="6.3" fill="#8f5b2c" stroke="#5c3616" strokeWidth="0.8" />
+          <circle cx="22.4" cy="29.4" r="5.3" fill="#c79256" />
+          {/* Bran fiber specks & docking pinholes */}
+          <circle cx="20.2" cy="26.8" r="0.55" fill="#5c3616" />
+          <circle cx="24.6" cy="26.8" r="0.55" fill="#5c3616" />
+          <circle cx="19.6" cy="31.2" r="0.55" fill="#5c3616" />
+          <circle cx="25.2" cy="31.2" r="0.55" fill="#5c3616" />
+          <circle cx="22.4" cy="25.6" r="0.45" fill="#78350f" />
+          <circle cx="22.4" cy="33.0" r="0.45" fill="#78350f" />
+          {/* Embossed center bar */}
+          <rect x="19.3" y="28.6" width="6.2" height="1.6" rx="0.6" fill="#a87038" opacity="0.85" />
+        </>
+      );
+
+    case 'cookie_orociok':
+      return (
+        <>
+          {/* Oro Ciok: golden scalloped biscuit base topped with glossy 3-square chocolate tablet */}
+          <rect x="6.5" y="13.5" width="27" height="17" rx="3.2" fill="#d97706" stroke="#92400e" strokeWidth="0.8" />
+          <rect x="8.2" y="15.0" width="23.6" height="14.0" rx="2.2" fill="#fbbf24" />
+          {/* Top chocolate tablet bar */}
+          <rect x="8.8" y="9.8" width="22.4" height="13.6" rx="2.2" fill="#451a03" stroke="#291002" strokeWidth="0.85" />
+          <rect x="10.2" y="11.2" width="5.8" height="10.6" rx="1.1" fill="#6b2f12" />
+          <rect x="17.1" y="11.2" width="5.8" height="10.6" rx="1.1" fill="#6b2f12" />
+          <rect x="24.0" y="11.2" width="5.8" height="10.6" rx="1.1" fill="#6b2f12" />
+          <path d="M11.2 12.6 L14.5 12.6 M18.1 12.6 L21.4 12.6 M25.0 12.6 L28.3 12.6" stroke="#9a502c" strokeWidth="0.9" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cookie_nascondini':
+      return (
+        <>
+          {/* Nascondini: ribbed golden shortbread pocket hiding a dark chocolate bar inside */}
+          <rect x="7.5" y="11.5" width="25" height="18.5" rx="4.5" fill="#d97706" stroke="#92400e" strokeWidth="0.8" />
+          <rect x="9.0" y="13.0" width="22" height="15.5" rx="3.5" fill="#fbbf24" />
+          {/* Exposed chocolate bar center */}
+          <path d="M14.5 11.5 L26.5 11.5 L25.5 29.8 L13.5 29.8 Z" fill="#3f1d0b" stroke="#291002" strokeWidth="0.7" />
+          <path d="M16.2 14.0 L23.8 14.0 L23.2 27.0 L15.6 27.0 Z" fill="#5c2c16" />
+          {/* Left & right shortbread ribbed ridges */}
+          <path d="M11.2 15.5 L11.2 26.0 M28.8 15.5 L28.8 26.0" stroke="#d97706" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
     case 'cookie_oreo':
       return (
         <>
@@ -2259,10 +2452,68 @@ function renderArtVector(
         </>
       );
 
-    case 'cookie_grisbi':
+    case 'cookie_grisbi': {
+      const isLemon = /\b(?:limon\w*|lemon|cedr\w*|agrum\w*)\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isHazelnut = /\b(?:nocciol\w*|giandui\w*)\b/.test(combinedNorm);
+      const isVanilla = /\b(?:vanigli\w*|crema\b|panna|latte|bianc[oa]|fior\s*di\s*latte)\b/.test(
+        combinedNorm
+      );
+      const isCoconut = /\b(?:cocco|coconut)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|lampon\w*|mirtill\w*|ciliegi\w*|amaren\w*|frutti\s*di\s*bosco)\b/.test(
+        combinedNorm
+      );
+
+      // Pastry shell colors (golden shortbread for lemon/vanilla/berry/pistachio, cocoa shortbread for chocolate/hazelnut/coconut)
+      const isLightPastry = isLemon || isVanilla || isBerry || isPistachio;
+      const shellBack = isLightPastry ? '#c6934b' : '#8b4828';
+      const shellBackTop = isLightPastry ? '#dfb06b' : '#a85e3a';
+      const shellFront = isLightPastry ? '#d7a55d' : '#9c5533';
+      const shellDome = isLightPastry ? '#ecc383' : '#b46945';
+      const shellStroke = isLightPastry ? '#8f5e24' : '#5c2a12';
+      const shellHighlight = isLightPastry ? '#f8dcab' : '#c37b56';
+      const cutRimFill = isLightPastry ? '#a67432' : '#5e2a12';
+      const cutRimStroke = isLightPastry ? '#bd8842' : '#7c3a1b';
+
+      // Cream filling colors
+      const creamBase = isLemon
+        ? '#eab308'
+        : isPistachio
+          ? '#65a30d'
+          : isHazelnut
+            ? '#7c3f1d'
+            : isVanilla
+              ? '#fde68a'
+              : isCoconut
+                ? '#e2e8f0'
+                : isBerry
+                  ? '#e11d48'
+                  : '#461b0b';
+      const creamInner = isLemon
+        ? '#fef08a'
+        : isPistachio
+          ? '#a3e635'
+          : isHazelnut
+            ? '#a3582c'
+            : isVanilla
+              ? '#fffbeb'
+              : isCoconut
+                ? '#ffffff'
+                : isBerry
+                  ? '#fb7185'
+                  : '#6b2f17';
+      const creamGloss = isLemon || isVanilla || isCoconut ? '#ffffff' : '#fff7ed';
+      const creamSubGloss = isLemon
+        ? '#fef9c3'
+        : isPistachio
+          ? '#ecfccb'
+          : isBerry
+            ? '#ffe4e6'
+            : '#fde6d8';
+
       return (
         <>
-          {/* Grisbì: two rounded matte cocoa shortbread cushions, front one open with glossy hazelnut/chocolate cream */}
+          {/* Grisbì: two rounded shortbread cushions, front one open with glossy flavor cream */}
           {/* Back-right whole Grisbì */}
           <ellipse
             cx="26"
@@ -2270,8 +2521,8 @@ function renderArtVector(
             rx="10.2"
             ry="7.4"
             transform="rotate(-4 26 23)"
-            fill="#8b4828"
-            stroke="#5c2a12"
+            fill={shellBack}
+            stroke={shellStroke}
             strokeWidth="1.05"
           />
           <ellipse
@@ -2280,11 +2531,11 @@ function renderArtVector(
             rx="8.8"
             ry="5.2"
             transform="rotate(-4 26.2 21.4)"
-            fill="#a85e3a"
+            fill={shellBackTop}
           />
           <path
             d="M21 18.8 C24.5 17.6 28.5 17.8 31.4 19.2"
-            stroke="#c37b56"
+            stroke={shellHighlight}
             strokeWidth="1.2"
             strokeLinecap="round"
             fill="none"
@@ -2294,35 +2545,35 @@ function renderArtVector(
           {/* Front-left open Grisbì shell */}
           <path
             d="M5.8 22.5 C4.8 16.4 9.8 11.4 16.5 11 C21.5 10.7 25.6 13.5 26.6 17.6 C27.2 20 25 22.8 22.6 25.4 C19.8 28.4 14.8 30.6 10.6 29.4 C7.4 28.5 6.3 25.8 5.8 22.5 Z"
-            fill="#9c5533"
-            stroke="#5c2a12"
+            fill={shellFront}
+            stroke={shellStroke}
             strokeWidth="1.05"
           />
-          {/* Top matte cocoa dome highlight */}
+          {/* Top matte dome highlight */}
           <path
             d="M7.6 21 C7 16.5 11.2 12.6 16.6 12.3 C20.4 12.1 23.6 14 24.8 16.8 C21 15.2 14.5 17.2 10.8 23 C9.2 23.2 8 22.4 7.6 21 Z"
-            fill="#b46945"
+            fill={shellDome}
           />
           {/* Crumbly cut pastry rim framing the cream center */}
           <path
             d="M11.6 28.4 C11 24.2 13.8 18.8 18.5 16.5 C21.8 14.9 25 15.8 26.2 18.5 C27 20.4 25.2 23.8 21.8 26.8 C18.5 29.6 14 30.6 11.6 28.4 Z"
-            fill="#5e2a12"
-            stroke="#7c3a1b"
+            fill={cutRimFill}
+            stroke={cutRimStroke}
             strokeWidth="1.2"
           />
-          {/* Rich glossy dark chocolate cream heart */}
+          {/* Rich glossy flavor cream heart */}
           <path
             d="M12.9 27.2 C12.8 24.2 15.2 19.9 19 18 C21.5 16.7 24.2 17.4 24.8 19.6 C25.4 21.8 23.3 24.5 20.5 26.5 C17.6 28.6 14.2 29 12.9 27.2 Z"
-            fill="#461b0b"
+            fill={creamBase}
           />
           <path
             d="M14.5 25.8 C15 23.2 17 20.4 19.8 19 C21.6 18.1 23.3 18.7 23.6 20.2 C23.8 21.7 22 23.8 19.7 25.2 C17.3 26.7 15.1 26.9 14.5 25.8 Z"
-            fill="#6b2f17"
+            fill={creamInner}
           />
           {/* Glossy liquid cream highlights */}
           <path
             d="M19.8 19.3 C21.3 18.7 22.6 19.3 22.8 20.6"
-            stroke="#fff7ed"
+            stroke={creamGloss}
             strokeWidth="1.65"
             strokeLinecap="round"
             fill="none"
@@ -2330,7 +2581,7 @@ function renderArtVector(
           />
           <path
             d="M15.8 24.3 C16.5 23.1 17.8 22.1 19 21.6"
-            stroke="#fde6d8"
+            stroke={creamSubGloss}
             strokeWidth="1.35"
             strokeLinecap="round"
             fill="none"
@@ -2338,6 +2589,7 @@ function renderArtVector(
           />
         </>
       );
+    }
 
     case 'cookie_coconut':
       return (
@@ -6021,7 +6273,7 @@ export const GroceryProductArt = React.memo(function GroceryProductArt({
             : 'opacity-100 transition-all duration-200'
         }
       >
-        {renderArtVector(artKey, isWholeGrain, name)}
+        {renderArtVector(artKey, isWholeGrain, name, combinedNorm)}
       </g>
     </svg>
   );

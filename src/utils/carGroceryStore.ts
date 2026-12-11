@@ -6,6 +6,7 @@ import {
   CarLogEntry,
   CarProfile,
   GroceryProduct,
+  GroceryProductVariant,
   HomeArticleRecord,
   HomeDocumentRecord,
   SupermarketId,
@@ -1597,9 +1598,241 @@ function parsePlacesSpecToken(raw?: string): Array<{ place: string; price: numbe
   return parsed;
 }
 
+export const GRISBI_QUICK_FLAVOR_PRESETS = [
+  'Cioccolato',
+  'Limone',
+  'Nocciola',
+  'Pistacchio',
+  'Vaniglia',
+] as const;
+
+function matchesGrisbiPilotName(raw: string): boolean {
+  const normalized = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\bgrisb[iy](?:['’]?s)?\b/.test(normalized);
+}
+
+export function isVariantPilotProduct(
+  itemOrName: string | Pick<GroceryProduct, 'name' | 'variants'>
+): boolean {
+  if (typeof itemOrName !== 'string') {
+    if (Array.isArray(itemOrName.variants) && itemOrName.variants.length > 0) {
+      return true;
+    }
+    return matchesGrisbiPilotName(itemOrName.name || '');
+  }
+  return matchesGrisbiPilotName(itemOrName || '');
+}
+
+export function buildVariantSelectionKey(productId: string, variantId: string): string {
+  return `${productId}::${variantId}`;
+}
+
+export function formatProductVariantDisplayName(
+  productName: string,
+  variantLabel?: string | null
+): string {
+  const cleanLabel = (variantLabel || '').trim();
+  return cleanLabel ? `${productName} · ${cleanLabel}` : productName;
+}
+
+export function createGroceryVariantId(
+  label: string,
+  existingIds: Iterable<string> = []
+): string {
+  const used = new Set(existingIds);
+  const slug = label
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const base = slug || 'gusto';
+  if (!used.has(base)) return base;
+  for (let i = 2; i < 99; i++) {
+    const candidate = `${base}_${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `${base}_${Date.now().toString(36).slice(-4)}`;
+}
+
+function sanitizeVariantPriceNum(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return null;
+  return Math.round(raw * 100) / 100;
+}
+
+export function sanitizeGroceryProductVariants(
+  raw: unknown,
+  nonFood?: boolean,
+  loose?: boolean,
+  fallbackUnit = '1 kg'
+): GroceryProductVariant[] {
+  if (!Array.isArray(raw)) return [];
+  const usedIds = new Set<string>();
+  const seenLabels = new Set<string>();
+  const out: GroceryProductVariant[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Partial<GroceryProductVariant>;
+    const rawLabel = typeof obj.label === 'string' ? obj.label.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    if (!rawLabel) continue;
+    const cleanLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+    const labelKey = cleanLabel.toLowerCase();
+    if (seenLabels.has(labelKey)) continue;
+    seenLabels.add(labelKey);
+
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 32) : '';
+    const cleanId =
+      rawId && !usedIds.has(rawId)
+        ? rawId
+        : createGroceryVariantId(cleanLabel, usedIds);
+    usedIds.add(cleanId);
+
+    const unitStr =
+      typeof obj.unit === 'string' && obj.unit.trim()
+        ? obj.unit.trim().slice(0, 40)
+        : undefined;
+    const effectiveUnit = unitStr || fallbackUnit;
+    const allowPack = !nonFood && loose !== true && isDefaultMeasureUnit(effectiveUnit);
+    const cleanByStore = allowPack ? sanitizePackKgByStore(obj.packKgByStore) : undefined;
+    const storeVals = cleanByStore ? Object.values(cleanByStore) : [];
+    const allThreeSame = storeVals.length === 3 && new Set(storeVals).size === 1;
+    const cleanPackKg = allowPack
+      ? sanitizePackKg(obj.packKg) ?? (allThreeSame ? storeVals[0] : null)
+      : null;
+
+    const fallbackPlaceToken = sanitizeBuyPlaceToken(
+      typeof obj.buyPlace === 'string' ? obj.buyPlace : undefined
+    );
+    const cleanPlacePrices = sanitizeGroceryPlacePrices(
+      obj.placePrices,
+      fallbackPlaceToken,
+      typeof obj.pricePlace === 'number' ? obj.pricePlace : null
+    );
+    const buyPlace = cleanPlacePrices[0]?.place || fallbackPlaceToken;
+    const pricePlace =
+      cleanPlacePrices[0]?.price ?? sanitizeVariantPriceNum(obj.pricePlace) ?? undefined;
+    const cleanNotes =
+      typeof obj.notes === 'string' && obj.notes.trim()
+        ? obj.notes.trim().slice(0, 120)
+        : undefined;
+
+    out.push({
+      id: cleanId,
+      label: cleanLabel,
+      ...(unitStr ? { unit: unitStr } : {}),
+      ...(cleanPackKg !== null && (!cleanByStore || allThreeSame)
+        ? { packKg: cleanPackKg }
+        : {}),
+      ...(cleanByStore && !allThreeSame ? { packKgByStore: cleanByStore } : {}),
+      priceIns: sanitizeVariantPriceNum(obj.priceIns),
+      priceMd: sanitizeVariantPriceNum(obj.priceMd),
+      priceConad: sanitizeVariantPriceNum(obj.priceConad),
+      ...(buyPlace ? { buyPlace } : {}),
+      ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
+      ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+    });
+
+    if (out.length >= 16) break;
+  }
+
+  return out;
+}
+
+export function getProductActiveVariant(
+  product: Pick<GroceryProduct, 'variants' | 'activeVariantId'>,
+  variantIdOverride?: string | null
+): GroceryProductVariant | undefined {
+  const variants = product.variants;
+  if (!variants || variants.length === 0) return undefined;
+  if (variantIdOverride) {
+    const matched = variants.find((v) => v.id === variantIdOverride);
+    if (matched) return matched;
+  }
+  if (product.activeVariantId) {
+    const matched = variants.find((v) => v.id === product.activeVariantId);
+    if (matched) return matched;
+  }
+  return variants[0];
+}
+
+export function resolveGroceryProductVariantView(
+  product: GroceryProduct,
+  variantIdOverride?: string | null
+): GroceryProduct {
+  const variant = getProductActiveVariant(product, variantIdOverride);
+  if (!variant) return product;
+  const variantHasOwnPack =
+    variant.packKg !== undefined || Boolean(variant.packKgByStore);
+  return {
+    ...product,
+    unit: variant.unit || product.unit,
+    packKg: variantHasOwnPack ? variant.packKg : product.packKg,
+    packKgByStore: variantHasOwnPack ? variant.packKgByStore : product.packKgByStore,
+    priceIns: variant.priceIns,
+    priceMd: variant.priceMd,
+    priceConad: variant.priceConad,
+    buyPlace: variant.buyPlace,
+    pricePlace: variant.pricePlace,
+    placePrices: variant.placePrices,
+    activeVariantId: variant.id,
+  };
+}
+
+interface ParsedGroceryManualExtract {
+  photoDataUrl?: string;
+  variants?: GroceryProductVariant[];
+  activeVariantId?: string;
+}
+
+function parseGroceryManualExtract(
+  raw: unknown,
+  nonFood?: boolean,
+  loose?: boolean,
+  unit = '1 kg'
+): ParsedGroceryManualExtract {
+  if (typeof raw !== 'string') return {};
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  if (trimmed.startsWith('data:image/')) {
+    return { photoDataUrl: sanitizeGroceryPhotoDataUrl(trimmed) };
+  }
+  if (!trimmed.startsWith('{')) return {};
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      v?: unknown;
+      photo?: unknown;
+      variants?: unknown;
+      activeVariantId?: unknown;
+    };
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const photoDataUrl =
+      typeof parsed.photo === 'string'
+        ? sanitizeGroceryPhotoDataUrl(parsed.photo)
+        : undefined;
+    const variants = sanitizeGroceryProductVariants(parsed.variants, nonFood, loose, unit);
+    const activeVariantId =
+      variants.length > 0 &&
+      typeof parsed.activeVariantId === 'string' &&
+      variants.some((v) => v.id === parsed.activeVariantId)
+        ? parsed.activeVariantId
+        : variants[0]?.id;
+    return {
+      ...(photoDataUrl ? { photoDataUrl } : {}),
+      ...(variants.length > 0 ? { variants, activeVariantId } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProduct {
   const kv = parseKvString(article.specs);
-  const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
   const rawBuyPlace = sanitizeBuyPlaceToken(kv.PLACE);
   const nonFood = kv.NF === '1' || undefined;
   const loose =
@@ -1639,6 +1872,8 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
       ? sanitizePackKg(kv.PACK) ?? (allThreeParsedSame ? parsedStoreVals[0] : null)
       : null;
 
+  const extra = parseGroceryManualExtract(article.manualExtractText, nonFood, loose, unit);
+
   return {
     id: article.id,
     name: article.name,
@@ -1656,36 +1891,72 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
     ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
     notes: article.notes || undefined,
-    photoDataUrl,
+    photoDataUrl: extra.photoDataUrl,
+    ...(extra.variants && extra.variants.length > 0
+      ? {
+          variants: extra.variants,
+          ...(extra.activeVariantId ? { activeVariantId: extra.activeVariantId } : {}),
+        }
+      : {}),
   };
 }
 
 export function groceryProductToArticlePayload(
   item: Omit<GroceryProduct, 'id'>
 ): Omit<HomeArticleRecord, 'id'> {
-  const ins = item.priceIns !== null ? item.priceIns.toFixed(2) : '-';
-  const md = item.priceMd !== null ? item.priceMd.toFixed(2) : '-';
-  const conad = item.priceConad !== null ? item.priceConad.toFixed(2) : '-';
+  const unitStr = (item.unit || '1 kg').trim().slice(0, 80);
+  const cleanVariants = sanitizeGroceryProductVariants(
+    item.variants,
+    item.nonFood,
+    item.loose,
+    unitStr
+  );
+  const activeVariantId =
+    cleanVariants.length > 0 &&
+    item.activeVariantId &&
+    cleanVariants.some((v) => v.id === item.activeVariantId)
+      ? item.activeVariantId
+      : cleanVariants[0]?.id;
+  const primaryVariant =
+    cleanVariants.find((v) => v.id === activeVariantId) ?? cleanVariants[0];
+
+  const effPriceIns = primaryVariant ? primaryVariant.priceIns : item.priceIns;
+  const effPriceMd = primaryVariant ? primaryVariant.priceMd : item.priceMd;
+  const effPriceConad = primaryVariant ? primaryVariant.priceConad : item.priceConad;
+  const effPackKg =
+    primaryVariant && (primaryVariant.packKg !== undefined || primaryVariant.packKgByStore)
+      ? primaryVariant.packKg
+      : item.packKg;
+  const effPackKgByStore =
+    primaryVariant && (primaryVariant.packKg !== undefined || primaryVariant.packKgByStore)
+      ? primaryVariant.packKgByStore
+      : item.packKgByStore;
+  const effPlacePrices = primaryVariant ? primaryVariant.placePrices : item.placePrices;
+  const effBuyPlace = primaryVariant ? primaryVariant.buyPlace : item.buyPlace;
+  const effPricePlace = primaryVariant ? primaryVariant.pricePlace : item.pricePlace;
+
+  const ins = effPriceIns !== null ? effPriceIns.toFixed(2) : '-';
+  const md = effPriceMd !== null ? effPriceMd.toFixed(2) : '-';
+  const conad = effPriceConad !== null ? effPriceConad.toFixed(2) : '-';
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
-  const fallbackPlaceToken = sanitizeBuyPlaceToken(item.buyPlace);
+  const fallbackPlaceToken = sanitizeBuyPlaceToken(effBuyPlace);
   const cleanPlacePrices = sanitizeGroceryPlacePrices(
-    item.placePrices,
+    effPlacePrices,
     fallbackPlaceToken,
-    item.pricePlace
+    effPricePlace
   );
   const placeToken = cleanPlacePrices[0]?.place || fallbackPlaceToken;
   const primaryPrice =
     cleanPlacePrices[0]?.price ??
-    (item.pricePlace !== null &&
-    item.pricePlace !== undefined &&
-    Number.isFinite(item.pricePlace) &&
-    item.pricePlace >= 0
-      ? Math.round(item.pricePlace * 100) / 100
+    (effPricePlace !== null &&
+    effPricePlace !== undefined &&
+    Number.isFinite(effPricePlace) &&
+    effPricePlace >= 0
+      ? Math.round(effPricePlace * 100) / 100
       : null);
 
-  const unitStr = (item.unit || '1 kg').trim().slice(0, 80);
   const allowPack = !item.nonFood && item.loose !== true && isDefaultMeasureUnit(unitStr);
-  const cleanByStore = allowPack ? sanitizePackKgByStore(item.packKgByStore) : undefined;
+  const cleanByStore = allowPack ? sanitizePackKgByStore(effPackKgByStore) : undefined;
   const storeValues = cleanByStore
     ? (['ins', 'md', 'conad'] as SupermarketId[])
         .map((sid) => cleanByStore[sid])
@@ -1693,7 +1964,7 @@ export function groceryProductToArticlePayload(
     : [];
   const allThreeSamePack = storeValues.length === 3 && new Set(storeValues).size === 1;
   const cleanPackKg = allowPack
-    ? sanitizePackKg(item.packKg) ?? (allThreeSamePack ? storeValues[0] : null)
+    ? sanitizePackKg(effPackKg) ?? (allThreeSamePack ? storeValues[0] : null)
     : null;
 
   const specParts = [`INS:${ins}`, `MD:${md}`, `CONAD:${conad}`];
@@ -1731,6 +2002,26 @@ export function groceryProductToArticlePayload(
     }
   }
 
+  let manualExtractText: string | undefined = photoDataUrl;
+  if (cleanVariants.length > 0) {
+    const packedWithPhoto = JSON.stringify({
+      v: 1,
+      ...(activeVariantId ? { activeVariantId } : {}),
+      variants: cleanVariants,
+      ...(photoDataUrl ? { photo: photoDataUrl } : {}),
+    });
+    if (packedWithPhoto.length <= 12_000) {
+      manualExtractText = packedWithPhoto;
+    } else {
+      const packedVariantsOnly = JSON.stringify({
+        v: 1,
+        ...(activeVariantId ? { activeVariantId } : {}),
+        variants: cleanVariants,
+      });
+      manualExtractText = packedVariantsOnly.slice(0, 12_000);
+    }
+  }
+
   return {
     name: item.name.trim().slice(0, 80),
     brand: normalizeGroceryCategory(item.category, item.name).slice(0, 60),
@@ -1740,7 +2031,7 @@ export function groceryProductToArticlePayload(
     familyWarranty: Boolean(item.inShoppingList),
     specs: specsStr.slice(0, 240),
     notes: item.notes ? item.notes.trim().slice(0, 240) : undefined,
-    manualExtractText: photoDataUrl,
+    manualExtractText,
   };
 }
 
@@ -1771,6 +2062,8 @@ export interface CartGroceryItem {
   id: string;
   kind: 'catalog' | 'quick';
   productId?: string;
+  variantId?: string;
+  variantLabel?: string;
   quickItem?: QuickGroceryItem;
   name: string;
   category: string;
@@ -1791,6 +2084,8 @@ export interface CartGroceryItem {
 export interface GroceryShoppingListCloudState {
   ids: string[];
   quickItems: QuickGroceryItem[];
+  variantSelections?: Record<string, string[]>;
+  variantQuantities?: Record<string, number>;
   quantities?: Record<string, number>;
   pieceCounts?: Record<string, number>;
   weighedPrices?: Record<string, number>;
@@ -1833,6 +2128,14 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
         ? obj.productId.trim().slice(0, 80)
         : undefined;
     if (kind === 'catalog' && !productId) continue;
+    const variantId =
+      kind === 'catalog' && typeof obj.variantId === 'string' && obj.variantId.trim()
+        ? obj.variantId.trim().slice(0, 32)
+        : undefined;
+    const variantLabel =
+      variantId && typeof obj.variantLabel === 'string' && obj.variantLabel.trim()
+        ? obj.variantLabel.trim().slice(0, 40)
+        : undefined;
     const cleanQuick =
       kind === 'quick' && obj.quickItem
         ? sanitizeQuickGroceryItems([obj.quickItem])[0]
@@ -1922,6 +2225,8 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       id,
       kind,
       ...(productId ? { productId } : {}),
+      ...(variantId ? { variantId } : {}),
+      ...(variantLabel ? { variantLabel } : {}),
       ...(cleanQuick ? { quickItem: cleanQuick } : {}),
       name,
       category,
@@ -1939,6 +2244,29 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       boughtAt,
     });
     if (out.length >= 80) break;
+  }
+  return out;
+}
+
+export function sanitizeGroceryVariantSelections(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [rawProdId, rawVariantIds] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanProdId = rawProdId.trim().slice(0, 80);
+    if (!cleanProdId || !Array.isArray(rawVariantIds)) continue;
+    const seen = new Set<string>();
+    const cleanList: string[] = [];
+    for (const vid of rawVariantIds) {
+      if (typeof vid !== 'string') continue;
+      const cleanVid = vid.trim().slice(0, 32);
+      if (!cleanVid || seen.has(cleanVid)) continue;
+      seen.add(cleanVid);
+      cleanList.push(cleanVid);
+      if (cleanList.length >= 16) break;
+    }
+    if (cleanList.length > 0) {
+      out[cleanProdId] = cleanList;
+    }
   }
   return out;
 }
@@ -2144,6 +2472,8 @@ export function parseGroceryShoppingListDoc(
       parsed.updatedAt > 0
         ? Math.round(parsed.updatedAt)
         : 0;
+    const variantSelections = sanitizeGroceryVariantSelections(parsed.variantSelections);
+    const variantQuantities = sanitizeGroceryQuantities(parsed.variantQuantities);
     const quantities = sanitizeGroceryQuantities(parsed.quantities);
     const pieceCounts = sanitizeGroceryPieceCounts(parsed.pieceCounts);
     const weighedPrices = sanitizeGroceryWeighedPrices(parsed.weighedPrices);
@@ -2155,6 +2485,8 @@ export function parseGroceryShoppingListDoc(
     return {
       ids: sanitizeShoppingListIds(parsed.ids),
       quickItems: sanitizeQuickGroceryItems(parsed.quickItems),
+      ...(Object.keys(variantSelections).length > 0 ? { variantSelections } : {}),
+      ...(Object.keys(variantQuantities).length > 0 ? { variantQuantities } : {}),
       ...(Object.keys(quantities).length > 0 ? { quantities } : {}),
       ...(Object.keys(pieceCounts).length > 0 ? { pieceCounts } : {}),
       ...(Object.keys(weighedPrices).length > 0 ? { weighedPrices } : {}),
@@ -2177,7 +2509,24 @@ export function buildGroceryShoppingListFirestorePayload(
 ): Record<string, unknown> {
   const cleanIds = sanitizeShoppingListIds(state.ids);
   const cleanQuick = sanitizeQuickGroceryItems(state.quickItems);
+  const cleanIdSet = new Set<string>(cleanIds);
+  const variantSelectionsRaw = sanitizeGroceryVariantSelections(state.variantSelections);
+  const variantSelectionsToSave: Record<string, string[]> = {};
   const activeKeySet = new Set<string>([...cleanIds, ...cleanQuick.map((q) => q.id)]);
+  for (const [pid, vids] of Object.entries(variantSelectionsRaw)) {
+    if (!cleanIdSet.has(pid)) continue;
+    variantSelectionsToSave[pid] = vids;
+    for (const vid of vids) {
+      activeKeySet.add(buildVariantSelectionKey(pid, vid));
+    }
+  }
+  const cleanVariantQuantitiesRaw = sanitizeGroceryQuantities(state.variantQuantities);
+  const variantQuantitiesToSave: Record<string, number> = {};
+  for (const [k, v] of Object.entries(cleanVariantQuantitiesRaw)) {
+    if (activeKeySet.has(k)) {
+      variantQuantitiesToSave[k] = v;
+    }
+  }
   const cleanQuantitiesRaw = sanitizeGroceryQuantities(state.quantities);
   const quantitiesToSave: Record<string, number> = {};
   for (const [k, v] of Object.entries(cleanQuantitiesRaw)) {
@@ -2226,6 +2575,12 @@ export function buildGroceryShoppingListFirestorePayload(
     JSON.stringify({
       ids: idsToSave,
       quickItems: quickToSave,
+      ...(Object.keys(variantSelectionsToSave).length > 0
+        ? { variantSelections: variantSelectionsToSave }
+        : {}),
+      ...(Object.keys(variantQuantitiesToSave).length > 0
+        ? { variantQuantities: variantQuantitiesToSave }
+        : {}),
       ...(Object.keys(quantitiesToSave).length > 0 ? { quantities: quantitiesToSave } : {}),
       ...(Object.keys(pieceCountsToSave).length > 0 ? { pieceCounts: pieceCountsToSave } : {}),
       ...(Object.keys(weighedToSave).length > 0 ? { weighedPrices: weighedToSave } : {}),

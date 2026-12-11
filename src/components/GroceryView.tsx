@@ -16,6 +16,7 @@ import {
   ExternalLink,
   FileText,
   History,
+  Layers,
   Minus,
   Pencil,
   Plus,
@@ -37,17 +38,21 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { GroceryPlacePrice, GroceryProduct, SupermarketId } from '../types/home';
+import { GroceryPlacePrice, GroceryProduct, GroceryProductVariant, SupermarketId } from '../types/home';
 import {
+  buildVariantSelectionKey,
   calculateMealVoucherBreakdown,
   CartGroceryItem,
   compareGroceryCategories,
+  createGroceryVariantId,
   findBestPackKgForPrice,
   formatCustomUnit,
   formatPackWeightLabel,
+  formatProductVariantDisplayName,
   getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
   getStorePackKg,
+  GRISBI_QUICK_FLAVOR_PRESETS,
   GROCERY_CATEGORIES,
   GroceryShoppingListCloudState,
   hasExplicitCheckoutPackPrice,
@@ -61,6 +66,7 @@ import {
   isLiquidUnit,
   isNonFoodGroceryItem,
   isPieceUnit,
+  isVariantPilotProduct,
   isWeighableLooseItem,
   MEAL_VOUCHER_MAX_COUNT,
   MEAL_VOUCHER_VALUE_EUR,
@@ -69,11 +75,14 @@ import {
   normalizeGroceryCategory,
   parseSmartMeasureToBaseUnit,
   QuickGroceryItem,
+  resolveGroceryProductVariantView,
   sanitizeCartGroceryItems,
   sanitizeGroceryPieceCounts,
   sanitizeGroceryPlacePrices,
+  sanitizeGroceryProductVariants,
   sanitizeGroceryQuantities,
   sanitizeGroceryStatMap,
+  sanitizeGroceryVariantSelections,
   sanitizeGroceryWeighedPrices,
   sanitizePackKg,
   sanitizePackKgByStore,
@@ -144,6 +153,8 @@ export interface RecentRemovedGroceryEntry {
   entryId: string;
   kind: 'catalog' | 'quick';
   productId?: string;
+  variantId?: string;
+  variantLabel?: string;
   quickItem?: QuickGroceryItem;
   quantity?: number;
   pieceCount?: number;
@@ -258,6 +269,8 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: [],
       quickItems: [],
+      variantSelections: {},
+      variantQuantities: {},
       quantities: {},
       pieceCounts: {},
       weighedPrices: {},
@@ -275,6 +288,8 @@ function readLocalShoppingList(): LocalShoppingListStorage {
       return {
         ids: [],
         quickItems: [],
+        variantSelections: {},
+        variantQuantities: {},
         quantities: {},
         pieceCounts: {},
         weighedPrices: {},
@@ -290,6 +305,8 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: sanitizeShoppingListIds(parsed?.ids),
       quickItems: sanitizeQuickGroceryItems(parsed?.quickItems),
+      variantSelections: sanitizeGroceryVariantSelections(parsed?.variantSelections),
+      variantQuantities: sanitizeGroceryQuantities(parsed?.variantQuantities),
       quantities: sanitizeGroceryQuantities(parsed?.quantities),
       pieceCounts: sanitizeGroceryPieceCounts(parsed?.pieceCounts),
       weighedPrices: sanitizeGroceryWeighedPrices(parsed?.weighedPrices),
@@ -307,6 +324,8 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: [],
       quickItems: [],
+      variantSelections: {},
+      variantQuantities: {},
       quantities: {},
       pieceCounts: {},
       weighedPrices: {},
@@ -358,6 +377,12 @@ function readRecentRemovedEntries(): RecentRemovedGroceryEntry[] {
         entryId: obj.entryId,
         kind: obj.kind,
         productId: typeof obj.productId === 'string' ? obj.productId : undefined,
+        ...(typeof obj.variantId === 'string' && obj.variantId.trim()
+          ? { variantId: obj.variantId.trim().slice(0, 32) }
+          : {}),
+        ...(typeof obj.variantLabel === 'string' && obj.variantLabel.trim()
+          ? { variantLabel: obj.variantLabel.trim().slice(0, 40) }
+          : {}),
         quickItem:
           obj.kind === 'quick' && obj.quickItem && typeof obj.quickItem.name === 'string'
             ? obj.quickItem
@@ -426,7 +451,9 @@ function buildComparableShoppingListSignature(
   quantities?: Record<string, number>,
   weighedPrices?: Record<string, number>,
   cartItems?: CartGroceryItem[],
-  pieceCounts?: Record<string, number>
+  pieceCounts?: Record<string, number>,
+  variantSelections?: Record<string, string[]>,
+  variantQuantities?: Record<string, number>
 ): string {
   const filteredIds =
     existingIds && existingIds.size > 0
@@ -440,6 +467,23 @@ function buildComparableShoppingListSignature(
     .sort()
     .join('|');
   const activeSet = new Set<string>([...cleanIdsList, ...cleanQuickList.map((q) => q.id)]);
+  const cleanVariantSelectionsMap = sanitizeGroceryVariantSelections(variantSelections);
+  const activeVariantKeys = new Set<string>();
+  const cleanVarSel = Object.entries(cleanVariantSelectionsMap)
+    .filter(([pid]) => activeSet.has(pid))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([pid, vids]) => {
+      for (const vid of vids) {
+        activeVariantKeys.add(buildVariantSelectionKey(pid, vid));
+      }
+      return `${pid}=[${vids.slice().sort().join(',')}]`;
+    })
+    .join('|');
+  const cleanVarQuantities = Object.entries(sanitizeGroceryQuantities(variantQuantities))
+    .filter(([k]) => activeVariantKeys.has(k))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, qty]) => `${k}=${qty}`)
+    .join('|');
   const cleanQuantities = Object.entries(sanitizeGroceryQuantities(quantities))
     .filter(([id]) => activeSet.has(id))
     .sort(([a], [b]) => a.localeCompare(b))
@@ -464,7 +508,7 @@ function buildComparableShoppingListSignature(
     )
     .sort()
     .join('|');
-  return `${cleanIds}::${cleanQuick}::${cleanQuantities}::${cleanPieceCounts}::${cleanWeighed}::${cleanCart}`;
+  return `${cleanIds}::${cleanQuick}::${cleanVarSel}::${cleanVarQuantities}::${cleanQuantities}::${cleanPieceCounts}::${cleanWeighed}::${cleanCart}`;
 }
 
 const SUPERMARKET_META: Record<
@@ -915,6 +959,7 @@ export function GroceryView({
     origQty: number | null;
     origPieceCount: number | null;
     origWeighedPrice: number | null;
+    origVariantListIds: string[];
   } | null>(null);
   const [promotingQuickId, setPromotingQuickId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -977,6 +1022,13 @@ export function GroceryView({
   const [visibleNonFoodSupermarkets, setVisibleNonFoodSupermarkets] = useState<SupermarketId[]>([]);
   const [addingStoreOpen, setAddingStoreOpen] = useState(false);
   const [newStoreName, setNewStoreName] = useState('');
+  const [formVariants, setFormVariants] = useState<GroceryProductVariant[]>([]);
+  const [activeFormVariantId, setActiveFormVariantId] = useState<string | null>(null);
+  const [formVariantListIds, setFormVariantListIds] = useState<string[]>([]);
+  const [addingFlavorOpen, setAddingFlavorOpen] = useState(false);
+  const [newFlavorDraft, setNewFlavorDraft] = useState('');
+  const newFlavorInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeCatalogVariants, setActiveCatalogVariants] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -1280,6 +1332,8 @@ export function GroceryView({
     updateLocalList((prev) => {
       const nextIds = [...prev.ids];
       const nextQuick = [...prev.quickItems];
+      const nextVariantSelections = { ...(prev.variantSelections || {}) };
+      const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
       const nextQuantities = { ...(prev.quantities || {}) };
       const nextPieceCounts = { ...(prev.pieceCounts || {}) };
       const nextWeighed = { ...(prev.weighedPrices || {}) };
@@ -1296,15 +1350,37 @@ export function GroceryView({
           }
           restoredCatalogIds.push(entry.productId);
           sessionAddedIdsRef.current.add(entry.productId);
-          if (entry.pieceCount && entry.pieceCount >= 1) {
-            nextPieceCounts[entry.productId] = entry.pieceCount;
-          } else if (entry.quantity && entry.quantity > 0) {
-            nextQuantities[entry.productId] = entry.quantity;
+          if (entry.variantId) {
+            const curVars = nextVariantSelections[entry.productId] || [];
+            if (!curVars.includes(entry.variantId)) {
+              nextVariantSelections[entry.productId] = [...curVars, entry.variantId];
+            }
+            const vKey = buildVariantSelectionKey(entry.productId, entry.variantId);
+            if (entry.quantity && entry.quantity > 0) {
+              nextVariantQuantities[vKey] = entry.quantity;
+            }
+            nextCart = nextCart.filter(
+              (c) =>
+                !(
+                  c.productId === entry.productId &&
+                  (c.variantId ?? '') === entry.variantId
+                ) && c.id !== `c_${vKey}`
+            );
+          } else {
+            if (entry.pieceCount && entry.pieceCount >= 1) {
+              nextPieceCounts[entry.productId] = entry.pieceCount;
+            } else if (entry.quantity && entry.quantity > 0) {
+              nextQuantities[entry.productId] = entry.quantity;
+            }
+            if (entry.weighedPrice && entry.weighedPrice > 0) {
+              nextWeighed[entry.productId] = entry.weighedPrice;
+            }
+            nextCart = nextCart.filter(
+              (c) =>
+                !(c.productId === entry.productId && !c.variantId) &&
+                c.id !== `c_${entry.productId}`
+            );
           }
-          if (entry.weighedPrice && entry.weighedPrice > 0) {
-            nextWeighed[entry.productId] = entry.weighedPrice;
-          }
-          nextCart = nextCart.filter((c) => c.productId !== entry.productId && c.id !== `c_${entry.productId}`);
         } else {
           const fallbackQuick: QuickGroceryItem = entry.quickItem ?? {
             id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1334,6 +1410,8 @@ export function GroceryView({
       return {
         ids: nextIds,
         quickItems: nextQuick,
+        variantSelections: nextVariantSelections,
+        variantQuantities: nextVariantQuantities,
         quantities: nextQuantities,
         pieceCounts: nextPieceCounts,
         weighedPrices: nextWeighed,
@@ -1469,7 +1547,9 @@ export function GroceryView({
       currentLocal.quantities,
       currentLocal.weighedPrices,
       currentLocal.cartItems,
-      currentLocal.pieceCounts
+      currentLocal.pieceCounts,
+      currentLocal.variantSelections,
+      currentLocal.variantQuantities
     );
     const currentCloud = cloudShoppingListStateRef.current;
     if (currentCloud) {
@@ -1480,7 +1560,9 @@ export function GroceryView({
         currentCloud.quantities,
         currentCloud.weighedPrices,
         currentCloud.cartItems,
-        currentCloud.pieceCounts
+        currentCloud.pieceCounts,
+        currentCloud.variantSelections,
+        currentCloud.variantQuantities
       );
       if (localSig === cloudSig) {
         pendingBatchEventRef.current = null;
@@ -1551,6 +1633,8 @@ export function GroceryView({
     updater: (prev: LocalShoppingListStorage) => {
       ids: string[];
       quickItems: QuickGroceryItem[];
+      variantSelections?: Record<string, string[]>;
+      variantQuantities?: Record<string, number>;
       quantities?: Record<string, number>;
       pieceCounts?: Record<string, number>;
       weighedPrices?: Record<string, number>;
@@ -1567,6 +1651,12 @@ export function GroceryView({
     const saved: LocalShoppingListStorage = {
       ids: sanitizeShoppingListIds(next.ids),
       quickItems: sanitizeQuickGroceryItems(next.quickItems),
+      variantSelections: sanitizeGroceryVariantSelections(
+        next.variantSelections ?? prev.variantSelections
+      ),
+      variantQuantities: sanitizeGroceryQuantities(
+        next.variantQuantities ?? prev.variantQuantities
+      ),
       quantities: sanitizeGroceryQuantities(next.quantities ?? prev.quantities),
       pieceCounts: sanitizeGroceryPieceCounts(next.pieceCounts ?? prev.pieceCounts),
       weighedPrices: sanitizeGroceryWeighedPrices(next.weighedPrices ?? prev.weighedPrices),
@@ -1672,7 +1762,9 @@ export function GroceryView({
         cloudShoppingListState.quantities,
         cloudShoppingListState.weighedPrices,
         cloudShoppingListState.cartItems,
-        cloudShoppingListState.pieceCounts
+        cloudShoppingListState.pieceCounts,
+        cloudShoppingListState.variantSelections,
+        cloudShoppingListState.variantQuantities
       );
       const prevSig = buildComparableShoppingListSignature(
         prev.ids,
@@ -1681,7 +1773,9 @@ export function GroceryView({
         prev.quantities,
         prev.weighedPrices,
         prev.cartItems,
-        prev.pieceCounts
+        prev.pieceCounts,
+        prev.variantSelections,
+        prev.variantQuantities
       );
       const hasNewerTimestamp = cloudShoppingListState.updatedAt > prev.updatedAt;
       const hasFreshCloudUpdate =
@@ -1695,6 +1789,12 @@ export function GroceryView({
       const adopted: LocalShoppingListStorage = {
         ids: sanitizeShoppingListIds(cloudShoppingListState.ids),
         quickItems: sanitizeQuickGroceryItems(cloudShoppingListState.quickItems),
+        variantSelections: sanitizeGroceryVariantSelections(
+          cloudShoppingListState.variantSelections
+        ),
+        variantQuantities: sanitizeGroceryQuantities(
+          cloudShoppingListState.variantQuantities
+        ),
         quantities: sanitizeGroceryQuantities(cloudShoppingListState.quantities),
         pieceCounts: sanitizeGroceryPieceCounts(cloudShoppingListState.pieceCounts),
         weighedPrices: sanitizeGroceryWeighedPrices(cloudShoppingListState.weighedPrices),
@@ -1731,6 +1831,8 @@ export function GroceryView({
       const seeded: LocalShoppingListStorage = {
         ids: sanitizeShoppingListIds([...prev.ids, ...legacyIds]),
         quickItems: prev.quickItems,
+        variantSelections: prev.variantSelections ?? {},
+        variantQuantities: prev.variantQuantities ?? {},
         quantities: prev.quantities ?? {},
         pieceCounts: prev.pieceCounts ?? {},
         weighedPrices: prev.weighedPrices ?? {},
@@ -1753,17 +1855,42 @@ export function GroceryView({
     [cloudShoppingListState?.ids]
   );
 
+  const activeVariantSelections = useMemo(
+    () =>
+      sanitizeGroceryVariantSelections(
+        readOnly ? cloudShoppingListState?.variantSelections : localList.variantSelections
+      ),
+    [readOnly, cloudShoppingListState?.variantSelections, localList.variantSelections]
+  );
+
+  const activeVariantQuantities = useMemo(
+    () =>
+      sanitizeGroceryQuantities(
+        readOnly ? cloudShoppingListState?.variantQuantities : localList.variantQuantities
+      ),
+    [readOnly, cloudShoppingListState?.variantQuantities, localList.variantQuantities]
+  );
+
   const effectiveProducts = useMemo<GroceryProduct[]>(
     () =>
-      products.map((p) => ({
-        ...p,
-        inShoppingList: readOnly
-          ? cloudShoppingListState
-            ? cloudIdsSet.has(p.id)
-            : p.inShoppingList
-          : localIdsSet.has(p.id),
-      })),
-    [products, readOnly, cloudShoppingListState, cloudIdsSet, localIdsSet]
+      products.map((p) => {
+        const selectedVars = activeVariantSelections[p.id];
+        const previewVariantId =
+          activeCatalogVariants[p.id] ?? (selectedVars && selectedVars.length === 1 ? selectedVars[0] : undefined);
+        const resolved =
+          p.variants && p.variants.length > 0
+            ? resolveGroceryProductVariantView(p, previewVariantId)
+            : p;
+        return {
+          ...resolved,
+          inShoppingList: readOnly
+            ? cloudShoppingListState
+              ? cloudIdsSet.has(p.id) || Boolean(selectedVars?.length)
+              : p.inShoppingList
+            : localIdsSet.has(p.id) || Boolean(selectedVars?.length),
+        };
+      }),
+    [products, readOnly, cloudShoppingListState, cloudIdsSet, localIdsSet, activeVariantSelections, activeCatalogVariants]
   );
 
   function resetForm() {
@@ -1795,6 +1922,11 @@ export function GroceryView({
     setVisibleNonFoodSupermarkets([]);
     setAddingStoreOpen(false);
     setNewStoreName('');
+    setFormVariants([]);
+    setActiveFormVariantId(null);
+    setFormVariantListIds([]);
+    setAddingFlavorOpen(false);
+    setNewFlavorDraft('');
     lastOtherFormInputRef.current = null;
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
@@ -1915,6 +2047,9 @@ export function GroceryView({
     if (editBaseline?.productId === editingId) return;
     const { catalogSignature } = buildFormCatalogState();
     const wasInList = localIdsSet.has(editingId);
+    const origVarIds = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[editingId] ?? []
+    );
     setEditBaseline({
       productId: editingId,
       catalogSignature,
@@ -1922,6 +2057,7 @@ export function GroceryView({
       origQty: localListRef.current.quantities?.[editingId] ?? null,
       origPieceCount: localListRef.current.pieceCounts?.[editingId] ?? null,
       origWeighedPrice: localListRef.current.weighedPrices?.[editingId] ?? null,
+      origVariantListIds: origVarIds,
     });
   }, [showForm, editingId, editBaseline]);
 
@@ -2375,7 +2511,490 @@ export function GroceryView({
     setShowForm(true);
   }
 
-  function openEditForm(item: GroceryProduct, _options?: { focusMissingPrice?: boolean }) {
+  function applyMatrixFieldsFromSource(
+    src: Pick<
+      GroceryProductVariant,
+      'unit' | 'packKg' | 'packKgByStore' | 'priceIns' | 'priceMd' | 'priceConad' | 'buyPlace' | 'pricePlace' | 'placePrices'
+    >,
+    opts: {
+      prodName: string;
+      prodCategory: string;
+      isNonFoodMode: boolean;
+      fallbackUnit: string;
+    }
+  ) {
+    const rawUnit = src.unit || opts.fallbackUnit || '1 kg';
+    const itemIsLiquid =
+      isLiquidGroceryProduct(opts.prodName, opts.prodCategory) || isLiquidUnit(rawUnit);
+    const itemIsPiece = isPieceUnit(rawUnit);
+    setUnit(
+      itemIsPiece
+        ? 'al pezzo'
+        : itemIsLiquid && isDefaultMeasureUnit(rawUnit)
+          ? '1 L'
+          : isDefaultKgUnit(rawUnit)
+            ? '1 kg'
+            : rawUnit.trim()
+    );
+    const insStr = src.priceIns !== null ? src.priceIns.toFixed(2) : '';
+    const mdStr = src.priceMd !== null ? src.priceMd.toFixed(2) : '';
+    const conadStr = src.priceConad !== null ? src.priceConad.toFixed(2) : '';
+
+    if (itemIsPiece || opts.isNonFoodMode) {
+      setPackGramsByStore({ ins: '', md: '', conad: '' });
+      setPackOriginByStore({ ins: 'none', md: 'none', conad: 'none' });
+      setMeasurePrices({ ins: '', md: '', conad: '' });
+      setPiecePrices({ ins: insStr, md: mdStr, conad: conadStr });
+      setAutoMeasureStores({ ins: false, md: false, conad: false });
+      setAutoPieceStores({ ins: false, md: false, conad: false });
+    } else {
+      const dummyProd = {
+        unit: rawUnit,
+        packKg: src.packKg,
+        packKgByStore: src.packKgByStore,
+      };
+      const packIns = isDefaultMeasureUnit(rawUnit) ? getStorePackKg(dummyProd, 'ins') : null;
+      const packMd = isDefaultMeasureUnit(rawUnit) ? getStorePackKg(dummyProd, 'md') : null;
+      const packConad = isDefaultMeasureUnit(rawUnit) ? getStorePackKg(dummyProd, 'conad') : null;
+      setPackGramsByStore({
+        ins: packIns !== null ? formatWeightInputFromKg(packIns, itemIsLiquid) : '',
+        md: packMd !== null ? formatWeightInputFromKg(packMd, itemIsLiquid) : '',
+        conad: packConad !== null ? formatWeightInputFromKg(packConad, itemIsLiquid) : '',
+      });
+      setPackOriginByStore({
+        ins: packIns !== null ? 'manual' : 'none',
+        md: packMd !== null ? 'manual' : 'none',
+        conad: packConad !== null ? 'manual' : 'none',
+      });
+      setMeasurePrices({ ins: insStr, md: mdStr, conad: conadStr });
+      setAutoMeasureStores({ ins: false, md: false, conad: false });
+      setPiecePrices({
+        ins:
+          src.priceIns !== null && packIns !== null
+            ? formatDecimalInput(src.priceIns * packIns)
+            : '',
+        md:
+          src.priceMd !== null && packMd !== null
+            ? formatDecimalInput(src.priceMd * packMd)
+            : '',
+        conad:
+          src.priceConad !== null && packConad !== null
+            ? formatDecimalInput(src.priceConad * packConad)
+            : '',
+      });
+      setAutoPieceStores({
+        ins: src.priceIns !== null && packIns !== null,
+        md: src.priceMd !== null && packMd !== null,
+        conad: src.priceConad !== null && packConad !== null,
+      });
+    }
+
+    const initialVisibleNonFoodSupermarkets: SupermarketId[] = [];
+    if (opts.isNonFoodMode) {
+      if (src.priceIns !== null) initialVisibleNonFoodSupermarkets.push('ins');
+      if (src.priceConad !== null) initialVisibleNonFoodSupermarkets.push('conad');
+      if (src.priceMd !== null) initialVisibleNonFoodSupermarkets.push('md');
+    }
+    setVisibleNonFoodSupermarkets(initialVisibleNonFoodSupermarkets);
+
+    const existingPlacePrices = getGroceryPlacePrices(src);
+    const cleanedItemBuyPlace =
+      src.buyPlace && src.buyPlace.trim().toLowerCase() !== 'dove capita'
+        ? formatCustomPlaceName(src.buyPlace)
+        : '';
+    const loadedCustomRows: ModalCustomStoreRow[] = [];
+    const seenCustomKeys = new Set<string>();
+    const usePieceColumn = itemIsPiece || opts.isNonFoodMode;
+    for (const pp of existingPlacePrices) {
+      const formattedPlace = formatCustomPlaceName(pp.place);
+      if (!formattedPlace) continue;
+      const k = formattedPlace.toLowerCase();
+      if (seenCustomKeys.has(k)) continue;
+      seenCustomKeys.add(k);
+      const priceText = pp.price.toFixed(2);
+      loadedCustomRows.push({
+        place: formattedPlace,
+        measurePrice: usePieceColumn ? '' : priceText,
+        piecePrice: usePieceColumn ? priceText : '',
+        packGrams: '',
+        packOrigin: 'none',
+        autoMeasure: false,
+        autoPiece: false,
+      });
+    }
+    if (cleanedItemBuyPlace && !seenCustomKeys.has(cleanedItemBuyPlace.toLowerCase())) {
+      const fallbackPriceText =
+        src.pricePlace !== null && src.pricePlace !== undefined
+          ? src.pricePlace.toFixed(2)
+          : '';
+      loadedCustomRows.push({
+        place: cleanedItemBuyPlace,
+        measurePrice: usePieceColumn ? '' : fallbackPriceText,
+        piecePrice: usePieceColumn ? fallbackPriceText : '',
+        packGrams: '',
+        packOrigin: 'none',
+        autoMeasure: false,
+        autoPiece: false,
+      });
+    }
+    setCustomStoreRows(sortCustomStoreRows(loadedCustomRows));
+  }
+
+  function extractMatrixSnapshot() {
+    const inferred = inferGroceryCategory(name);
+    const finalCategory = categoryManuallyPicked
+      ? category.trim() || inferred || 'Casa & Altro'
+      : inferred || 'Casa & Altro';
+    const rawUnit = unit.trim() || '1 kg';
+    const isLiquidTarget =
+      !nonFood && (isLiquidGroceryProduct(name, finalCategory) || isLiquidUnit(rawUnit));
+    const rawStorePacks = !nonFood
+      ? {
+          ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
+          md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
+          conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
+        }
+      : { ins: null, md: null, conad: null };
+    const isLooseTarget =
+      !nonFood &&
+      !isLiquidTarget &&
+      normalizeGroceryCategory(finalCategory) === 'Frutta & Verdura' &&
+      loose;
+    const storePacks = isLooseTarget ? { ins: null, md: null, conad: null } : rawStorePacks;
+
+    const pendingNewPlace = addingStoreOpen ? formatCustomPlaceName(newStoreName) : '';
+    const effectiveCustomRows = sortCustomStoreRows(
+      pendingNewPlace &&
+        pendingNewPlace.toLowerCase() !== 'dove capita' &&
+        !['ins', "in's", 'md', 'conad'].includes(pendingNewPlace.toLowerCase()) &&
+        !customStoreRows.some((r) => r.place.toLowerCase() === pendingNewPlace.toLowerCase())
+        ? [
+            ...customStoreRows,
+            {
+              place: pendingNewPlace,
+              measurePrice: '',
+              piecePrice: '',
+              packGrams: '',
+              packOrigin: 'none' as const,
+              autoMeasure: false,
+              autoPiece: false,
+            },
+          ]
+        : customStoreRows
+    );
+
+    const anyMeasureFilled =
+      (['ins', 'md', 'conad'] as SupermarketId[]).some(
+        (sid) => parseOptionalPrice(measurePrices[sid]) !== null
+      ) ||
+      effectiveCustomRows.some((r) => parseOptionalPrice(r.measurePrice) !== null);
+    const anyWeightFilled =
+      (['ins', 'md', 'conad'] as SupermarketId[]).some((sid) => storePacks[sid] !== null) ||
+      (!isLooseTarget &&
+        effectiveCustomRows.some((r) => parseSmartMeasureToBaseUnit(r.packGrams) !== null));
+    const anyPieceFilled =
+      !isLooseTarget &&
+      ((['ins', 'md', 'conad'] as SupermarketId[]).some(
+        (sid) => parseOptionalPrice(piecePrices[sid]) !== null
+      ) ||
+        effectiveCustomRows.some((r) => parseOptionalPrice(r.piecePrice) !== null));
+    const isCustomLegacyUnit = !isDefaultMeasureUnit(rawUnit) && !isPieceUnit(rawUnit);
+
+    const nextUnit = nonFood
+      ? rawUnit
+      : isLooseTarget
+        ? '1 kg'
+        : isCustomLegacyUnit
+          ? rawUnit
+          : !isLooseTarget && !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
+            ? 'al pezzo'
+            : isLiquidTarget
+              ? '1 L'
+              : '1 kg';
+
+    const resolvedPlaceEntries: GroceryPlacePrice[] = [];
+    for (const row of effectiveCustomRows) {
+      let resolvedPrice: number | null = null;
+      if (nonFood || isPieceUnit(nextUnit)) {
+        resolvedPrice =
+          parseOptionalPrice(row.piecePrice) ?? parseOptionalPrice(row.measurePrice);
+      } else if (isLooseTarget) {
+        resolvedPrice = parseOptionalPrice(row.measurePrice);
+      } else {
+        const m = parseOptionalPrice(row.measurePrice);
+        if (m !== null) {
+          resolvedPrice = m;
+        } else {
+          const p = parseOptionalPrice(row.piecePrice);
+          const kg = parseSmartMeasureToBaseUnit(row.packGrams);
+          if (p !== null && kg !== null && kg > 0) {
+            resolvedPrice = Math.round((p / kg) * 100) / 100;
+          } else if (p !== null) {
+            resolvedPrice = p;
+          }
+        }
+      }
+      if (resolvedPrice !== null) {
+        resolvedPlaceEntries.push({
+          place: formatCustomPlaceName(row.place),
+          price: resolvedPrice,
+        });
+      }
+    }
+    const nextPlacePrices = sanitizeGroceryPlacePrices(resolvedPlaceEntries);
+    const nextPrimaryPlace =
+      nextPlacePrices[0]?.place ||
+      effectiveCustomRows[0]?.place ||
+      (nonFood ? 'Dove capita' : undefined);
+    const nextPrimaryPricePlace = nextPlacePrices[0]?.price ?? null;
+
+    const allowPacks = !nonFood && isDefaultMeasureUnit(nextUnit);
+    const cleanByStore = allowPacks
+      ? sanitizePackKgByStore({
+          ins: storePacks.ins,
+          md: storePacks.md,
+          conad: storePacks.conad,
+        })
+      : undefined;
+    const storePackValues = cleanByStore ? Object.values(cleanByStore) : [];
+    const allThreeSamePack = storePackValues.length === 3 && new Set(storePackValues).size === 1;
+    const nextPackKg = allThreeSamePack ? storePackValues[0] : null;
+    const nextPackKgByStore = cleanByStore && !allThreeSamePack ? cleanByStore : undefined;
+
+    const resolveSubmitPrice = (sid: SupermarketId): number | null => {
+      if (nonFood) {
+        return parseOptionalPrice(piecePrices[sid]) ?? parseOptionalPrice(measurePrices[sid]);
+      }
+      if (isPieceUnit(nextUnit)) {
+        return parseOptionalPrice(piecePrices[sid]);
+      }
+      const m = parseOptionalPrice(measurePrices[sid]);
+      if (m !== null) return m;
+      const p = parseOptionalPrice(piecePrices[sid]);
+      const kg = storePacks[sid];
+      if (p !== null && kg !== null && kg > 0) {
+        return Math.round((p / kg) * 100) / 100;
+      }
+      return null;
+    };
+
+    return {
+      finalCategory,
+      isLiquidTarget,
+      isLooseTarget,
+      nextUnit,
+      nextPackKg,
+      nextPackKgByStore,
+      priceIns: resolveSubmitPrice('ins'),
+      priceMd: resolveSubmitPrice('md'),
+      priceConad: resolveSubmitPrice('conad'),
+      nextPrimaryPlace,
+      nextPrimaryPricePlace,
+      nextPlacePrices,
+    };
+  }
+
+  function mergeActiveMatrixIntoVariants(baseVariants: GroceryProductVariant[]): GroceryProductVariant[] {
+    if (baseVariants.length === 0) return [];
+    const snap = extractMatrixSnapshot();
+    const targetId =
+      activeFormVariantId && baseVariants.some((v) => v.id === activeFormVariantId)
+        ? activeFormVariantId
+        : baseVariants[0].id;
+    const updated = baseVariants.map((v) =>
+      v.id === targetId
+        ? {
+            ...v,
+            unit: snap.nextUnit,
+            packKg: snap.nextPackKg,
+            packKgByStore: snap.nextPackKgByStore,
+            priceIns: snap.priceIns,
+            priceMd: snap.priceMd,
+            priceConad: snap.priceConad,
+            buyPlace: snap.nextPrimaryPlace,
+            pricePlace: snap.nextPrimaryPricePlace ?? undefined,
+            placePrices: snap.nextPlacePrices.length > 0 ? snap.nextPlacePrices : undefined,
+          }
+        : v
+    );
+    return sanitizeGroceryProductVariants(updated, nonFood, snap.isLooseTarget, snap.nextUnit);
+  }
+
+  function handleSelectFormVariant(variantId: string) {
+    if (variantId === activeFormVariantId) return;
+    const merged = mergeActiveMatrixIntoVariants(formVariants);
+    const target = merged.find((v) => v.id === variantId);
+    if (!target) return;
+    triggerHaptic('selection');
+    setFormVariants(merged);
+    setActiveFormVariantId(target.id);
+    setAddingFlavorOpen(false);
+    applyMatrixFieldsFromSource(target, {
+      prodName: name,
+      prodCategory: category,
+      isNonFoodMode: nonFood,
+      fallbackUnit: unit || '1 kg',
+    });
+  }
+
+  function handleAddFormVariant(rawLabel: string) {
+    const clean = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return;
+    const formattedLabel = clean.charAt(0).toUpperCase() + clean.slice(1);
+    const merged = mergeActiveMatrixIntoVariants(formVariants);
+    const existing = merged.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase());
+    if (existing) {
+      setFormVariants(merged);
+      setActiveFormVariantId(existing.id);
+      setAddingFlavorOpen(false);
+      setNewFlavorDraft('');
+      applyMatrixFieldsFromSource(existing, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: unit || '1 kg',
+      });
+      return;
+    }
+
+    triggerHaptic('selection');
+    const snap = extractMatrixSnapshot();
+    const hasCurrentPrices =
+      snap.priceIns !== null ||
+      snap.priceMd !== null ||
+      snap.priceConad !== null ||
+      snap.nextPlacePrices.length > 0 ||
+      Boolean(packGramsByStore.ins.trim() || packGramsByStore.md.trim() || packGramsByStore.conad.trim());
+
+    if (merged.length === 0) {
+      if (!hasCurrentPrices || formattedLabel.toLowerCase() === 'classico') {
+        const onlyVar: GroceryProductVariant = {
+          id: createGroceryVariantId(formattedLabel),
+          label: formattedLabel,
+          unit: snap.nextUnit,
+          ...(snap.nextPackKg !== null ? { packKg: snap.nextPackKg } : {}),
+          ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
+          priceIns: snap.priceIns,
+          priceMd: snap.priceMd,
+          priceConad: snap.priceConad,
+          ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
+          ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
+          ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+        };
+        const cleanList = sanitizeGroceryProductVariants([onlyVar], nonFood, snap.isLooseTarget, snap.nextUnit);
+        setFormVariants(cleanList);
+        setActiveFormVariantId(cleanList[0]?.id ?? onlyVar.id);
+        if (inShoppingList) {
+          setFormVariantListIds([cleanList[0]?.id ?? onlyVar.id]);
+        }
+        setAddingFlavorOpen(false);
+        setNewFlavorDraft('');
+        return;
+      }
+
+      const firstLabel = /\bcioccolato\b/i.test(`${name} ${notes}`) ? 'Cioccolato' : 'Classico';
+      const firstId = createGroceryVariantId(firstLabel);
+      const firstVar: GroceryProductVariant = {
+        id: firstId,
+        label: firstLabel,
+        unit: snap.nextUnit,
+        ...(snap.nextPackKg !== null ? { packKg: snap.nextPackKg } : {}),
+        ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
+        priceIns: snap.priceIns,
+        priceMd: snap.priceMd,
+        priceConad: snap.priceConad,
+        ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
+        ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
+        ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+      };
+      const secondId = createGroceryVariantId(formattedLabel, [firstId]);
+      const secondVar: GroceryProductVariant = {
+        id: secondId,
+        label: formattedLabel,
+        unit: snap.nextUnit,
+        priceIns: null,
+        priceMd: null,
+        priceConad: null,
+      };
+      const cleanList = sanitizeGroceryProductVariants([firstVar, secondVar], nonFood, snap.isLooseTarget, snap.nextUnit);
+      const targetAdded = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
+      setFormVariants(cleanList);
+      setActiveFormVariantId(targetAdded.id);
+      if (inShoppingList && formVariantListIds.length === 0) {
+        setFormVariantListIds([cleanList[0].id]);
+      }
+      setAddingFlavorOpen(false);
+      setNewFlavorDraft('');
+      applyMatrixFieldsFromSource(targetAdded, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: snap.nextUnit,
+      });
+      return;
+    }
+
+    const usedIds = merged.map((v) => v.id);
+    const newVar: GroceryProductVariant = {
+      id: createGroceryVariantId(formattedLabel, usedIds),
+      label: formattedLabel,
+      unit: snap.nextUnit,
+      priceIns: null,
+      priceMd: null,
+      priceConad: null,
+    };
+    const cleanList = sanitizeGroceryProductVariants([...merged, newVar], nonFood, snap.isLooseTarget, snap.nextUnit);
+    const addedVar = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
+    setFormVariants(cleanList);
+    setActiveFormVariantId(addedVar.id);
+    setAddingFlavorOpen(false);
+    setNewFlavorDraft('');
+    applyMatrixFieldsFromSource(addedVar, {
+      prodName: name,
+      prodCategory: category,
+      isNonFoodMode: nonFood,
+      fallbackUnit: snap.nextUnit,
+    });
+  }
+
+  function handleRemoveFormVariant(variantId: string) {
+    const merged = mergeActiveMatrixIntoVariants(formVariants);
+    const remaining = merged.filter((v) => v.id !== variantId);
+    triggerHaptic('light');
+    setFormVariants(remaining);
+    setFormVariantListIds((prev) => prev.filter((id) => id !== variantId));
+    if (remaining.length > 0) {
+      const nextActive =
+        activeFormVariantId === variantId
+          ? remaining[0]
+          : remaining.find((v) => v.id === activeFormVariantId) ?? remaining[0];
+      setActiveFormVariantId(nextActive.id);
+      applyMatrixFieldsFromSource(nextActive, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: unit || '1 kg',
+      });
+    } else {
+      setActiveFormVariantId(null);
+    }
+  }
+
+  function toggleFormVariantInList(variantId: string) {
+    triggerHaptic('selection');
+    setFormVariantListIds((prev) => {
+      const exists = prev.includes(variantId);
+      const next = exists ? prev.filter((id) => id !== variantId) : [...prev, variantId];
+      setInShoppingList(next.length > 0);
+      return next;
+    });
+  }
+
+  function openEditForm(
+    rawItem: GroceryProduct,
+    options?: { focusMissingPrice?: boolean; initialVariantId?: string }
+  ) {
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     clearFormCloseTimer();
     setFormIsClosing(false);
     lastOtherFormInputRef.current = null;
@@ -2394,67 +3013,44 @@ export function GroceryView({
     setCategory(normalizedCat);
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
-    const itemIsLiquid = isLiquidGroceryProduct(item.name, normalizedCat) || isLiquidUnit(item.unit);
-    setUnit(
-      isPieceUnit(item.unit)
-        ? 'al pezzo'
-        : itemIsLiquid && isDefaultMeasureUnit(item.unit)
-          ? '1 L'
-          : isDefaultKgUnit(item.unit)
-            ? '1 kg'
-            : item.unit.trim()
-    );
-    const itemIsPiece = isPieceUnit(item.unit);
-    const insStr = item.priceIns !== null ? item.priceIns.toFixed(2) : '';
-    const mdStr = item.priceMd !== null ? item.priceMd.toFixed(2) : '';
-    const conadStr = item.priceConad !== null ? item.priceConad.toFixed(2) : '';
 
-    if (itemIsPiece || defaultNonFood) {
-      setPackGramsByStore({ ins: '', md: '', conad: '' });
-      setPackOriginByStore({ ins: 'none', md: 'none', conad: 'none' });
-      setMeasurePrices({ ins: '', md: '', conad: '' });
-      setPiecePrices({ ins: insStr, md: mdStr, conad: conadStr });
-      setAutoMeasureStores({ ins: false, md: false, conad: false });
-      setAutoPieceStores({ ins: false, md: false, conad: false });
-    } else {
-      const packIns =
-        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'ins') : null;
-      const packMd =
-        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'md') : null;
-      const packConad =
-        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'conad') : null;
-      setPackGramsByStore({
-        ins: packIns !== null ? formatWeightInputFromKg(packIns, itemIsLiquid) : '',
-        md: packMd !== null ? formatWeightInputFromKg(packMd, itemIsLiquid) : '',
-        conad: packConad !== null ? formatWeightInputFromKg(packConad, itemIsLiquid) : '',
-      });
-      setPackOriginByStore({
-        ins: packIns !== null ? 'manual' : 'none',
-        md: packMd !== null ? 'manual' : 'none',
-        conad: packConad !== null ? 'manual' : 'none',
-      });
-      setMeasurePrices({ ins: insStr, md: mdStr, conad: conadStr });
-      setAutoMeasureStores({ ins: false, md: false, conad: false });
-      setPiecePrices({
-        ins:
-          item.priceIns !== null && packIns !== null
-            ? formatDecimalInput(item.priceIns * packIns)
-            : '',
-        md:
-          item.priceMd !== null && packMd !== null
-            ? formatDecimalInput(item.priceMd * packMd)
-            : '',
-        conad:
-          item.priceConad !== null && packConad !== null
-            ? formatDecimalInput(item.priceConad * packConad)
-            : '',
-      });
-      setAutoPieceStores({
-        ins: item.priceIns !== null && packIns !== null,
-        md: item.priceMd !== null && packMd !== null,
-        conad: item.priceConad !== null && packConad !== null,
-      });
-    }
+    const existingVariants = sanitizeGroceryProductVariants(
+      item.variants,
+      defaultNonFood,
+      item.loose,
+      item.unit
+    );
+    const startVariant =
+      existingVariants.length > 0
+        ? (options?.initialVariantId
+            ? existingVariants.find((v) => v.id === options.initialVariantId)
+            : undefined) ??
+          (item.activeVariantId
+            ? existingVariants.find((v) => v.id === item.activeVariantId)
+            : undefined) ??
+          existingVariants[0]
+        : undefined;
+    setFormVariants(existingVariants);
+    setActiveFormVariantId(startVariant?.id ?? null);
+    setFormVariantListIds(
+      existingVariants.length > 0
+        ? sanitizeShoppingListIds(localListRef.current.variantSelections?.[item.id] ?? [])
+        : []
+    );
+    setAddingFlavorOpen(false);
+    setNewFlavorDraft('');
+
+    const matrixSource = startVariant ?? item;
+    const itemIsLiquid =
+      isLiquidGroceryProduct(item.name, normalizedCat) || isLiquidUnit(matrixSource.unit || item.unit);
+
+    applyMatrixFieldsFromSource(matrixSource, {
+      prodName: item.name,
+      prodCategory: normalizedCat,
+      isNonFoodMode: defaultNonFood,
+      fallbackUnit: item.unit,
+    });
+
     setInShoppingList(localIdsSet.has(item.id));
     const existingListQty = localListRef.current.quantities?.[item.id];
     const existingListPieceCount = localListRef.current.pieceCounts?.[item.id];
@@ -2489,56 +3085,6 @@ export function GroceryView({
         isWeighableLooseItem(item)
     );
     setLooseManuallyPicked(typeof item.loose === 'boolean');
-    const initialVisibleNonFoodSupermarkets: SupermarketId[] = [];
-    if (defaultNonFood) {
-      if (item.priceIns !== null) initialVisibleNonFoodSupermarkets.push('ins');
-      if (item.priceConad !== null) initialVisibleNonFoodSupermarkets.push('conad');
-      if (item.priceMd !== null) initialVisibleNonFoodSupermarkets.push('md');
-    }
-    setVisibleNonFoodSupermarkets(initialVisibleNonFoodSupermarkets);
-
-    const existingPlacePrices = getGroceryPlacePrices(item);
-    const cleanedItemBuyPlace =
-      item.buyPlace && item.buyPlace.trim().toLowerCase() !== 'dove capita'
-        ? formatCustomPlaceName(item.buyPlace)
-        : '';
-    const loadedCustomRows: ModalCustomStoreRow[] = [];
-    const seenCustomKeys = new Set<string>();
-    const usePieceColumn = itemIsPiece || defaultNonFood;
-    for (const pp of existingPlacePrices) {
-      const formattedPlace = formatCustomPlaceName(pp.place);
-      if (!formattedPlace) continue;
-      const k = formattedPlace.toLowerCase();
-      if (seenCustomKeys.has(k)) continue;
-      seenCustomKeys.add(k);
-      const priceText = pp.price.toFixed(2);
-      loadedCustomRows.push({
-        place: formattedPlace,
-        measurePrice: usePieceColumn ? '' : priceText,
-        piecePrice: usePieceColumn ? priceText : '',
-        packGrams: '',
-        packOrigin: 'none',
-        autoMeasure: false,
-        autoPiece: false,
-      });
-    }
-    if (cleanedItemBuyPlace && !seenCustomKeys.has(cleanedItemBuyPlace.toLowerCase())) {
-      const fallbackPriceText =
-        item.pricePlace !== null && item.pricePlace !== undefined
-          ? item.pricePlace.toFixed(2)
-          : '';
-      loadedCustomRows.push({
-        place: cleanedItemBuyPlace,
-        measurePrice: usePieceColumn ? '' : fallbackPriceText,
-        piecePrice: usePieceColumn ? fallbackPriceText : '',
-        packGrams: '',
-        packOrigin: 'none',
-        autoMeasure: false,
-        autoPiece: false,
-      });
-    }
-    const sortedLoadedCustomRows = sortCustomStoreRows(loadedCustomRows);
-    setCustomStoreRows(sortedLoadedCustomRows);
     setAddingStoreOpen(false);
     setNewStoreName('');
     pendingCustomStoreFocusRef.current = null;
@@ -2928,161 +3474,56 @@ export function GroceryView({
   }
 
   function buildFormCatalogState() {
-    const inferred = inferGroceryCategory(name);
-    const finalCategory = categoryManuallyPicked
-      ? category.trim() || inferred || 'Casa & Altro'
-      : inferred || 'Casa & Altro';
-    const rawUnit = unit.trim() || '1 kg';
-    const isLiquidTarget =
-      !nonFood && (isLiquidGroceryProduct(name, finalCategory) || isLiquidUnit(rawUnit));
-    const rawStorePacks = !nonFood
-      ? {
-          ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
-          md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
-          conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
-        }
-      : { ins: null, md: null, conad: null };
-    const isLooseTarget =
-      !nonFood &&
-      !isLiquidTarget &&
-      normalizeGroceryCategory(finalCategory) === 'Frutta & Verdura' &&
-      loose;
-    const storePacks = isLooseTarget ? { ins: null, md: null, conad: null } : rawStorePacks;
-
-    const pendingNewPlace = addingStoreOpen ? formatCustomPlaceName(newStoreName) : '';
-    const effectiveCustomRows = sortCustomStoreRows(
-      pendingNewPlace &&
-        pendingNewPlace.toLowerCase() !== 'dove capita' &&
-        !['ins', "in's", 'md', 'conad'].includes(pendingNewPlace.toLowerCase()) &&
-        !customStoreRows.some((r) => r.place.toLowerCase() === pendingNewPlace.toLowerCase())
-        ? [
-            ...customStoreRows,
-            {
-              place: pendingNewPlace,
-              measurePrice: '',
-              piecePrice: '',
-              packGrams: '',
-              packOrigin: 'none' as const,
-              autoMeasure: false,
-              autoPiece: false,
-            },
-          ]
-        : customStoreRows
-    );
-
-    const anyMeasureFilled =
-      (['ins', 'md', 'conad'] as SupermarketId[]).some(
-        (sid) => parseOptionalPrice(measurePrices[sid]) !== null
-      ) ||
-      effectiveCustomRows.some((r) => parseOptionalPrice(r.measurePrice) !== null);
-    const anyWeightFilled =
-      (['ins', 'md', 'conad'] as SupermarketId[]).some((sid) => storePacks[sid] !== null) ||
-      (!isLooseTarget &&
-        effectiveCustomRows.some((r) => parseSmartMeasureToBaseUnit(r.packGrams) !== null));
-    const anyPieceFilled =
-      !isLooseTarget &&
-      ((['ins', 'md', 'conad'] as SupermarketId[]).some(
-        (sid) => parseOptionalPrice(piecePrices[sid]) !== null
-      ) ||
-        effectiveCustomRows.some((r) => parseOptionalPrice(r.piecePrice) !== null));
-    const isCustomLegacyUnit = !isDefaultMeasureUnit(rawUnit) && !isPieceUnit(rawUnit);
-
-    const nextUnit = nonFood
-      ? rawUnit
-      : isLooseTarget
-        ? '1 kg'
-        : isCustomLegacyUnit
-          ? rawUnit
-          : !isLooseTarget && !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
-            ? 'al pezzo'
-            : isLiquidTarget
-              ? '1 L'
-              : '1 kg';
-
-    const resolvedPlaceEntries: GroceryPlacePrice[] = [];
-    for (const row of effectiveCustomRows) {
-      let resolvedPrice: number | null = null;
-      if (nonFood || isPieceUnit(nextUnit)) {
-        resolvedPrice =
-          parseOptionalPrice(row.piecePrice) ?? parseOptionalPrice(row.measurePrice);
-      } else if (isLooseTarget) {
-        resolvedPrice = parseOptionalPrice(row.measurePrice);
-      } else {
-        const m = parseOptionalPrice(row.measurePrice);
-        if (m !== null) {
-          resolvedPrice = m;
-        } else {
-          const p = parseOptionalPrice(row.piecePrice);
-          const kg = parseSmartMeasureToBaseUnit(row.packGrams);
-          if (p !== null && kg !== null && kg > 0) {
-            resolvedPrice = Math.round((p / kg) * 100) / 100;
-          } else if (p !== null) {
-            resolvedPrice = p;
-          }
-        }
-      }
-      if (resolvedPrice !== null) {
-        resolvedPlaceEntries.push({
-          place: formatCustomPlaceName(row.place),
-          price: resolvedPrice,
-        });
-      }
-    }
-    const nextPlacePrices = sanitizeGroceryPlacePrices(resolvedPlaceEntries);
-    const nextPrimaryPlace =
-      nextPlacePrices[0]?.place ||
-      effectiveCustomRows[0]?.place ||
-      (nonFood ? 'Dove capita' : undefined);
-    const nextPrimaryPricePlace = nextPlacePrices[0]?.price ?? null;
-
-    const allowPacks = !nonFood && isDefaultMeasureUnit(nextUnit);
-    const cleanByStore = allowPacks
-      ? sanitizePackKgByStore({
-          ins: storePacks.ins,
-          md: storePacks.md,
-          conad: storePacks.conad,
-        })
-      : undefined;
-    const storePackValues = cleanByStore ? Object.values(cleanByStore) : [];
-    const allThreeSamePack = storePackValues.length === 3 && new Set(storePackValues).size === 1;
-    const nextPackKg = allThreeSamePack ? storePackValues[0] : null;
-    const nextPackKgByStore = cleanByStore && !allThreeSamePack ? cleanByStore : undefined;
-
-    const resolveSubmitPrice = (sid: SupermarketId): number | null => {
-      if (nonFood) {
-        return parseOptionalPrice(piecePrices[sid]) ?? parseOptionalPrice(measurePrices[sid]);
-      }
-      if (isPieceUnit(nextUnit)) {
-        return parseOptionalPrice(piecePrices[sid]);
-      }
-      const m = parseOptionalPrice(measurePrices[sid]);
-      if (m !== null) return m;
-      const p = parseOptionalPrice(piecePrices[sid]);
-      const kg = storePacks[sid];
-      if (p !== null && kg !== null && kg > 0) {
-        return Math.round((p / kg) * 100) / 100;
-      }
-      return null;
-    };
+    const snap = extractMatrixSnapshot();
+    const mergedVariants = mergeActiveMatrixIntoVariants(formVariants);
+    const primaryVariant = mergedVariants.length > 0 ? mergedVariants[0] : null;
+    const effectiveUnit = primaryVariant ? (primaryVariant.unit || snap.nextUnit) : snap.nextUnit;
+    const effectivePackKg = primaryVariant
+      ? (primaryVariant.packKg ?? null)
+      : snap.nextPackKg;
+    const effectivePackKgByStore = primaryVariant
+      ? primaryVariant.packKgByStore
+      : snap.nextPackKgByStore;
+    const effectivePriceIns = primaryVariant ? primaryVariant.priceIns : snap.priceIns;
+    const effectivePriceMd = primaryVariant ? primaryVariant.priceMd : snap.priceMd;
+    const effectivePriceConad = primaryVariant ? primaryVariant.priceConad : snap.priceConad;
+    const effectivePrimaryPlace = primaryVariant ? primaryVariant.buyPlace : snap.nextPrimaryPlace;
+    const effectivePrimaryPricePlace = primaryVariant
+      ? (primaryVariant.pricePlace ?? null)
+      : snap.nextPrimaryPricePlace;
+    const effectivePlacePrices = primaryVariant
+      ? primaryVariant.placePrices
+      : snap.nextPlacePrices.length > 0
+        ? snap.nextPlacePrices
+        : undefined;
+    const resolvedActiveVariantId =
+      mergedVariants.length > 0
+        ? activeFormVariantId && mergedVariants.some((v) => v.id === activeFormVariantId)
+          ? activeFormVariantId
+          : mergedVariants[0].id
+        : undefined;
 
     const catalogPayload: Omit<GroceryProduct, 'id'> = {
       name: formatGroceryProductName(name),
-      category: finalCategory,
-      unit: nextUnit,
-      ...(nextPackKg !== null ? { packKg: nextPackKg } : {}),
-      ...(nextPackKgByStore ? { packKgByStore: nextPackKgByStore } : {}),
-      priceIns: resolveSubmitPrice('ins'),
-      priceMd: resolveSubmitPrice('md'),
-      priceConad: resolveSubmitPrice('conad'),
+      category: snap.finalCategory,
+      unit: effectiveUnit,
+      ...(effectivePackKg !== null ? { packKg: effectivePackKg } : {}),
+      ...(effectivePackKgByStore ? { packKgByStore: effectivePackKgByStore } : {}),
+      priceIns: effectivePriceIns,
+      priceMd: effectivePriceMd,
+      priceConad: effectivePriceConad,
       // Preserve existing Firestore boolean so catalog edits don't write shopping-list toggles
       inShoppingList: editingId
         ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
         : false,
       nonFood: nonFood || undefined,
-      ...(!nonFood && !isLiquidTarget ? { loose: isLooseTarget } : {}),
-      buyPlace: nextPrimaryPlace,
-      pricePlace: nextPrimaryPricePlace,
-      placePrices: nextPlacePrices.length > 0 ? nextPlacePrices : undefined,
+      ...(!nonFood && !snap.isLiquidTarget ? { loose: snap.isLooseTarget } : {}),
+      buyPlace: effectivePrimaryPlace,
+      pricePlace: effectivePrimaryPricePlace,
+      placePrices: effectivePlacePrices && effectivePlacePrices.length > 0 ? effectivePlacePrices : undefined,
+      ...(mergedVariants.length > 0
+        ? { variants: mergedVariants, activeVariantId: resolvedActiveVariantId }
+        : { variants: undefined, activeVariantId: undefined }),
       notes: notes.trim().slice(0, 240) || undefined,
       photoDataUrl: photoDataUrl || undefined,
     };
@@ -3101,6 +3542,7 @@ export function GroceryView({
       buyPlace: catalogPayload.buyPlace || '',
       pricePlace: catalogPayload.pricePlace ?? null,
       placePrices: catalogPayload.placePrices ?? null,
+      variants: mergedVariants,
       notes: catalogPayload.notes || '',
       photoDataUrl: catalogPayload.photoDataUrl || '',
     });
@@ -3108,7 +3550,7 @@ export function GroceryView({
     return {
       catalogPayload,
       catalogSignature,
-      isLooseTarget,
+      isLooseTarget: snap.isLooseTarget,
     };
   }
 
@@ -3157,7 +3599,7 @@ export function GroceryView({
     let nextWeighedPrice: number | undefined;
     if (effectiveInShoppingList) {
       if (isLooseTarget) {
-        if (parsedListWeighedPrice !== null) {
+        if (parsedListWeighedPrice !== undefined && parsedListWeighedPrice !== null) {
           nextWeighedPrice = parsedListWeighedPrice;
         } else if (parsedListPieceCount !== null) {
           nextPieceCount = parsedListPieceCount;
@@ -3189,7 +3631,21 @@ export function GroceryView({
       const { catalogPayload: nextCatalogPayload, catalogSignature, isLooseTarget } =
         buildFormCatalogState();
       const formListState = computeFormListState(isLooseTarget);
-      const { effectiveInShoppingList } = formListState;
+      const finalVariants = nextCatalogPayload.variants ?? [];
+      const finalVariantIdSet = new Set(finalVariants.map((v) => v.id));
+      let nextFormVarIds = sanitizeShoppingListIds(formVariantListIds).filter((vid) =>
+        finalVariantIdSet.has(vid)
+      );
+      const wantsInList = formListState.effectiveInShoppingList || nextFormVarIds.length > 0;
+      if (wantsInList && finalVariants.length > 0 && nextFormVarIds.length === 0) {
+        const fallbackVid =
+          activeFormVariantId && finalVariantIdSet.has(activeFormVariantId)
+            ? activeFormVariantId
+            : finalVariants[0].id;
+        nextFormVarIds = [fallbackVid];
+      }
+      const effectiveInShoppingList =
+        finalVariants.length > 0 ? nextFormVarIds.length > 0 : wantsInList;
 
       const applyListQtyForId = (
         targetId: string,
@@ -3227,6 +3683,37 @@ export function GroceryView({
         };
       };
 
+      const applyVariantSelectionsForId = (
+        targetId: string,
+        prevVariantSelections: Record<string, string[]> | undefined,
+        prevVariantQuantities: Record<string, number> | undefined
+      ) => {
+        const nextVariantSelections = { ...(prevVariantSelections || {}) };
+        const nextVariantQuantities = { ...(prevVariantQuantities || {}) };
+        if (finalVariants.length > 0 && nextFormVarIds.length > 0) {
+          nextVariantSelections[targetId] = nextFormVarIds;
+          const keepKeys = new Set(
+            nextFormVarIds.map((vid) => buildVariantSelectionKey(targetId, vid))
+          );
+          for (const k of Object.keys(nextVariantQuantities)) {
+            if (k.startsWith(`${targetId}:`) && !keepKeys.has(k)) {
+              delete nextVariantQuantities[k];
+            }
+          }
+        } else {
+          delete nextVariantSelections[targetId];
+          for (const k of Object.keys(nextVariantQuantities)) {
+            if (k.startsWith(`${targetId}:`)) {
+              delete nextVariantQuantities[k];
+            }
+          }
+        }
+        return {
+          variantSelections: nextVariantSelections,
+          variantQuantities: nextVariantQuantities,
+        };
+      };
+
       if (editingId) {
         const prevRaw = products.find((p) => p.id === editingId);
         const catalogChanged =
@@ -3246,10 +3733,18 @@ export function GroceryView({
               (prevRaw.buyPlace || '') !== (nextCatalogPayload.buyPlace || '') ||
               (prevRaw.pricePlace ?? null) !== (nextCatalogPayload.pricePlace ?? null) ||
               !arePlacePriceListsEqual(prevRaw.placePrices, nextCatalogPayload.placePrices) ||
+              JSON.stringify(prevRaw.variants ?? []) !== JSON.stringify(finalVariants) ||
               (prevRaw.notes || '') !== (nextCatalogPayload.notes || '') ||
               (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '');
 
         const wasLocallyInList = localIdsSet.has(editingId);
+        const prevVariantListIds = sanitizeShoppingListIds(
+          localListRef.current.variantSelections?.[editingId] ?? []
+        );
+        const variantListChanged =
+          finalVariants.length > 0
+            ? JSON.stringify(nextFormVarIds) !== JSON.stringify(prevVariantListIds)
+            : prevVariantListIds.length > 0;
         const prevQty = localListRef.current.quantities?.[editingId];
         const prevPieceCount = localListRef.current.pieceCounts?.[editingId];
         const prevWeighed = localListRef.current.weighedPrices?.[editingId];
@@ -3265,7 +3760,12 @@ export function GroceryView({
             previewMeta.weighedPrices[editingId] !== prevWeighed
           : wasLocallyInList;
 
-        if (!catalogChanged && effectiveInShoppingList === wasLocallyInList && !listMetaChanged) {
+        if (
+          !catalogChanged &&
+          effectiveInShoppingList === wasLocallyInList &&
+          !listMetaChanged &&
+          !variantListChanged
+        ) {
           closeForm();
           return;
         }
@@ -3274,7 +3774,7 @@ export function GroceryView({
           await onUpdateProduct(editingId, nextCatalogPayload);
         }
 
-        if (effectiveInShoppingList !== wasLocallyInList || listMetaChanged) {
+        if (effectiveInShoppingList !== wasLocallyInList || listMetaChanged || variantListChanged) {
           if (effectiveInShoppingList !== wasLocallyInList) {
             if (effectiveInShoppingList) {
               recordLocalEvent('added', [nextCatalogPayload.name]);
@@ -3311,6 +3811,11 @@ export function GroceryView({
               prev.pieceCounts,
               prev.weighedPrices
             );
+            const updatedVarMeta = applyVariantSelectionsForId(
+              editingId,
+              prev.variantSelections,
+              prev.variantQuantities
+            );
             return {
               ids:
                 effectiveInShoppingList !== wasLocallyInList
@@ -3319,6 +3824,8 @@ export function GroceryView({
                     : prev.ids.filter((id) => id !== editingId)
                   : prev.ids,
               quickItems: prev.quickItems,
+              variantSelections: updatedVarMeta.variantSelections,
+              variantQuantities: updatedVarMeta.variantQuantities,
               quantities: updatedMeta.quantities,
               pieceCounts: updatedMeta.pieceCounts,
               weighedPrices: updatedMeta.weighedPrices,
@@ -3342,11 +3849,18 @@ export function GroceryView({
               prev.weighedPrices,
               promotingQuickId
             );
+            const updatedVarMeta = applyVariantSelectionsForId(
+              newId,
+              prev.variantSelections,
+              prev.variantQuantities
+            );
             return {
               ids: effectiveInShoppingList ? [...prev.ids, newId] : prev.ids,
               quickItems: promotingQuickId
                 ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
                 : prev.quickItems,
+              variantSelections: updatedVarMeta.variantSelections,
+              variantQuantities: updatedVarMeta.variantQuantities,
               quantities: updatedMeta.quantities,
               pieceCounts: updatedMeta.pieceCounts,
               weighedPrices: updatedMeta.weighedPrices,
@@ -3380,7 +3894,10 @@ export function GroceryView({
     const normQuickName = entry.kind === 'quick' ? normalizeQuickNameKey(entry.name) : '';
     const existingIdx = clean.findIndex((c) =>
       entry.kind === 'catalog'
-        ? c.id === entry.id || (c.kind === 'catalog' && c.productId === entry.productId)
+        ? c.id === entry.id ||
+          (c.kind === 'catalog' &&
+            c.productId === entry.productId &&
+            (c.variantId ?? '') === (entry.variantId ?? ''))
         : c.id === entry.id || (c.kind === 'quick' && normalizeQuickNameKey(c.name) === normQuickName)
     );
     const now = Date.now();
@@ -3756,6 +4273,8 @@ export function GroceryView({
       const nextCart = (prev.cartItems || []).filter((c) => c.id !== cartId);
       const nextIds = [...prev.ids];
       const nextQuick = [...prev.quickItems];
+      const nextVariantSelections = { ...(prev.variantSelections || {}) };
+      const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
       const nextQuantities = { ...(prev.quantities || {}) };
       const nextPieceCounts = { ...(prev.pieceCounts || {}) };
       const nextWeighed = { ...(prev.weighedPrices || {}) };
@@ -3766,15 +4285,27 @@ export function GroceryView({
           nextIds.push(target.productId);
         }
         sessionAddedIdsRef.current.add(target.productId);
-        delete nextWeighed[target.productId];
-        delete nextQuantities[target.productId];
-        delete nextPieceCounts[target.productId];
-        if (target.listWeighedPrice !== undefined) {
-          nextWeighed[target.productId] = target.listWeighedPrice;
-        } else if (target.listPieceCount !== undefined && target.listPieceCount >= 1) {
-          nextPieceCounts[target.productId] = target.listPieceCount;
-        } else if (target.listQuantity !== undefined && target.listQuantity > 0) {
-          nextQuantities[target.productId] = target.listQuantity;
+        if (target.variantId) {
+          const curVars = nextVariantSelections[target.productId] || [];
+          if (!curVars.includes(target.variantId)) {
+            nextVariantSelections[target.productId] = [...curVars, target.variantId];
+          }
+          const vKey = buildVariantSelectionKey(target.productId, target.variantId);
+          delete nextVariantQuantities[vKey];
+          if (target.listQuantity !== undefined && target.listQuantity > 0) {
+            nextVariantQuantities[vKey] = target.listQuantity;
+          }
+        } else {
+          delete nextWeighed[target.productId];
+          delete nextQuantities[target.productId];
+          delete nextPieceCounts[target.productId];
+          if (target.listWeighedPrice !== undefined) {
+            nextWeighed[target.productId] = target.listWeighedPrice;
+          } else if (target.listPieceCount !== undefined && target.listPieceCount >= 1) {
+            nextPieceCounts[target.productId] = target.listPieceCount;
+          } else if (target.listQuantity !== undefined && target.listQuantity > 0) {
+            nextQuantities[target.productId] = target.listQuantity;
+          }
         }
         restoredTouched = [target.productId];
       } else {
@@ -3808,6 +4339,8 @@ export function GroceryView({
       return {
         ids: nextIds,
         quickItems: nextQuick,
+        variantSelections: nextVariantSelections,
+        variantQuantities: nextVariantQuantities,
         quantities: nextQuantities,
         pieceCounts: nextPieceCounts,
         weighedPrices: nextWeighed,
@@ -3851,9 +4384,14 @@ export function GroceryView({
     notifyQuick('Carrello svuotato · Buoni a 0.00 €');
   }
 
-  function toggleShoppingList(item: GroceryProduct) {
+  function toggleShoppingList(rawItem: GroceryProduct) {
     if (readOnly) return;
-    const nextInList = !localListRef.current.ids.includes(item.id);
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
+    const activeSel = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[item.id] ?? []
+    );
+    const hasSelectedVars = activeSel.length > 0;
+    const nextInList = !(localListRef.current.ids.includes(item.id) || hasSelectedVars);
     const prevQty = localListRef.current.quantities?.[item.id];
     const prevPieceCount = localListRef.current.pieceCounts?.[item.id];
     const prevWeighed = localListRef.current.weighedPrices?.[item.id];
@@ -3867,26 +4405,61 @@ export function GroceryView({
         sessionAddedIdsRef.current.delete(item.id);
         wasSessionAdded = true;
       }
-      recordLocalEvent('removed', [item.name]);
-      pushRemovedEntries(
-        `${item.name} nel carrello`,
-        [
-          {
-            entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      if (hasSelectedVars && item.variants && item.variants.length > 0) {
+        const removedBatch: RecentRemovedGroceryEntry[] = [];
+        const removedNames: string[] = [];
+        const now = Date.now();
+        for (const vid of activeSel) {
+          const variant = item.variants.find((v) => v.id === vid);
+          if (!variant) continue;
+          const vKey = buildVariantSelectionKey(item.id, vid);
+          const vQty = localListRef.current.variantQuantities?.[vKey];
+          const dispName = formatProductVariantDisplayName(item.name, variant.label);
+          removedNames.push(dispName);
+          removedBatch.push({
+            entryId: `rem_${now}_${vid}`,
             kind: 'catalog',
             productId: item.id,
-            ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
-            ...(prevPieceCount !== undefined && prevPieceCount >= 1
-              ? { pieceCount: prevPieceCount }
-              : {}),
-            ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
-            name: item.name,
+            variantId: vid,
+            variantLabel: variant.label,
+            ...(vQty !== undefined && vQty > 0 ? { quantity: vQty } : {}),
+            name: dispName,
             category: item.category,
-            removedAt: Date.now(),
-          },
-        ],
-        false
-      );
+            removedAt: now,
+          });
+        }
+        recordLocalEvent('removed', removedNames.length > 0 ? removedNames : [item.name]);
+        if (removedBatch.length > 0) {
+          pushRemovedEntries(
+            removedBatch.length === 1
+              ? `${removedBatch[0].name} nel carrello`
+              : `${item.name} (${removedBatch.length} gusti) nel carrello`,
+            removedBatch,
+            false
+          );
+        }
+      } else {
+        recordLocalEvent('removed', [item.name]);
+        pushRemovedEntries(
+          `${item.name} nel carrello`,
+          [
+            {
+              entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'catalog',
+              productId: item.id,
+              ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
+              ...(prevPieceCount !== undefined && prevPieceCount >= 1
+                ? { pieceCount: prevPieceCount }
+                : {}),
+              ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
+              name: item.name,
+              category: item.category,
+              removedAt: Date.now(),
+            },
+          ],
+          false
+        );
+      }
     }
     updateLocalList((prev) => {
       const stats =
@@ -3894,44 +4467,227 @@ export function GroceryView({
       const nextQuantities = { ...(prev.quantities || {}) };
       const nextPieceCounts = { ...(prev.pieceCounts || {}) };
       const nextWeighed = { ...(prev.weighedPrices || {}) };
+      const nextVariantSelections = { ...(prev.variantSelections || {}) };
+      const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
       let nextCart = prev.cartItems || [];
-      if (!nextInList) {
-        nextCart = upsertCartEntry(prev.cartItems, {
-          id: `c_${item.id}`,
-          kind: 'catalog',
-          productId: item.id,
-          name: item.name,
-          category: item.category,
-          unit: item.unit,
-          ...(item.nonFood ? { nonFood: true } : {}),
-          ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
-          ...(item.buyPlace ? { buyPlace: item.buyPlace } : {}),
-          quantity: prevQty && prevQty > 0 ? prevQty : 1,
-          ...(prevPieceCount !== undefined && prevPieceCount >= 1
-            ? { pieceCount: prevPieceCount }
-            : {}),
-          ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
-          ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
-          ...(prevPieceCount !== undefined && prevPieceCount >= 1
-            ? { listPieceCount: prevPieceCount }
-            : {}),
-          ...(prevWeighed !== undefined ? { listWeighedPrice: prevWeighed } : {}),
-        });
+      if (nextInList) {
+        if (item.variants && item.variants.length > 0) {
+          const defaultVid =
+            activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id;
+          nextVariantSelections[item.id] = [defaultVid];
+        }
+      } else {
+        if (hasSelectedVars && item.variants && item.variants.length > 0) {
+          for (const vid of activeSel) {
+            const variant = item.variants.find((v) => v.id === vid);
+            const vKey = buildVariantSelectionKey(item.id, vid);
+            const vQty = nextVariantQuantities[vKey];
+            if (variant) {
+              const dispName = formatProductVariantDisplayName(item.name, variant.label);
+              nextCart = upsertCartEntry(nextCart, {
+                id: `c_${vKey}`,
+                kind: 'catalog',
+                productId: item.id,
+                variantId: variant.id,
+                variantLabel: variant.label,
+                name: dispName,
+                category: item.category,
+                unit: variant.unit || item.unit,
+                ...(item.nonFood ? { nonFood: true } : {}),
+                ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
+                ...(variant.buyPlace || item.buyPlace
+                  ? { buyPlace: variant.buyPlace || item.buyPlace }
+                  : {}),
+                quantity: vQty && vQty > 0 ? vQty : 1,
+                ...(vQty !== undefined && vQty > 0 ? { listQuantity: vQty } : {}),
+              });
+            }
+            delete nextVariantQuantities[vKey];
+          }
+          delete nextVariantSelections[item.id];
+        } else {
+          nextCart = upsertCartEntry(prev.cartItems, {
+            id: `c_${item.id}`,
+            kind: 'catalog',
+            productId: item.id,
+            name: item.name,
+            category: item.category,
+            unit: item.unit,
+            ...(item.nonFood ? { nonFood: true } : {}),
+            ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
+            ...(item.buyPlace ? { buyPlace: item.buyPlace } : {}),
+            quantity: prevQty && prevQty > 0 ? prevQty : 1,
+            ...(prevPieceCount !== undefined && prevPieceCount >= 1
+              ? { pieceCount: prevPieceCount }
+              : {}),
+            ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
+            ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
+            ...(prevPieceCount !== undefined && prevPieceCount >= 1
+              ? { listPieceCount: prevPieceCount }
+              : {}),
+            ...(prevWeighed !== undefined ? { listWeighedPrice: prevWeighed } : {}),
+          });
+        }
         delete nextQuantities[item.id];
         delete nextPieceCounts[item.id];
         delete nextWeighed[item.id];
+        delete nextVariantSelections[item.id];
       }
       return {
         ids: nextInList
-          ? [...prev.ids, item.id]
+          ? prev.ids.includes(item.id)
+            ? prev.ids
+            : [...prev.ids, item.id]
           : prev.ids.filter((id) => id !== item.id),
         quickItems: prev.quickItems,
+        variantSelections: nextVariantSelections,
+        variantQuantities: nextVariantQuantities,
         quantities: nextQuantities,
         pieceCounts: nextPieceCounts,
         weighedPrices: nextWeighed,
         cartItems: nextCart,
         ...stats,
         ...incrementTouchedStats(prev, [item.id]),
+      };
+    });
+  }
+
+  function toggleVariantShoppingList(rawItem: GroceryProduct, variantId: string) {
+    if (readOnly) return;
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
+    const variant = item.variants?.find((v) => v.id === variantId);
+    if (!variant) {
+      toggleShoppingList(item);
+      return;
+    }
+    const selKey = buildVariantSelectionKey(item.id, variant.id);
+    const currentSel = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[item.id] ?? []
+    );
+    const isCurrentlyIn = currentSel.includes(variant.id);
+    const nextSel = isCurrentlyIn
+      ? currentSel.filter((id) => id !== variant.id)
+      : [...currentSel, variant.id];
+    const dispName = formatProductVariantDisplayName(item.name, variant.label);
+    const prevQty = localListRef.current.variantQuantities?.[selKey];
+    let wasSessionAdded = false;
+
+    if (!isCurrentlyIn) {
+      sessionAddedIdsRef.current.add(item.id);
+      recordLocalEvent('added', [dispName]);
+      removeFromRecentRemoved((r) => !(r.productId === item.id && r.variantId === variant.id));
+    } else {
+      if (nextSel.length === 0 && sessionAddedIdsRef.current.has(item.id)) {
+        sessionAddedIdsRef.current.delete(item.id);
+        wasSessionAdded = true;
+      }
+      recordLocalEvent('removed', [dispName]);
+      pushRemovedEntries(
+        `${dispName} nel carrello`,
+        [
+          {
+            entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'catalog',
+            productId: item.id,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
+            name: dispName,
+            category: item.category,
+            removedAt: Date.now(),
+          },
+        ],
+        false
+      );
+    }
+
+    updateLocalList((prev) => {
+      const nextVariantSelections = { ...(prev.variantSelections || {}) };
+      const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
+      if (nextSel.length > 0) {
+        nextVariantSelections[item.id] = nextSel;
+      } else {
+        delete nextVariantSelections[item.id];
+      }
+      let nextCart = prev.cartItems || [];
+      if (isCurrentlyIn) {
+        nextCart = upsertCartEntry(prev.cartItems, {
+          id: `c_${selKey}`,
+          kind: 'catalog',
+          productId: item.id,
+          variantId: variant.id,
+          variantLabel: variant.label,
+          name: dispName,
+          category: item.category,
+          unit: variant.unit || item.unit,
+          ...(item.nonFood ? { nonFood: true } : {}),
+          ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
+          ...(variant.buyPlace || item.buyPlace
+            ? { buyPlace: variant.buyPlace || item.buyPlace }
+            : {}),
+          quantity: prevQty && prevQty > 0 ? prevQty : 1,
+          ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
+        });
+        delete nextVariantQuantities[selKey];
+      }
+      const nextIds =
+        nextSel.length > 0
+          ? prev.ids.includes(item.id)
+            ? prev.ids
+            : [...prev.ids, item.id]
+          : prev.ids.filter((id) => id !== item.id);
+      const stats =
+        isCurrentlyIn && nextSel.length === 0 && !wasSessionAdded
+          ? incrementBoughtStats(prev, [item.id])
+          : undefined;
+      return {
+        ids: nextIds,
+        quickItems: prev.quickItems,
+        variantSelections: nextVariantSelections,
+        variantQuantities: nextVariantQuantities,
+        cartItems: nextCart,
+        ...stats,
+        ...incrementTouchedStats(prev, [item.id]),
+      };
+    });
+  }
+
+  function ensureVariantInShoppingList(rawItem: GroceryProduct, variantId: string) {
+    if (readOnly) return;
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
+    const variant = item.variants?.find((v) => v.id === variantId);
+    if (!variant) {
+      ensureInShoppingList(item);
+      return;
+    }
+    const currentSel = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[item.id] ?? []
+    );
+    const dispName = formatProductVariantDisplayName(item.name, variant.label);
+    if (currentSel.includes(variant.id)) {
+      notifyQuick(`${dispName} è già in lista`);
+      return;
+    }
+    toggleVariantShoppingList(item, variant.id);
+    notifyQuick(`${dispName} aggiunto alla lista`);
+  }
+
+  function setVariantQuantity(productId: string, variantId: string, nextQty: number) {
+    if (readOnly) return;
+    const rounded = Math.round(nextQty * 1000) / 1000;
+    const selKey = buildVariantSelectionKey(productId, variantId);
+    updateLocalList((prev) => {
+      const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
+      if (!Number.isFinite(rounded) || rounded <= 0 || Math.abs(rounded - 1) < 0.0005) {
+        delete nextVariantQuantities[selKey];
+      } else {
+        nextVariantQuantities[selKey] = Math.min(99, rounded);
+      }
+      return {
+        ids: prev.ids,
+        quickItems: prev.quickItems,
+        variantQuantities: nextVariantQuantities,
+        ...incrementTouchedStats(prev, [productId]),
       };
     });
   }
@@ -3949,15 +4705,25 @@ export function GroceryView({
         const nextQuantities = { ...(prev.quantities || {}) };
         const nextPieceCounts = { ...(prev.pieceCounts || {}) };
         const nextWeighed = { ...(prev.weighedPrices || {}) };
+        const nextVariantSelections = { ...(prev.variantSelections || {}) };
+        const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
         delete nextCounts[deletedId];
         delete nextLast[deletedId];
         delete nextTouched[deletedId];
         delete nextQuantities[deletedId];
         delete nextPieceCounts[deletedId];
         delete nextWeighed[deletedId];
+        delete nextVariantSelections[deletedId];
+        for (const k of Object.keys(nextVariantQuantities)) {
+          if (k.startsWith(`${deletedId}:`)) {
+            delete nextVariantQuantities[k];
+          }
+        }
         return {
           ids: prev.ids.filter((id) => id !== deletedId),
           quickItems: prev.quickItems,
+          variantSelections: nextVariantSelections,
+          variantQuantities: nextVariantQuantities,
           quantities: nextQuantities,
           pieceCounts: nextPieceCounts,
           weighedPrices: nextWeighed,
@@ -3988,7 +4754,16 @@ export function GroceryView({
     [readOnly, cloudShoppingListState?.quickItems, localList.quickItems]
   );
 
-  const totalShoppingListCount = shoppingListItems.length + activeQuickItems.length;
+  const totalShoppingListCount = useMemo(() => {
+    const catalogCount = shoppingListItems.reduce((acc, p) => {
+      if (p.variants && p.variants.length > 0) {
+        const sel = activeVariantSelections[p.id];
+        return acc + (sel && sel.length > 0 ? sel.length : 1);
+      }
+      return acc + 1;
+    }, 0);
+    return catalogCount + activeQuickItems.length;
+  }, [shoppingListItems, activeVariantSelections, activeQuickItems.length]);
 
   const isItemExcludedByAlimentiFilter = (
     item:
@@ -4019,8 +4794,16 @@ export function GroceryView({
     [shoppingListItems, activeQuickItems]
   );
 
-  const visibleShoppingListCount =
-    visibleShoppingListItems.length + visibleQuickItemsUnfiltered.length;
+  const visibleShoppingListCount = useMemo(() => {
+    const catalogCount = visibleShoppingListItems.reduce((acc, p) => {
+      if (p.variants && p.variants.length > 0) {
+        const sel = activeVariantSelections[p.id];
+        return acc + (sel && sel.length > 0 ? sel.length : 1);
+      }
+      return acc + 1;
+    }, 0);
+    return catalogCount + visibleQuickItemsUnfiltered.length;
+  }, [visibleShoppingListItems, activeVariantSelections, visibleQuickItemsUnfiltered.length]);
 
   const filteredQuickItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -4075,20 +4858,31 @@ export function GroceryView({
     };
   }, [effectiveProducts, localList.quickItems, quickAddText]);
 
-  function ensureInShoppingList(item: GroceryProduct) {
+  function ensureInShoppingList(rawItem: GroceryProduct) {
     if (readOnly) return;
-    if (localListRef.current.ids.includes(item.id)) {
+    const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
+    const hasSelectedVars = (localListRef.current.variantSelections?.[item.id]?.length ?? 0) > 0;
+    if (localListRef.current.ids.includes(item.id) || hasSelectedVars) {
       notifyQuick(`${item.name} è già in lista`);
       return;
     }
     sessionAddedIdsRef.current.add(item.id);
     recordLocalEvent('added', [item.name]);
     removeFromRecentRemoved((r) => r.productId !== item.id);
-    updateLocalList((prev) => ({
-      ids: [...prev.ids, item.id],
-      quickItems: prev.quickItems,
-      ...incrementTouchedStats(prev, [item.id]),
-    }));
+    updateLocalList((prev) => {
+      const nextVariantSelections = { ...(prev.variantSelections || {}) };
+      if (item.variants && item.variants.length > 0) {
+        const defaultVid =
+          activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id;
+        nextVariantSelections[item.id] = [defaultVid];
+      }
+      return {
+        ids: prev.ids.includes(item.id) ? prev.ids : [...prev.ids, item.id],
+        quickItems: prev.quickItems,
+        variantSelections: nextVariantSelections,
+        ...incrementTouchedStats(prev, [item.id]),
+      };
+    });
     notifyQuick(`${item.name} aggiunto alla lista`);
   }
 
@@ -4259,6 +5053,27 @@ export function GroceryView({
     for (const id of current.ids) {
       const prod = catalogById.get(id);
       if (prod) {
+        const selectedVars = sanitizeShoppingListIds(current.variantSelections?.[id] ?? []);
+        if (selectedVars.length > 0 && prod.variants && prod.variants.length > 0) {
+          for (const vid of selectedVars) {
+            const v = prod.variants.find((x) => x.id === vid);
+            if (!v) continue;
+            const vKey = buildVariantSelectionKey(id, vid);
+            const vQty = current.variantQuantities?.[vKey];
+            removedBatch.push({
+              entryId: `rem_${now}_${id}_${vid}`,
+              kind: 'catalog',
+              productId: id,
+              variantId: vid,
+              variantLabel: v.label,
+              ...(vQty !== undefined && vQty > 0 ? { quantity: vQty } : {}),
+              name: formatProductVariantDisplayName(prod.name, v.label),
+              category: prod.category,
+              removedAt: now,
+            });
+          }
+          continue;
+        }
         const qty = current.quantities?.[id];
         const pieceCount = current.pieceCounts?.[id];
         const weighed = current.weighedPrices?.[id];
@@ -4306,6 +5121,8 @@ export function GroceryView({
       return {
         ids: [],
         quickItems: [],
+        variantSelections: {},
+        variantQuantities: {},
         quantities: {},
         pieceCounts: {},
         weighedPrices: {},
@@ -4331,14 +5148,17 @@ export function GroceryView({
       localList.quantities,
       localList.weighedPrices,
       localList.cartItems,
-      localList.pieceCounts
+      localList.pieceCounts,
+      localList.variantSelections,
+      localList.variantQuantities
     );
 
     if (!cloudShoppingListState) {
       return (
         localList.ids.length > 0 ||
         localList.quickItems.length > 0 ||
-        (localList.cartItems?.length ?? 0) > 0
+        (localList.cartItems?.length ?? 0) > 0 ||
+        Object.keys(localList.variantSelections || {}).length > 0
       );
     }
 
@@ -4349,7 +5169,9 @@ export function GroceryView({
       cloudShoppingListState.quantities,
       cloudShoppingListState.weighedPrices,
       cloudShoppingListState.cartItems,
-      cloudShoppingListState.pieceCounts
+      cloudShoppingListState.pieceCounts,
+      cloudShoppingListState.variantSelections,
+      cloudShoppingListState.variantQuantities
     );
 
     return cleanLocalSig !== cleanCloudSig;
@@ -4374,6 +5196,22 @@ export function GroceryView({
           : currentLocal.ids;
       const cleanQuick = sanitizeQuickGroceryItems(currentLocal.quickItems);
       const activeKeySet = new Set<string>([...filteredIds, ...cleanQuick.map((q) => q.id)]);
+      const activeIdSet = new Set(filteredIds);
+      const cleanVariantSelections: Record<string, string[]> = {};
+      const activeVariantKeySet = new Set<string>();
+      for (const [pid, vids] of Object.entries(
+        sanitizeGroceryVariantSelections(currentLocal.variantSelections)
+      )) {
+        if (!activeIdSet.has(pid)) continue;
+        cleanVariantSelections[pid] = vids;
+        for (const vid of vids) {
+          activeVariantKeySet.add(buildVariantSelectionKey(pid, vid));
+        }
+      }
+      const cleanVariantQuantities: Record<string, number> = {};
+      for (const [k, v] of Object.entries(sanitizeGroceryQuantities(currentLocal.variantQuantities))) {
+        if (activeVariantKeySet.has(k)) cleanVariantQuantities[k] = v;
+      }
       const cleanQuantities: Record<string, number> = {};
       for (const [k, v] of Object.entries(sanitizeGroceryQuantities(currentLocal.quantities))) {
         if (activeKeySet.has(k)) cleanQuantities[k] = v;
@@ -4447,6 +5285,12 @@ export function GroceryView({
       const payload: GroceryShoppingListCloudState = {
         ids: sanitizeShoppingListIds(filteredIds),
         quickItems: cleanQuick,
+        ...(Object.keys(cleanVariantSelections).length > 0
+          ? { variantSelections: cleanVariantSelections }
+          : {}),
+        ...(Object.keys(cleanVariantQuantities).length > 0
+          ? { variantQuantities: cleanVariantQuantities }
+          : {}),
         ...(Object.keys(cleanQuantities).length > 0 ? { quantities: cleanQuantities } : {}),
         ...(Object.keys(cleanPieceCounts).length > 0 ? { pieceCounts: cleanPieceCounts } : {}),
         ...(Object.keys(cleanWeighed).length > 0 ? { weighedPrices: cleanWeighed } : {}),
@@ -4479,7 +5323,9 @@ export function GroceryView({
         latestLocal.quantities,
         latestLocal.weighedPrices,
         latestLocal.cartItems,
-        latestLocal.pieceCounts
+        latestLocal.pieceCounts,
+        latestLocal.variantSelections,
+        latestLocal.variantQuantities
       );
       const latestCloud = cloudShoppingListStateRef.current;
       const cloudSig = latestCloud
@@ -4490,7 +5336,9 @@ export function GroceryView({
             latestCloud.quantities,
             latestCloud.weighedPrices,
             latestCloud.cartItems,
-            latestCloud.pieceCounts
+            latestCloud.pieceCounts,
+            latestCloud.variantSelections,
+            latestCloud.variantQuantities
           )
         : '';
       if (latestSig !== cloudSig && !readOnlyRef.current) {
@@ -4517,7 +5365,12 @@ export function GroceryView({
 
   async function handleCopyShoppingList() {
     if (visibleShoppingListCount === 0) return;
-    const catalogLines = visibleShoppingListItems.map((item) => {
+    const formatCatalogCopyLine = (
+      item: GroceryProduct,
+      displayName: string,
+      qtyOverride?: number,
+      allowWeighMeta = true
+    ) => {
       const best = getBestSupermarkets(item);
       const customUnit = formatCustomUnit(item.unit);
       const itemIsLiquid = isItemLiquid(item);
@@ -4526,10 +5379,11 @@ export function GroceryView({
       const packLabel = !item.nonFood
         ? formatPackWeightLabel(storePack, itemIsLiquid)
         : null;
-      const weighedEur = activeWeighedPrices[item.id];
-      const pieceCount = activePieceCounts[item.id];
-      const hasExplicitQty = activeQuantities[item.id] !== undefined;
-      const qty = activeQuantities[item.id] ?? 1;
+      const weighedEur = allowWeighMeta ? activeWeighedPrices[item.id] : undefined;
+      const pieceCount = allowWeighMeta ? activePieceCounts[item.id] : undefined;
+      const hasExplicitQty =
+        qtyOverride !== undefined ? qtyOverride !== 1 : activeQuantities[item.id] !== undefined;
+      const qty = qtyOverride ?? activeQuantities[item.id] ?? 1;
       const isLooseMeasureLine =
         !item.nonFood && isWeighableLooseItem(item, bestStoreId);
       const qtyPrefix =
@@ -4567,7 +5421,31 @@ export function GroceryView({
           : best.bestOverallLabel && packBestPrice !== null
             ? ` — ${best.bestOverallLabel} ${formatPriceEur(Math.round(packBestPrice * effectiveMultiplier * 100) / 100)}${isRefUnitLine ? (itemIsLiquid ? '/L' : '/kg') : ''}`
             : '';
-      return `- ${qtyPrefix}${item.name}${unitSuffix}${bestText}`;
+      return `- ${qtyPrefix}${displayName}${unitSuffix}${bestText}`;
+    };
+
+    const catalogLines = visibleShoppingListItems.flatMap((item) => {
+      const selectedVars = activeVariantSelections[item.id];
+      if (item.variants && item.variants.length > 0 && selectedVars && selectedVars.length > 0) {
+        const varLines: string[] = [];
+        for (const vid of selectedVars) {
+          const variant = item.variants.find((v) => v.id === vid);
+          if (!variant) continue;
+          const resolvedView = resolveGroceryProductVariantView(item, vid);
+          const vKey = buildVariantSelectionKey(item.id, vid);
+          const vQty = activeVariantQuantities[vKey] ?? 1;
+          varLines.push(
+            formatCatalogCopyLine(
+              resolvedView,
+              formatProductVariantDisplayName(item.name, variant.label),
+              vQty,
+              false
+            )
+          );
+        }
+        if (varLines.length > 0) return varLines;
+      }
+      return [formatCatalogCopyLine(item, item.name)];
     });
     const quickLines = visibleQuickItemsUnfiltered.map((q) => {
       const weighed = activeWeighedPrices[q.id];
@@ -4612,10 +5490,13 @@ export function GroceryView({
       let nonFoodCount = 0;
 
       for (const cartItem of activeCartItems) {
-        const liveProd =
+        const baseLiveProd =
           cartItem.kind === 'catalog' && cartItem.productId
             ? productsById.get(cartItem.productId)
             : undefined;
+        const liveProd = baseLiveProd
+          ? resolveGroceryProductVariantView(baseLiveProd, cartItem.variantId)
+          : undefined;
         const isFood = !(liveProd
           ? isItemExcludedByAlimentiFilter(liveProd)
           : isItemExcludedByAlimentiFilter(cartItem));
@@ -4721,6 +5602,7 @@ export function GroceryView({
 
   const basketSummary = useMemo(() => {
     const isListMode = shoppingListItems.length > 0;
+    let totalItems = 0;
     let insTotal = 0;
     let insCount = 0;
     let mdTotal = 0;
@@ -4730,55 +5612,72 @@ export function GroceryView({
     let optimalTotal = 0;
     let optimalCount = 0;
 
-    for (const p of basketSource) {
-      const weighed = isListMode ? activeWeighedPrices[p.id] : undefined;
-      const qty = isListMode ? (activeQuantities[p.id] ?? 1) : 1;
-      const insLine =
-        weighed !== undefined && p.priceIns !== null
-          ? weighed
-          : isListMode
-            ? getEffectiveCheckoutUnitPrice(p.priceIns, p, 'ins')
-            : p.priceIns;
-      const mdLine =
-        weighed !== undefined && p.priceMd !== null
-          ? weighed
-          : isListMode
-            ? getEffectiveCheckoutUnitPrice(p.priceMd, p, 'md')
-            : p.priceMd;
-      const conadLine =
-        weighed !== undefined && p.priceConad !== null
-          ? weighed
-          : isListMode
-            ? getEffectiveCheckoutUnitPrice(p.priceConad, p, 'conad')
-            : p.priceConad;
+    for (const rawP of basketSource) {
+      const selectedVars = isListMode ? activeVariantSelections[rawP.id] : undefined;
+      const unitViews =
+        isListMode && rawP.variants && rawP.variants.length > 0 && selectedVars && selectedVars.length > 0
+          ? selectedVars.map((vid) => ({
+              prod: resolveGroceryProductVariantView(rawP, vid),
+              qty: activeVariantQuantities[buildVariantSelectionKey(rawP.id, vid)] ?? 1,
+              weighed: undefined as number | undefined,
+            }))
+          : [
+              {
+                prod: rawP,
+                qty: isListMode ? (activeQuantities[rawP.id] ?? 1) : 1,
+                weighed: isListMode ? activeWeighedPrices[rawP.id] : undefined,
+              },
+            ];
 
-      if (insLine !== null) {
-        insTotal += weighed !== undefined ? insLine : insLine * qty;
-        insCount++;
-      }
-      if (mdLine !== null) {
-        mdTotal += weighed !== undefined ? mdLine : mdLine * qty;
-        mdCount++;
-      }
-      if (conadLine !== null) {
-        conadTotal += weighed !== undefined ? conadLine : conadLine * qty;
-        conadCount++;
-      }
-      const best = getBestSupermarkets(p);
-      const bestLine =
-        weighed !== undefined
-          ? weighed
-          : isListMode
-            ? getEffectiveCheckoutUnitPrice(best.minPrice, p, best.bestIds[0] ?? null)
-            : best.minPrice;
-      if (bestLine !== null) {
-        optimalTotal += weighed !== undefined ? bestLine : bestLine * qty;
-        optimalCount++;
+      for (const { prod: p, qty, weighed } of unitViews) {
+        totalItems++;
+        const insLine =
+          weighed !== undefined && p.priceIns !== null
+            ? weighed
+            : isListMode
+              ? getEffectiveCheckoutUnitPrice(p.priceIns, p, 'ins')
+              : p.priceIns;
+        const mdLine =
+          weighed !== undefined && p.priceMd !== null
+            ? weighed
+            : isListMode
+              ? getEffectiveCheckoutUnitPrice(p.priceMd, p, 'md')
+              : p.priceMd;
+        const conadLine =
+          weighed !== undefined && p.priceConad !== null
+            ? weighed
+            : isListMode
+              ? getEffectiveCheckoutUnitPrice(p.priceConad, p, 'conad')
+              : p.priceConad;
+
+        if (insLine !== null) {
+          insTotal += weighed !== undefined ? insLine : insLine * qty;
+          insCount++;
+        }
+        if (mdLine !== null) {
+          mdTotal += weighed !== undefined ? mdLine : mdLine * qty;
+          mdCount++;
+        }
+        if (conadLine !== null) {
+          conadTotal += weighed !== undefined ? conadLine : conadLine * qty;
+          conadCount++;
+        }
+        const best = getBestSupermarkets(p);
+        const bestLine =
+          weighed !== undefined
+            ? weighed
+            : isListMode
+              ? getEffectiveCheckoutUnitPrice(best.minPrice, p, best.bestIds[0] ?? null)
+              : best.minPrice;
+        if (bestLine !== null) {
+          optimalTotal += weighed !== undefined ? bestLine : bestLine * qty;
+          optimalCount++;
+        }
       }
     }
 
     return {
-      totalItems: basketSource.length,
+      totalItems,
       isShoppingList: isListMode,
       insTotal: Math.round(insTotal * 100) / 100,
       insCount,
@@ -4789,7 +5688,14 @@ export function GroceryView({
       optimalTotal: Math.round(optimalTotal * 100) / 100,
       optimalCount,
     };
-  }, [basketSource, shoppingListItems.length, activeQuantities, activeWeighedPrices]);
+  }, [
+    basketSource,
+    shoppingListItems.length,
+    activeQuantities,
+    activeWeighedPrices,
+    activeVariantSelections,
+    activeVariantQuantities,
+  ]);
 
   const categoriesPresent = useMemo(() => [...GROCERY_CATEGORIES], []);
 
@@ -4861,37 +5767,55 @@ export function GroceryView({
     let catalogStrictWinCount = 0;
     let catalogSavingVsNextTotal = 0;
 
-    for (const p of effectiveProducts) {
-      const best = getBestSupermarkets(p);
-      const isWinnerHere = best.bestIds.includes(bestStoreFilter);
+    for (const rawP of effectiveProducts) {
+      const catBest = getBestSupermarkets(rawP);
+      const isCatWinnerHere = catBest.bestIds.includes(bestStoreFilter);
 
-      if (isWinnerHere) {
+      if (isCatWinnerHere) {
         catalogBuyHereCount++;
-        if (best.isStrictWin || best.isTieWithAdvantage) {
+        if (catBest.isStrictWin || catBest.isTieWithAdvantage) {
           catalogStrictWinCount++;
-          catalogSavingVsNextTotal += best.savingVsNextEur;
+          catalogSavingVsNextTotal += catBest.savingVsNextEur;
         }
       }
 
-      if (p.inShoppingList && (!excludeNonFoodInList || !isItemExcludedByAlimentiFilter(p))) {
-        const weighed = activeWeighedPrices[p.id];
-        const qty = activeQuantities[p.id] ?? 1;
-        const unitHere =
-          best.minPrice !== null
-            ? (getEffectiveCheckoutUnitPrice(best.minPrice, p, bestStoreFilter) ?? best.minPrice)
-            : null;
-        if (isWinnerHere && unitHere !== null) {
-          listBuyHereCount++;
-          listBuyHereTotal += weighed !== undefined ? weighed : unitHere * qty;
-          if (best.isStrictWin || best.isTieWithAdvantage) {
-            listStrictWinCount++;
-            listSavingVsNextTotal += best.savingVsNextEur * (weighed !== undefined ? 1 : qty);
+      if (rawP.inShoppingList && (!excludeNonFoodInList || !isItemExcludedByAlimentiFilter(rawP))) {
+        const selectedVars = activeVariantSelections[rawP.id];
+        const listEntries =
+          rawP.variants && rawP.variants.length > 0 && selectedVars && selectedVars.length > 0
+            ? selectedVars.map((vid) => ({
+                prod: resolveGroceryProductVariantView(rawP, vid),
+                qty: activeVariantQuantities[buildVariantSelectionKey(rawP.id, vid)] ?? 1,
+                weighed: undefined as number | undefined,
+              }))
+            : [
+                {
+                  prod: rawP,
+                  qty: activeQuantities[rawP.id] ?? 1,
+                  weighed: activeWeighedPrices[rawP.id],
+                },
+              ];
+
+        for (const { prod: p, qty, weighed } of listEntries) {
+          const best = getBestSupermarkets(p);
+          const isWinnerHere = best.bestIds.includes(bestStoreFilter);
+          const unitHere =
+            best.minPrice !== null
+              ? (getEffectiveCheckoutUnitPrice(best.minPrice, p, bestStoreFilter) ?? best.minPrice)
+              : null;
+          if (isWinnerHere && unitHere !== null) {
+            listBuyHereCount++;
+            listBuyHereTotal += weighed !== undefined ? weighed : unitHere * qty;
+            if (best.isStrictWin || best.isTieWithAdvantage) {
+              listStrictWinCount++;
+              listSavingVsNextTotal += best.savingVsNextEur * (weighed !== undefined ? 1 : qty);
+            }
+          } else if (weighed !== undefined) {
+            listBuyHereCount++;
+            listBuyHereTotal += weighed;
+          } else if (best.minPrice !== null) {
+            listCheaperElsewhereCount++;
           }
-        } else if (weighed !== undefined) {
-          listBuyHereCount++;
-          listBuyHereTotal += weighed;
-        } else if (best.minPrice !== null) {
-          listCheaperElsewhereCount++;
         }
       }
     }
@@ -4907,7 +5831,15 @@ export function GroceryView({
       catalogStrictWinCount,
       catalogSavingVsNextTotal: Math.round(catalogSavingVsNextTotal * 100) / 100,
     };
-  }, [effectiveProducts, bestStoreFilter, excludeNonFoodInList, activeWeighedPrices, activeQuantities]);
+  }, [
+    effectiveProducts,
+    bestStoreFilter,
+    excludeNonFoodInList,
+    activeWeighedPrices,
+    activeQuantities,
+    activeVariantSelections,
+    activeVariantQuantities,
+  ]);
 
   const desktopSmartSearch = useMemo(() => {
     const q = searchQuery.trim();
@@ -5272,8 +6204,17 @@ export function GroceryView({
         quantities={activeQuantities}
         pieceCounts={activePieceCounts}
         weighedPrices={activeWeighedPrices}
+        variantSelections={activeVariantSelections}
+        variantQuantities={activeVariantQuantities}
         cartItems={activeCartItems}
         onSetItemQuantity={setItemQuantity}
+        onToggleVariantShoppingList={toggleVariantShoppingList}
+        onEnsureVariantInShoppingList={ensureVariantInShoppingList}
+        onSetVariantQuantity={setVariantQuantity}
+        activeCatalogVariants={activeCatalogVariants}
+        onSelectCatalogVariant={(pid, vid) =>
+          setActiveCatalogVariants((prev) => ({ ...prev, [pid]: vid }))
+        }
         onOpenWeighModal={openWeighModal}
         onSetCartItemQuantity={setCartItemQuantity}
         onReturnCartItemToList={returnCartItemToList}
@@ -5794,10 +6735,13 @@ export function GroceryView({
                     {[...activeCartItems]
                       .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }))
                       .map((cartItem) => {
-                      const liveProd =
+                      const baseLiveProd =
                         cartItem.kind === 'catalog' && cartItem.productId
                           ? productsById.get(cartItem.productId)
                           : undefined;
+                      const liveProd = baseLiveProd
+                        ? resolveGroceryProductVariantView(baseLiveProd, cartItem.variantId)
+                        : undefined;
                       const activeStore =
                         bestStoreFilter !== 'all'
                           ? bestStoreFilter
@@ -5884,8 +6828,10 @@ export function GroceryView({
                         <div
                           key={cartItem.id}
                           {...makeDesktopCartLongPressHandlers(cartItem.id, () => {
-                            if (liveProd) {
-                              openEditForm(liveProd);
+                            if (baseLiveProd) {
+                              openEditForm(baseLiveProd, {
+                                initialVariantId: cartItem.variantId,
+                              });
                             } else {
                               openNewFormWithPrefill(cartItem.name);
                             }
@@ -7196,7 +8142,14 @@ export function GroceryView({
                             <GroceryProductArt
                               name={item.name}
                               category={item.category}
-                              notes={item.notes}
+                              notes={
+                                [
+                                  item.variants?.find((v) => v.id === item.activeVariantId)?.label,
+                                  item.notes,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' ') || undefined
+                              }
                               className="w-7 h-7"
                               muted={!item.inShoppingList}
                             />
@@ -7295,6 +8248,94 @@ export function GroceryView({
                                     )
                                   ))}
                               </div>
+                              {item.variants && item.variants.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                  {item.variants.map((variant) => {
+                                    const isViewed =
+                                      (activeCatalogVariants[item.id] ?? item.activeVariantId) ===
+                                      variant.id;
+                                    const selectedIds = activeVariantSelections[item.id] ?? [];
+                                    const isVarInList = selectedIds.includes(variant.id);
+                                    const varQty =
+                                      activeVariantQuantities[
+                                        buildVariantSelectionKey(item.id, variant.id)
+                                      ] ?? 1;
+                                    const varPrices = [
+                                      variant.priceIns,
+                                      variant.priceMd,
+                                      variant.priceConad,
+                                      variant.pricePlace,
+                                      ...(variant.placePrices ?? []).map((pp) => pp.price),
+                                    ].filter((p): p is number => typeof p === 'number' && p > 0);
+                                    const varMinPrice =
+                                      varPrices.length > 0 ? Math.min(...varPrices) : null;
+                                    return (
+                                      <div
+                                        key={variant.id}
+                                        className={`inline-flex items-center rounded-md border text-[10.5px] transition-colors overflow-hidden ${
+                                          isVarInList
+                                            ? 'border-emerald-400/85 dark:border-emerald-400/60 bg-emerald-50 dark:bg-emerald-950/55 text-emerald-900 dark:text-emerald-100'
+                                            : isViewed
+                                              ? 'border-sky-400/85 dark:border-sky-400/60 bg-sky-50 dark:bg-sky-950/45 text-sky-900 dark:text-sky-100'
+                                              : 'border-slate-200 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/70 text-slate-600 dark:text-stone-300'
+                                        }`}
+                                      >
+                                        {!readOnly && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setActiveCatalogVariants((prev) => ({
+                                                ...prev,
+                                                [item.id]: variant.id,
+                                              }));
+                                              toggleVariantShoppingList(item, variant.id);
+                                            }}
+                                            title={
+                                              isVarInList
+                                                ? `Togli ${item.name} · ${variant.label} dalla lista`
+                                                : `Aggiungi ${item.name} · ${variant.label} alla lista`
+                                            }
+                                            className={`px-1.5 py-0.5 inline-flex items-center justify-center transition-colors ${
+                                              isVarInList
+                                                ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+                                                : 'text-slate-400 dark:text-stone-500 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
+                                            }`}
+                                          >
+                                            {isVarInList ? (
+                                              <Check className="w-3 h-3" strokeWidth={2.5} />
+                                            ) : (
+                                              <Plus className="w-3 h-3" />
+                                            )}
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setActiveCatalogVariants((prev) => ({
+                                              ...prev,
+                                              [item.id]: variant.id,
+                                            }))
+                                          }
+                                          title={`Mostra prezzi ${item.name} · ${variant.label}`}
+                                          className={`pr-1.5 ${readOnly ? 'pl-1.5' : 'pl-0.5'} py-0.5 inline-flex items-center gap-1 font-semibold hover:underline`}
+                                        >
+                                          <span>{variant.label}</span>
+                                          {varMinPrice !== null && (
+                                            <span className="font-sans tabular-nums text-[9.5px] opacity-80">
+                                              {formatPriceEur(varMinPrice)}
+                                            </span>
+                                          )}
+                                          {isVarInList && varQty !== 1 && (
+                                            <span className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300">
+                                              ×{String(varQty)}
+                                            </span>
+                                          )}
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -7586,16 +8627,34 @@ export function GroceryView({
         })();
         const parsedLooseModalWeight = parseSmartMeasureToBaseUnit(listLooseWeightInput);
 
+        const activeFormVariant =
+          formVariants.find((v) => v.id === activeFormVariantId) ?? null;
+
         let submitLabel = 'Salva prodotto';
         let isNoChangesMode = false;
 
         if (editingId) {
-          const { catalogSignature, isLooseTarget: modalLooseTarget } = buildFormCatalogState();
+          const {
+            catalogPayload: modalCatalogPayload,
+            catalogSignature,
+            isLooseTarget: modalLooseTarget,
+          } = buildFormCatalogState();
           const currentListState = computeFormListState(modalLooseTarget);
           const readyBaseline =
             editBaseline && editBaseline.productId === editingId ? editBaseline : null;
           const hasCatalogChanges = readyBaseline
             ? catalogSignature !== readyBaseline.catalogSignature
+            : false;
+          const finalModalVariants = modalCatalogPayload.variants ?? [];
+          const validModalVarIds = new Set(finalModalVariants.map((v) => v.id));
+          const cleanModalVarListIds = sanitizeShoppingListIds(formVariantListIds).filter((vid) =>
+            validModalVarIds.has(vid)
+          );
+          const hasVariantListChanges = readyBaseline
+            ? finalModalVariants.length > 0
+              ? JSON.stringify(cleanModalVarListIds) !==
+                JSON.stringify(readyBaseline.origVariantListIds)
+              : readyBaseline.origVariantListIds.length > 0
             : false;
           const hasListChanges = readyBaseline
             ? readyBaseline.wasInShoppingList
@@ -7606,9 +8665,10 @@ export function GroceryView({
               : currentListState.effectiveInShoppingList
             : false;
 
-          isNoChangesMode = !hasCatalogChanges && !hasListChanges;
+          isNoChangesMode = !hasCatalogChanges && !hasListChanges && !hasVariantListChanges;
           const isOnlyAddToBuyMode =
             !hasCatalogChanges &&
+            !hasVariantListChanges &&
             Boolean(readyBaseline && !readyBaseline.wasInShoppingList) &&
             currentListState.effectiveInShoppingList;
 
@@ -7775,7 +8835,7 @@ export function GroceryView({
                       <GroceryProductArt
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
-                        notes={notes}
+                        notes={[activeFormVariant?.label, notes].filter(Boolean).join(' ')}
                         className="w-10 h-10 sm:w-[60px] sm:h-[60px]"
                       />
                     )}
@@ -7788,7 +8848,7 @@ export function GroceryView({
                       <GroceryProductArt
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
-                        notes={notes}
+                        notes={[activeFormVariant?.label, notes].filter(Boolean).join(' ')}
                         className="w-5 h-5 sm:w-6 sm:h-6"
                       />
                     </span>
@@ -8280,6 +9340,223 @@ export function GroceryView({
                       </p>
                     )}
 
+                    {isVariantPilotProduct({ name, variants: formVariants }) && (
+                      <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100">
+                            <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span>Gusti</span>
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums">
+                            {formVariants.length > 0
+                              ? `${formVariants.length} ${formVariants.length === 1 ? 'gusto' : 'gusti'}${
+                                  formVariantListIds.length > 0
+                                    ? ` · ${formVariantListIds.length} in lista`
+                                    : ''
+                                }`
+                              : 'Aggiungi un gusto'}
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-slate-200/80 dark:divide-spesa-border">
+                          <div className="p-2.5 space-y-2">
+                            {formVariants.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {formVariants.map((v) => {
+                                  const isSelected =
+                                    v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
+                                  const isInVarList = formVariantListIds.includes(v.id);
+                                  const minVarPrice = [v.priceIns, v.priceMd, v.priceConad].filter(
+                                    (p): p is number => typeof p === 'number' && p > 0
+                                  );
+                                  const bestVarPrice =
+                                    minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
+                                  return (
+                                    <div
+                                      key={v.id}
+                                      className={`inline-flex items-stretch rounded-xl border transition-all overflow-hidden ${
+                                        isSelected
+                                          ? 'border-slate-900 bg-slate-900 text-white dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950 shadow-xs'
+                                          : 'border-slate-200/95 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 shadow-2xs'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSelectFormVariant(v.id)}
+                                        className="min-h-[36px] sm:min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform"
+                                      >
+                                        {isInVarList && (
+                                          <Check
+                                            className={`w-3.5 h-3.5 shrink-0 ${
+                                              isSelected
+                                                ? 'text-emerald-400 dark:text-emerald-600'
+                                                : 'text-emerald-600 dark:text-emerald-400'
+                                            }`}
+                                            strokeWidth={2.75}
+                                          />
+                                        )}
+                                        <span>{v.label}</span>
+                                        {bestVarPrice !== null && (
+                                          <span
+                                            className={`font-mono tabular-nums text-[10.5px] font-medium ${
+                                              isSelected
+                                                ? 'text-white/75 dark:text-stone-600'
+                                                : 'text-slate-400 dark:text-stone-400'
+                                            }`}
+                                          >
+                                            {formatPriceEur(bestVarPrice)}
+                                          </span>
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveFormVariant(v.id)}
+                                        aria-label={`Rimuovi gusto ${v.label}`}
+                                        className={`px-2 inline-flex items-center justify-center border-l transition-colors ${
+                                          isSelected
+                                            ? 'border-white/15 text-white/65 hover:text-rose-300 dark:border-stone-950/15 dark:text-stone-500 dark:hover:text-rose-600'
+                                            : 'border-slate-200/80 text-slate-400 hover:text-rose-600 dark:border-spesa-border dark:text-stone-500 dark:hover:text-rose-400'
+                                        }`}
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {(() => {
+                              const remainingPresets = GRISBI_QUICK_FLAVOR_PRESETS.filter(
+                                (preset) =>
+                                  !formVariants.some(
+                                    (v) => v.label.toLowerCase() === preset.toLowerCase()
+                                  )
+                              );
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {remainingPresets.map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => handleAddFormVariant(preset)}
+                                      className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-xl border border-slate-200/90 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/65 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11.5px] font-medium text-slate-600 dark:text-stone-300 inline-flex items-center gap-1 active:scale-95 transition-all"
+                                    >
+                                      <Plus className="w-3 h-3 text-slate-400 dark:text-stone-400 shrink-0" />
+                                      <span>{preset}</span>
+                                    </button>
+                                  ))}
+                                  {!addingFlavorOpen && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddingFlavorOpen(true);
+                                        window.requestAnimationFrame(() =>
+                                          newFlavorInputRef.current?.focus({ preventScroll: true })
+                                        );
+                                      }}
+                                      className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-xl border border-slate-200/90 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/65 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11.5px] font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1 active:scale-95 transition-all"
+                                    >
+                                      <Plus className="w-3 h-3 shrink-0" />
+                                      <span>Altro gusto</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
+
+                            {addingFlavorOpen && (
+                              <div className="flex items-center gap-1.5 pt-0.5">
+                                <input
+                                  ref={newFlavorInputRef}
+                                  type="text"
+                                  maxLength={40}
+                                  placeholder="Es. Caffè, Cocco, Caramello..."
+                                  aria-label="Nuovo gusto"
+                                  value={newFlavorDraft}
+                                  onChange={(e) => setNewFlavorDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleAddFormVariant(newFlavorDraft);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setAddingFlavorOpen(false);
+                                      setNewFlavorDraft('');
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-slate-400 dark:focus:border-stone-400"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!newFlavorDraft.trim()}
+                                  onClick={() => handleAddFormVariant(newFlavorDraft)}
+                                  className="min-h-[40px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-xs font-semibold text-white shrink-0 transition-colors"
+                                >
+                                  Aggiungi
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddingFlavorOpen(false);
+                                    setNewFlavorDraft('');
+                                  }}
+                                  aria-label="Annulla aggiunta gusto"
+                                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 transition-colors"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {activeFormVariant && (() => {
+                            const isActiveVarInList = formVariantListIds.includes(
+                              activeFormVariant.id
+                            );
+                            return (
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isActiveVarInList}
+                                onClick={() => toggleFormVariantInList(activeFormVariant.id)}
+                                className="w-full min-h-[44px] px-3 py-2 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2.5 text-left transition-colors active:scale-[0.995]"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <ShoppingBasket
+                                    className={`w-4 h-4 shrink-0 transition-colors ${
+                                      isActiveVarInList
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-slate-400 dark:text-stone-400'
+                                    }`}
+                                  />
+                                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                                    Da comprare · {activeFormVariant.label}
+                                  </span>
+                                </div>
+                                <span
+                                  aria-hidden="true"
+                                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${
+                                    isActiveVarInList
+                                      ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300 shadow-[0_1px_2px_rgba(16,185,129,0.1)]'
+                                      : 'bg-neutral-300/90 dark:bg-neutral-700/90 border-neutral-300 dark:border-neutral-600 shadow-xs'
+                                  }`}
+                                >
+                                  <span
+                                    className={`h-4 w-4 rounded-full shadow-xs transition-transform ${
+                                      isActiveVarInList
+                                        ? 'translate-x-5 bg-white dark:bg-spesa-canvas'
+                                        : 'translate-x-0.5 bg-white dark:bg-neutral-200'
+                                    }`}
+                                  />
+                                </span>
+                              </button>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Unified Transposed Supermarket-Rows Price Matrix + Inline Add Store */}
                     {(() => {
                       const isSimpleSingleCol = nonFood || isCustomLegacyUnit;
@@ -8342,14 +9619,15 @@ export function GroceryView({
                       return (
                         <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
                           <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
                               <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              <span>
+                              <span className="truncate">
                                 {isSimpleSingleCol
                                   ? `Prezzi per negozio (€/${headerUnit})`
                                   : isModalLooseWeighable
                                     ? 'Prezzi al kg per negozio'
                                     : 'Prezzi e confezioni'}
+                                {activeFormVariant ? ` · ${activeFormVariant.label}` : ''}
                               </span>
                             </span>
                             <div className="flex items-center gap-2 shrink-0">

@@ -223,13 +223,6 @@
     overscroll-behavior: none !important;
   }
 
-  html[data-overlay-scroll-lock="true"]:has([data-mobile-locked-shell="true"]),
-  html[data-overlay-scroll-lock="true"]:has([data-mobile-locked-shell="true"]) body {
-    height: 100% !important;
-    min-height: 0 !important;
-    max-height: 100% !important;
-  }
-
   img,
   svg {
     -webkit-user-select: none;
