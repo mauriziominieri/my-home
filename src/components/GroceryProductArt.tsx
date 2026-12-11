@@ -133,6 +133,16 @@ export type GroceryArtKey =
   | 'cookie_orociok'
   | 'cookie_nascondini'
   | 'cookie_oreo'
+  | 'cookie_ringo'
+  | 'cookie_pavesini'
+  | 'cookie_baiocchi'
+  | 'cookie_tarallucci'
+  | 'cookie_galletti'
+  | 'cookie_cuordimela'
+  | 'cookie_scacchieri'
+  | 'cookie_batticuori'
+  | 'cookie_spicchi'
+  | 'cookie_campagnole'
   | 'cookie_sandwich'
   | 'cookie_grisbi'
   | 'cookie_coconut'
@@ -667,19 +677,29 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   {
     pattern:
-      /^(?!.*\b(?:gocciol\w*|grisb[iì]|oreo|baiocch[io]|ringo|togo|mikado|wafer\w*|loacker)\b).*(?:\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b)/,
+      /^(?!.*\b(?:gocciol\w*|grisb[iì]|oreo|baiocch[io]|ringo|pavesin[io]|togo|mikado|wafer\w*|loacker|pan\s+di\s+stelle|abbracc\w*|macin[ae]|ritornell[io]|nascondin[io]|tarallucc[io]|galletti|scacchier[ie]|batticuor[ie]|cuor\s+di\s+mel[ae]|settembrin[io]|spicchi\s+di\s+sole|rigol[io]|campagnol[ae]|molinett[io]|cioccograno|tenerezze|gran\s*cereale)\b).*(?:\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b)/,
     key: 'cookie_coconut',
   },
   { pattern: /\b(togo)\b/, key: 'cookie_togo' },
   { pattern: /\b(mikado)\b/, key: 'biscuit_stick' },
+  { pattern: /\b(ringo)\b/, key: 'cookie_ringo' },
+  { pattern: /\b(pavesin[io])\b/, key: 'cookie_pavesini' },
   { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
   { pattern: /\b(gocciol\w*)\b/, key: 'cookie_gocciole' },
   { pattern: /\b(pan\s+di\s+stelle)\b/, key: 'cookie_pandistelle' },
   { pattern: /\b(macin[ae])\b/, key: 'cookie_macine' },
   { pattern: /\b(ritornell[io])\b/, key: 'cookie_ritornelli' },
+  { pattern: /\b(baiocch[io])\b/, key: 'cookie_baiocchi' },
+  { pattern: /\b(tarallucc[io])\b/, key: 'cookie_tarallucci' },
+  { pattern: /^(?!.*\b(?:riso|mais|farro|avena|brace|pollo|arrosto)\b).*\b(galletti)\b/, key: 'cookie_galletti' },
+  { pattern: /\b(cuor\s+di\s+mel[ae]|settembrin[io])\b/, key: 'cookie_cuordimela' },
+  { pattern: /\b(scacchier[ie])\b/, key: 'cookie_scacchieri' },
+  { pattern: /\b(batticuor[ie])\b/, key: 'cookie_batticuori' },
+  { pattern: /\b(spicchi\s+di\s+sole|rigol[io])\b/, key: 'cookie_spicchi' },
+  { pattern: /\b(campagnol[ae]|molinett[io]|cioccograno|tenerezze|gran\s*cereale|grancereale)\b/, key: 'cookie_campagnole' },
   { pattern: /\b(fett[ae]\s+biscottat[ae]|biscottat[ae])\b/, key: 'rusk' },
   { pattern: /\b(wafer\w*|loacker|kinder\s+bueno|bueno|duplo)\b/, key: 'wafer' },
-  { pattern: /\b(savoiard[io]|pavesin[io])\b/, key: 'savoiardi' },
+  { pattern: /\b(savoiard[io])\b/, key: 'savoiardi' },
   { pattern: /\b(plumcake|pan\s+brioche)\b/, key: 'plumcake' },
   { pattern: /\b(crostatin\w*|crostat[ae]|tort[ae]|pan\s+di\s+spagna)\b/, key: 'tartlet' },
   {
@@ -695,13 +715,12 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(grisb[iì])\b/, key: 'cookie_grisbi' },
   { pattern: /\b(filipinos)\b/, key: 'cookie_filipinos' },
   { pattern: /\b(oreo)\b/, key: 'cookie_oreo' },
-  { pattern: /\b(baiocch[io]|ringo)\b/, key: 'cookie_sandwich' },
   { pattern: /\b(digestive|mcvitie\w*|mc\s+vitie\w*)\b/, key: 'cookie_digestive' },
   { pattern: /^(?!.*\bsu\s+misura\b).*\bmisura\b/, key: 'cookie_misura' },
   { pattern: /\b(oro\s+ciok|orociok)\b/, key: 'cookie_orociok' },
   { pattern: /\b(nascondin[io])\b/, key: 'cookie_nascondini' },
   {
-    pattern: /\b(oro\s+saiwa|petit|novellin[io]|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|spicchi\s+di\s+sole)\b/,
+    pattern: /\b(oro\s+saiwa|petit|novellin[io])\b/,
     key: 'cookie_oro',
   },
   {
@@ -2012,34 +2031,62 @@ function renderArtVector(
     case 'cookie_abbracci':
       return (
         <>
-          {/* Abbracci: iconic half golden cream / half dark cocoa ring biscuit */}
-          <path
-            d="M20 7.5 A12.5 12.5 0 0 0 20 32.5 L20 24.4 A4.4 4.4 0 0 1 20 15.6 Z"
-            fill="#fbbf24"
-            stroke="#d97706"
-            strokeWidth="1.2"
-          />
-          <path
-            d="M20 7.5 A12.5 12.5 0 0 1 20 32.5 L20 24.4 A4.4 4.4 0 0 0 20 15.6 Z"
-            fill="#451a03"
-            stroke="#291002"
-            strokeWidth="1.2"
-          />
-          <path
-            d="M12.5 15.5 C11.5 18 11.5 22 12.5 24.5"
-            stroke="#fef3c7"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            fill="none"
-          />
-          <path
-            d="M27.5 15.5 C28.5 18 28.5 22 27.5 24.5"
-            stroke="#78350f"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            fill="none"
-          />
-          <circle cx="20" cy="20" r="4.1" fill="none" stroke="#92400e" strokeWidth="0.9" opacity="0.5" />
+          {/* Abbracci Mulino Bianco: sculpted half golden panna cream / half dark cocoa ring */}
+          <g transform="rotate(-12 20 20)">
+            {/* Subtle 3D thickness edge underneath */}
+            <ellipse cx="20.4" cy="21.2" rx="13.0" ry="12.6" fill="#7c3e18" opacity="0.24" />
+            {/* Left golden panna cream half */}
+            <path
+              d="M20.2 6.8 A13.2 13.2 0 0 0 20.2 33.2 L20.2 24.4 A4.4 4.4 0 0 1 20.2 15.6 Z"
+              fill="#d39242"
+              stroke="#9a601f"
+              strokeWidth="0.95"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M20.0 8.0 A12.0 12.0 0 0 0 20.0 32.0 L20.0 24.6 A4.6 4.6 0 0 1 20.0 15.4 Z"
+              fill="#f3c573"
+            />
+            <path
+              d="M19.5 9.2 A10.8 10.8 0 0 0 10.8 22.8 C12.4 20.4 13.8 17.5 16.5 14.8 C17.8 13.5 18.8 11.4 19.5 9.2 Z"
+              fill="#fbe4ae"
+              opacity="0.78"
+            />
+
+            {/* Right dark cocoa half */}
+            <path
+              d="M19.8 6.8 A13.2 13.2 0 0 1 19.8 33.2 L19.8 24.4 A4.4 4.4 0 0 0 19.8 15.6 Z"
+              fill="#2e1307"
+              stroke="#1b0a03"
+              strokeWidth="0.95"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M20.0 8.0 A12.0 12.0 0 0 1 20.0 32.0 L20.0 24.6 A4.6 4.6 0 0 0 20.0 15.4 Z"
+              fill="#4e2412"
+            />
+            <path
+              d="M20.4 9.2 A10.8 10.8 0 0 1 29.4 16.6 C27.2 15.2 24.6 14.2 22.6 14.6 C21.2 13.2 20.6 11.2 20.4 9.2 Z"
+              fill="#6f3920"
+              opacity="0.74"
+            />
+
+            {/* Embrace overlap seams top & bottom */}
+            <path
+              d="M19.4 7.8 C20.4 10.0 20.6 13.0 19.6 15.2 M19.4 24.8 C20.4 27.0 20.6 30.0 19.6 32.2"
+              stroke="#6c3917"
+              strokeWidth="0.8"
+              strokeLinecap="round"
+              opacity="0.55"
+              fill="none"
+            />
+            {/* Inner hole recessed bevel & subtle pinholes */}
+            <circle cx="20" cy="20" r="4.5" fill="none" stroke="#854d1d" strokeWidth="1.05" opacity="0.65" />
+            <circle cx="13.2" cy="15.0" r="0.52" fill="#a86a24" opacity="0.55" />
+            <circle cx="12.6" cy="25.0" r="0.52" fill="#a86a24" opacity="0.55" />
+            <circle cx="26.8" cy="15.0" r="0.52" fill="#220d04" opacity="0.65" />
+            <circle cx="27.2" cy="25.0" r="0.52" fill="#220d04" opacity="0.65" />
+          </g>
         </>
       );
 
@@ -2222,49 +2269,114 @@ function renderArtVector(
     case 'cookie_pandistelle':
       return (
         <>
-          {/* Pan di Stelle: dark cocoa round biscuit with white icing stars */}
-          <circle cx="20" cy="20" r="12.5" fill="#3f1d0b" stroke="#291002" strokeWidth="1.1" />
-          <circle cx="20" cy="20" r="10.4" fill="#5c2c16" />
-          <path d="M16 12.2 L16.8 14.2 L18.9 14.3 L17.3 15.6 L17.8 17.6 L16 16.5 L14.2 17.6 L14.7 15.6 L13.1 14.3 L15.2 14.2 Z" fill="#ffffff" />
-          <path d="M25.5 14 L26.1 15.5 L27.7 15.6 L26.5 16.6 L26.9 18.2 L25.5 17.3 L24.1 18.2 L24.5 16.6 L23.3 15.6 L24.9 15.5 Z" fill="#ffffff" />
-          <path d="M20.5 20 L21.1 21.5 L22.7 21.6 L21.5 22.6 L21.9 24.2 L20.5 23.3 L19.1 24.2 L19.5 22.6 L18.3 21.6 L19.9 21.5 Z" fill="#ffffff" />
-          <path d="M14 23 L14.5 24.3 L15.9 24.4 L14.8 25.3 L15.2 26.6 L14 25.8 L12.8 26.6 L13.2 25.3 L12.1 24.4 L13.5 24.3 Z" fill="#ffffff" />
-          <path d="M25.5 23.5 L26 24.7 L27.3 24.8 L26.3 25.6 L26.6 26.9 L25.5 26.2 L24.4 26.9 L24.7 25.6 L23.7 24.8 L25 24.7 Z" fill="#ffffff" />
+          {/* Pan di Stelle: stacked 3D dark cocoa-hazelnut biscuits studded with white icing stars */}
+          {/* Secondary biscuit peeking behind-right */}
+          <circle cx="24.2" cy="22.0" r="10.4" fill="#2b1207" stroke="#180802" strokeWidth="0.9" />
+          <circle cx="24.2" cy="22.0" r="9.0" fill="#46200f" />
+          <path d="M28.6 15.2 L29.0 16.4 L30.2 16.5 L29.3 17.3 L29.5 18.5 L28.6 17.8 L27.7 18.5 L27.9 17.3 L27.0 16.5 L28.2 16.4 Z" fill="#f8fafc" opacity="0.9" />
+
+          {/* Hero front Pan di Stelle disc */}
+          <circle cx="17.8" cy="18.6" r="11.8" fill="#32160a" stroke="#1b0903" strokeWidth="1.0" />
+          <circle cx="17.8" cy="18.6" r="10.4" fill="#522613" />
+          {/* Baked cocoa dome sheen & toasted hazelnut specks */}
+          <path
+            d="M8.8 17.4 C9.0 12.2 13.0 9.0 18.2 9.2 C22.0 9.4 24.8 11.8 25.8 15.2 C23.6 17.8 19.6 19.4 14.8 19.2 C12.0 19.1 10.0 18.4 8.8 17.4 Z"
+            fill="#69341d"
+            opacity="0.7"
+          />
+          <circle cx="13.0" cy="15.6" r="0.45" fill="#7c4527" opacity="0.7" />
+          <circle cx="22.8" cy="19.8" r="0.48" fill="#7c4527" opacity="0.7" />
+          <circle cx="16.4" cy="24.2" r="0.42" fill="#7c4527" opacity="0.65" />
+
+          {/* Crisp icing sugar stars */}
+          <path d="M14.2 10.8 L14.9 12.6 L16.8 12.7 L15.4 13.9 L15.8 15.8 L14.2 14.8 L12.6 15.8 L13.0 13.9 L11.6 12.7 L13.5 12.6 Z" fill="#ffffff" />
+          <path d="M22.6 12.4 L23.1 13.8 L24.6 13.9 L23.5 14.8 L23.8 16.3 L22.6 15.5 L21.4 16.3 L21.7 14.8 L20.6 13.9 L22.1 13.8 Z" fill="#ffffff" />
+          <path d="M18.2 17.4 L18.8 19.0 L20.5 19.1 L19.2 20.2 L19.6 21.8 L18.2 20.9 L16.8 21.8 L17.2 20.2 L15.9 19.1 L17.6 19.0 Z" fill="#ffffff" />
+          <path d="M11.6 20.2 L12.1 21.5 L13.5 21.6 L12.4 22.5 L12.8 23.8 L11.6 23.0 L10.4 23.8 L10.8 22.5 L9.7 21.6 L11.1 21.5 Z" fill="#ffffff" />
+          <path d="M23.4 20.8 L23.8 22.0 L25.1 22.1 L24.1 22.9 L24.4 24.1 L23.4 23.4 L22.4 24.1 L22.7 22.9 L21.7 22.1 L23.0 22.0 Z" fill="#ffffff" />
+          <path d="M16.8 24.6 L17.2 25.6 L18.3 25.7 L17.5 26.4 L17.7 27.5 L16.8 26.9 L15.9 27.5 L16.1 26.4 L15.3 25.7 L16.4 25.6 Z" fill="#ffffff" />
         </>
       );
 
     case 'cookie_macine':
       return (
         <>
-          {/* Macine: classic thick golden shortbread ring with central hole */}
+          {/* Macine Mulino Bianco: thick creamy panna shortbread millstone ring */}
+          {/* Subtle back rim shadow for plump thickness */}
           <path
-            d="M20 7.2 A12.8 12.8 0 1 0 20 32.8 A12.8 12.8 0 1 0 20 7.2 Z M20 15.2 A4.8 4.8 0 1 1 20 24.8 A4.8 4.8 0 1 1 20 15.2 Z"
-            fill="#d97706"
+            d="M20.6 7.8 A12.8 12.8 0 1 0 20.6 33.4 A12.8 12.8 0 1 0 20.6 7.8 Z M20.6 15.8 A4.8 4.8 0 1 1 20.6 25.4 A4.8 4.8 0 1 1 20.6 15.8 Z"
+            fill="#a1621d"
+            fillRule="evenodd"
+            opacity="0.32"
+          />
+          {/* Outer toasted crust */}
+          <path
+            d="M19.8 6.8 A12.8 12.8 0 1 0 19.8 32.4 A12.8 12.8 0 1 0 19.8 6.8 Z M19.8 15.0 A4.6 4.6 0 1 1 19.8 24.2 A4.6 4.6 0 1 1 19.8 15.0 Z"
+            fill="#c58230"
+            stroke="#945a16"
+            strokeWidth="0.95"
             fillRule="evenodd"
           />
+          {/* Creamy golden panna shortbread face */}
           <path
-            d="M20 8.8 A11.2 11.2 0 1 0 20 31.2 A11.2 11.2 0 1 0 20 8.8 Z M20 15.2 A4.8 4.8 0 1 1 20 24.8 A4.8 4.8 0 1 1 20 15.2 Z"
-            fill="#fbbf24"
+            d="M19.8 8.3 A11.3 11.3 0 1 0 19.8 30.9 A11.3 11.3 0 1 0 19.8 8.3 Z M19.8 15.0 A4.6 4.6 0 1 1 19.8 24.2 A4.6 4.6 0 1 1 19.8 15.0 Z"
+            fill="#f1c36e"
             fillRule="evenodd"
           />
-          <circle cx="20" cy="11.5" r="0.9" fill="#b45309" opacity="0.6" />
-          <circle cx="28" cy="17.5" r="0.9" fill="#b45309" opacity="0.6" />
-          <circle cx="25" cy="27.2" r="0.9" fill="#b45309" opacity="0.6" />
-          <circle cx="13.5" cy="26.5" r="0.9" fill="#b45309" opacity="0.6" />
-          <circle cx="12" cy="17" r="0.9" fill="#b45309" opacity="0.6" />
-          <path d="M12.5 14 C14.5 11.8 17 11 19.5 11" stroke="#fef3c7" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          {/* Top-left luminous dough dome sheen */}
+          <path
+            d="M10.4 18.8 C10.4 13.0 14.8 9.2 20.4 9.3 C23.6 9.4 26.2 10.9 27.8 13.4 C25.8 14.2 23.6 14.4 21.8 14.4 C17.6 13.8 14.6 16.0 13.8 19.6 C12.4 19.5 11.2 19.2 10.4 18.8 Z"
+            fill="#fae3a9"
+            opacity="0.8"
+          />
+          {/* Subtle embossed millstone pinholes & spoke ticks */}
+          <circle cx="19.8" cy="15.0" r="5.0" fill="none" stroke="#9e621c" strokeWidth="0.7" opacity="0.55" transform="translate(0 4.6) scale(1 0.92)" />
+          <circle cx="19.8" cy="11.2" r="0.65" fill="#9c5d19" opacity="0.65" />
+          <circle cx="27.4" cy="16.8" r="0.65" fill="#9c5d19" opacity="0.65" />
+          <circle cx="24.6" cy="26.6" r="0.65" fill="#9c5d19" opacity="0.65" />
+          <circle cx="14.2" cy="26.4" r="0.65" fill="#9c5d19" opacity="0.65" />
+          <circle cx="11.8" cy="16.8" r="0.65" fill="#9c5d19" opacity="0.65" />
         </>
       );
 
     case 'cookie_ritornelli':
       return (
         <>
-          {/* Ritornelli: rounded square/oval two-tone vanilla & cocoa striped biscuit */}
-          <rect x="8.5" y="10" width="23" height="20" rx="6" fill="#d97706" />
-          <path d="M14.5 10.8 L20 10.8 L20 29.2 L14.5 29.2 C11.4 29.2 9.4 27 9.4 24 L9.4 16 C9.4 13 11.4 10.8 14.5 10.8 Z" fill="#fcd34d" />
-          <path d="M20 10.8 L25.5 10.8 C28.6 10.8 30.6 13 30.6 16 L30.6 24 C30.6 27 28.6 29.2 25.5 29.2 L20 29.2 Z" fill="#451a03" />
-          <path d="M12.5 14.5 L12.5 25.5 M16.2 13.8 L16.2 26.2" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M23.8 13.8 L23.8 26.2 M27.5 14.5 L27.5 25.5" stroke="#78350f" strokeWidth="1.5" strokeLinecap="round" />
+          {/* Ritornelli Mulino Bianco: sculpted two-tone almond shortbread & cocoa ribbed pillow */}
+          <g transform="rotate(-11 20 20)">
+            {/* Subtle thickness shadow */}
+            <rect x="8.2" y="10.4" width="24.4" height="20.4" rx="6.2" fill="#7c3e18" opacity="0.22" />
+            {/* Outer crust frame */}
+            <rect x="7.6" y="9.4" width="24.4" height="20.4" rx="6.2" fill="#b77225" stroke="#854c11" strokeWidth="0.95" />
+            {/* Left almond-vanilla shortbread half */}
+            <path
+              d="M14.0 10.4 L19.8 10.4 L19.8 28.8 L14.0 28.8 C10.8 28.8 8.7 26.7 8.7 23.6 L8.7 15.6 C8.7 12.5 10.8 10.4 14.0 10.4 Z"
+              fill="#f3c66e"
+            />
+            <path
+              d="M14.2 11.4 L19.2 11.4 L19.2 18.8 C15.8 19.5 12.4 19.2 9.8 17.8 L9.8 15.8 C9.8 13.1 11.6 11.4 14.2 11.4 Z"
+              fill="#fbe4a7"
+              opacity="0.72"
+            />
+            {/* Right cocoa half */}
+            <path
+              d="M19.8 10.4 L25.6 10.4 C28.8 10.4 30.9 12.5 30.9 15.6 L30.9 23.6 C30.9 26.7 28.8 28.8 25.6 28.8 L19.8 28.8 Z"
+              fill="#4b2210"
+            />
+            <path
+              d="M20.4 11.4 L25.4 11.4 C27.8 11.4 29.4 12.9 29.8 15.2 C27.0 16.6 23.5 17.0 20.4 16.6 Z"
+              fill="#6a351e"
+              opacity="0.74"
+            />
+            {/* Crisp embossed vertical pastry ridges */}
+            <path d="M12.2 13.8 L12.2 25.4 M16.0 13.2 L16.0 26.0" stroke="#c88128" strokeWidth="1.3" strokeLinecap="round" />
+            <path d="M12.6 14.2 L12.6 25.0 M16.4 13.6 L16.4 25.6" stroke="#fde8b0" strokeWidth="0.5" strokeLinecap="round" opacity="0.65" />
+            <path d="M23.6 13.2 L23.6 26.0 M27.4 13.8 L27.4 25.4" stroke="#2c1207" strokeWidth="1.3" strokeLinecap="round" />
+            <path d="M24.0 13.6 L24.0 25.6 M27.8 14.2 L27.8 25.0" stroke="#7d4327" strokeWidth="0.5" strokeLinecap="round" opacity="0.65" />
+            {/* Almond flecks on vanilla half */}
+            <circle cx="14.2" cy="18.2" r="0.48" fill="#a1621d" opacity="0.6" />
+            <circle cx="17.8" cy="23.2" r="0.48" fill="#a1621d" opacity="0.6" />
+          </g>
         </>
       );
 
@@ -2459,16 +2571,406 @@ function renderArtVector(
     case 'cookie_nascondini':
       return (
         <>
-          {/* Nascondini: ribbed golden shortbread pocket hiding a dark chocolate bar inside */}
-          <rect x="7.5" y="11.5" width="25" height="18.5" rx="4.5" fill="#d97706" stroke="#92400e" strokeWidth="0.8" />
-          <rect x="9.0" y="13.0" width="22" height="15.5" rx="3.5" fill="#fbbf24" />
-          {/* Exposed chocolate bar center */}
-          <path d="M14.5 11.5 L26.5 11.5 L25.5 29.8 L13.5 29.8 Z" fill="#3f1d0b" stroke="#291002" strokeWidth="0.7" />
-          <path d="M16.2 14.0 L23.8 14.0 L23.2 27.0 L15.6 27.0 Z" fill="#5c2c16" />
-          {/* Left & right shortbread ribbed ridges */}
-          <path d="M11.2 15.5 L11.2 26.0 M28.8 15.5 L28.8 26.0" stroke="#d97706" strokeWidth="1.4" strokeLinecap="round" />
+          {/* Nascondini Mulino Bianco: sculpted ribbed golden shortbread pocket cradling glossy dark chocolate */}
+          <g transform="rotate(-9 20 20)">
+            <rect x="7.4" y="11.0" width="25.8" height="19.6" rx="4.8" fill="#854d12" opacity="0.22" />
+            <rect x="7.0" y="10.2" width="25.8" height="19.4" rx="4.6" fill="#c78029" stroke="#8d5012" strokeWidth="0.95" />
+            <rect x="8.3" y="11.5" width="23.2" height="16.8" rx="3.6" fill="#f0bb5e" />
+            {/* Top shortbread sheen */}
+            <path d="M9.6 12.5 H30.2 C30.6 14.4 29.4 16.0 27.6 16.4 H12.2 C10.4 16.0 9.2 14.4 9.6 12.5 Z" fill="#fbe09d" opacity="0.68" />
+            {/* Ribbed pastry ridges on left & right wings */}
+            <path d="M10.4 14.2 L10.4 25.6 M12.2 13.8 L12.2 26.0" stroke="#bd7622" strokeWidth="1.05" strokeLinecap="round" />
+            <path d="M27.8 13.8 L27.8 26.0 M29.6 14.2 L29.6 25.6" stroke="#bd7622" strokeWidth="1.05" strokeLinecap="round" />
+            {/* Exposed glossy 3D dark chocolate bar inside pocket */}
+            <path
+              d="M14.6 10.2 L26.2 10.2 L25.2 29.6 L13.6 29.6 Z"
+              fill="#351709"
+              stroke="#1f0b03"
+              strokeWidth="0.75"
+              strokeLinejoin="round"
+            />
+            <rect x="15.8" y="11.8" width="8.0" height="7.4" rx="1.1" transform="skewX(-3)" fill="#582914" />
+            <rect x="15.3" y="20.4" width="8.0" height="7.4" rx="1.1" transform="skewX(-3)" fill="#522512" />
+            <path d="M16.8 13.2 L21.6 13.2 M16.4 21.8 L21.2 21.8" stroke="#8c4c2a" strokeWidth="0.9" strokeLinecap="round" opacity="0.85" />
+          </g>
         </>
       );
+
+    case 'cookie_baiocchi': {
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isMilkCream = /\b(?:latte|bianc[oa]|vanigli\w*|white)\b/.test(combinedNorm);
+      const creamFill = isPistachio ? '#a3e635' : isMilkCream ? '#fefce8' : '#6b3318';
+      const creamStroke = isPistachio ? '#65a30d' : isMilkCream ? '#cbd5e1' : '#3a1708';
+      const creamGloss = isPistachio ? '#ecfccb' : isMilkCream ? '#ffffff' : '#9a542f';
+
+      return (
+        <>
+          {/* Baiocchi Mulino Bianco: stacked rounded-square shortbread sandwich with hazelnut cream */}
+          <g transform="translate(22.2 21.4) rotate(12)">
+            <rect x="-10.2" y="-9.6" width="20.4" height="19.2" rx="4.2" fill="#b97828" stroke="#854d12" strokeWidth="0.9" />
+            <rect x="-9.0" y="-8.4" width="18.0" height="16.8" rx="3.4" fill="#e6aa52" />
+          </g>
+          {/* Creamy hazelnut-cocoa (or pistachio/milk) center peeking out */}
+          <g transform="translate(19.8 20.4) rotate(4)">
+            <rect x="-9.8" y="-9.0" width="19.6" height="18.0" rx="4.4" fill={creamFill} stroke={creamStroke} strokeWidth="0.8" />
+            <path d="M-6.2 -7.4 H6.4" stroke={creamGloss} strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+          </g>
+          {/* Hero front Mulino Bianco rounded-square Baiocchi biscuit */}
+          <g transform="translate(17.2 18.6) rotate(-10)">
+            <rect x="-10.4" y="-9.8" width="20.8" height="19.6" rx="4.4" fill="#c68432" stroke="#8b5216" strokeWidth="0.95" />
+            <rect x="-9.2" y="-8.6" width="18.4" height="17.2" rx="3.5" fill="#f1bf69" />
+            <path
+              d="M-7.8 -7.4 H7.8 C8.4 -4.5 7.4 -1.4 4.8 0.2 C1.4 2.2 -4.2 1.8 -7.8 -1.2 Z"
+              fill="#fbe2a2"
+              opacity="0.75"
+            />
+            {/* Signature dotted scalloped inner border */}
+            <rect
+              x="-7.4"
+              y="-6.8"
+              width="14.8"
+              height="13.6"
+              rx="2.6"
+              fill="none"
+              stroke="#b87324"
+              strokeWidth="0.95"
+              strokeDasharray="1.1 1.45"
+              strokeLinecap="round"
+            />
+            {/* Center delicate Mulino dock ring & pinholes */}
+            <circle cx="0" cy="0" r="2.6" fill="none" stroke="#b87324" strokeWidth="0.65" opacity="0.65" />
+            <circle cx="0" cy="0" r="0.65" fill="#9c5a18" opacity="0.7" />
+            <circle cx="-3.6" cy="-3.2" r="0.48" fill="#9c5a18" opacity="0.58" />
+            <circle cx="3.6" cy="-3.2" r="0.48" fill="#9c5a18" opacity="0.58" />
+            <circle cx="-3.6" cy="3.2" r="0.48" fill="#9c5a18" opacity="0.58" />
+            <circle cx="3.6" cy="3.2" r="0.48" fill="#9c5a18" opacity="0.58" />
+          </g>
+        </>
+      );
+    }
+
+    case 'cookie_tarallucci':
+      return (
+        <>
+          {/* Tarallucci Mulino Bianco: two overlapping plump egg-glazed golden rings */}
+          {/* Back-right plump ring */}
+          <g transform="translate(24.0 17.6)">
+            <path
+              d="M0 -9.4 A9.4 9.4 0 1 0 0 9.4 A9.4 9.4 0 1 0 0 -9.4 Z M0 -2.6 A2.6 2.6 0 1 1 0 2.6 A2.6 2.6 0 1 1 0 -2.6 Z"
+              fill="#c7791f"
+              stroke="#8d4d0d"
+              strokeWidth="0.9"
+              fillRule="evenodd"
+            />
+            <path
+              d="M0 -8.2 A8.2 8.2 0 1 0 0 8.2 A8.2 8.2 0 1 0 0 -8.2 Z M0 -2.6 A2.6 2.6 0 1 1 0 2.6 A2.6 2.6 0 1 1 0 -2.6 Z"
+              fill="#eb9f36"
+              fillRule="evenodd"
+            />
+            <path
+              d="M-6.4 -2.2 C-6.0 -5.6 -2.8 -7.4 0.8 -7.2 C3.4 -7.0 5.4 -5.4 6.2 -3.2 C4.6 -2.8 3.2 -2.8 2.2 -3.2 C0.2 -3.8 -2.8 -3.0 -4.2 -1.2 Z"
+              fill="#fbd576"
+              opacity="0.82"
+            />
+          </g>
+
+          {/* Front-left hero plump egg-glazed Taralluccio */}
+          <g transform="translate(15.6 22.4)">
+            <circle cx="0.6" cy="0.9" r="10.2" fill="#7c3e12" opacity="0.22" />
+            <path
+              d="M0 -10.2 A10.2 10.2 0 1 0 0 10.2 A10.2 10.2 0 1 0 0 -10.2 Z M0 -2.6 A2.6 2.6 0 1 1 0 2.6 A2.6 2.6 0 1 1 0 -2.6 Z"
+              fill="#cb7c1d"
+              stroke="#8d4d0d"
+              strokeWidth="0.95"
+              fillRule="evenodd"
+            />
+            <path
+              d="M0 -8.9 A8.9 8.9 0 1 0 0 8.9 A8.9 8.9 0 1 0 0 -8.9 Z M0 -2.6 A2.6 2.6 0 1 1 0 2.6 A2.6 2.6 0 1 1 0 -2.6 Z"
+              fill="#f1a93c"
+              fillRule="evenodd"
+            />
+            {/* Egg-wash glossy highlight arc */}
+            <path
+              d="M-7.2 -2.2 C-6.8 -6.0 -3.2 -8.0 1.0 -7.8 C3.8 -7.6 6.0 -5.8 7.0 -3.4 C5.0 -2.8 3.6 -3.0 2.4 -3.4 C0.2 -4.2 -3.2 -3.2 -4.8 -1.0 Z"
+              fill="#fde088"
+              opacity="0.86"
+            />
+            <path
+              d="M-5.0 -5.2 A6.8 6.8 0 0 1 1.6 -6.8"
+              fill="none"
+              stroke="#fffbeb"
+              strokeWidth="1.05"
+              strokeLinecap="round"
+              opacity="0.72"
+            />
+            <circle cx="-4.8" cy="3.6" r="0.48" fill="#a15912" opacity="0.55" />
+            <circle cx="4.8" cy="3.8" r="0.48" fill="#a15912" opacity="0.55" />
+          </g>
+        </>
+      );
+
+    case 'cookie_galletti':
+      return (
+        <>
+          {/* Galletti Mulino Bianco: scalloped golden butter shortbread topped with sparkling sugar crystals */}
+          <g transform="rotate(-12 20 20)">
+            <rect x="6.6" y="10.8" width="27.2" height="19.2" rx="4.2" fill="#7c4212" opacity="0.2" />
+            {/* Scalloped golden outer border */}
+            <rect x="6.2" y="10.0" width="27.2" height="19.2" rx="4.2" fill="#cc882f" stroke="#8f5414" strokeWidth="0.95" />
+            <rect
+              x="7.0"
+              y="10.8"
+              width="25.6"
+              height="17.6"
+              rx="3.6"
+              fill="none"
+              stroke="#f6cb75"
+              strokeWidth="1.25"
+              strokeDasharray="1.35 1.3"
+              opacity="0.8"
+            />
+            <rect x="8.0" y="11.8" width="23.6" height="15.6" rx="2.8" fill="#efb65a" />
+            <path
+              d="M9.4 12.8 H29.8 C30.4 15.6 28.0 18.8 22.8 19.8 C17.0 21.0 11.4 19.6 9.0 16.6 Z"
+              fill="#fbe29c"
+              opacity="0.78"
+            />
+            {/* Center crisp fold seam & docking holes */}
+            <line x1="10.2" y1="19.6" x2="29.4" y2="19.6" stroke="#c37d26" strokeWidth="0.85" strokeLinecap="round" opacity="0.65" />
+            <circle cx="12.5" cy="15.5" r="0.55" fill="#9c5a18" opacity="0.6" />
+            <circle cx="20.0" cy="15.5" r="0.55" fill="#9c5a18" opacity="0.6" />
+            <circle cx="27.2" cy="15.5" r="0.55" fill="#9c5a18" opacity="0.6" />
+            <circle cx="12.5" cy="23.8" r="0.55" fill="#9c5a18" opacity="0.6" />
+            <circle cx="20.0" cy="23.8" r="0.55" fill="#9c5a18" opacity="0.6" />
+            <circle cx="27.2" cy="23.8" r="0.55" fill="#9c5a18" opacity="0.6" />
+            {/* Sparkling coarse white sugar crystals */}
+            <rect x="14.2" y="13.6" width="1.9" height="1.5" rx="0.4" transform="rotate(18 15.1 14.3)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+            <rect x="22.8" y="13.8" width="1.8" height="1.4" rx="0.4" transform="rotate(-22 23.7 14.5)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+            <rect x="16.4" y="21.0" width="1.9" height="1.4" rx="0.4" transform="rotate(-15 17.3 21.7)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+            <rect x="24.2" y="21.6" width="1.8" height="1.5" rx="0.4" transform="rotate(28 25.1 22.3)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+            <rect x="11.4" y="18.8" width="1.6" height="1.3" rx="0.35" transform="rotate(10 12.2 19.4)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+            <rect x="26.8" y="18.2" width="1.6" height="1.3" rx="0.35" transform="rotate(-14 27.6 18.8)" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.25" />
+          </g>
+        </>
+      );
+
+    case 'cookie_cuordimela': {
+      const isSettembrini = /\b(?:settembrin\w*|fich[io])\b/.test(combinedNorm);
+      const jamFill = isSettembrini ? '#7c1d3e' : '#c2410c';
+      const jamInner = isSettembrini ? '#a22c55' : '#ea580c';
+      const jamHighlight = isSettembrini ? '#f9a8d4' : '#fdba74';
+
+      return (
+        <>
+          {/* Cuor di Mela / Settembrini: golden pillow shortbread filled with glossy apple or fig jam */}
+          <g transform="rotate(-10 20 20)">
+            {/* Back right pillow half */}
+            <rect x="7.4" y="10.4" width="25.6" height="19.2" rx="5.8" fill="#8f5116" opacity="0.22" />
+            <rect x="7.0" y="9.8" width="25.6" height="19.2" rx="5.8" fill="#cf8934" stroke="#925416" strokeWidth="0.95" />
+            <rect x="8.3" y="11.0" width="23.0" height="16.8" rx="4.8" fill="#f0bc62" />
+            <path
+              d="M9.6 12.2 H29.8 C30.0 15.0 27.2 17.0 22.0 17.6 C16.6 18.2 11.4 17.0 9.2 14.4 Z"
+              fill="#fbe3a4"
+              opacity="0.78"
+            />
+            {/* Central oval jam window peeking through soft pastry */}
+            <ellipse cx="19.8" cy="19.4" rx="6.6" ry="5.0" fill="#a86420" opacity="0.55" />
+            <ellipse cx="19.8" cy="19.4" rx="5.8" ry="4.3" fill={jamFill} stroke="#6b280e" strokeWidth="0.7" />
+            <ellipse cx="19.4" cy="19.0" rx="4.2" ry="3.0" fill={jamInner} />
+            {isSettembrini ? (
+              <>
+                <circle cx="17.8" cy="18.8" r="0.45" fill="#fde68a" opacity="0.85" />
+                <circle cx="20.6" cy="19.8" r="0.45" fill="#fde68a" opacity="0.85" />
+                <circle cx="21.4" cy="18.0" r="0.4" fill="#fde68a" opacity="0.8" />
+              </>
+            ) : (
+              <>
+                {/* Diced baked apple cubes inside compote */}
+                <rect x="17.2" y="17.8" width="2.1" height="1.8" rx="0.5" transform="rotate(-14 18.2 18.7)" fill="#fbbf24" />
+                <rect x="20.2" y="18.8" width="2.0" height="1.7" rx="0.5" transform="rotate(18 21.2 19.6)" fill="#fde047" />
+              </>
+            )}
+            <path d="M16.2 17.2 C17.6 16.3 19.8 16.2 21.4 16.8" stroke={jamHighlight} strokeWidth="0.95" strokeLinecap="round" fill="none" opacity="0.8" />
+          </g>
+          {/* Crisp little fruit badge corner accent */}
+          {isSettembrini ? (
+            <g transform="translate(29.8 28.4)">
+              <circle cx="0" cy="0" r="4.0" fill="#6b2152" stroke="#450a33" strokeWidth="0.7" />
+              <circle cx="0" cy="0.3" r="2.7" fill="#be185d" />
+              <circle cx="-0.7" cy="-0.4" r="0.35" fill="#fef08a" />
+              <circle cx="0.8" cy="0.6" r="0.35" fill="#fef08a" />
+            </g>
+          ) : (
+            <g transform="translate(29.8 28.2)">
+              <circle cx="0" cy="0.4" r="3.9" fill="#dc2626" stroke="#991b1b" strokeWidth="0.7" />
+              <path d="M-1.2 -1.2 C-0.5 -2.2 0.8 -2.2 1.6 -1.4" stroke="#fca5a5" strokeWidth="0.9" strokeLinecap="round" fill="none" />
+              <path d="M0 -3.2 C0.6 -4.6 2.0 -5.0 2.8 -4.4 C2.2 -3.4 1.0 -3.0 0 -3.2 Z" fill="#16a34a" />
+            </g>
+          )}
+        </>
+      );
+    }
+
+    case 'cookie_scacchieri':
+      return (
+        <>
+          {/* Scacchieri Mulino Bianco: tilted rounded-square vanilla & cocoa checkerboard biscuit */}
+          <g transform="rotate(-11 20 20)">
+            <rect x="8.6" y="8.8" width="23.2" height="23.2" rx="4.4" fill="#7c4212" opacity="0.22" />
+            <rect x="8.2" y="8.2" width="23.2" height="23.2" rx="4.4" fill="#c6822f" stroke="#8b5216" strokeWidth="0.95" />
+            {/* 3x3 alternating vanilla & cocoa checkerboard */}
+            <rect x="9.8" y="9.8" width="6.4" height="6.4" rx="1.2" fill="#f3c56d" />
+            <rect x="16.6" y="9.8" width="6.4" height="6.4" rx="0.8" fill="#4b2210" />
+            <rect x="23.4" y="9.8" width="6.4" height="6.4" rx="1.2" fill="#f3c56d" />
+
+            <rect x="9.8" y="16.6" width="6.4" height="6.4" rx="0.8" fill="#4b2210" />
+            <rect x="16.6" y="16.6" width="6.4" height="6.4" rx="0.8" fill="#f3c56d" />
+            <rect x="23.4" y="16.6" width="6.4" height="6.4" rx="0.8" fill="#4b2210" />
+
+            <rect x="9.8" y="23.4" width="6.4" height="6.4" rx="1.2" fill="#f3c56d" />
+            <rect x="16.6" y="23.4" width="6.4" height="6.4" rx="0.8" fill="#4b2210" />
+            <rect x="23.4" y="23.4" width="6.4" height="6.4" rx="1.2" fill="#f3c56d" />
+
+            {/* Subtle top bevel highlights on upper checkerboard tiles */}
+            <path d="M10.8 11.0 H15.0 M24.4 11.0 H28.6 M17.6 17.8 H21.8" stroke="#fde8ad" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
+            <path d="M17.6 11.0 H21.8 M10.8 17.8 H15.0 M24.4 17.8 H28.6" stroke="#783e22" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
+          </g>
+        </>
+      );
+
+    case 'cookie_batticuori':
+      return (
+        <>
+          {/* Batticuori Mulino Bianco: sculpted dark cocoa heart-shaped shortbread */}
+          {/* Subtle second cocoa heart peeking behind-right */}
+          <g transform="translate(24.0 21.8) rotate(12) scale(0.76)">
+            <path
+              d="M0 -4.8 C-2.8 -9.4 -10.8 -8.8 -11.4 -2.2 C-12.0 4.0 -5.2 9.4 0 13.0 C5.2 9.4 12.0 4.0 11.4 -2.2 C10.8 -8.8 2.8 -9.4 0 -4.8 Z"
+              fill="#2f1408"
+              stroke="#1b0903"
+              strokeWidth="1.0"
+            />
+            <path
+              d="M0 -3.6 C-2.4 -7.6 -9.0 -7.0 -9.6 -1.6 C-10.0 3.4 -4.4 8.0 0 11.0 C4.4 8.0 10.0 3.4 9.6 -1.6 C9.0 -7.0 2.4 -7.6 0 -3.6 Z"
+              fill="#4b2210"
+            />
+          </g>
+          {/* Hero front tilted cocoa heart */}
+          <g transform="translate(17.6 19.2) rotate(-12)">
+            <path
+              d="M0 -5.4 C-3.2 -10.4 -12.0 -9.6 -12.6 -2.4 C-13.2 4.6 -5.8 10.4 0 14.4 C5.8 10.4 13.2 4.6 12.6 -2.4 C12.0 -9.6 3.2 -10.4 0 -5.4 Z"
+              fill="#35170a"
+              stroke="#1c0a04"
+              strokeWidth="1.0"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M0 -4.0 C-2.8 -8.4 -10.2 -7.8 -10.8 -1.8 C-11.2 3.8 -5.0 8.8 0 12.4 C5.0 8.8 11.2 3.8 10.8 -1.8 C10.2 -7.8 2.8 -8.4 0 -4.0 Z"
+              fill="#552814"
+            />
+            {/* Luminous baked cocoa dome highlight */}
+            <path
+              d="M-5.2 -6.4 C-8.2 -6.0 -9.8 -3.4 -9.4 0.2 C-7.2 -0.6 -4.6 -1.4 -2.6 -3.2 C-1.8 -4.8 -2.8 -6.6 -5.2 -6.4 Z"
+              fill="#723b21"
+              opacity="0.72"
+            />
+            {/* Embossed concentric inner heart groove */}
+            <path
+              d="M0 -1.6 C-1.8 -4.8 -6.8 -4.4 -7.2 -0.6 C-7.6 3.0 -3.4 6.4 0 8.8 C3.4 6.4 7.6 3.0 7.2 -0.6 C6.8 -4.4 1.8 -4.8 0 -1.6 Z"
+              fill="none"
+              stroke="#331509"
+              strokeWidth="0.9"
+              opacity="0.72"
+            />
+            <circle cx="-4.6" cy="-2.2" r="0.45" fill="#7c4427" opacity="0.7" />
+            <circle cx="4.6" cy="-2.2" r="0.45" fill="#7c4427" opacity="0.7" />
+            <circle cx="0" cy="4.8" r="0.45" fill="#7c4427" opacity="0.7" />
+          </g>
+        </>
+      );
+
+    case 'cookie_spicchi':
+      return (
+        <>
+          {/* Spicchi di Sole / Rigoli Mulino Bianco: golden sun-ray round shortbread */}
+          {/* Subtle back biscuit edge */}
+          <circle cx="22.8" cy="22.0" r="10.4" fill="#a8661d" stroke="#7d480e" strokeWidth="0.85" />
+          {/* Front hero golden Spicchi di Sole biscuit */}
+          <circle cx="18.6" cy="18.6" r="11.6" fill="#c7822c" stroke="#8b5214" strokeWidth="1.0" />
+          <circle cx="18.6" cy="18.6" r="10.2" fill="#f0b757" />
+          {/* Luminous sun-baked dome highlight */}
+          <path
+            d="M9.8 17.8 C10.0 12.6 14.0 9.4 19.0 9.6 C22.6 9.8 25.4 12.0 26.4 15.2 C24.0 17.8 20.0 19.4 15.4 19.2 C12.8 19.1 10.8 18.6 9.8 17.8 Z"
+            fill="#fbe198"
+            opacity="0.78"
+          />
+          {/* Classic radiating sun-wedge grooves */}
+          <g stroke="#b8721f" strokeWidth="0.8" strokeLinecap="round" opacity="0.72">
+            <line x1="18.6" y1="10.2" x2="18.6" y2="15.0" />
+            <line x1="18.6" y1="22.2" x2="18.6" y2="27.0" />
+            <line x1="10.2" y1="18.6" x2="15.0" y2="18.6" />
+            <line x1="22.2" y1="18.6" x2="27.0" y2="18.6" />
+            <line x1="12.7" y1="12.7" x2="16.1" y2="16.1" />
+            <line x1="21.1" y1="21.1" x2="24.5" y2="24.5" />
+            <line x1="24.5" y1="12.7" x2="21.1" y2="16.1" />
+            <line x1="16.1" y1="21.1" x2="12.7" y2="24.5" />
+          </g>
+          {/* Central sun ring */}
+          <circle cx="18.6" cy="18.6" r="3.4" fill="#eab04e" stroke="#b8721f" strokeWidth="0.8" />
+          <circle cx="18.6" cy="18.6" r="1.2" fill="#fae29c" opacity="0.85" />
+        </>
+      );
+
+    case 'cookie_campagnole': {
+      const isChocBase = /\b(?:cioccograno|cioccolat\w*|cacao|dark|fondent\w*)\b/.test(combinedNorm);
+      return (
+        <>
+          {/* Campagnole / Molinetti / Cioccograno / GranCereale: rustic wholegrain oat & buckwheat shortbread */}
+          {/* Subtle back biscuit or chocolate base for Cioccograno */}
+          <g transform="rotate(-12 20 20)">
+            {isChocBase ? (
+              <ellipse cx="20.4" cy="21.4" rx="13.2" ry="11.0" fill="#3a180a" stroke="#1e0b04" strokeWidth="1.0" />
+            ) : (
+              <ellipse cx="22.4" cy="22.0" rx="11.4" ry="9.4" fill="#8f5826" stroke="#613914" strokeWidth="0.9" />
+            )}
+            <ellipse
+              cx={isChocBase ? 19.6 : 18.6}
+              cy={isChocBase ? 19.0 : 18.6}
+              rx="12.4"
+              ry="10.4"
+              fill="#a36c35"
+              stroke="#6c421a"
+              strokeWidth="1.0"
+            />
+            <ellipse cx={isChocBase ? 19.6 : 18.6} cy={isChocBase ? 19.0 : 18.6} rx="11.0" ry="9.0" fill="#cc924d" />
+            {/* Warm top wholemeal dome sheen */}
+            <path
+              d="M9.6 17.8 C10.4 13.0 14.8 10.6 19.8 10.8 C23.6 11.0 26.8 12.8 27.8 15.6 C25.0 17.6 20.6 18.8 15.6 18.6 C12.8 18.5 10.8 18.2 9.6 17.8 Z"
+              fill="#e4b674"
+              opacity="0.72"
+            />
+            {/* Rolled oat flakes & roasted buckwheat flecks */}
+            <ellipse cx="14.6" cy="14.8" rx="1.35" ry="0.75" transform="rotate(-24 14.6 14.8)" fill="#f3d299" stroke="#8d5524" strokeWidth="0.35" />
+            <ellipse cx="22.4" cy="14.6" rx="1.4" ry="0.8" transform="rotate(20 22.4 14.6)" fill="#f3d299" stroke="#8d5524" strokeWidth="0.35" />
+            <ellipse cx="18.2" cy="19.6" rx="1.45" ry="0.8" transform="rotate(-12 18.2 19.6)" fill="#f3d299" stroke="#8d5524" strokeWidth="0.35" />
+            <ellipse cx="24.2" cy="21.0" rx="1.3" ry="0.75" transform="rotate(30 24.2 21.0)" fill="#f3d299" stroke="#8d5524" strokeWidth="0.35" />
+            <ellipse cx="13.8" cy="22.4" rx="1.25" ry="0.72" transform="rotate(14 13.8 22.4)" fill="#f3d299" stroke="#8d5524" strokeWidth="0.35" />
+            {/* Dark bran/buckwheat specks */}
+            <circle cx="18.4" cy="14.2" r="0.58" fill="#5b3414" opacity="0.8" />
+            <circle cx="13.4" cy="18.2" r="0.55" fill="#5b3414" opacity="0.8" />
+            <circle cx="21.4" cy="23.4" r="0.58" fill="#5b3414" opacity="0.8" />
+            <circle cx="26.0" cy="17.2" r="0.52" fill="#5b3414" opacity="0.76" />
+            <circle cx="17.2" cy="24.2" r="0.52" fill="#5b3414" opacity="0.76" />
+            {isChocBase && (
+              <>
+                <circle cx="16.2" cy="17.0" r="0.85" fill="#3a180a" />
+                <circle cx="22.8" cy="18.2" r="0.9" fill="#3a180a" />
+              </>
+            )}
+          </g>
+        </>
+      );
+    }
 
     case 'cookie_oreo': {
       const isGolden = /\b(?:golden|dorat[oa]|vaniglia\s+dorat\w*)\b/.test(combinedNorm);
@@ -2582,6 +3084,191 @@ function renderArtVector(
             strokeLinecap="round"
             opacity="0.55"
           />
+        </>
+      );
+    }
+
+    case 'cookie_ringo': {
+      const isTotalDark = /\b(?:total\s*black|extra\s*dark|nero|black)\b/.test(combinedNorm);
+      const isCocoaCream = /\b(?:cacao|cioccolat\w*|chocolate|choco)\b/.test(combinedNorm);
+      const isHazelnut = /\b(?:nocciol\w*|giandui\w*)\b/.test(combinedNorm);
+      const isPistachio = /\b(?:pistacch\w*)\b/.test(combinedNorm);
+      const isBerry = /\b(?:fragol\w*|lampon\w*|mirtill\w*|frutti\s*di\s*bosco)\b/.test(combinedNorm);
+      const isCaramel = /\b(?:caramell\w*|caramel|mou)\b/.test(combinedNorm);
+      const isCoconut = /\b(?:cocco|coconut)\b/.test(combinedNorm);
+
+      // Ringo Pavesi: iconic two-tone sandwich (dark cocoa shell + creamy filling + golden vanilla shell)
+      const backShellFill = '#3b1b0d';
+      const backShellStroke = '#210d05';
+      const backShellRidge = '#61331d';
+
+      const frontRimFill = isTotalDark ? '#3d1d0e' : '#c68337';
+      const frontRimStroke = isTotalDark ? '#1f0c05' : '#8d5319';
+      const frontFaceFill = isTotalDark ? '#542a17' : '#e4a653';
+      const frontDomeFill = isTotalDark ? '#6a3820' : '#f4cb7e';
+      const frontRingStroke = isTotalDark ? '#78442a' : '#b7742b';
+      const frontInnerFill = isTotalDark ? '#4a2312' : '#d89643';
+      const frontTextFill = isTotalDark ? '#8b573b' : '#8c4f17';
+
+      const creamFill = isPistachio
+        ? '#bef264'
+        : isBerry
+          ? '#fda4af'
+          : isCaramel
+            ? '#f59e0b'
+            : isHazelnut
+              ? '#854d27'
+              : isCocoaCream
+                ? '#5e2c14'
+                : isCoconut
+                  ? '#ffffff'
+                  : '#fefce8';
+      const creamStroke = isPistachio
+        ? '#65a30d'
+        : isBerry
+          ? '#e11d48'
+          : isCaramel
+            ? '#b45309'
+            : isHazelnut || isCocoaCream
+              ? '#361607'
+              : isCoconut
+                ? '#bae6fd'
+                : '#cbd5e1';
+      const creamGloss = isCocoaCream || isHazelnut ? '#8c4c2a' : '#ffffff';
+
+      return (
+        <>
+          {/* Back dark cocoa crimped Ringo biscuit */}
+          <circle cx="23.6" cy="21.4" r="10.6" fill={backShellFill} stroke={backShellStroke} strokeWidth="0.95" />
+          <circle
+            cx="23.6"
+            cy="21.4"
+            r="9.9"
+            fill="none"
+            stroke={backShellRidge}
+            strokeWidth="1.2"
+            strokeDasharray="1.35 1.1"
+          />
+
+          {/* Thick creamy sandwich center peeking out */}
+          <circle cx="21.0" cy="20.4" r="9.9" fill={creamFill} stroke={creamStroke} strokeWidth="0.85" />
+          <path
+            d="M27.4 13.8 A8.6 8.6 0 0 1 25.4 28.4"
+            fill="none"
+            stroke={creamGloss}
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            opacity="0.72"
+          />
+
+          {/* Front golden shortbread Ringo biscuit */}
+          <circle cx="16.2" cy="18.8" r="10.8" fill={frontRimFill} stroke={frontRimStroke} strokeWidth="1.0" />
+          <circle
+            cx="16.2"
+            cy="18.8"
+            r="10.0"
+            fill="none"
+            stroke={frontDomeFill}
+            strokeWidth="1.15"
+            strokeDasharray="1.3 1.1"
+            opacity="0.72"
+          />
+          <circle cx="16.2" cy="18.8" r="8.9" fill={frontFaceFill} />
+          {/* Luminous baked top dome highlight */}
+          <path
+            d="M8.6 17.6 C8.8 13.0 12.6 10.1 17.2 10.4 C20.4 10.6 22.8 12.6 23.6 15.6 C21.8 17.6 18.2 19.0 13.8 19.0 C11.4 19.0 9.6 18.5 8.6 17.6 Z"
+            fill={frontDomeFill}
+            opacity="0.7"
+          />
+          {/* Classic Ringo embossed concentric rings & center emblem */}
+          <circle cx="16.2" cy="18.8" r="7.2" fill="none" stroke={frontRingStroke} strokeWidth="0.8" opacity="0.8" />
+          <circle cx="16.2" cy="18.8" r="4.8" fill={frontInnerFill} stroke={frontRingStroke} strokeWidth="0.65" opacity="0.9" />
+          <text
+            x="16.2"
+            y="19.0"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="2.55"
+            fontWeight="900"
+            letterSpacing="0.18"
+            fontFamily="var(--font-sans)"
+            fill={frontTextFill}
+          >
+            RINGO
+          </text>
+          {/* Traditional perimeter docking pinholes */}
+          <circle cx="16.2" cy="12.7" r="0.48" fill={frontTextFill} opacity="0.65" />
+          <circle cx="16.2" cy="24.9" r="0.48" fill={frontTextFill} opacity="0.65" />
+          <circle cx="10.1" cy="18.8" r="0.48" fill={frontTextFill} opacity="0.65" />
+          <circle cx="22.3" cy="18.8" r="0.48" fill={frontTextFill} opacity="0.65" />
+        </>
+      );
+    }
+
+    case 'cookie_pavesini': {
+      const isCoffee = /\b(?:caff[eè]|espresso|moka|tiramis[uù])\b/.test(combinedNorm);
+      const isDouble = /\b(?:double|doppi\w*|cioccolat\w*|chocolate|farcit\w*)\b/.test(combinedNorm);
+      const isCocoa = !isDouble && /\b(?:cacao|dark|fondent\w*)\b/.test(combinedNorm);
+
+      const rimFill = isCocoa ? '#4a210f' : isCoffee ? '#7c451e' : '#d6892d';
+      const rimStroke = isCocoa ? '#270f05' : isCoffee ? '#4e270d' : '#9c5812';
+      const faceFill = isCocoa ? '#6b331b' : isCoffee ? '#a86432' : '#f4bf5a';
+      const domeFill = isCocoa ? '#84462a' : isCoffee ? '#c78550' : '#fde69a';
+      const ribStroke = isCocoa ? '#3f1b0c' : isCoffee ? '#6b3816' : '#c97c23';
+      const sugarColor = isCoffee ? '#fef3c7' : '#fffdf7';
+
+      const spongePath =
+        'M -11.4 0 C -11.4 -3.8, -7.8 -4.2, -4.4 -3.4 C -1.6 -2.7, 1.6 -2.7, 4.4 -3.4 C 7.8 -4.2, 11.4 -3.8, 11.4 0 C 11.4 3.8, 7.8 4.2, 4.4 3.4 C 1.6 2.7, -1.6 2.7, -4.4 3.4 C -7.8 4.2, -11.4 3.8, -11.4 0 Z';
+      const innerPath =
+        'M -10.1 0 C -10.1 -2.8, -7.0 -3.2, -4.2 -2.5 C -1.5 -1.9, 1.5 -1.9, 4.2 -2.5 C 7.0 -3.2, 10.1 -2.8, 10.1 0 C 10.1 2.8, 7.0 3.2, 4.2 2.5 C 1.5 1.9, -1.5 1.9, -4.2 2.5 C -7.0 3.2, -10.1 2.8, -10.1 0 Z';
+
+      return (
+        <>
+          {/* Back slender Pavesino biscuit */}
+          <g transform="translate(17.8 17.8) rotate(-28)">
+            <path d={spongePath} fill={rimFill} stroke={rimStroke} strokeWidth="0.95" strokeLinejoin="round" />
+            <path d={innerPath} fill={faceFill} />
+            <path
+              d="M -8.6 -0.8 C -6.5 -2.2, -2.5 -1.8, 0 -1.5 C 2.5 -1.8, 6.5 -2.2, 8.6 -0.8 C 5.5 -0.2, -5.5 -0.2, -8.6 -0.8 Z"
+              fill={domeFill}
+              opacity="0.7"
+            />
+            <circle cx="-6.2" cy="-0.4" r="0.52" fill={sugarColor} opacity="0.9" />
+            <circle cx="-1.5" cy="0.6" r="0.45" fill={sugarColor} opacity="0.85" />
+            <circle cx="4.8" cy="-0.5" r="0.5" fill={sugarColor} opacity="0.9" />
+          </g>
+
+          {/* Front overlapping Pavesino biscuit */}
+          <g transform="translate(22.2 22.8) rotate(22)">
+            <path d={spongePath} fill={rimFill} stroke={rimStroke} strokeWidth="1.0" strokeLinejoin="round" />
+            <path d={innerPath} fill={faceFill} />
+            <path
+              d="M -8.6 -0.8 C -6.5 -2.2, -2.5 -1.8, 0 -1.5 C 2.5 -1.8, 6.5 -2.2, 8.6 -0.8 C 5.5 -0.2, -5.5 -0.2, -8.6 -0.8 Z"
+              fill={domeFill}
+              opacity="0.76"
+            />
+            {isDouble && (
+              <path
+                d="M -10.8 0.4 C -8.2 -0.6, -4.0 0.8, 0 0.2 C 4.0 -0.4, 8.2 0.7, 10.8 0.4 C 10.4 3.4, 7.0 3.7, 4.2 3.0 C 1.5 2.4, -1.5 2.4, -4.2 3.0 C -7.0 3.7, -10.4 3.4, -10.8 0.4 Z"
+                fill="#3b1909"
+                stroke="#220d04"
+                strokeWidth="0.45"
+              />
+            )}
+            <path
+              d="M -5.2 -1.4 L -5.2 1.4 M 0 -1.1 L 0 1.1 M 5.2 -1.4 L 5.2 1.4"
+              stroke={ribStroke}
+              strokeWidth="0.55"
+              strokeLinecap="round"
+              opacity="0.42"
+            />
+            {/* Airy sugar crystals */}
+            <circle cx="-7.4" cy="-0.6" r="0.55" fill={sugarColor} opacity="0.92" />
+            <circle cx="-3.0" cy="-0.3" r="0.5" fill={sugarColor} opacity="0.9" />
+            <circle cx="2.2" cy="-0.4" r="0.55" fill={sugarColor} opacity="0.92" />
+            <circle cx="7.0" cy="-0.6" r="0.52" fill={sugarColor} opacity="0.9" />
+            <circle cx="-0.4" cy="0.8" r="0.44" fill={sugarColor} opacity="0.82" />
+          </g>
         </>
       );
     }

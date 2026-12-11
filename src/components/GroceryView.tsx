@@ -3113,11 +3113,7 @@ export function GroceryView({
       existingVariants.length > 0
         ? (options?.initialVariantId
             ? existingVariants.find((v) => v.id === options.initialVariantId)
-            : undefined) ??
-          (item.activeVariantId
-            ? existingVariants.find((v) => v.id === item.activeVariantId)
-            : undefined) ??
-          existingVariants[0]
+            : undefined) ?? existingVariants[0]
         : undefined;
     setFormVariants(existingVariants);
     setActiveFormVariantId(startVariant?.id ?? null);

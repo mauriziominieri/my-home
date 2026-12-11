@@ -3594,7 +3594,8 @@ export function GroceryMobileView({
 
     const openCardEdit = () => {
       const targetProd = variantContext ? variantContext.baseProduct : item;
-      const targetVariantId = variantContext?.variantId ?? item.activeVariantId;
+      const targetVariantId =
+        variantContext?.variantId ?? targetProd.variants?.[0]?.id;
       onOpenEditForm(targetProd, {
         ...(isMissingPriceFilter ? { focusMissingPrice: true } : {}),
         ...(targetVariantId ? { initialVariantId: targetVariantId } : {}),
@@ -4001,7 +4002,8 @@ export function GroceryMobileView({
 
     const openRowEdit = () => {
       const targetProd = variantContext ? variantContext.baseProduct : item;
-      const targetVariantId = variantContext?.variantId ?? item.activeVariantId;
+      const targetVariantId =
+        variantContext?.variantId ?? targetProd.variants?.[0]?.id;
       onOpenEditForm(targetProd, {
         ...(isMissingPriceFilter ? { focusMissingPrice: true } : {}),
         ...(targetVariantId ? { initialVariantId: targetVariantId } : {}),
@@ -5575,7 +5577,7 @@ export function GroceryMobileView({
                     type="button"
                     onClick={() => {
                       const targetProd = flavorPickerProduct;
-                      const initialVarId = activeCatalogVariants?.[targetProd.id];
+                      const initialVarId = targetProd.variants?.[0]?.id;
                       closeFlavorPicker();
                       if (searchOpen) {
                         closeMobileSearch({ immediate: true });

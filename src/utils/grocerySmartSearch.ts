@@ -532,10 +532,19 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
       'loacker',
       'novellini',
       'tarallucci',
+      'galletti',
       'campagnole',
       'molinetti',
       'ritornelli',
+      'nascondini',
       'baiocchi',
+      'cuor di mela',
+      'settembrini',
+      'scacchieri',
+      'batticuori',
+      'spicchi di sole',
+      'rigoli',
+      'cioccograno',
       'ringo',
       'oreo',
       'grisbi',
@@ -1115,7 +1124,7 @@ export function inferGroceryCategory(rawName: string): string | null {
     /\b(lievit\w*|zucchero\s+a\s+velo|cacao\w*|amido(?:\s+di\s+mais)?|maizena|fecola|frumina|cremor\s+tartaro|vaniglia|vanillina|gocce\s+di\s+cioccolato|farina\s+di\s+cocco|pan\s+di\s+spagna|colla\s+di\s+pesce|agar|cioccolat\w*|torta|torte|dolce|dolci|muffin|cupcake|krapfen|bombolon\w*|panettone|pandoro|colomba|torron\w*|panfort\w*|chiacchier\w*|sfogliatell\w*|cannol\w*|baba|bigne|profiterol|eclair|mering\w*|pastier\w*|maritozz\w*|strudel|tiramisu|panna\s+cotta|budin\w*|mousse|caramell\w*|gomm[ae]\s+da\s+masticare|chewing\s*gum|pavesin\w*|savoiard\w*|duplo|kinder\s+(?:bueno|delice)|pocket\s+coffee)\b/.test(
       t
     ) &&
-    !/\b(biscott\w*|gocciole|abbracci|pan\s+di\s+stelle|oro\s+ciok|fette\s+biscottate|cornett\w*|croissant|brioche|merendin\w*|flaut\w*|crostatin\w*|plumcake|togo|mikado|ringo|oreo|grisb\w*)\b/.test(
+    !/\b(biscott\w*|gocciole|abbracci|pan\s+di\s+stelle|oro\s+ciok|fette\s+biscottate|cornett\w*|croissant|brioche|merendin\w*|flaut\w*|crostatin\w*|plumcake|togo|mikado|ringo|oreo|grisb\w*|baiocch\w*|nascondin\w*|tarallucc\w*|galletti|cuor\s+di\s+mel[ae]|settembrin\w*|scacchier\w*|batticuor\w*|spicchi\s+di\s+sole|rigol\w*|cioccograno|campagnol\w*|molinett\w*)\b/.test(
       t
     )
   ) {
@@ -1124,7 +1133,7 @@ export function inferGroceryCategory(rawName: string): string | null {
 
   // 4. Colazione (fette biscottate, biscotti, latte, marmellate, cereali, caffè, tè, succhi)
   if (
-    /\b(fette\s+biscottate|biscott\w*|gocciole|abbracci|oro\s+saiwa|oro\s+ciok|petit|digestive|togo|mikado|baiocch\w*|ringo|oreo|grisb\w*|ritornell\w*|tarallucc\w*|gallett[io]\s+(?:mulino|biscott)|molinett\w*|campagnol\w*|misura|macine|pan\s+di\s+stelle|brioche|cornett\w*|croissant|merendin\w*|flaut\w*|saccottin\w*|buondi|fiesta|kinder\s+brioss|crostatin\w*|plumcake|cereali|muesli|granola|porridge|pancake|waffle|fiocchi\s+d\s*avena|marmellat\w*|confettur\w*|miele|nutella|crema\s+spalmabile|crema\s+di\s+pistacchio|burro\s+d[i\s]+arachid[ie]|wafer|loacker|caffe|orzo\s+solubile|camomilla|tisana|matcha|te\s+verde|the\s+freddo|te\s+freddo|estathe|succo|succhi|spremut\w*|nettare|barrett\w*|zucchero(?:\s+di\s+canna)?)\b/.test(
+    /\b(fette\s+biscottate|biscott\w*|gocciole|abbracci|oro\s+saiwa|oro\s+ciok|petit|digestive|togo|mikado|baiocch\w*|ringo|oreo|grisb\w*|ritornell\w*|nascondin\w*|tarallucc\w*|galletti|gallett[io]\s+(?:mulino|biscott)|molinett\w*|campagnol\w*|cuor\s+di\s+mel[ae]|settembrin\w*|scacchier\w*|batticuor\w*|spicchi\s+di\s+sole|rigol\w*|cioccograno|tenerezze|misura|macine|pan\s+di\s+stelle|brioche|cornett\w*|croissant|merendin\w*|flaut\w*|saccottin\w*|buondi|fiesta|kinder\s+brioss|crostatin\w*|plumcake|cereali|muesli|granola|porridge|pancake|waffle|fiocchi\s+d\s*avena|marmellat\w*|confettur\w*|miele|nutella|crema\s+spalmabile|crema\s+di\s+pistacchio|burro\s+d[i\s]+arachid[ie]|wafer|loacker|caffe|orzo\s+solubile|camomilla|tisana|matcha|te\s+verde|the\s+freddo|te\s+freddo|estathe|succo|succhi|spremut\w*|nettare|barrett\w*|zucchero(?:\s+di\s+canna)?)\b/.test(
       t
     ) ||
     (/\blatte\b/.test(t) &&
