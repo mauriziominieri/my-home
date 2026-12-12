@@ -450,6 +450,7 @@ export interface GroceryProductVariant {
   buyPlace?: string;
   pricePlace?: number | null;
   placePrices?: GroceryPlacePrice[];
+  formats?: GroceryProductFormat[];
   formatPrices?: Record<string, GroceryVariantFormatPrice>;
   notes?: string;
 }

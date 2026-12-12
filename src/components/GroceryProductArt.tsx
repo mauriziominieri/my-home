@@ -87,7 +87,9 @@ export type GroceryArtKey =
   | 'cream'
   | 'cheese'
   | 'yogurt'
+  | 'greek_yogurt'
   | 'fruit_yogurt'
+  | 'gourmet_yogurt'
   | 'butter'
   | 'tofu'
   | 'tortellini'
@@ -642,6 +644,23 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'hygiene',
   },
 
+  // Specialized Yogurt variants (matched before chocolate/honey/cookie/fruit rules)
+  {
+    pattern:
+      /^(?!.*\bsalsa\b).*(?:\b(?:yogurt|yougurt|yoghurt|yogurth|skyr|kefir)\b.*\b(?:sfizios\w*|golos\w*|dessert|muller\s*mix|mix|choconut|cioccolat\w*|cacao|nocciol\w*|pistacchi\w*|stracciatell\w*|caramell\w*|vanigli\w*|caff[eè]|biscott\w*|cookie\w*|brownie|cheesecake|tiramis[uù]|crema|panna\s*cotta|miele|cereali|croccant\w*|pallin\w*|smarties|gocc\w*|granell\w*|mousse|deliz\w*|special\w*|particolar\w*|nutella|kinder|oreo|amarett\w*|torrone|giandui\w*|pralin\w*|baci\w*)\b|\b(?:sfizios\w*|golos\w*|muller\s*mix|choconut|stracciatell\w*)\b.*\b(?:yogurt|yougurt|yoghurt|yogurth)\b|\bmuller\s*mix\b|\bchoconut\b)/,
+    key: 'gourmet_yogurt',
+  },
+  {
+    pattern:
+      /^(?!.*\bsalsa\b).*(?:\b(?:yogurt|yougurt|yoghurt|yogurth|skyr|kefir)\b.*\b(?:frutt[aoie]|fragol\w*|mirtill\w*|lampon\w*|pesc[ae]|albicocc\w*|banana|ananas|cocco|ciliegi\w*|amarena|bosco|mango|agrum\w*|limon\w*|aranci[ae]|pera|mela|kiwi|maracuja|melogran\w*|ribes|mor[ae]|prugn[ae]|uv[ae]|fic[ho]i?)\b|\b(?:frutt[aoie])\b.*\b(?:yogurt|yougurt|yoghurt|yogurth)\b)/,
+    key: 'fruit_yogurt',
+  },
+  {
+    pattern:
+      /^(?!.*\bsalsa\b).*(?:\b(?:yogurt|yougurt|yoghurt|yogurth|skyr|kefir)\b.*\b(?:grec[oa]|greci|greek|skyr|fage|total\s*0|proteic[oa]|high\s*protein|protein|0%|zero\s+grassi|colat[oa]|strained)\b|\b(?:grec[oa]|greek|fage|skyr)\b.*\b(?:yogurt|yougurt|yoghurt|yogurth)\b|\b(?:skyr|fage)\b)/,
+    key: 'greek_yogurt',
+  },
+
   // Sweet spreads, jams, honey, frozen, ice & biscuits
   {
     pattern: /\b(burro\s+(?:di|d)\s*arachid[ie]|crema\s+(?:di|al)\s+pistacchi\w*|tahina)\b/,
@@ -797,11 +816,6 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(gorgonzol\w*|roquefort|erborinat\w*)\b/, key: 'gorgonzola' },
   { pattern: /\b(parmigian\w*|grana|pecorin\w*)\b/, key: 'parmesan' },
   { pattern: /\b(panna(?:\s+(?:da\s+cucina|fresca|montata|vegetale))?|besciamell[ae])\b/, key: 'cream' },
-  {
-    pattern:
-      /\b(?:yogurt|yougurt|yoghurt|yogurth|skyr|kefir)\b.*\b(?:frutt[aoie]|fragol\w*|mirtill\w*|lampon\w*|pesc[ae]|albicocc\w*|banana|ananas|cocco|ciliegi\w*|amarena|bosco|mango|agrum\w*|limon\w*|aranci[ae]|pera|mela)\b|\b(?:frutt[aoie])\b.*\b(?:yogurt|yougurt|yoghurt|yogurth)\b/,
-    key: 'fruit_yogurt',
-  },
   { pattern: /\b(yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin[io]|dessert|tiramisu)\b/, key: 'yogurt' },
   { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
   {
@@ -1063,9 +1077,9 @@ function computeGroceryArtKey(
   }
   for (const rule of KEYWORD_TO_ART) {
     if (rule.pattern.test(normName)) {
-      // If name alone only matched generic "whole_grain" (e.g. saved just as "Integrale"),
-      // inspect notes to see if it specifies pasta/rice/bread/cookies/flour first.
-      if (rule.key === 'whole_grain' && notes) {
+      // If name alone only matched generic "whole_grain" or generic "yogurt" (e.g. "Yogurt" with
+      // variant "Greco", "Alla frutta", "Sfizioso"), inspect notes to resolve the specific icon first.
+      if ((rule.key === 'whole_grain' || rule.key === 'yogurt') && notes) {
         break;
       }
       return rule.key;
@@ -1592,6 +1606,42 @@ function renderArtVector(
         </>
       );
 
+    case 'greek_yogurt':
+      return (
+        <>
+          {/* Rich creamy Greek yogurt whipped peak rising from the tub */}
+          <path
+            d="M12.5 15.5 C12.5 12.2 15.8 10.6 19.2 10.4 C19.8 8.3 22 7.5 22.8 9.2 C25.8 9.8 27.8 12.2 27.6 15.5 Z"
+            fill="#ffffff"
+            stroke="#93c5fd"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path d="M16 13.2 C17.8 11.8 21.5 11.8 23.5 13" stroke="#dbeafe" strokeWidth="1.3" strokeLinecap="round" fill="none" />
+          {/* Classic wide low-profile Greek yogurt pot */}
+          <path
+            d="M8.5 17.5 L31.5 17.5 L28.4 33 C28.1 34.1 27.1 34.8 25.8 34.8 L14.2 34.8 C12.9 34.8 11.9 34.1 11.6 33 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.3"
+          />
+          {/* Deep Aegean blue rim */}
+          <rect x="7.5" y="14.2" width="25" height="3.8" rx="1.9" fill="#1d4ed8" />
+          <path d="M10.2 15.6 L29.8 15.6" stroke="#60a5fa" strokeWidth="0.9" strokeLinecap="round" opacity="0.7" />
+          {/* Royal blue Greek label band */}
+          <path d="M10.2 21.5 L29.8 21.5 L28.8 28.2 L11.2 28.2 Z" fill="#1e40af" />
+          {/* Crisp white Greek meander motif across the band */}
+          <path
+            d="M12.5 26.2 L12.5 23.4 L15.5 23.4 L15.5 25.4 L14.1 25.4 M17.5 26.2 L17.5 23.4 L20.5 23.4 L20.5 25.4 L19.1 25.4 M22.5 26.2 L22.5 23.4 L25.5 23.4 L25.5 25.4 L24.1 25.4"
+            stroke="#eff6ff"
+            strokeWidth="1.15"
+            strokeLinecap="square"
+            strokeLinejoin="miter"
+            fill="none"
+          />
+        </>
+      );
+
     case 'fruit_yogurt':
       return (
         <>
@@ -1603,6 +1653,51 @@ function renderArtVector(
           <circle cx="18.6" cy="24.2" r="0.55" fill="#fef08a" />
           <circle cx="21.4" cy="24.2" r="0.55" fill="#fef08a" />
           <circle cx="20" cy="26.5" r="0.55" fill="#fef08a" />
+        </>
+      );
+
+    case 'gourmet_yogurt':
+      return (
+        <>
+          {/* Dark cocoa & orange-striped dessert cup (inspired by indulgent Mix cups) */}
+          <path
+            d="M9.5 21.5 L30.5 21.5 L28 33.2 C27.7 34.2 26.8 34.8 25.5 34.8 L14.5 34.8 C13.2 34.8 12.3 34.2 12 33.2 Z"
+            fill="#3b1d0f"
+            stroke="#291208"
+            strokeWidth="1.1"
+          />
+          {/* Warm orange diagonal stripes across the dessert cup */}
+          <path d="M12.2 33.4 L16.2 22.4 M17 34.2 L21.4 22.4 M22 34.2 L26.4 22.4" stroke="#ea580c" strokeWidth="2.1" strokeLinecap="round" />
+          {/* Warm orange collar band */}
+          <rect x="8.8" y="21" width="22.4" height="3.2" rx="1.4" fill="#f97316" />
+          {/* Rich golden-caramel / hazelnut cream swirl mound + creamy drip */}
+          <path
+            d="M10.2 21.2 C9.6 17.6 12.8 14.8 15.8 14.2 C16.4 11.4 18.8 9.2 21.4 8.2 C21.8 10.6 24.4 11.8 26.2 14.2 C28.8 15.2 30.6 18 29.8 21.2 C28.2 22.4 26.5 22.4 24.6 21.8 C22.8 21.2 20.6 21.4 18.6 23.2 C17.6 24.1 16.4 23.6 16.1 22.2 C14.6 21.4 12.2 22.2 10.2 21.2 Z"
+            fill="#eab308"
+            stroke="#b45309"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          {/* Creamy highlight ribbon on swirl */}
+          <path
+            d="M14.2 18.4 C15.8 15.6 19.2 14.2 22.8 14.8 C24.6 15.1 26.2 16.2 27 17.6"
+            stroke="#fef3c7"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Halved roasted hazelnut floating top-left */}
+          <circle cx="13.5" cy="9.2" r="3.1" fill="#b45309" />
+          <circle cx="13.5" cy="9.2" r="2.1" fill="#fde68a" />
+          <path d="M12.2 8.8 Q13.5 9.8 14.8 8.8" stroke="#d97706" strokeWidth="0.9" fill="none" />
+          {/* Dark chocolate chunk top-right */}
+          <path d="M24.2 6.2 L30.2 5.4 L31.2 9.8 L25.4 10.8 Z" fill="#451a03" stroke="#78350f" strokeWidth="0.8" strokeLinejoin="round" />
+          <path d="M25.4 7.8 L29.2 7.2" stroke="#92400e" strokeWidth="0.8" strokeLinecap="round" />
+          {/* Crunchy chocolate-hazelnut nuggets nestled in the cream */}
+          <circle cx="18.2" cy="15.8" r="1.7" fill="#451a03" />
+          <circle cx="22.4" cy="17.2" r="1.9" fill="#5c2408" />
+          <circle cx="20.6" cy="13.8" r="1.4" fill="#78350f" />
+          <circle cx="15.4" cy="18.2" r="1.1" fill="#451a03" />
         </>
       );
 

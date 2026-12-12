@@ -41,6 +41,7 @@ import {
   getGroceryPlacePrices,
   getProductTotalOptionCount,
   getStorePackKg,
+  getVariantFormats,
   GroceryShoppingListCloudState,
   hasExplicitCheckoutPackPrice,
   hasMultiProductOptions,
@@ -57,6 +58,7 @@ import {
   parseOptionSelectionToken,
   ProductOptionSelectionEntry,
   QuickGroceryItem,
+  resolveGroceryProductBestFormatsView,
   resolveGroceryProductVariantView,
 } from '../utils/carGroceryStore';
 import {
@@ -437,17 +439,32 @@ export function GroceryMobileView({
     if (selectedCount > 0) {
       return `${selectedCount}/${totalOpts} in lista`;
     }
-    const vLen = product.variants?.length ?? 0;
+    const variants = product.variants ?? [];
+    const vLen = variants.length;
+    if (vLen > 0) {
+      const perVariantCounts = variants.map((v) => getVariantFormats(product, v).length);
+      const totalFmtAcrossVariants = perVariantCounts.reduce((acc, n) => acc + n, 0);
+      if (vLen >= 2 && totalFmtAcrossVariants > 0) {
+        if (
+          perVariantCounts.every((c) => c === perVariantCounts[0]) &&
+          perVariantCounts[0] === 1
+        ) {
+          const singleFmt = getVariantFormats(product, variants[0])[0];
+          return compact ? `${vLen} varianti` : `${vLen} varianti · ${singleFmt.label}`;
+        }
+        return compact
+          ? `${totalOpts} opzioni`
+          : `${vLen} varianti · ${totalOpts} opz.`;
+      }
+      if (vLen === 1) {
+        const fLen = perVariantCounts[0];
+        if (fLen >= 2) {
+          return compact ? `${fLen} formati` : `${variants[0].label} · ${fLen} form.`;
+        }
+      }
+      return `${vLen} varianti`;
+    }
     const fLen = product.formats?.length ?? 0;
-    if (vLen >= 2 && fLen >= 2) {
-      return compact ? `${totalOpts} opzioni` : `${vLen} var. · ${fLen} form.`;
-    }
-    if (vLen >= 2 && fLen === 1) {
-      return compact ? `${vLen} varianti` : `${vLen} varianti · ${product.formats![0].label}`;
-    }
-    if (fLen >= 2 && vLen === 1) {
-      return compact ? `${fLen} formati` : `${product.variants![0].label} · ${fLen} form.`;
-    }
     if (fLen >= 2) {
       return `${fLen} formati`;
     }
@@ -455,13 +472,25 @@ export function GroceryMobileView({
   };
 
   const resolveDisplayProductForCatalog = (product: GroceryProduct): GroceryProduct => {
-    if ((product.variants?.length ?? 0) === 0 && (product.formats?.length ?? 0) === 0) {
-      return product;
-    }
     const varId =
       activeCatalogVariants?.[product.id] ?? product.activeVariantId ?? product.variants?.[0]?.id;
+    const varFormats = getVariantFormats(product, varId);
+    if ((product.variants?.length ?? 0) === 0 && varFormats.length === 0) {
+      return product;
+    }
+    const explicitFmtId = activeCatalogFormats?.[product.id];
+    const validExplicitFmtId =
+      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
+        ? explicitFmtId
+        : undefined;
+    if (varFormats.length >= 2 && !validExplicitFmtId) {
+      return resolveGroceryProductBestFormatsView(product, varId);
+    }
+    const candidateFmtId = validExplicitFmtId ?? product.activeFormatId;
     const fmtId =
-      activeCatalogFormats?.[product.id] ?? product.activeFormatId ?? product.formats?.[0]?.id;
+      candidateFmtId && varFormats.some((f) => f.id === candidateFmtId)
+        ? candidateFmtId
+        : varFormats[0]?.id;
     return resolveGroceryProductVariantView(product, varId, fmtId);
   };
 
@@ -470,18 +499,28 @@ export function GroceryMobileView({
       product.variants?.find(
         (v) => v.id === (activeCatalogVariants?.[product.id] ?? product.activeVariantId)
       ) ?? product.variants?.[0];
+    const varFormats = getVariantFormats(product, activeVar);
+    const explicitFmtId = activeCatalogFormats?.[product.id];
     const activeFmt =
-      product.formats?.find(
-        (f) => f.id === (activeCatalogFormats?.[product.id] ?? product.activeFormatId)
-      ) ?? product.formats?.[0];
+      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
+        ? varFormats.find((f) => f.id === explicitFmtId)
+        : varFormats.length === 1
+          ? varFormats[0]
+          : undefined;
     return [activeVar?.label, activeFmt?.label, product.notes].filter(Boolean).join(' ') || undefined;
   };
 
   const getDefaultInitialOptionArgs = (product: GroceryProduct) => {
     const varId =
       activeCatalogVariants?.[product.id] ?? product.activeVariantId ?? product.variants?.[0]?.id;
+    const varFormats = getVariantFormats(product, varId);
+    const explicitFmtId = activeCatalogFormats?.[product.id];
     const fmtId =
-      activeCatalogFormats?.[product.id] ?? product.activeFormatId ?? product.formats?.[0]?.id;
+      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
+        ? explicitFmtId
+        : varFormats.length === 1
+          ? varFormats[0]?.id
+          : undefined;
     return {
       ...(varId ? { initialVariantId: varId } : {}),
       ...(fmtId ? { initialFormatId: fmtId } : {}),
@@ -3934,15 +3973,26 @@ export function GroceryMobileView({
                   {miniQtyLabel ? (
                     <Layers className="w-2.5 h-2.5 shrink-0" />
                   ) : (
-                    <span>
-                      {(variantContext.baseProduct.formats?.length ?? 0) >= 2 &&
-                      (variantContext.baseProduct.variants?.length ?? 0) === 0
-                        ? 'formato'
-                        : (variantContext.baseProduct.variants?.length ?? 0) >= 2 &&
-                            (variantContext.baseProduct.formats?.length ?? 0) === 0
-                          ? 'variante'
-                          : 'opzione'}
-                    </span>
+                    (() => {
+                      const baseProd = variantContext.baseProduct;
+                      const vLen = baseProd.variants?.length ?? 0;
+                      const hasAnyFmt =
+                        vLen > 0
+                          ? baseProd.variants!.some(
+                              (v) => getVariantFormats(baseProd, v).length > 0
+                            )
+                          : (baseProd.formats?.length ?? 0) > 0;
+                      const fmtCount = vLen === 0 ? (baseProd.formats?.length ?? 0) : 0;
+                      return (
+                        <span>
+                          {fmtCount >= 2 && vLen === 0
+                            ? 'formato'
+                            : vLen >= 2 && !hasAnyFmt
+                              ? 'variante'
+                              : 'opzione'}
+                        </span>
+                      );
+                    })()
                   )}
                 </button>
               )}
@@ -4723,7 +4773,7 @@ export function GroceryMobileView({
                           baseLiveProd &&
                           (cartItem.variantId ||
                             (baseLiveProd.variants?.length ?? 0) > 0 ||
-                            (baseLiveProd.formats?.length ?? 0) > 0)
+                            getVariantFormats(baseLiveProd).length > 0)
                             ? resolveGroceryProductVariantView(baseLiveProd, cartItem.variantId)
                             : baseLiveProd;
                         const activeStore: SupermarketId | null = liveProd
@@ -5540,8 +5590,10 @@ export function GroceryMobileView({
           const variants = flavorPickerProduct.variants ?? [];
           const formats = flavorPickerProduct.formats ?? [];
           const hasVariants = variants.length > 0;
-          const hasFormats = formats.length > 0;
-          const hasBothAxes = hasVariants && hasFormats;
+          const anyVariantHasFormats = hasVariants
+            ? variants.some((v) => getVariantFormats(flavorPickerProduct, v).length > 0)
+            : formats.length > 0;
+          const showVariantTabs = hasVariants && anyVariantHasFormats;
           const allOptionEntries = listProductValidOptionEntries(flavorPickerProduct);
 
           const pickedIds = new Set<string>();
@@ -5573,21 +5625,21 @@ export function GroceryMobileView({
             : undefined;
 
           const displayedEntries: ProductOptionSelectionEntry[] =
-            hasBothAxes && activeSheetVariant
+            showVariantTabs && activeSheetVariant
               ? allOptionEntries.filter((e) => e.variantId === activeSheetVariant.id)
               : allOptionEntries;
 
           const showQuickCartBtn = flavorPickerFromToBuy && !readOnly && Boolean(onToggleVariantCart);
           const countSummaryText =
             pickedCount > 0
-              ? hasBothAxes
+              ? showVariantTabs
                 ? `${pickedCount} ${pickedCount === 1 ? 'opzione in lista' : 'opzioni in lista'}`
-                : !hasVariants && hasFormats
+                : !hasVariants && anyVariantHasFormats
                   ? `${pickedCount} ${pickedCount === 1 ? 'formato in lista' : 'formati in lista'}`
                   : `${pickedCount} ${pickedCount === 1 ? 'variante in lista' : 'varianti in lista'}`
-              : hasBothAxes
+              : showVariantTabs
                 ? 'Scegli variante e formato da comprare'
-                : !hasVariants && hasFormats
+                : !hasVariants && anyVariantHasFormats
                   ? 'Quali formati vuoi comprare?'
                   : 'Quali varianti vuoi comprare?';
 
@@ -5598,9 +5650,9 @@ export function GroceryMobileView({
               backdropClassName="md:hidden fixed inset-0 z-[85] bg-stone-950/55 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
               sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[82vh] flex flex-col animate-sheet-slide-up"
               ariaLabel={
-                hasBothAxes
+                showVariantTabs
                   ? `Scegli varianti e formati per ${flavorPickerProduct.name}`
-                  : !hasVariants && hasFormats
+                  : !hasVariants && anyVariantHasFormats
                     ? `Scegli formati per ${flavorPickerProduct.name}`
                     : `Scegli varianti per ${flavorPickerProduct.name}`
               }
@@ -5642,7 +5694,7 @@ export function GroceryMobileView({
                 </button>
               </div>
 
-              {hasBothAxes && activeSheetVariant && (
+              {showVariantTabs && activeSheetVariant && (
                 <div className="pt-2.5 pb-1.5 border-b border-slate-100 dark:border-spesa-border shrink-0 space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400 px-0.5">
                     Variante
@@ -5650,10 +5702,9 @@ export function GroceryMobileView({
                   <div className="flex flex-wrap gap-1.5">
                     {variants.map((variant) => {
                       const isActiveVar = variant.id === activeSheetVariant.id;
-                      const varPickedCount = formats.filter((fmt) => {
-                        const tok = buildOptionSelectionToken(variant.id, fmt.id);
-                        return tok ? pickedIds.has(tok) : false;
-                      }).length;
+                      const varPickedCount = Array.from(pickedIds).filter(
+                        (tok) => parseOptionSelectionToken(tok).variantId === variant.id
+                      ).length;
                       return (
                         <button
                           key={variant.id}
@@ -5691,9 +5742,11 @@ export function GroceryMobileView({
               )}
 
               <div className="overflow-y-auto overscroll-contain py-3 space-y-2">
-                {hasBothAxes && activeSheetVariant && (
+                {showVariantTabs && activeSheetVariant && (
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400 px-0.5">
-                    Formati · {activeSheetVariant.label}
+                    {getVariantFormats(flavorPickerProduct, activeSheetVariant).length > 0
+                      ? `Formati · ${activeSheetVariant.label}`
+                      : activeSheetVariant.label}
                   </div>
                 )}
                 {displayedEntries.map((entry) => {
@@ -5737,7 +5790,7 @@ export function GroceryMobileView({
                           return optPackLabel ? `Conf. ${optPackLabel} · Nessun prezzo` : 'Nessun prezzo';
                         })();
                   const rowTitle =
-                    hasBothAxes && entry.formatLabel ? entry.formatLabel : entry.optionLabel;
+                    showVariantTabs && entry.formatLabel ? entry.formatLabel : entry.optionLabel;
                   const rowArtNotes = [
                     entry.variantLabel,
                     entry.formatLabel,
@@ -5874,10 +5927,17 @@ export function GroceryMobileView({
                     onClick={() => {
                       const targetProd = flavorPickerProduct;
                       const initialVarId = activeSheetVariant?.id ?? targetProd.variants?.[0]?.id;
+                      const activeVarFmts = getVariantFormats(
+                        targetProd,
+                        activeSheetVariant ?? initialVarId
+                      );
+                      const explicitFmtId = activeCatalogFormats?.[targetProd.id];
                       const initialFmtId =
-                        activeCatalogFormats?.[targetProd.id] ??
-                        targetProd.activeFormatId ??
-                        targetProd.formats?.[0]?.id;
+                        explicitFmtId && activeVarFmts.some((f) => f.id === explicitFmtId)
+                          ? explicitFmtId
+                          : activeVarFmts.length === 1
+                            ? activeVarFmts[0]?.id
+                            : undefined;
                       closeFlavorPicker();
                       if (searchOpen) {
                         closeMobileSearch({ immediate: true });
@@ -5891,9 +5951,9 @@ export function GroceryMobileView({
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     <span>
-                      {hasBothAxes
+                      {showVariantTabs
                         ? 'Modifica varianti e formati'
-                        : !hasVariants && hasFormats
+                        : !hasVariants && anyVariantHasFormats
                           ? 'Modifica formati'
                           : 'Modifica varianti'}
                     </span>
