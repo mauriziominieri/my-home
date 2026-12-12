@@ -50,6 +50,7 @@ import {
 import {
   buildExpandedDisplayCatalog,
   buildOptionSelectionToken,
+  buildSeparateModeGroupMergePlan,
   buildVariantSelectionKey,
   calculateMealVoucherBreakdown,
   CartGroceryItem,
@@ -96,6 +97,7 @@ import {
   parseVariantFormatPackKg,
   QuickGroceryItem,
   readLocalSpesaVariantDisplayPref,
+  removeVariantFromProductPayload,
   resolveBestFormatEntriesForVariant,
   resolveGroceryProductBestFormatsView,
   resolveGroceryProductVariantView,
@@ -1035,7 +1037,11 @@ export function GroceryView({
   } | null>(null);
   const [promotingQuickId, setPromotingQuickId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<GroceryProduct | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    product: GroceryProduct;
+    separateVariantId?: string;
+    displayName: string;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const [name, setName] = useState('');
@@ -2199,23 +2205,61 @@ export function GroceryView({
     if (!showForm || !editingId) return;
     if (editBaseline?.productId === editingId) return;
     const { catalogPayload, catalogSignature } = buildFormCatalogState();
-    const wasInList = localIdsSet.has(editingId);
     const baselineProduct: GroceryProduct = {
       id: editingId,
       ...catalogPayload,
     };
+    const rawSavedSel = sanitizeShoppingListIds(
+      localListRef.current.variantSelections?.[editingId] ?? []
+    );
+    const hasBaselineVariants = (catalogPayload.variants?.length ?? 0) > 0;
+    const activeBaselineVarId = hasBaselineVariants
+      ? (activeFormVariantId &&
+          catalogPayload.variants!.some((v) => v.id === activeFormVariantId)
+          ? activeFormVariantId
+          : catalogPayload.variants![0].id)
+      : null;
     const origVarIds = Array.from(
       new Set(
-        sanitizeShoppingListIds(localListRef.current.variantSelections?.[editingId] ?? []).map(
-          (tok) => findProductOptionEntry(baselineProduct, tok)?.token ?? tok
-        )
+        rawSavedSel.map((tok) => findProductOptionEntry(baselineProduct, tok)?.token ?? tok)
       )
     );
+    const isSepGroupedBaseline = Boolean(
+      variantDisplayMode === 'separate' && hasBaselineVariants && activeBaselineVarId
+    );
+    const legacyFirstInList = Boolean(
+      isSepGroupedBaseline &&
+        rawSavedSel.length === 0 &&
+        localIdsSet.has(editingId) &&
+        activeBaselineVarId === catalogPayload.variants![0].id
+    );
+    const wasInList = isSepGroupedBaseline
+      ? origVarIds.some(
+          (tok) => parseOptionSelectionToken(tok).variantId === activeBaselineVarId
+        ) || legacyFirstInList
+      : localIdsSet.has(editingId);
+    const origQtyKeyTok = isSepGroupedBaseline && activeBaselineVarId
+      ? origVarIds.find(
+          (tok) => parseOptionSelectionToken(tok).variantId === activeBaselineVarId
+        ) ?? resolvePreferredOptionTokenForVariant(baselineProduct, activeBaselineVarId)
+      : resolveModalOptionToken(
+          catalogPayload.variants ?? [],
+          catalogPayload.formats ?? [],
+          activeFormVariantId,
+          activeFormFormatId
+        );
+    const origQty =
+      origQtyKeyTok
+        ? (localListRef.current.variantQuantities?.[
+            buildVariantSelectionKey(editingId, origQtyKeyTok)
+          ] ??
+          (legacyFirstInList ? (localListRef.current.quantities?.[editingId] ?? null) : null))
+        : (localListRef.current.quantities?.[editingId] ?? null);
     setEditBaseline({
       productId: editingId,
       catalogSignature,
       wasInShoppingList: wasInList,
-      origQty: localListRef.current.quantities?.[editingId] ?? null,
+      origQty,
       origPieceCount: localListRef.current.pieceCounts?.[editingId] ?? null,
       origWeighedPrice: localListRef.current.weighedPrices?.[editingId] ?? null,
       origVariantListIds: origVarIds,
@@ -2976,6 +3020,48 @@ export function GroceryView({
     return buildOptionSelectionToken(effVid, effFid) ?? null;
   }
 
+  function resolvePreferredOptionTokenForVariant(
+    product: GroceryProduct,
+    variantId: string | null | undefined
+  ): string | null {
+    const vars = product.variants ?? [];
+    const targetVar =
+      vars.length > 0
+        ? (variantId ? vars.find((v) => v.id === variantId) : undefined) ?? vars[0]
+        : undefined;
+    const targetFormats = getVariantFormats(product, targetVar?.id ?? null);
+    if (targetVar) {
+      if (targetFormats.length === 0) return targetVar.id;
+      if (targetFormats.length === 1) {
+        return buildOptionSelectionToken(targetVar.id, targetFormats[0].id) ?? targetVar.id;
+      }
+      const bestRes = resolveBestFormatEntriesForVariant(product, targetVar.id);
+      const bestCandidates = [
+        bestRes.superBest.ins,
+        bestRes.superBest.conad,
+        bestRes.superBest.md,
+        ...bestRes.customBest.filter((cb) => cb.price !== null),
+      ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+      bestCandidates.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+      const winningFmtId = bestCandidates[0]?.formatId ?? targetFormats[0].id;
+      return buildOptionSelectionToken(targetVar.id, winningFmtId) ?? targetVar.id;
+    }
+    if (targetFormats.length === 0) return null;
+    if (targetFormats.length === 1) {
+      return buildOptionSelectionToken(null, targetFormats[0].id) ?? null;
+    }
+    const bestRes = resolveBestFormatEntriesForVariant(product, null);
+    const bestCandidates = [
+      bestRes.superBest.ins,
+      bestRes.superBest.conad,
+      bestRes.superBest.md,
+      ...bestRes.customBest.filter((cb) => cb.price !== null),
+    ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+    bestCandidates.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+    const winningFmtId = bestCandidates[0]?.formatId ?? targetFormats[0].id;
+    return buildOptionSelectionToken(null, winningFmtId) ?? null;
+  }
+
   function applyPendingFlavorRename(
     baseVariants: GroceryProductVariant[]
   ): GroceryProductVariant[] {
@@ -3108,6 +3194,7 @@ export function GroceryView({
       }
     }
 
+    let hasAnyCustomPack = false;
     const customOverrideLow =
       packOverride?.storeTarget.kind === 'custom'
         ? formatCustomPlaceName(packOverride.storeTarget.place).toLowerCase()
@@ -3126,6 +3213,7 @@ export function GroceryView({
           ? packOverride.packKg
           : parseSmartMeasureToBaseUnit(row.packGrams);
       if (kg !== null && kg > 0) {
+        hasAnyCustomPack = true;
         const grp = addKnownGroup(kg);
         if (grp) {
           if (price !== null) grp.customEntries.push({ place, price });
@@ -3139,7 +3227,7 @@ export function GroceryView({
 
     const hasUnknownPriced = unknownSupers.length > 0 || unknownCustoms.length > 0;
     if (knownGroups.size === 0) return null;
-    if (knownGroups.size === 1 && !hasUnknownPriced) return null;
+    if (knownGroups.size === 1 && !hasUnknownPriced && !hasAnyCustomPack) return null;
 
     const usedIds = new Set<string>();
     const rawFormats: GroceryProductFormat[] = [];
@@ -4194,12 +4282,36 @@ export function GroceryView({
   }
 
   function snapshotFormVariantQtyInputs(): Record<string, string> {
-    const activeToken = resolveModalOptionToken(
-      formVariants,
-      formFormats,
-      activeFormVariantId,
-      activeFormFormatId
-    );
+    let activeToken: string | null = null;
+    if (variantDisplayMode === 'separate' && formVariants.length > 0 && activeFormVariantId) {
+      const existingTok = formVariantListIds.find(
+        (tok) => parseOptionSelectionToken(tok).variantId === activeFormVariantId
+      );
+      if (existingTok) {
+        activeToken = existingTok;
+      } else {
+        const draftProd: GroceryProduct = {
+          id: editingId || 'tmp',
+          name: name.trim() || 'tmp',
+          category: 'Dispensa',
+          unit,
+          priceIns: null,
+          priceMd: null,
+          priceConad: null,
+          inShoppingList: false,
+          variants: formVariants,
+          activeVariantId: activeFormVariantId,
+        };
+        activeToken = resolvePreferredOptionTokenForVariant(draftProd, activeFormVariantId);
+      }
+    } else {
+      activeToken = resolveModalOptionToken(
+        formVariants,
+        formFormats,
+        activeFormVariantId,
+        activeFormFormatId
+      );
+    }
     if (!activeToken) return { ...formVariantQtyInputs };
     return { ...formVariantQtyInputs, [activeToken]: listQtyInput };
   }
@@ -5697,15 +5809,41 @@ export function GroceryView({
       fallbackUnit: item.unit,
     });
 
-    setInShoppingList(localIdsSet.has(item.id));
-    const startToken = resolveModalOptionToken(
-      existingVariants,
-      existingFormats,
-      startVariant?.id ?? null,
-      startFormat?.id ?? null
+    const isSeparateExistingVariant = Boolean(
+      variantDisplayMode === 'separate' && existingVariants.length > 0 && startVariant
     );
+    const startVarTokens =
+      isSeparateExistingVariant && startVariant
+        ? normalizedListTokens.filter(
+            (tok) => parseOptionSelectionToken(tok).variantId === startVariant.id
+          )
+        : [];
+    const legacyFirstVarInList = Boolean(
+      isSeparateExistingVariant &&
+        startVariant &&
+        normalizedListTokens.length === 0 &&
+        localIdsSet.has(item.id) &&
+        startVariant.id === existingVariants[0]?.id
+    );
+    setInShoppingList(
+      isSeparateExistingVariant
+        ? startVarTokens.length > 0 || legacyFirstVarInList
+        : localIdsSet.has(item.id)
+    );
+    const startToken = isSeparateExistingVariant
+      ? startVarTokens[0] ??
+        (startVariant
+          ? resolvePreferredOptionTokenForVariant(normalizedEditProduct, startVariant.id)
+          : null)
+      : resolveModalOptionToken(
+          existingVariants,
+          existingFormats,
+          startVariant?.id ?? null,
+          startFormat?.id ?? null
+        );
     const existingListQty = startToken
-      ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startToken)]
+      ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startToken)] ??
+        (legacyFirstVarInList ? localListRef.current.quantities?.[item.id] : undefined)
       : localListRef.current.quantities?.[item.id];
     const existingListPieceCount = localListRef.current.pieceCounts?.[item.id];
     const existingListWeighed = localListRef.current.weighedPrices?.[item.id];
@@ -8146,31 +8284,60 @@ export function GroceryView({
     };
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim() || photoLoading) return;
-    setSaving(true);
-    try {
-      const { catalogPayload: nextCatalogPayload, catalogSignature, isLooseTarget } =
-        buildFormCatalogState();
-      const formListState = computeFormListState(isLooseTarget);
-      const finalVariants = nextCatalogPayload.variants ?? [];
-      const finalFormats = nextCatalogPayload.formats ?? [];
-      const finalOptionProduct: GroceryProduct = {
-        id: editingId || 'tmp',
-        ...nextCatalogPayload,
-      };
-      const finalOptions = listProductValidOptionEntries(finalOptionProduct);
-      const hasAnyOptions = finalOptions.length > 0;
-      const finalOptionTokenSet = new Set(finalOptions.map((o) => o.token));
-      const mergedVarQtyInputs = hasAnyOptions ? snapshotFormVariantQtyInputs() : {};
-      let nextFormVarIds = Array.from(
-        new Set(
-          sanitizeShoppingListIds(formVariantListIds)
-            .map((tok) => findProductOptionEntry(finalOptionProduct, tok)?.token)
-            .filter((x): x is string => typeof x === 'string' && finalOptionTokenSet.has(x))
-        )
+  function computeFormOptionListResolution(
+    finalOptionProduct: GroceryProduct,
+    isLooseTarget: boolean,
+    formListState: ReturnType<typeof computeFormListState>
+  ) {
+    const finalVariants = finalOptionProduct.variants ?? [];
+    const finalFormats = finalOptionProduct.formats ?? [];
+    const finalOptions = listProductValidOptionEntries(finalOptionProduct);
+    const hasAnyOptions = finalOptions.length > 0;
+    const finalOptionTokenSet = new Set(finalOptions.map((o) => o.token));
+    const mergedVarQtyInputs = hasAnyOptions ? snapshotFormVariantQtyInputs() : {};
+
+    let nextFormVarIds = Array.from(
+      new Set(
+        sanitizeShoppingListIds(formVariantListIds)
+          .map((tok) => findProductOptionEntry(finalOptionProduct, tok)?.token)
+          .filter((x): x is string => typeof x === 'string' && finalOptionTokenSet.has(x))
+      )
+    );
+
+    if (variantDisplayMode === 'separate' && finalVariants.length > 0) {
+      const targetVarId =
+        activeFormVariantId && finalVariants.some((v) => v.id === activeFormVariantId)
+          ? activeFormVariantId
+          : finalVariants[0].id;
+      const otherVarToks = nextFormVarIds.filter(
+        (tok) => parseOptionSelectionToken(tok).variantId !== targetVarId
       );
+      const targetVarToks = nextFormVarIds.filter(
+        (tok) => parseOptionSelectionToken(tok).variantId === targetVarId
+      );
+      const targetPreferredTok =
+        targetVarToks[0] ?? resolvePreferredOptionTokenForVariant(finalOptionProduct, targetVarId);
+      if (formListState.effectiveInShoppingList) {
+        nextFormVarIds =
+          targetVarToks.length > 0
+            ? [...otherVarToks, ...targetVarToks]
+            : targetPreferredTok
+              ? [...otherVarToks, targetPreferredTok]
+              : otherVarToks;
+        if (!isLooseTarget && targetPreferredTok) {
+          mergedVarQtyInputs[targetPreferredTok] = listQtyInput;
+        }
+      } else {
+        nextFormVarIds = otherVarToks;
+      }
+      if (!isLooseTarget) {
+        for (const tok of nextFormVarIds) {
+          if (parseOptionSelectionToken(tok).variantId === targetVarId) {
+            mergedVarQtyInputs[tok] = listQtyInput;
+          }
+        }
+      }
+    } else {
       if (!isLooseTarget && hasAnyOptions) {
         for (const opt of finalOptions) {
           const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[opt.token] ?? '1');
@@ -8194,7 +8361,394 @@ export function GroceryView({
           ) ?? finalOptions[0].token;
         nextFormVarIds = [fallbackTok];
       }
-      const effectiveInShoppingList = hasAnyOptions ? nextFormVarIds.length > 0 : wantsInList;
+    }
+
+    const effectiveInShoppingList = hasAnyOptions
+      ? nextFormVarIds.length > 0
+      : formListState.effectiveInShoppingList || nextFormVarIds.length > 0;
+
+    return {
+      finalOptions,
+      hasAnyOptions,
+      mergedVarQtyInputs,
+      nextFormVarIds,
+      effectiveInShoppingList,
+    };
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || photoLoading) return;
+    setSaving(true);
+    try {
+      const { catalogPayload: nextCatalogPayload, catalogSignature, isLooseTarget } =
+        buildFormCatalogState();
+      const formListState = computeFormListState(isLooseTarget);
+      const finalVariants = nextCatalogPayload.variants ?? [];
+      const finalFormats = nextCatalogPayload.formats ?? [];
+      const finalOptionProduct: GroceryProduct = {
+        id: editingId || 'tmp',
+        ...nextCatalogPayload,
+      };
+      const {
+        hasAnyOptions,
+        mergedVarQtyInputs,
+        nextFormVarIds,
+        effectiveInShoppingList,
+      } = computeFormOptionListResolution(finalOptionProduct, isLooseTarget, formListState);
+
+      const mergePlan =
+        variantDisplayMode === 'separate'
+          ? buildSeparateModeGroupMergePlan({
+              products,
+              incomingPayload: nextCatalogPayload,
+              editingId,
+            })
+          : null;
+
+      if (mergePlan) {
+        await onUpdateProduct(mergePlan.targetProductId, mergePlan.mergedPayload);
+        for (const abs of mergePlan.absorbedProducts) {
+          await onDeleteProduct(abs.sourceId);
+        }
+
+        const mergedTargetProduct: GroceryProduct = {
+          id: mergePlan.targetProductId,
+          ...mergePlan.mergedPayload,
+        };
+
+        const mapSourceSelectionTokenToMergedVariant = (
+          rawTok: string | null | undefined,
+          assignedVariantId: string,
+          sourceFormats: GroceryProductFormat[]
+        ): string | null => {
+          const parsed = rawTok
+            ? parseOptionSelectionToken(rawTok)
+            : { variantId: null, formatId: null };
+          const fmtId = parsed.formatId;
+          if (fmtId) {
+            const directTok = buildOptionSelectionToken(assignedVariantId, fmtId);
+            if (directTok && findProductOptionEntry(mergedTargetProduct, directTok)) {
+              return directTok;
+            }
+            const srcFmt = sourceFormats.find((f) => f.id === fmtId);
+            if (srcFmt) {
+              const varFmts = getVariantFormats(mergedTargetProduct, assignedVariantId);
+              const labelMatched = varFmts.find(
+                (f) => f.label.trim().toLowerCase() === srcFmt.label.trim().toLowerCase()
+              );
+              if (labelMatched) {
+                return (
+                  buildOptionSelectionToken(assignedVariantId, labelMatched.id) ??
+                  assignedVariantId
+                );
+              }
+            }
+          }
+          return resolvePreferredOptionTokenForVariant(mergedTargetProduct, assignedVariantId);
+        };
+
+        if (formListState.effectiveInShoppingList) {
+          sessionAddedIdsRef.current.add(mergePlan.targetProductId);
+          recordLocalEvent('added', [nextCatalogPayload.name]);
+          if (editingId) {
+            removeFromRecentRemoved((r) => r.productId !== editingId);
+          }
+        }
+
+        updateLocalList((prev) => {
+          const prevIds = prev.ids;
+          let nextIds = [...prevIds];
+          const nextVariantSelections = { ...(prev.variantSelections || {}) };
+          const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
+          const nextQuantities = { ...(prev.quantities || {}) };
+          const nextPieceCounts = { ...(prev.pieceCounts || {}) };
+          const nextWeighed = { ...(prev.weighedPrices || {}) };
+          const nextCounts = { ...(prev.purchaseCounts || {}) };
+          const nextLastBought = { ...(prev.lastBoughtAt || {}) };
+          const nextLastTouched = { ...(prev.lastTouchedAt || {}) };
+          let nextCart = [...(prev.cartItems || [])];
+
+          const targetId = mergePlan.targetProductId;
+          if (mergePlan.targetConvertedFromStandalone) {
+            const conv = mergePlan.targetConvertedFromStandalone;
+            const targetWasInList = prevIds.includes(targetId);
+            const oldTargetSels = sanitizeShoppingListIds(nextVariantSelections[targetId] ?? []);
+            const oldTargetStdQty = nextQuantities[targetId];
+            const oldTargetVarQtys: Record<string, number> = {};
+            const targetPrefix = `${targetId}::`;
+            for (const k of Object.keys(nextVariantQuantities)) {
+              if (k.startsWith(targetPrefix)) {
+                oldTargetVarQtys[k] = nextVariantQuantities[k];
+                delete nextVariantQuantities[k];
+              }
+            }
+            delete nextQuantities[targetId];
+            delete nextPieceCounts[targetId];
+            delete nextWeighed[targetId];
+            delete nextVariantSelections[targetId];
+
+            if (targetWasInList) {
+              const mappedToks: string[] = [];
+              if (oldTargetSels.length > 0) {
+                for (const oldTok of oldTargetSels) {
+                  const mapped = mapSourceSelectionTokenToMergedVariant(
+                    oldTok,
+                    conv.assignedVariantId,
+                    conv.sourceFormats
+                  );
+                  if (mapped) {
+                    if (!mappedToks.includes(mapped)) mappedToks.push(mapped);
+                    const oldQ = oldTargetVarQtys[buildVariantSelectionKey(targetId, oldTok)];
+                    if (oldQ !== undefined && oldQ > 0 && Math.abs(oldQ - 1) >= 0.0005) {
+                      nextVariantQuantities[buildVariantSelectionKey(targetId, mapped)] = oldQ;
+                    }
+                  }
+                }
+              } else {
+                const mapped = resolvePreferredOptionTokenForVariant(
+                  mergedTargetProduct,
+                  conv.assignedVariantId
+                );
+                if (mapped) {
+                  mappedToks.push(mapped);
+                  if (
+                    oldTargetStdQty !== undefined &&
+                    oldTargetStdQty > 0 &&
+                    Math.abs(oldTargetStdQty - 1) >= 0.0005
+                  ) {
+                    nextVariantQuantities[buildVariantSelectionKey(targetId, mapped)] =
+                      oldTargetStdQty;
+                  }
+                }
+              }
+              if (mappedToks.length > 0) {
+                nextVariantSelections[targetId] = mappedToks;
+              }
+            }
+
+            nextCart = nextCart.map((c) => {
+              if (c.kind !== 'catalog' || c.productId !== targetId) return c;
+              const mappedTok = mapSourceSelectionTokenToMergedVariant(
+                c.variantId,
+                conv.assignedVariantId,
+                conv.sourceFormats
+              );
+              const entry = mappedTok
+                ? findProductOptionEntry(mergedTargetProduct, mappedTok)
+                : undefined;
+              if (!entry) return c;
+              const selKey = buildVariantSelectionKey(targetId, entry.token);
+              return {
+                ...c,
+                id: `c_${selKey}`,
+                variantId: entry.token,
+                variantLabel: entry.optionLabel,
+                name: entry.fullDisplayName,
+              };
+            });
+          }
+
+          for (const abs of mergePlan.absorbedProducts) {
+            const srcId = abs.sourceId;
+            const wasAbsInList = prevIds.includes(srcId);
+            nextIds = nextIds.filter((id) => id !== srcId);
+
+            if (nextCounts[srcId]) {
+              nextCounts[targetId] = (nextCounts[targetId] || 0) + nextCounts[srcId];
+              delete nextCounts[srcId];
+            }
+            if (nextLastBought[srcId]) {
+              nextLastBought[targetId] = Math.max(
+                nextLastBought[targetId] || 0,
+                nextLastBought[srcId]
+              );
+              delete nextLastBought[srcId];
+            }
+            if (nextLastTouched[srcId]) {
+              nextLastTouched[targetId] = Math.max(
+                nextLastTouched[targetId] || 0,
+                nextLastTouched[srcId]
+              );
+              delete nextLastTouched[srcId];
+            }
+
+            const absSels = sanitizeShoppingListIds(nextVariantSelections[srcId] ?? []);
+            const absStdQty = nextQuantities[srcId];
+            const absVarQtys: Record<string, number> = {};
+            const absPrefix = `${srcId}::`;
+            for (const k of Object.keys(nextVariantQuantities)) {
+              if (k.startsWith(absPrefix)) {
+                absVarQtys[k] = nextVariantQuantities[k];
+                delete nextVariantQuantities[k];
+              }
+            }
+            delete nextQuantities[srcId];
+            delete nextPieceCounts[srcId];
+            delete nextWeighed[srcId];
+            delete nextVariantSelections[srcId];
+
+            if (srcId !== editingId && wasAbsInList) {
+              const curTargetSels = [...(nextVariantSelections[targetId] ?? [])];
+              if (absSels.length > 0) {
+                for (const oldTok of absSels) {
+                  const mapped = mapSourceSelectionTokenToMergedVariant(
+                    oldTok,
+                    abs.assignedVariantId,
+                    abs.sourceFormats
+                  );
+                  if (mapped) {
+                    if (!curTargetSels.includes(mapped)) curTargetSels.push(mapped);
+                    const oldQ = absVarQtys[buildVariantSelectionKey(srcId, oldTok)];
+                    if (oldQ !== undefined && oldQ > 0 && Math.abs(oldQ - 1) >= 0.0005) {
+                      nextVariantQuantities[buildVariantSelectionKey(targetId, mapped)] = oldQ;
+                    }
+                  }
+                }
+              } else {
+                const mapped = resolvePreferredOptionTokenForVariant(
+                  mergedTargetProduct,
+                  abs.assignedVariantId
+                );
+                if (mapped) {
+                  if (!curTargetSels.includes(mapped)) curTargetSels.push(mapped);
+                  if (
+                    absStdQty !== undefined &&
+                    absStdQty > 0 &&
+                    Math.abs(absStdQty - 1) >= 0.0005
+                  ) {
+                    nextVariantQuantities[buildVariantSelectionKey(targetId, mapped)] = absStdQty;
+                  }
+                }
+              }
+              if (curTargetSels.length > 0) {
+                nextVariantSelections[targetId] = curTargetSels;
+              }
+            }
+
+            nextCart = nextCart.map((c) => {
+              if (c.kind !== 'catalog' || c.productId !== srcId) return c;
+              const mappedTok = mapSourceSelectionTokenToMergedVariant(
+                c.variantId,
+                abs.assignedVariantId,
+                abs.sourceFormats
+              );
+              const entry = mappedTok
+                ? findProductOptionEntry(mergedTargetProduct, mappedTok)
+                : undefined;
+              const finalTok = entry?.token ?? mappedTok ?? abs.assignedVariantId;
+              const selKey = buildVariantSelectionKey(targetId, finalTok);
+              return {
+                ...c,
+                id: `c_${selKey}`,
+                productId: targetId,
+                variantId: finalTok,
+                ...(entry ? { variantLabel: entry.optionLabel, name: entry.fullDisplayName } : {}),
+              };
+            });
+          }
+
+          const incVarId = mergePlan.incomingAssignedVariantId;
+          const incExistingSels = (nextVariantSelections[targetId] ?? []).filter(
+            (tok) => parseOptionSelectionToken(tok).variantId === incVarId
+          );
+          const firstRawFormTok = sanitizeShoppingListIds(formVariantListIds)[0];
+          const incomingTok =
+            mapSourceSelectionTokenToMergedVariant(
+              firstRawFormTok,
+              incVarId,
+              mergePlan.incomingFormats
+            ) ?? resolvePreferredOptionTokenForVariant(mergedTargetProduct, incVarId);
+
+          if (formListState.effectiveInShoppingList) {
+            if (editingId) {
+              const keptOther = (nextVariantSelections[targetId] ?? []).filter(
+                (tok) => parseOptionSelectionToken(tok).variantId !== incVarId
+              );
+              for (const oldTok of incExistingSels) {
+                delete nextVariantQuantities[buildVariantSelectionKey(targetId, oldTok)];
+              }
+              if (incomingTok) {
+                nextVariantSelections[targetId] = [...keptOther, incomingTok];
+                const parsedQty = !isLooseTarget
+                  ? parseFormNormalQty(listQtyInput)
+                  : (formListState.nextQty ?? 1);
+                if (Math.abs(parsedQty - 1) >= 0.0005) {
+                  nextVariantQuantities[buildVariantSelectionKey(targetId, incomingTok)] =
+                    parsedQty;
+                }
+              }
+            } else {
+              const cur = [...(nextVariantSelections[targetId] ?? [])];
+              const tokToUse = incExistingSels[0] ?? incomingTok;
+              if (tokToUse) {
+                if (!cur.includes(tokToUse)) cur.push(tokToUse);
+                nextVariantSelections[targetId] = cur;
+                const parsedQty = !isLooseTarget
+                  ? parseFormNormalQty(listQtyInput)
+                  : (formListState.nextQty ?? 1);
+                if (Math.abs(parsedQty - 1) >= 0.0005) {
+                  nextVariantQuantities[buildVariantSelectionKey(targetId, tokToUse)] =
+                    parsedQty;
+                } else {
+                  delete nextVariantQuantities[buildVariantSelectionKey(targetId, tokToUse)];
+                }
+              }
+            }
+          } else if (editingId) {
+            const keptOther = (nextVariantSelections[targetId] ?? []).filter(
+              (tok) => parseOptionSelectionToken(tok).variantId !== incVarId
+            );
+            for (const oldTok of incExistingSels) {
+              delete nextVariantQuantities[buildVariantSelectionKey(targetId, oldTok)];
+            }
+            if (keptOther.length > 0) {
+              nextVariantSelections[targetId] = keptOther;
+            } else {
+              delete nextVariantSelections[targetId];
+            }
+          }
+
+          if ((nextVariantSelections[targetId]?.length ?? 0) > 0) {
+            if (!nextIds.includes(targetId)) nextIds.push(targetId);
+          } else {
+            nextIds = nextIds.filter((id) => id !== targetId);
+            delete nextVariantSelections[targetId];
+          }
+
+          if (promotingQuickId) {
+            delete nextQuantities[promotingQuickId];
+            delete nextPieceCounts[promotingQuickId];
+            delete nextWeighed[promotingQuickId];
+          }
+
+          const touchedMerged = {
+            ...(prev.lastTouchedAt || {}),
+            ...nextLastTouched,
+            [targetId]: Date.now(),
+          };
+
+          return {
+            ids: nextIds,
+            quickItems: promotingQuickId
+              ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
+              : prev.quickItems,
+            variantSelections: nextVariantSelections,
+            variantQuantities: nextVariantQuantities,
+            quantities: nextQuantities,
+            pieceCounts: nextPieceCounts,
+            weighedPrices: nextWeighed,
+            cartItems: nextCart,
+            purchaseCounts: nextCounts,
+            lastBoughtAt: nextLastBought,
+            lastTouchedAt: touchedMerged,
+          };
+        });
+
+        triggerHaptic('success');
+        closeForm('save');
+        return;
+      }
 
       const applyListQtyForId = (
         targetId: string,
@@ -9421,9 +9975,175 @@ export function GroceryView({
 
   async function confirmDelete() {
     if (!pendingDelete) return;
-    const deletedId = pendingDelete.id;
+    const liveProduct =
+      products.find((p) => p.id === pendingDelete.product.id) ?? pendingDelete.product;
+    const deletedId = liveProduct.id;
+    const sepVarId = pendingDelete.separateVariantId;
     setDeleting(true);
     try {
+      if (sepVarId) {
+        const removalPlan = removeVariantFromProductPayload(liveProduct, sepVarId);
+        if (removalPlan) {
+          await onUpdateProduct(deletedId, removalPlan.updatedPayload);
+          const survivorProduct: GroceryProduct = {
+            id: deletedId,
+            ...removalPlan.updatedPayload,
+          };
+          const survivorHasFormats = (survivorProduct.formats?.length ?? 0) > 0;
+          const survivorFirstFmtId = survivorProduct.formats?.[0]?.id;
+
+          updateLocalList((prev) => {
+            const wasInList = prev.ids.includes(deletedId);
+            const prevSels = sanitizeShoppingListIds(prev.variantSelections?.[deletedId] ?? []);
+            const nextVariantSelections = { ...(prev.variantSelections || {}) };
+            const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
+            const nextQuantities = { ...(prev.quantities || {}) };
+            const keyPrefix = `${deletedId}::`;
+            let nextIds = [...prev.ids];
+
+            let nextCart = (prev.cartItems || []).filter((c) => {
+              if (c.kind !== 'catalog' || c.productId !== deletedId) return true;
+              if (!c.variantId) return true;
+              return parseOptionSelectionToken(c.variantId).variantId !== sepVarId;
+            });
+
+            if (removalPlan.collapsedToStandalone) {
+              const oldSurvivorVarQtys: Record<string, number> = {};
+              for (const k of Object.keys(nextVariantQuantities)) {
+                if (k.startsWith(keyPrefix)) {
+                  const tok = k.slice(keyPrefix.length);
+                  if (parseOptionSelectionToken(tok).variantId !== sepVarId) {
+                    oldSurvivorVarQtys[tok] = nextVariantQuantities[k];
+                  }
+                  delete nextVariantQuantities[k];
+                }
+              }
+              const survivorSels = prevSels.filter(
+                (tok) => parseOptionSelectionToken(tok).variantId !== sepVarId
+              );
+              const survivorWasFirstLegacy =
+                prevSels.length === 0 &&
+                wasInList &&
+                liveProduct.variants?.[0]?.id !== sepVarId;
+              const survivorWasInList = survivorSels.length > 0 || survivorWasFirstLegacy;
+
+              delete nextVariantSelections[deletedId];
+              delete nextQuantities[deletedId];
+
+              if (survivorWasInList) {
+                if (survivorHasFormats) {
+                  const migratedToks: string[] = [];
+                  if (survivorSels.length > 0) {
+                    for (const oldTok of survivorSels) {
+                      const fmtId = parseOptionSelectionToken(oldTok).formatId ?? survivorFirstFmtId;
+                      const candTok = fmtId ? buildOptionSelectionToken(null, fmtId) : null;
+                      const entry = candTok
+                        ? findProductOptionEntry(survivorProduct, candTok)
+                        : undefined;
+                      const finalTok =
+                        entry?.token ??
+                        (survivorFirstFmtId
+                          ? buildOptionSelectionToken(null, survivorFirstFmtId)
+                          : null);
+                      if (finalTok) {
+                        if (!migratedToks.includes(finalTok)) migratedToks.push(finalTok);
+                        const oldQ = oldSurvivorVarQtys[oldTok];
+                        if (oldQ !== undefined && oldQ > 0 && Math.abs(oldQ - 1) >= 0.0005) {
+                          nextVariantQuantities[buildVariantSelectionKey(deletedId, finalTok)] =
+                            oldQ;
+                        }
+                      }
+                    }
+                  } else if (survivorFirstFmtId) {
+                    const fallbackTok = buildOptionSelectionToken(null, survivorFirstFmtId);
+                    if (fallbackTok) migratedToks.push(fallbackTok);
+                  }
+                  if (migratedToks.length > 0) {
+                    nextVariantSelections[deletedId] = migratedToks;
+                  }
+                } else {
+                  const carriedQty =
+                    survivorSels
+                      .map((tok) => oldSurvivorVarQtys[tok])
+                      .find((q) => q !== undefined && q > 0) ?? prev.quantities?.[deletedId];
+                  if (
+                    carriedQty !== undefined &&
+                    carriedQty > 0 &&
+                    Math.abs(carriedQty - 1) >= 0.0005
+                  ) {
+                    nextQuantities[deletedId] = carriedQty;
+                  }
+                }
+                if (!nextIds.includes(deletedId)) nextIds.push(deletedId);
+              } else {
+                nextIds = nextIds.filter((id) => id !== deletedId);
+              }
+
+              nextCart = nextCart.map((c) => {
+                if (c.kind !== 'catalog' || c.productId !== deletedId) return c;
+                if (survivorHasFormats) {
+                  const parsed = parseOptionSelectionToken(c.variantId);
+                  const fmtId = parsed.formatId ?? survivorFirstFmtId;
+                  const candTok = fmtId ? buildOptionSelectionToken(null, fmtId) : null;
+                  const entry = candTok ? findProductOptionEntry(survivorProduct, candTok) : undefined;
+                  if (entry) {
+                    const selKey = buildVariantSelectionKey(deletedId, entry.token);
+                    return {
+                      ...c,
+                      id: `c_${selKey}`,
+                      variantId: entry.token,
+                      variantLabel: entry.optionLabel,
+                      name: entry.fullDisplayName,
+                    };
+                  }
+                }
+                const { variantId: _v, variantLabel: _vl, ...rest } = c;
+                return {
+                  ...rest,
+                  id: `c_${deletedId}`,
+                  name: survivorProduct.name,
+                };
+              });
+            } else {
+              const keptSels = prevSels.filter(
+                (tok) => parseOptionSelectionToken(tok).variantId !== sepVarId
+              );
+              for (const k of Object.keys(nextVariantQuantities)) {
+                if (k.startsWith(keyPrefix)) {
+                  const tok = k.slice(keyPrefix.length);
+                  if (parseOptionSelectionToken(tok).variantId === sepVarId) {
+                    delete nextVariantQuantities[k];
+                  }
+                }
+              }
+              if (keptSels.length > 0) {
+                nextVariantSelections[deletedId] = keptSels;
+                if (!nextIds.includes(deletedId)) nextIds.push(deletedId);
+              } else {
+                delete nextVariantSelections[deletedId];
+                nextIds = nextIds.filter((id) => id !== deletedId);
+              }
+            }
+
+            return {
+              ids: nextIds,
+              quickItems: prev.quickItems,
+              variantSelections: nextVariantSelections,
+              variantQuantities: nextVariantQuantities,
+              quantities: nextQuantities,
+              pieceCounts: prev.pieceCounts,
+              weighedPrices: prev.weighedPrices,
+              cartItems: nextCart,
+              purchaseCounts: prev.purchaseCounts,
+              lastBoughtAt: prev.lastBoughtAt,
+              ...incrementTouchedStats(prev, [deletedId]),
+            };
+          });
+          setPendingDelete(null);
+          return;
+        }
+      }
+
       await onDeleteProduct(deletedId);
       updateLocalList((prev) => {
         const nextCounts = { ...(prev.purchaseCounts || {}) };
@@ -13552,7 +14272,18 @@ export function GroceryView({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setPendingDelete(targetBaseProduct)}
+                                onClick={() => {
+                                  const sepVarId =
+                                    sepOrigin?.entry.variantId &&
+                                    (sepOrigin.baseProduct.variants?.length ?? 0) >= 2
+                                      ? sepOrigin.entry.variantId
+                                      : undefined;
+                                  setPendingDelete({
+                                    product: targetBaseProduct,
+                                    ...(sepVarId ? { separateVariantId: sepVarId } : {}),
+                                    displayName: item.name,
+                                  });
+                                }}
                                 aria-label={`Elimina ${item.name}`}
                                 className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
                               >
@@ -13956,21 +14687,21 @@ export function GroceryView({
             id: editingId,
             ...modalCatalogPayload,
           };
-          const finalModalOptions = listProductValidOptionEntries(modalOptionProd);
-          const validModalOptTokens = new Set(finalModalOptions.map((o) => o.token));
-          const cleanModalVarListIds = Array.from(
-            new Set(
-              sanitizeShoppingListIds(formVariantListIds)
-                .map((tok) => findProductOptionEntry(modalOptionProd, tok)?.token)
-                .filter((x): x is string => typeof x === 'string' && validModalOptTokens.has(x))
-            )
+          const isSepVariantModal = Boolean(
+            variantDisplayMode === 'separate' && (modalCatalogPayload.variants?.length ?? 0) > 0
           );
-          const hasVariantListChanges = readyBaseline
-            ? finalModalOptions.length > 0
-              ? JSON.stringify(cleanModalVarListIds) !==
-                JSON.stringify(readyBaseline.origVariantListIds)
-              : readyBaseline.origVariantListIds.length > 0
-            : false;
+          const {
+            finalOptions: finalModalOptions,
+            nextFormVarIds: cleanModalVarListIds,
+          } = computeFormOptionListResolution(modalOptionProd, modalLooseTarget, currentListState);
+          const hasVariantListChanges = isSepVariantModal
+            ? false
+            : readyBaseline
+              ? finalModalOptions.length > 0
+                ? JSON.stringify(cleanModalVarListIds) !==
+                  JSON.stringify(readyBaseline.origVariantListIds)
+                : readyBaseline.origVariantListIds.length > 0
+              : false;
           const hasListChanges = readyBaseline
             ? readyBaseline.wasInShoppingList
               ? !currentListState.effectiveInShoppingList ||
@@ -16728,8 +17459,29 @@ export function GroceryView({
                     disabled={saving}
                     onClick={() => {
                       const target = products.find((p) => p.id === editingId) || null;
+                      const sepVarId =
+                        variantDisplayMode === 'separate' &&
+                        activeFormVariantId &&
+                        (target?.variants?.length ?? 0) >= 2
+                          ? activeFormVariantId
+                          : undefined;
+                      const activeVarLabel = sepVarId
+                        ? target?.variants?.find((v) => v.id === sepVarId)?.label
+                        : undefined;
+                      const deleteDisplayName =
+                        sepVarId && target
+                          ? activeVarLabel && !/^classica$/i.test(activeVarLabel.trim())
+                            ? `${target.name} ${activeVarLabel}`
+                            : target.name
+                          : (target?.name ?? name.trim());
                       closeForm('delete');
-                      if (target) setPendingDelete(target);
+                      if (target) {
+                        setPendingDelete({
+                          product: target,
+                          ...(sepVarId ? { separateVariantId: sepVarId } : {}),
+                          displayName: deleteDisplayName || target.name,
+                        });
+                      }
                     }}
                     aria-label="Elimina prodotto"
                     className="min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/70 hover:bg-rose-50/80 hover:border-rose-200/80 dark:bg-white/[0.04] dark:hover:bg-rose-500/10 dark:hover:border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 disabled:opacity-50 active:scale-[0.98] transition-all"
@@ -16770,7 +17522,7 @@ export function GroceryView({
           onDismiss={() => setPendingDelete(null)}
           backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
-          ariaLabel={`Eliminare ${pendingDelete.name}`}
+          ariaLabel={`Eliminare ${pendingDelete.displayName}`}
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
@@ -16779,13 +17531,15 @@ export function GroceryView({
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
-                  Eliminare {pendingDelete.name}?
+                  Eliminare {pendingDelete.displayName}?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-stone-300">
-                  {(pendingDelete.variants?.length ?? 0) >= 2 ||
-                  (pendingDelete.formats?.length ?? 0) >= 2
-                    ? 'Verrà rimosso dal catalogo insieme a tutte le sue varianti e formati.'
-                    : 'Verrà rimosso dalla tua lista spesa su Firebase.'}
+                  {pendingDelete.separateVariantId
+                    ? `Verrà rimossa solo questa variante mantenendo le altre di ${pendingDelete.product.name}.`
+                    : (pendingDelete.product.variants?.length ?? 0) >= 2 ||
+                        (pendingDelete.product.formats?.length ?? 0) >= 2
+                      ? 'Verrà rimosso dal catalogo insieme a tutte le sue varianti e formati.'
+                      : 'Verrà rimosso dalla tua lista spesa su Firebase.'}
                 </p>
               </div>
             </div>

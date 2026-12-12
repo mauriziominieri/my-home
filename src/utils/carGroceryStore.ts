@@ -4175,7 +4175,7 @@ export function standaloneProductToGroceryVariant(
     | 'notes'
     | 'nonFood'
     | 'loose'
-  >,
+  > & { name?: string; category?: string },
   variantLabel: string,
   existingVariantIds: Iterable<string> = []
 ): GroceryProductVariant {
@@ -4224,6 +4224,120 @@ export function standaloneProductToGroceryVariant(
   const buyPlace = cleanPlaces[0]?.place || sanitizeBuyPlaceToken(source.buyPlace);
   const pricePlace =
     cleanPlaces[0]?.price ?? sanitizeVariantPriceNum(source.pricePlace) ?? undefined;
+
+  const isLiq =
+    isLiquidUnit(unitStr) ||
+    (source.name ? isLiquidGroceryProduct(source.name, source.category) : false);
+  const canDeriveFormats =
+    !source.nonFood && source.loose !== true && isDefaultMeasureUnit(unitStr);
+  const cleanByStore = canDeriveFormats ? sanitizePackKgByStore(source.packKgByStore) : undefined;
+  const fallbackPack = canDeriveFormats ? sanitizePackKg(source.packKg) : null;
+
+  if (canDeriveFormats && (cleanByStore !== undefined || fallbackPack !== null)) {
+    const groups = new Map<
+      string,
+      { label: string; packKg: number; supers: SupermarketId[] }
+    >();
+    const unknownSupers: SupermarketId[] = [];
+    const superPriceMap: Record<SupermarketId, number | null> = {
+      ins: sanitizeVariantPriceNum(source.priceIns),
+      md: sanitizeVariantPriceNum(source.priceMd),
+      conad: sanitizeVariantPriceNum(source.priceConad),
+    };
+
+    for (const sid of ['ins', 'conad', 'md'] as SupermarketId[]) {
+      const kg = cleanByStore ? (cleanByStore[sid] ?? null) : fallbackPack;
+      if (kg !== null && kg > 0) {
+        const lbl = formatPackWeightLabel(kg, isLiq)?.replace(/\s+/g, '');
+        if (lbl) {
+          const key = lbl.toLowerCase();
+          let grp = groups.get(key);
+          if (!grp) {
+            grp = { label: lbl, packKg: kg, supers: [] };
+            groups.set(key, grp);
+          }
+          grp.supers.push(sid);
+          continue;
+        }
+      }
+      if (superPriceMap[sid] !== null) {
+        unknownSupers.push(sid);
+      }
+    }
+
+    if (groups.size > 0) {
+      const usedFmtIds = new Set<string>();
+      const rawFormats: GroceryProductFormat[] = [];
+      const formatPrices: Record<string, GroceryVariantFormatPrice> = {};
+      const putPlacesOnSingleKnown =
+        groups.size === 1 && unknownSupers.length === 0;
+
+      for (const grp of groups.values()) {
+        const fmtId = createGroceryFormatId(grp.label, usedFmtIds);
+        usedFmtIds.add(fmtId);
+        const carrier: GroceryVariantFormatPrice = {
+          unit: unitStr,
+          packKg: grp.packKg,
+          priceIns: grp.supers.includes('ins') ? superPriceMap.ins : null,
+          priceMd: grp.supers.includes('md') ? superPriceMap.md : null,
+          priceConad: grp.supers.includes('conad') ? superPriceMap.conad : null,
+          ...(putPlacesOnSingleKnown && buyPlace ? { buyPlace } : {}),
+          ...(putPlacesOnSingleKnown && pricePlace !== undefined ? { pricePlace } : {}),
+          ...(putPlacesOnSingleKnown && cleanPlaces.length > 0
+            ? { placePrices: cleanPlaces }
+            : {}),
+        };
+        rawFormats.push({ id: fmtId, label: grp.label, ...carrier });
+        formatPrices[fmtId] = carrier;
+      }
+
+      const needsUnknownForPlaces = !putPlacesOnSingleKnown && cleanPlaces.length > 0;
+      if (unknownSupers.length > 0 || needsUnknownForPlaces) {
+        const unkId = createGroceryFormatId(UNKNOWN_GROCERY_FORMAT_LABEL, usedFmtIds);
+        usedFmtIds.add(unkId);
+        const carrier: GroceryVariantFormatPrice = {
+          unit: unitStr,
+          priceIns: unknownSupers.includes('ins') ? superPriceMap.ins : null,
+          priceMd: unknownSupers.includes('md') ? superPriceMap.md : null,
+          priceConad: unknownSupers.includes('conad') ? superPriceMap.conad : null,
+          ...(buyPlace ? { buyPlace } : {}),
+          ...(pricePlace !== undefined ? { pricePlace } : {}),
+          ...(cleanPlaces.length > 0 ? { placePrices: cleanPlaces } : {}),
+        };
+        rawFormats.push({ id: unkId, label: UNKNOWN_GROCERY_FORMAT_LABEL, ...carrier });
+        formatPrices[unkId] = carrier;
+      }
+
+      const derivedCleanFormats = sanitizeGroceryProductFormats(
+        rawFormats,
+        source.nonFood,
+        source.loose,
+        unitStr
+      );
+      if (derivedCleanFormats.length > 0) {
+        const syncedFormatPrices: Record<string, GroceryVariantFormatPrice> = {};
+        for (const df of derivedCleanFormats) {
+          syncedFormatPrices[df.id] = formatPrices[df.id] ?? extractFormatCarrier(df, unitStr);
+        }
+        return summarizeVariantFormatsForRoot(
+          {
+            id,
+            label: capLabel,
+            unit: unitStr,
+            priceIns: null,
+            priceMd: null,
+            priceConad: null,
+            formats: derivedCleanFormats,
+            formatPrices: syncedFormatPrices,
+            ...(cleanNotes ? { notes: cleanNotes } : {}),
+          },
+          source.nonFood,
+          source.loose,
+          unitStr
+        );
+      }
+    }
+  }
 
   return {
     id,
