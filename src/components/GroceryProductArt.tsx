@@ -2174,7 +2174,30 @@ function renderArtVector(
       );
     }
 
-    case 'flour':
+    case 'flour': {
+      const isChickpeaFlour = /\bcec[ei]\b/.test(combinedNorm);
+      const isOatFlour = /\bavena\b/.test(combinedNorm);
+      const sackFill = isWholeGrain
+        ? '#d6a874'
+        : isChickpeaFlour
+          ? '#fde68a'
+          : isOatFlour
+            ? '#efe6d5'
+            : '#f1f5f9';
+      const sackStroke = isWholeGrain
+        ? '#78350f'
+        : isChickpeaFlour
+          ? '#b45309'
+          : isOatFlour
+            ? '#a8a29e'
+            : '#94a3b8';
+      const sackHighlight = isWholeGrain
+        ? '#edd2ae'
+        : isChickpeaFlour
+          ? '#fef3c7'
+          : isOatFlour
+            ? '#faf6ee'
+            : '#ffffff';
       return (
         <>
           {/* Soft shadow under paper sack */}
@@ -2185,14 +2208,14 @@ function renderArtVector(
           {/* Sculpted sack body with warm shading */}
           <path
             d="M13.5 12.2 L26.5 12.2 C28.2 18.5 29.6 25.5 29.2 31.4 C29.0 33.0 27.6 34.0 25.8 34.0 L14.2 34.0 C12.4 34.0 11.0 33.0 10.8 31.4 C10.4 25.5 11.8 18.5 13.5 12.2 Z"
-            fill={isWholeGrain ? '#d6a874' : '#f1f5f9'}
-            stroke={isWholeGrain ? '#78350f' : '#94a3b8'}
+            fill={sackFill}
+            stroke={sackStroke}
             strokeWidth="1.0"
             strokeLinejoin="round"
           />
           <path
             d="M14.2 13.0 L21.0 13.0 L19.8 33.0 L14.2 33.0 C12.9 33.0 11.9 32.2 11.7 31.0 C11.4 25.4 12.6 18.8 14.2 13.0 Z"
-            fill={isWholeGrain ? '#edd2ae' : '#ffffff'}
+            fill={sackHighlight}
             opacity="0.85"
           />
           {/* Kraft ribbon badge + detailed golden wheat ear */}
@@ -2206,6 +2229,7 @@ function renderArtVector(
           <ellipse cx="11.2" cy="33.6" rx="3.2" ry="1.3" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.65" />
         </>
       );
+    }
 
     case 'cereal':
       return (

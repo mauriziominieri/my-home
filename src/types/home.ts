@@ -421,6 +421,23 @@ export interface GroceryPlacePrice {
   price: number;
 }
 
+export interface GroceryVariantFormatPrice {
+  unit?: string;
+  packKg?: number | null;
+  packKgByStore?: Partial<Record<SupermarketId, number>>;
+  priceIns: number | null;
+  priceMd: number | null;
+  priceConad: number | null;
+  buyPlace?: string;
+  pricePlace?: number | null;
+  placePrices?: GroceryPlacePrice[];
+}
+
+export interface GroceryProductFormat extends GroceryVariantFormatPrice {
+  id: string;
+  label: string;
+}
+
 export interface GroceryProductVariant {
   id: string;
   label: string;
@@ -433,6 +450,7 @@ export interface GroceryProductVariant {
   buyPlace?: string;
   pricePlace?: number | null;
   placePrices?: GroceryPlacePrice[];
+  formatPrices?: Record<string, GroceryVariantFormatPrice>;
   notes?: string;
 }
 
@@ -456,6 +474,8 @@ export interface GroceryProduct {
   photoDataUrl?: string;
   variants?: GroceryProductVariant[];
   activeVariantId?: string;
+  formats?: GroceryProductFormat[];
+  activeFormatId?: string;
 }
 
 export type HomeDocumentCategory =

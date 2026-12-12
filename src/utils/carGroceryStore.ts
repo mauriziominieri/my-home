@@ -6,7 +6,9 @@ import {
   CarLogEntry,
   CarProfile,
   GroceryProduct,
+  GroceryProductFormat,
   GroceryProductVariant,
+  GroceryVariantFormatPrice,
   HomeArticleRecord,
   HomeDocumentRecord,
   SupermarketId,
@@ -1046,17 +1048,125 @@ export function parseSmartMeasureToBaseUnit(raw: string): number | null {
   return sanitizePackKg(base);
 }
 
+export function isPureVariantFormatLabel(rawLabel: string): boolean {
+  const clean = rawLabel
+    .trim()
+    .toLowerCase()
+    .replace(
+      /^(?:da|formato|conf\.?|confezione|vaschetta|bottiglia|lattina|pacchetto|pacco)\s+/i,
+      ''
+    )
+    .trim();
+  if (!clean || !/[a-z]/.test(clean)) return false;
+  return parseSmartMeasureToBaseUnit(clean) !== null;
+}
+
+export function parseVariantFormatPackKg(rawLabel: string): number | null {
+  const clean = rawLabel.trim().toLowerCase();
+  if (!clean) return null;
+  const trailingMatch = clean.match(
+    /(?:^|[\s·\-/(]+)(?:da\s+|formato\s+|conf\.?\s+|confezione\s+)?([0-9]+(?:[.,][0-9]+)?\s*(?:kg|chil[io]|lt|litr[io]?|l|ml|millilitr[io]?|cl|gr|gramm[io]?|g))\)?\s*$/i
+  );
+  if (!trailingMatch) return null;
+  return parseSmartMeasureToBaseUnit(trailingMatch[1]);
+}
+
+export interface ResolvedVariantFormat {
+  formattedLabel: string;
+  packKg: number | null;
+  isPureFormat: boolean;
+}
+
+export function resolveVariantFormatFromLabel(
+  rawLabel: string,
+  opts: {
+    allowFormatInference: boolean;
+    isLiquid: boolean;
+    allowBareSmallKg: boolean;
+  }
+): ResolvedVariantFormat {
+  const clean = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
+  const capitalize = (text: string) =>
+    text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  if (!clean || !opts.allowFormatInference) {
+    return {
+      formattedLabel: capitalize(clean),
+      packKg: null,
+      isPureFormat: false,
+    };
+  }
+
+  const compactUnits = (text: string) =>
+    text
+      .replace(/(\d)\s+(kg|chil[io]|ml|millilitr[io]?|cl|gr|gramm[io]?|g)\b/gi, (_, d, u) => {
+        const low = u.toLowerCase();
+        if (low === 'gr' || low.startsWith('gramm') || low === 'g') return `${d}g`;
+        if (low === 'kg' || low.startsWith('chil')) return `${d}kg`;
+        if (low === 'ml' || low.startsWith('millilitr')) return `${d}ml`;
+        return `${d}${low}`;
+      })
+      .replace(/(\d)\s*(lt|litr[io]?|l)\b/gi, '$1L');
+
+  const explicitPackKg = parseVariantFormatPackKg(clean);
+  if (explicitPackKg !== null) {
+    return {
+      formattedLabel: capitalize(compactUnits(clean)),
+      packKg: explicitPackKg,
+      isPureFormat: isPureVariantFormatLabel(clean),
+    };
+  }
+
+  const bareMatch = clean.match(
+    /^((?:.*\s+)?(?:da\s+|formato\s+|conf\.?\s+|confezione\s+)?)([0-9]+(?:[.,][0-9]+)?)$/i
+  );
+  if (bareMatch) {
+    const prefix = bareMatch[1] || '';
+    const numRaw = bareMatch[2];
+    const val = Number.parseFloat(numRaw.replace(',', '.'));
+    if (Number.isFinite(val) && val > 0) {
+      const barePackKg =
+        val >= 20
+          ? sanitizePackKg(val / 1000)
+          : opts.allowBareSmallKg
+            ? sanitizePackKg(val)
+            : null;
+      if (barePackKg !== null) {
+        const unitLabel = formatPackWeightLabel(barePackKg, opts.isLiquid);
+        if (unitLabel) {
+          const nextLabel = `${prefix}${unitLabel}`.replace(/\s+/g, ' ').trim().slice(0, 40);
+          const purePrefix = prefix
+            .trim()
+            .toLowerCase()
+            .replace(/^(?:da|formato|conf\.?|confezione)$/i, '')
+            .trim();
+          return {
+            formattedLabel: capitalize(nextLabel),
+            packKg: barePackKg,
+            isPureFormat: purePrefix.length === 0,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    formattedLabel: capitalize(clean),
+    packKg: null,
+    isPureFormat: false,
+  };
+}
+
 export function formatPackWeightLabel(packKg?: number | null, isLiquid = false): string | null {
   const clean = sanitizePackKg(packKg);
   if (clean === null) return null;
   if (clean < 1) {
     const subUnits = Math.round(clean * 1000);
-    return `${subUnits} ${isLiquid ? 'ml' : 'g'}`;
+    return `${subUnits}${isLiquid ? 'ml' : 'g'}`;
   }
   const formatted = Number.isInteger(clean)
     ? String(clean)
     : clean.toFixed(clean * 10 === Math.round(clean * 10) ? 1 : 2);
-  return `${formatted} ${isLiquid ? 'L' : 'kg'}`;
+  return `${formatted}${isLiquid ? 'L' : 'kg'}`;
 }
 
 export function sanitizePackKgByStore(
@@ -1598,38 +1708,55 @@ function parsePlacesSpecToken(raw?: string): Array<{ place: string; price: numbe
   return parsed;
 }
 
-export const GRISBI_QUICK_FLAVOR_PRESETS = [
-  'Cioccolato',
-  'Limone',
-] as const;
+const FORMAT_ONLY_TOKEN_PREFIX = '@fmt:';
 
-const BISCUIT_VARIANT_NAME_REGEX =
-  /\b(?:grisb[iy](?:['’]?s)?|biscott[io]|biscottin[io]|biscuits?|bisott[io]|frollin[io]|cookies?|gocciol\w*|abbracc\w*|pan\s+di\s+stelle|macin[ae]|ritornell[io]|baiocch[io]|nascondin[io]|ringo|oreo|filipinos|togo|mikado|wafer\w*|loacker|savoiard[io]|pavesin[io]|digestive|mcvitie\w*|mc\s+vitie\w*|oro\s+saiwa|oro\s+ciok|orociok|petit|novellin[io]|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|spicchi\s+di\s+sole|canestrell[io]|cantucc\w*|amarett[io]|kinder\s+cards|nutella\s+biscuits?|pan\s+di\s+zenzero|speculoos|lotus|batticuor[ie]|cuor\s+di\s+mela|settembrin[io]|tenerezze|scacchier[ie]|rigol[io]|cioccograno|gran\s+turchese|granturchese|oswego|krumir[io]|lingue\s+di\s+gatto|baci\s+di\s+dama|pasticcin[io]|brutti\s+ma\s+buoni|happy\s+bianco)\b/;
+export function buildOptionSelectionToken(
+  variantId?: string | null,
+  formatId?: string | null
+): string | undefined {
+  const cleanVid = variantId?.trim() || '';
+  const cleanFid = formatId?.trim() || '';
+  if (cleanVid && cleanFid) return `${cleanVid}@${cleanFid}`;
+  if (cleanVid) return cleanVid;
+  if (cleanFid) return `${FORMAT_ONLY_TOKEN_PREFIX}${cleanFid}`;
+  return undefined;
+}
 
-const BISCUIT_VARIANT_EXCLUDE_REGEX =
-  /\b(?:fett[ae]\s+biscottat[ae]|biscottat[ae]|macinat[oaie]|crema\s+spalmabile|crema\s+(?:pan\s+di\s+stelle|baiocchi|gocciole|lotus|speculoos)|gelat[io]|tort[ae]|farina|lievit\w*)\b/;
-
-function matchesBiscuitVariantName(raw: string): boolean {
-  const normalized = raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  if (!normalized || BISCUIT_VARIANT_EXCLUDE_REGEX.test(normalized)) {
-    return false;
+export function parseOptionSelectionToken(token?: string | null): {
+  variantId?: string;
+  formatId?: string;
+} {
+  const clean = (token || '').trim();
+  if (!clean) return {};
+  if (clean.startsWith(FORMAT_ONLY_TOKEN_PREFIX)) {
+    const formatId = clean.slice(FORMAT_ONLY_TOKEN_PREFIX.length).trim();
+    return formatId ? { formatId } : {};
   }
-  return BISCUIT_VARIANT_NAME_REGEX.test(normalized);
+  const atIdx = clean.indexOf('@');
+  if (atIdx >= 0) {
+    const variantId = clean.slice(0, atIdx).trim();
+    const formatId = clean.slice(atIdx + 1).trim();
+    return {
+      ...(variantId ? { variantId } : {}),
+      ...(formatId ? { formatId } : {}),
+    };
+  }
+  return { variantId: clean };
 }
 
 export function isVariantPilotProduct(
-  itemOrName: string | Pick<GroceryProduct, 'name' | 'variants'>
+  itemOrName: string | Pick<GroceryProduct, 'name' | 'variants' | 'formats'>
 ): boolean {
   if (typeof itemOrName !== 'string') {
     if (Array.isArray(itemOrName.variants) && itemOrName.variants.length > 0) {
       return true;
     }
-    return matchesBiscuitVariantName(itemOrName.name || '');
+    if (Array.isArray(itemOrName.formats) && itemOrName.formats.length > 0) {
+      return true;
+    }
+    return Boolean((itemOrName.name || '').trim());
   }
-  return matchesBiscuitVariantName(itemOrName || '');
+  return Boolean((itemOrName || '').trim());
 }
 
 export function buildVariantSelectionKey(productId: string, variantId: string): string {
@@ -1638,10 +1765,11 @@ export function buildVariantSelectionKey(productId: string, variantId: string): 
 
 export function formatProductVariantDisplayName(
   productName: string,
-  variantLabel?: string | null
+  variantLabel?: string | null,
+  formatLabel?: string | null
 ): string {
-  const cleanLabel = (variantLabel || '').trim();
-  return cleanLabel ? `${productName} · ${cleanLabel}` : productName;
+  const suffix = [variantLabel?.trim(), formatLabel?.trim()].filter(Boolean).join(' · ');
+  return suffix ? `${productName} · ${suffix}` : productName;
 }
 
 export function createGroceryVariantId(
@@ -1656,7 +1784,28 @@ export function createGroceryVariantId(
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 24);
-  const base = slug || 'gusto';
+  const base = slug || 'variante';
+  if (!used.has(base)) return base;
+  for (let i = 2; i < 99; i++) {
+    const candidate = `${base}_${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `${base}_${Date.now().toString(36).slice(-4)}`;
+}
+
+export function createGroceryFormatId(
+  label: string,
+  existingIds: Iterable<string> = []
+): string {
+  const used = new Set(existingIds);
+  const slug = label
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const base = slug || 'formato';
   if (!used.has(base)) return base;
   for (let i = 2; i < 99; i++) {
     const candidate = `${base}_${i}`;
@@ -1670,11 +1819,111 @@ function sanitizeVariantPriceNum(raw: unknown): number | null {
   return Math.round(raw * 100) / 100;
 }
 
-export function sanitizeGroceryProductVariants(
+function sanitizeVariantFormatPriceEntry(
   raw: unknown,
   nonFood?: boolean,
   loose?: boolean,
   fallbackUnit = '1 kg'
+): GroceryVariantFormatPrice | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<GroceryVariantFormatPrice>;
+  const unitStr =
+    typeof obj.unit === 'string' && obj.unit.trim()
+      ? obj.unit.trim().slice(0, 40)
+      : undefined;
+  const effectiveUnit = unitStr || fallbackUnit;
+  const allowPack = !nonFood && loose !== true && isDefaultMeasureUnit(effectiveUnit);
+  const cleanByStore = allowPack ? sanitizePackKgByStore(obj.packKgByStore) : undefined;
+  const storeVals = cleanByStore ? Object.values(cleanByStore) : [];
+  const allThreeSame = storeVals.length === 3 && new Set(storeVals).size === 1;
+  const cleanPackKg = allowPack
+    ? sanitizePackKg(obj.packKg) ?? (allThreeSame ? storeVals[0] : null)
+    : null;
+
+  const fallbackPlaceToken = sanitizeBuyPlaceToken(
+    typeof obj.buyPlace === 'string' ? obj.buyPlace : undefined
+  );
+  const cleanPlacePrices = sanitizeGroceryPlacePrices(
+    obj.placePrices,
+    fallbackPlaceToken,
+    typeof obj.pricePlace === 'number' ? obj.pricePlace : null
+  );
+  const buyPlace = cleanPlacePrices[0]?.place || fallbackPlaceToken;
+  const pricePlace =
+    cleanPlacePrices[0]?.price ?? sanitizeVariantPriceNum(obj.pricePlace) ?? undefined;
+
+  return {
+    ...(unitStr ? { unit: unitStr } : {}),
+    ...(cleanPackKg !== null && (!cleanByStore || allThreeSame)
+      ? { packKg: cleanPackKg }
+      : {}),
+    ...(cleanByStore && !allThreeSame ? { packKgByStore: cleanByStore } : {}),
+    priceIns: sanitizeVariantPriceNum(obj.priceIns),
+    priceMd: sanitizeVariantPriceNum(obj.priceMd),
+    priceConad: sanitizeVariantPriceNum(obj.priceConad),
+    ...(buyPlace ? { buyPlace } : {}),
+    ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
+    ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
+  };
+}
+
+export function sanitizeGroceryProductFormats(
+  raw: unknown,
+  nonFood?: boolean,
+  loose?: boolean,
+  fallbackUnit = '1 kg'
+): GroceryProductFormat[] {
+  if (!Array.isArray(raw)) return [];
+  const usedIds = new Set<string>();
+  const seenLabels = new Set<string>();
+  const out: GroceryProductFormat[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Partial<GroceryProductFormat>;
+    const rawLabel =
+      typeof obj.label === 'string' ? obj.label.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    if (!rawLabel) continue;
+    const cleanLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+    const labelKey = cleanLabel.toLowerCase();
+    if (seenLabels.has(labelKey)) continue;
+    seenLabels.add(labelKey);
+
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 32) : '';
+    const cleanId =
+      rawId && !usedIds.has(rawId)
+        ? rawId
+        : createGroceryFormatId(cleanLabel, usedIds);
+    usedIds.add(cleanId);
+
+    const matrix = sanitizeVariantFormatPriceEntry(obj, nonFood, loose, fallbackUnit);
+    if (!matrix) continue;
+    const effectiveUnit = matrix.unit || fallbackUnit;
+    const allowPack = !nonFood && loose !== true && isDefaultMeasureUnit(effectiveUnit);
+    const inferredPack =
+      allowPack && matrix.packKg === undefined && !matrix.packKgByStore
+        ? parseVariantFormatPackKg(cleanLabel)
+        : null;
+
+    out.push({
+      id: cleanId,
+      label: cleanLabel,
+      ...matrix,
+      ...(inferredPack !== null ? { packKg: inferredPack } : {}),
+    });
+
+    if (out.length >= 16) break;
+  }
+
+  return out;
+}
+
+export function sanitizeGroceryProductVariants(
+  raw: unknown,
+  nonFood?: boolean,
+  loose?: boolean,
+  fallbackUnit = '1 kg',
+  validFormatIds?: Set<string> | null
 ): GroceryProductVariant[] {
   if (!Array.isArray(raw)) return [];
   const usedIds = new Set<string>();
@@ -1698,49 +1947,44 @@ export function sanitizeGroceryProductVariants(
         : createGroceryVariantId(cleanLabel, usedIds);
     usedIds.add(cleanId);
 
-    const unitStr =
-      typeof obj.unit === 'string' && obj.unit.trim()
-        ? obj.unit.trim().slice(0, 40)
-        : undefined;
-    const effectiveUnit = unitStr || fallbackUnit;
-    const allowPack = !nonFood && loose !== true && isDefaultMeasureUnit(effectiveUnit);
-    const cleanByStore = allowPack ? sanitizePackKgByStore(obj.packKgByStore) : undefined;
-    const storeVals = cleanByStore ? Object.values(cleanByStore) : [];
-    const allThreeSame = storeVals.length === 3 && new Set(storeVals).size === 1;
-    const cleanPackKg = allowPack
-      ? sanitizePackKg(obj.packKg) ?? (allThreeSame ? storeVals[0] : null)
-      : null;
-
-    const fallbackPlaceToken = sanitizeBuyPlaceToken(
-      typeof obj.buyPlace === 'string' ? obj.buyPlace : undefined
-    );
-    const cleanPlacePrices = sanitizeGroceryPlacePrices(
-      obj.placePrices,
-      fallbackPlaceToken,
-      typeof obj.pricePlace === 'number' ? obj.pricePlace : null
-    );
-    const buyPlace = cleanPlacePrices[0]?.place || fallbackPlaceToken;
-    const pricePlace =
-      cleanPlacePrices[0]?.price ?? sanitizeVariantPriceNum(obj.pricePlace) ?? undefined;
+    const matrix = sanitizeVariantFormatPriceEntry(obj, nonFood, loose, fallbackUnit);
+    if (!matrix) continue;
     const cleanNotes =
       typeof obj.notes === 'string' && obj.notes.trim()
         ? obj.notes.trim().slice(0, 120)
         : undefined;
 
+    let cleanFormatPrices: Record<string, GroceryVariantFormatPrice> | undefined;
+    if (
+      obj.formatPrices &&
+      typeof obj.formatPrices === 'object' &&
+      !Array.isArray(obj.formatPrices)
+    ) {
+      const nextMap: Record<string, GroceryVariantFormatPrice> = {};
+      for (const [rawFmtId, rawFmtEntry] of Object.entries(obj.formatPrices)) {
+        const cleanFmtId = rawFmtId.trim().slice(0, 32);
+        if (!cleanFmtId) continue;
+        if (validFormatIds && !validFormatIds.has(cleanFmtId)) continue;
+        const cleanEntry = sanitizeVariantFormatPriceEntry(
+          rawFmtEntry,
+          nonFood,
+          loose,
+          matrix.unit || fallbackUnit
+        );
+        if (cleanEntry) {
+          nextMap[cleanFmtId] = cleanEntry;
+        }
+      }
+      if (Object.keys(nextMap).length > 0) {
+        cleanFormatPrices = nextMap;
+      }
+    }
+
     out.push({
       id: cleanId,
       label: cleanLabel,
-      ...(unitStr ? { unit: unitStr } : {}),
-      ...(cleanPackKg !== null && (!cleanByStore || allThreeSame)
-        ? { packKg: cleanPackKg }
-        : {}),
-      ...(cleanByStore && !allThreeSame ? { packKgByStore: cleanByStore } : {}),
-      priceIns: sanitizeVariantPriceNum(obj.priceIns),
-      priceMd: sanitizeVariantPriceNum(obj.priceMd),
-      priceConad: sanitizeVariantPriceNum(obj.priceConad),
-      ...(buyPlace ? { buyPlace } : {}),
-      ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
-      ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
+      ...matrix,
+      ...(cleanFormatPrices ? { formatPrices: cleanFormatPrices } : {}),
       ...(cleanNotes ? { notes: cleanNotes } : {}),
     });
 
@@ -1767,19 +2011,136 @@ export function getProductActiveVariant(
   return variants[0];
 }
 
+export function getProductActiveFormat(
+  product: Pick<GroceryProduct, 'formats' | 'activeFormatId'>,
+  formatIdOverride?: string | null
+): GroceryProductFormat | undefined {
+  const formats = product.formats;
+  if (!formats || formats.length === 0) return undefined;
+  if (formatIdOverride) {
+    const matched = formats.find((f) => f.id === formatIdOverride);
+    if (matched) return matched;
+  }
+  if (product.activeFormatId) {
+    const matched = formats.find((f) => f.id === product.activeFormatId);
+    if (matched) return matched;
+  }
+  return formats[0];
+}
+
+export function getProductTotalOptionCount(
+  product: Pick<GroceryProduct, 'variants' | 'formats'>
+): number {
+  const vLen = product.variants?.length ?? 0;
+  const fLen = product.formats?.length ?? 0;
+  if (vLen === 0 && fLen === 0) return 0;
+  return Math.max(1, vLen) * Math.max(1, fLen);
+}
+
+export function hasMultiProductOptions(
+  product: Pick<GroceryProduct, 'variants' | 'formats'>
+): boolean {
+  return getProductTotalOptionCount(product) >= 2;
+}
+
+export interface ProductOptionSelectionEntry {
+  token: string;
+  variantId?: string;
+  formatId?: string;
+  variantLabel?: string;
+  formatLabel?: string;
+  optionLabel: string;
+  fullDisplayName: string;
+  buyPlace?: string;
+  unit: string;
+}
+
 export function resolveGroceryProductVariantView(
   product: GroceryProduct,
-  variantIdOverride?: string | null
+  tokenOrVariantId?: string | null,
+  explicitFormatId?: string | null
 ): GroceryProduct {
-  const variant = getProductActiveVariant(product, variantIdOverride);
+  const parsedToken = parseOptionSelectionToken(tokenOrVariantId);
+  const requestedVariantId =
+    explicitFormatId !== undefined ? (parsedToken.variantId ?? tokenOrVariantId) : parsedToken.variantId;
+  const requestedFormatId = explicitFormatId ?? parsedToken.formatId;
+
+  const variant = getProductActiveVariant(product, requestedVariantId);
+  const format = getProductActiveFormat(product, requestedFormatId);
+
+  if (!variant && !format) return product;
+
+  if (variant && format) {
+    const fp = variant.formatPrices?.[format.id];
+    const fpHasOwnPack = Boolean(fp && (fp.packKg !== undefined || Boolean(fp.packKgByStore)));
+    const fmtHasOwnPack = format.packKg !== undefined || Boolean(format.packKgByStore);
+    return {
+      ...product,
+      unit: fp?.unit || format.unit || variant.unit || product.unit,
+      packKg: fpHasOwnPack ? fp!.packKg : fmtHasOwnPack ? format.packKg : undefined,
+      packKgByStore: fpHasOwnPack
+        ? fp!.packKgByStore
+        : fmtHasOwnPack
+          ? format.packKgByStore
+          : undefined,
+      priceIns: fp ? fp.priceIns : null,
+      priceMd: fp ? fp.priceMd : null,
+      priceConad: fp ? fp.priceConad : null,
+      buyPlace: fp?.buyPlace,
+      pricePlace: fp?.pricePlace,
+      placePrices: fp?.placePrices,
+      activeVariantId: variant.id,
+      activeFormatId: format.id,
+    };
+  }
+
+  if (format) {
+    const anyFormatHasOwnPack = (product.formats ?? []).some(
+      (f) => f.packKg !== undefined || Boolean(f.packKgByStore)
+    );
+    const fmtHasOwnPack = format.packKg !== undefined || Boolean(format.packKgByStore);
+    return {
+      ...product,
+      unit: format.unit || product.unit,
+      packKg: fmtHasOwnPack
+        ? format.packKg
+        : anyFormatHasOwnPack
+          ? undefined
+          : product.packKg,
+      packKgByStore: fmtHasOwnPack
+        ? format.packKgByStore
+        : anyFormatHasOwnPack
+          ? undefined
+          : product.packKgByStore,
+      priceIns: format.priceIns,
+      priceMd: format.priceMd,
+      priceConad: format.priceConad,
+      buyPlace: format.buyPlace,
+      pricePlace: format.pricePlace,
+      placePrices: format.placePrices,
+      activeFormatId: format.id,
+    };
+  }
+
   if (!variant) return product;
+  const anyVariantHasOwnPack = (product.variants ?? []).some(
+    (v) => v.packKg !== undefined || Boolean(v.packKgByStore)
+  );
   const variantHasOwnPack =
     variant.packKg !== undefined || Boolean(variant.packKgByStore);
   return {
     ...product,
     unit: variant.unit || product.unit,
-    packKg: variantHasOwnPack ? variant.packKg : product.packKg,
-    packKgByStore: variantHasOwnPack ? variant.packKgByStore : product.packKgByStore,
+    packKg: variantHasOwnPack
+      ? variant.packKg
+      : anyVariantHasOwnPack
+        ? undefined
+        : product.packKg,
+    packKgByStore: variantHasOwnPack
+      ? variant.packKgByStore
+      : anyVariantHasOwnPack
+        ? undefined
+        : product.packKgByStore,
     priceIns: variant.priceIns,
     priceMd: variant.priceMd,
     priceConad: variant.priceConad,
@@ -1790,10 +2151,126 @@ export function resolveGroceryProductVariantView(
   };
 }
 
+export function listProductValidOptionEntries(
+  product: GroceryProduct
+): ProductOptionSelectionEntry[] {
+  const variants = product.variants ?? [];
+  const formats = product.formats ?? [];
+  const entries: ProductOptionSelectionEntry[] = [];
+
+  if (variants.length > 0 && formats.length > 0) {
+    for (const v of variants) {
+      for (const f of formats) {
+        const token = buildOptionSelectionToken(v.id, f.id)!;
+        const resolved = resolveGroceryProductVariantView(product, v.id, f.id);
+        entries.push({
+          token,
+          variantId: v.id,
+          formatId: f.id,
+          variantLabel: v.label,
+          formatLabel: f.label,
+          optionLabel: `${v.label} · ${f.label}`,
+          fullDisplayName: formatProductVariantDisplayName(product.name, v.label, f.label),
+          buyPlace: resolved.buyPlace || product.buyPlace,
+          unit: resolved.unit || product.unit,
+        });
+      }
+    }
+    return entries;
+  }
+
+  if (variants.length > 0) {
+    for (const v of variants) {
+      const token = buildOptionSelectionToken(v.id, null)!;
+      const resolved = resolveGroceryProductVariantView(product, v.id);
+      entries.push({
+        token,
+        variantId: v.id,
+        variantLabel: v.label,
+        optionLabel: v.label,
+        fullDisplayName: formatProductVariantDisplayName(product.name, v.label),
+        buyPlace: resolved.buyPlace || product.buyPlace,
+        unit: resolved.unit || product.unit,
+      });
+    }
+    return entries;
+  }
+
+  if (formats.length > 0) {
+    for (const f of formats) {
+      const token = buildOptionSelectionToken(null, f.id)!;
+      const resolved = resolveGroceryProductVariantView(product, null, f.id);
+      entries.push({
+        token,
+        formatId: f.id,
+        formatLabel: f.label,
+        optionLabel: f.label,
+        fullDisplayName: formatProductVariantDisplayName(product.name, null, f.label),
+        buyPlace: resolved.buyPlace || product.buyPlace,
+        unit: resolved.unit || product.unit,
+      });
+    }
+  }
+
+  return entries;
+}
+
+export function findProductOptionEntry(
+  product: GroceryProduct,
+  token?: string | null
+): ProductOptionSelectionEntry | undefined {
+  const variants = product.variants ?? [];
+  const formats = product.formats ?? [];
+  if (variants.length === 0 && formats.length === 0) return undefined;
+  const clean = (token || '').trim();
+  if (!clean) return undefined;
+  const parsed = parseOptionSelectionToken(clean);
+  const allEntries = listProductValidOptionEntries(product);
+
+  const direct = allEntries.find((e) => e.token === clean);
+  if (direct) return direct;
+
+  if (variants.length > 0 && formats.length > 0) {
+    if (parsed.variantId && parsed.formatId) {
+      return allEntries.find(
+        (e) => e.variantId === parsed.variantId && e.formatId === parsed.formatId
+      );
+    }
+    if (parsed.variantId) {
+      const activeFmt = getProductActiveFormat(product);
+      return allEntries.find(
+        (e) => e.variantId === parsed.variantId && e.formatId === activeFmt?.id
+      );
+    }
+    if (parsed.formatId) {
+      const activeVar = getProductActiveVariant(product);
+      return allEntries.find(
+        (e) => e.variantId === activeVar?.id && e.formatId === parsed.formatId
+      );
+    }
+    return undefined;
+  }
+
+  if (variants.length > 0 && parsed.variantId) {
+    return allEntries.find((e) => e.variantId === parsed.variantId);
+  }
+
+  if (formats.length > 0) {
+    const targetFmtId = parsed.formatId ?? (!clean.includes('@') ? clean : undefined);
+    if (targetFmtId) {
+      return allEntries.find((e) => e.formatId === targetFmtId);
+    }
+  }
+
+  return undefined;
+}
+
 interface ParsedGroceryManualExtract {
   photoDataUrl?: string;
   variants?: GroceryProductVariant[];
   activeVariantId?: string;
+  formats?: GroceryProductFormat[];
+  activeFormatId?: string;
 }
 
 function parseGroceryManualExtract(
@@ -1815,22 +2292,39 @@ function parseGroceryManualExtract(
       photo?: unknown;
       variants?: unknown;
       activeVariantId?: unknown;
+      formats?: unknown;
+      activeFormatId?: unknown;
     };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const photoDataUrl =
       typeof parsed.photo === 'string'
         ? sanitizeGroceryPhotoDataUrl(parsed.photo)
         : undefined;
-    const variants = sanitizeGroceryProductVariants(parsed.variants, nonFood, loose, unit);
+    const formats = sanitizeGroceryProductFormats(parsed.formats, nonFood, loose, unit);
+    const validFormatIds = formats.length > 0 ? new Set(formats.map((f) => f.id)) : null;
+    const variants = sanitizeGroceryProductVariants(
+      parsed.variants,
+      nonFood,
+      loose,
+      unit,
+      validFormatIds
+    );
     const activeVariantId =
       variants.length > 0 &&
       typeof parsed.activeVariantId === 'string' &&
       variants.some((v) => v.id === parsed.activeVariantId)
         ? parsed.activeVariantId
         : variants[0]?.id;
+    const activeFormatId =
+      formats.length > 0 &&
+      typeof parsed.activeFormatId === 'string' &&
+      formats.some((f) => f.id === parsed.activeFormatId)
+        ? parsed.activeFormatId
+        : formats[0]?.id;
     return {
       ...(photoDataUrl ? { photoDataUrl } : {}),
       ...(variants.length > 0 ? { variants, activeVariantId } : {}),
+      ...(formats.length > 0 ? { formats, activeFormatId } : {}),
     };
   } catch {
     return {};
@@ -1904,6 +2398,12 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
           ...(extra.activeVariantId ? { activeVariantId: extra.activeVariantId } : {}),
         }
       : {}),
+    ...(extra.formats && extra.formats.length > 0
+      ? {
+          formats: extra.formats,
+          ...(extra.activeFormatId ? { activeFormatId: extra.activeFormatId } : {}),
+        }
+      : {}),
   };
 }
 
@@ -1911,11 +2411,19 @@ export function groceryProductToArticlePayload(
   item: Omit<GroceryProduct, 'id'>
 ): Omit<HomeArticleRecord, 'id'> {
   const unitStr = (item.unit || '1 kg').trim().slice(0, 80);
+  const cleanFormats = sanitizeGroceryProductFormats(
+    item.formats,
+    item.nonFood,
+    item.loose,
+    unitStr
+  );
+  const validFormatIds = cleanFormats.length > 0 ? new Set(cleanFormats.map((f) => f.id)) : null;
   const cleanVariants = sanitizeGroceryProductVariants(
     item.variants,
     item.nonFood,
     item.loose,
-    unitStr
+    unitStr,
+    validFormatIds
   );
   const activeVariantId =
     cleanVariants.length > 0 &&
@@ -1923,23 +2431,38 @@ export function groceryProductToArticlePayload(
     cleanVariants.some((v) => v.id === item.activeVariantId)
       ? item.activeVariantId
       : cleanVariants[0]?.id;
-  const primaryVariant =
-    cleanVariants.find((v) => v.id === activeVariantId) ?? cleanVariants[0];
+  const activeFormatId =
+    cleanFormats.length > 0 &&
+    item.activeFormatId &&
+    cleanFormats.some((f) => f.id === item.activeFormatId)
+      ? item.activeFormatId
+      : cleanFormats[0]?.id;
 
-  const effPriceIns = primaryVariant ? primaryVariant.priceIns : item.priceIns;
-  const effPriceMd = primaryVariant ? primaryVariant.priceMd : item.priceMd;
-  const effPriceConad = primaryVariant ? primaryVariant.priceConad : item.priceConad;
-  const effPackKg =
-    primaryVariant && (primaryVariant.packKg !== undefined || primaryVariant.packKgByStore)
-      ? primaryVariant.packKg
-      : item.packKg;
-  const effPackKgByStore =
-    primaryVariant && (primaryVariant.packKg !== undefined || primaryVariant.packKgByStore)
-      ? primaryVariant.packKgByStore
-      : item.packKgByStore;
-  const effPlacePrices = primaryVariant ? primaryVariant.placePrices : item.placePrices;
-  const effBuyPlace = primaryVariant ? primaryVariant.buyPlace : item.buyPlace;
-  const effPricePlace = primaryVariant ? primaryVariant.pricePlace : item.pricePlace;
+  const primaryView =
+    cleanVariants.length > 0 || cleanFormats.length > 0
+      ? resolveGroceryProductVariantView(
+          {
+            id: '',
+            ...item,
+            unit: unitStr,
+            variants: cleanVariants,
+            activeVariantId,
+            formats: cleanFormats,
+            activeFormatId,
+          },
+          activeVariantId,
+          activeFormatId
+        )
+      : item;
+
+  const effPriceIns = primaryView.priceIns;
+  const effPriceMd = primaryView.priceMd;
+  const effPriceConad = primaryView.priceConad;
+  const effPackKg = primaryView.packKg;
+  const effPackKgByStore = primaryView.packKgByStore;
+  const effPlacePrices = primaryView.placePrices;
+  const effBuyPlace = primaryView.buyPlace;
+  const effPricePlace = primaryView.pricePlace;
 
   const ins = effPriceIns !== null ? effPriceIns.toFixed(2) : '-';
   const md = effPriceMd !== null ? effPriceMd.toFixed(2) : '-';
@@ -2009,22 +2532,22 @@ export function groceryProductToArticlePayload(
   }
 
   let manualExtractText: string | undefined = photoDataUrl;
-  if (cleanVariants.length > 0) {
-    const packedWithPhoto = JSON.stringify({
+  if (cleanVariants.length > 0 || cleanFormats.length > 0) {
+    const packedBase = {
       v: 1,
       ...(activeVariantId ? { activeVariantId } : {}),
-      variants: cleanVariants,
+      ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
+      ...(activeFormatId ? { activeFormatId } : {}),
+      ...(cleanFormats.length > 0 ? { formats: cleanFormats } : {}),
+    };
+    const packedWithPhoto = JSON.stringify({
+      ...packedBase,
       ...(photoDataUrl ? { photo: photoDataUrl } : {}),
     });
     if (packedWithPhoto.length <= 12_000) {
       manualExtractText = packedWithPhoto;
     } else {
-      const packedVariantsOnly = JSON.stringify({
-        v: 1,
-        ...(activeVariantId ? { activeVariantId } : {}),
-        variants: cleanVariants,
-      });
-      manualExtractText = packedVariantsOnly.slice(0, 12_000);
+      manualExtractText = JSON.stringify(packedBase).slice(0, 12_000);
     }
   }
 
@@ -2136,11 +2659,11 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
     if (kind === 'catalog' && !productId) continue;
     const variantId =
       kind === 'catalog' && typeof obj.variantId === 'string' && obj.variantId.trim()
-        ? obj.variantId.trim().slice(0, 32)
+        ? obj.variantId.trim().slice(0, 68)
         : undefined;
     const variantLabel =
       variantId && typeof obj.variantLabel === 'string' && obj.variantLabel.trim()
-        ? obj.variantLabel.trim().slice(0, 40)
+        ? obj.variantLabel.trim().slice(0, 80)
         : undefined;
     const cleanQuick =
       kind === 'quick' && obj.quickItem
@@ -2264,11 +2787,11 @@ export function sanitizeGroceryVariantSelections(raw: unknown): Record<string, s
     const cleanList: string[] = [];
     for (const vid of rawVariantIds) {
       if (typeof vid !== 'string') continue;
-      const cleanVid = vid.trim().slice(0, 32);
+      const cleanVid = vid.trim().slice(0, 68);
       if (!cleanVid || seen.has(cleanVid)) continue;
       seen.add(cleanVid);
       cleanList.push(cleanVid);
-      if (cleanList.length >= 16) break;
+      if (cleanList.length >= 48) break;
     }
     if (cleanList.length > 0) {
       out[cleanProdId] = cleanList;
@@ -2281,7 +2804,7 @@ export function sanitizeGroceryQuantities(raw: unknown): Record<string, number> 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, number> = {};
   for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
-    const cleanKey = rawKey.trim().slice(0, 80);
+    const cleanKey = rawKey.trim().slice(0, 120);
     if (!cleanKey) continue;
     if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
     const rounded = Math.round(rawVal * 1000) / 1000;

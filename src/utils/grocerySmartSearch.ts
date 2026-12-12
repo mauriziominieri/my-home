@@ -2224,6 +2224,8 @@ export function runSmartGrocerySearch(
       product.notes,
       product.buyPlace,
       ...(product.placePrices?.map((p) => p.place) ?? []),
+      ...(product.variants?.map((v) => v.label) ?? []),
+      ...(product.formats?.map((f) => f.label) ?? []),
     ]
       .filter(Boolean)
       .join(' ');

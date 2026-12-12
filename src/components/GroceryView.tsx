@@ -18,6 +18,7 @@ import {
   History,
   Layers,
   Minus,
+  Package,
   Pencil,
   Plus,
   RotateCcw,
@@ -38,24 +39,35 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { GroceryPlacePrice, GroceryProduct, GroceryProductVariant, SupermarketId } from '../types/home';
 import {
+  GroceryPlacePrice,
+  GroceryProduct,
+  GroceryProductFormat,
+  GroceryProductVariant,
+  GroceryVariantFormatPrice,
+  SupermarketId,
+} from '../types/home';
+import {
+  buildOptionSelectionToken,
   buildVariantSelectionKey,
   calculateMealVoucherBreakdown,
   CartGroceryItem,
   compareGroceryCategories,
+  createGroceryFormatId,
   createGroceryVariantId,
   findBestPackKgForPrice,
+  findProductOptionEntry,
   formatCustomUnit,
   formatPackWeightLabel,
   formatProductVariantDisplayName,
   getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
+  getProductTotalOptionCount,
   getStorePackKg,
-  GRISBI_QUICK_FLAVOR_PRESETS,
   GROCERY_CATEGORIES,
   GroceryShoppingListCloudState,
   hasExplicitCheckoutPackPrice,
+  hasMultiProductOptions,
   isCartLineCheckoutPriceUnknown,
   isDefaultKgUnit,
   isDefaultMeasureUnit,
@@ -68,17 +80,21 @@ import {
   isPieceUnit,
   isVariantPilotProduct,
   isWeighableLooseItem,
+  listProductValidOptionEntries,
   MEAL_VOUCHER_MAX_COUNT,
   MEAL_VOUCHER_VALUE_EUR,
   MealVoucherBreakdown,
   mergeGroceryStatMaps,
   normalizeGroceryCategory,
+  parseOptionSelectionToken,
   parseSmartMeasureToBaseUnit,
   QuickGroceryItem,
   resolveGroceryProductVariantView,
+  resolveVariantFormatFromLabel,
   sanitizeCartGroceryItems,
   sanitizeGroceryPieceCounts,
   sanitizeGroceryPlacePrices,
+  sanitizeGroceryProductFormats,
   sanitizeGroceryProductVariants,
   sanitizeGroceryQuantities,
   sanitizeGroceryStatMap,
@@ -378,10 +394,10 @@ function readRecentRemovedEntries(): RecentRemovedGroceryEntry[] {
         kind: obj.kind,
         productId: typeof obj.productId === 'string' ? obj.productId : undefined,
         ...(typeof obj.variantId === 'string' && obj.variantId.trim()
-          ? { variantId: obj.variantId.trim().slice(0, 32) }
+          ? { variantId: obj.variantId.trim().slice(0, 68) }
           : {}),
         ...(typeof obj.variantLabel === 'string' && obj.variantLabel.trim()
-          ? { variantLabel: obj.variantLabel.trim().slice(0, 40) }
+          ? { variantLabel: obj.variantLabel.trim().slice(0, 80) }
           : {}),
         quickItem:
           obj.kind === 'quick' && obj.quickItem && typeof obj.quickItem.name === 'string'
@@ -439,9 +455,9 @@ function formatWeightInputFromKg(kg: number, isLiquid = false): string {
   if (!Number.isFinite(kg) || kg <= 0) return '';
   const subUnits = Math.round(kg * 1000);
   if (subUnits <= 0) return '';
-  if (subUnits < 1000) return `${subUnits} ${isLiquid ? 'ml' : 'g'}`;
+  if (subUnits < 1000) return `${subUnits}${isLiquid ? 'ml' : 'g'}`;
   const roundedBase = Math.round((subUnits / 1000) * 100) / 100;
-  return `${roundedBase} ${isLiquid ? 'L' : 'kg'}`;
+  return `${roundedBase}${isLiquid ? 'L' : 'kg'}`;
 }
 
 function buildComparableShoppingListSignature(
@@ -1024,6 +1040,8 @@ export function GroceryView({
   const [newStoreName, setNewStoreName] = useState('');
   const [formVariants, setFormVariants] = useState<GroceryProductVariant[]>([]);
   const [activeFormVariantId, setActiveFormVariantId] = useState<string | null>(null);
+  const [formFormats, setFormFormats] = useState<GroceryProductFormat[]>([]);
+  const [activeFormFormatId, setActiveFormFormatId] = useState<string | null>(null);
   const [formVariantListIds, setFormVariantListIds] = useState<string[]>([]);
   const [formVariantQtyInputs, setFormVariantQtyInputs] = useState<Record<string, string>>({});
   const [addingFlavorOpen, setAddingFlavorOpen] = useState(false);
@@ -1032,7 +1050,14 @@ export function GroceryView({
   const [renamingFlavorId, setRenamingFlavorId] = useState<string | null>(null);
   const [renamingFlavorDraft, setRenamingFlavorDraft] = useState('');
   const renameFlavorInputRef = useRef<HTMLInputElement | null>(null);
+  const [addingFormatOpen, setAddingFormatOpen] = useState(false);
+  const [newFormatDraft, setNewFormatDraft] = useState('');
+  const newFormatInputRef = useRef<HTMLInputElement | null>(null);
+  const [renamingFormatId, setRenamingFormatId] = useState<string | null>(null);
+  const [renamingFormatDraft, setRenamingFormatDraft] = useState('');
+  const renameFormatInputRef = useRef<HTMLInputElement | null>(null);
   const [activeCatalogVariants, setActiveCatalogVariants] = useState<Record<string, string>>({});
+  const [activeCatalogFormats, setActiveCatalogFormats] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -1879,11 +1904,15 @@ export function GroceryView({
     () =>
       products.map((p) => {
         const selectedVars = activeVariantSelections[p.id];
-        const previewVariantId =
-          activeCatalogVariants[p.id] ?? (selectedVars && selectedVars.length === 1 ? selectedVars[0] : undefined);
+        const singleEntry =
+          selectedVars && selectedVars.length === 1
+            ? findProductOptionEntry(p, selectedVars[0])
+            : undefined;
+        const previewVariantId = activeCatalogVariants[p.id] ?? singleEntry?.variantId;
+        const previewFormatId = activeCatalogFormats[p.id] ?? singleEntry?.formatId;
         const resolved =
-          p.variants && p.variants.length > 0
-            ? resolveGroceryProductVariantView(p, previewVariantId)
+          (p.variants && p.variants.length > 0) || (p.formats && p.formats.length > 0)
+            ? resolveGroceryProductVariantView(p, previewVariantId, previewFormatId)
             : p;
         return {
           ...resolved,
@@ -1894,7 +1923,16 @@ export function GroceryView({
             : localIdsSet.has(p.id) || Boolean(selectedVars?.length),
         };
       }),
-    [products, readOnly, cloudShoppingListState, cloudIdsSet, localIdsSet, activeVariantSelections, activeCatalogVariants]
+    [
+      products,
+      readOnly,
+      cloudShoppingListState,
+      cloudIdsSet,
+      localIdsSet,
+      activeVariantSelections,
+      activeCatalogVariants,
+      activeCatalogFormats,
+    ]
   );
 
   function resetForm() {
@@ -1928,12 +1966,18 @@ export function GroceryView({
     setNewStoreName('');
     setFormVariants([]);
     setActiveFormVariantId(null);
+    setFormFormats([]);
+    setActiveFormFormatId(null);
     setFormVariantListIds([]);
     setFormVariantQtyInputs({});
     setAddingFlavorOpen(false);
     setNewFlavorDraft('');
     setRenamingFlavorId(null);
     setRenamingFlavorDraft('');
+    setAddingFormatOpen(false);
+    setNewFormatDraft('');
+    setRenamingFormatId(null);
+    setRenamingFormatDraft('');
     lastOtherFormInputRef.current = null;
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
@@ -2052,10 +2096,18 @@ export function GroceryView({
   useEffect(() => {
     if (!showForm || !editingId) return;
     if (editBaseline?.productId === editingId) return;
-    const { catalogSignature } = buildFormCatalogState();
+    const { catalogPayload, catalogSignature } = buildFormCatalogState();
     const wasInList = localIdsSet.has(editingId);
-    const origVarIds = sanitizeShoppingListIds(
-      localListRef.current.variantSelections?.[editingId] ?? []
+    const baselineProduct: GroceryProduct = {
+      id: editingId,
+      ...catalogPayload,
+    };
+    const origVarIds = Array.from(
+      new Set(
+        sanitizeShoppingListIds(localListRef.current.variantSelections?.[editingId] ?? []).map(
+          (tok) => findProductOptionEntry(baselineProduct, tok)?.token ?? tok
+        )
+      )
     );
     setEditBaseline({
       productId: editingId,
@@ -2801,6 +2853,23 @@ export function GroceryView({
     };
   }
 
+  function resolveModalOptionToken(
+    variants: Array<{ id: string }>,
+    formats: Array<{ id: string }>,
+    variantId: string | null,
+    formatId: string | null
+  ): string | null {
+    const effVid =
+      variants.length > 0
+        ? (variants.find((v) => v.id === variantId)?.id ?? variants[0].id)
+        : null;
+    const effFid =
+      formats.length > 0
+        ? (formats.find((f) => f.id === formatId)?.id ?? formats[0].id)
+        : null;
+    return buildOptionSelectionToken(effVid, effFid) ?? null;
+  }
+
   function applyPendingFlavorRename(
     baseVariants: GroceryProductVariant[]
   ): GroceryProductVariant[] {
@@ -2815,31 +2884,188 @@ export function GroceryView({
     return baseVariants.map((v) => (v.id === renamingFlavorId ? { ...v, label: formatted } : v));
   }
 
-  function mergeActiveMatrixIntoVariants(baseVariants: GroceryProductVariant[]): GroceryProductVariant[] {
-    if (baseVariants.length === 0) return [];
-    const withRename = applyPendingFlavorRename(baseVariants);
-    const snap = extractMatrixSnapshot();
-    const targetId =
-      activeFormVariantId && withRename.some((v) => v.id === activeFormVariantId)
-        ? activeFormVariantId
-        : withRename[0].id;
-    const updated = withRename.map((v) =>
-      v.id === targetId
-        ? {
-            ...v,
-            unit: snap.nextUnit,
-            packKg: snap.nextPackKg,
-            packKgByStore: snap.nextPackKgByStore,
-            priceIns: snap.priceIns,
-            priceMd: snap.priceMd,
-            priceConad: snap.priceConad,
-            buyPlace: snap.nextPrimaryPlace,
-            pricePlace: snap.nextPrimaryPricePlace ?? undefined,
-            placePrices: snap.nextPlacePrices.length > 0 ? snap.nextPlacePrices : undefined,
-          }
-        : v
+  function applyPendingFormatRename(
+    baseFormats: GroceryProductFormat[]
+  ): GroceryProductFormat[] {
+    if (!renamingFormatId) return baseFormats;
+    const clean = renamingFormatDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return baseFormats;
+    const modalLiq =
+      !nonFood && (isLiquidGroceryProduct(name, category) || isLiquidUnit(unit));
+    const { formattedLabel } = resolveVariantFormatFromLabel(clean, {
+      allowFormatInference: !nonFood,
+      isLiquid: modalLiq,
+      allowBareSmallKg: isDefaultMeasureUnit(unit || '1 kg'),
+    });
+    const finalLabel = formattedLabel || clean.charAt(0).toUpperCase() + clean.slice(1);
+    const hasCollision = baseFormats.some(
+      (f) => f.id !== renamingFormatId && f.label.toLowerCase() === finalLabel.toLowerCase()
     );
-    return sanitizeGroceryProductVariants(updated, nonFood, snap.isLooseTarget, snap.nextUnit);
+    if (hasCollision) return baseFormats;
+    return baseFormats.map((f) => (f.id === renamingFormatId ? { ...f, label: finalLabel } : f));
+  }
+
+  function buildVariantFormatPriceFromSnapshot(
+    snap: ReturnType<typeof extractMatrixSnapshot>
+  ): GroceryVariantFormatPrice {
+    return {
+      unit: snap.nextUnit,
+      ...(snap.nextPackKg !== null && !snap.nextPackKgByStore ? { packKg: snap.nextPackKg } : {}),
+      ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
+      priceIns: snap.priceIns,
+      priceMd: snap.priceMd,
+      priceConad: snap.priceConad,
+      ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
+      ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
+      ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+    };
+  }
+
+  function extractMatrixEntryFromOption(
+    opt: Pick<
+      GroceryVariantFormatPrice,
+      'unit' | 'packKg' | 'packKgByStore' | 'priceIns' | 'priceMd' | 'priceConad' | 'buyPlace' | 'pricePlace' | 'placePrices'
+    >,
+    fallbackUnit = '1 kg'
+  ): GroceryVariantFormatPrice {
+    return {
+      unit: opt.unit || fallbackUnit,
+      ...(opt.packKg !== undefined ? { packKg: opt.packKg } : {}),
+      ...(opt.packKgByStore ? { packKgByStore: opt.packKgByStore } : {}),
+      priceIns: opt.priceIns,
+      priceMd: opt.priceMd,
+      priceConad: opt.priceConad,
+      ...(opt.buyPlace ? { buyPlace: opt.buyPlace } : {}),
+      ...(opt.pricePlace !== undefined && opt.pricePlace !== null ? { pricePlace: opt.pricePlace } : {}),
+      ...(opt.placePrices && opt.placePrices.length > 0 ? { placePrices: opt.placePrices } : {}),
+    };
+  }
+
+  function mergeActiveMatrixIntoOptions(
+    baseVariants: GroceryProductVariant[],
+    baseFormats: GroceryProductFormat[]
+  ): { variants: GroceryProductVariant[]; formats: GroceryProductFormat[] } {
+    const withVarRename = applyPendingFlavorRename(baseVariants);
+    const withFmtRename = applyPendingFormatRename(baseFormats);
+    const snap = extractMatrixSnapshot();
+    const matrixEntry = buildVariantFormatPriceFromSnapshot(snap);
+
+    let nextVariants = withVarRename;
+    let nextFormats = withFmtRename;
+
+    if (withVarRename.length > 0 && withFmtRename.length > 0) {
+      const targetVarId =
+        activeFormVariantId && withVarRename.some((v) => v.id === activeFormVariantId)
+          ? activeFormVariantId
+          : withVarRename[0].id;
+      const targetFmtId =
+        activeFormFormatId && withFmtRename.some((f) => f.id === activeFormFormatId)
+          ? activeFormFormatId
+          : withFmtRename[0].id;
+      nextVariants = withVarRename.map((v) =>
+        v.id === targetVarId
+          ? {
+              ...v,
+              formatPrices: {
+                ...(v.formatPrices || {}),
+                [targetFmtId]: matrixEntry,
+              },
+            }
+          : v
+      );
+    } else if (withVarRename.length > 0) {
+      const targetVarId =
+        activeFormVariantId && withVarRename.some((v) => v.id === activeFormVariantId)
+          ? activeFormVariantId
+          : withVarRename[0].id;
+      nextVariants = withVarRename.map((v) =>
+        v.id === targetVarId
+          ? {
+              ...v,
+              unit: matrixEntry.unit,
+              packKg: matrixEntry.packKg,
+              packKgByStore: matrixEntry.packKgByStore,
+              priceIns: matrixEntry.priceIns,
+              priceMd: matrixEntry.priceMd,
+              priceConad: matrixEntry.priceConad,
+              buyPlace: matrixEntry.buyPlace,
+              pricePlace: matrixEntry.pricePlace,
+              placePrices: matrixEntry.placePrices,
+            }
+          : v
+      );
+    } else if (withFmtRename.length > 0) {
+      const targetFmtId =
+        activeFormFormatId && withFmtRename.some((f) => f.id === activeFormFormatId)
+          ? activeFormFormatId
+          : withFmtRename[0].id;
+      nextFormats = withFmtRename.map((f) =>
+        f.id === targetFmtId
+          ? {
+              id: f.id,
+              label: f.label,
+              ...matrixEntry,
+            }
+          : f
+      );
+    }
+
+    const cleanFormats = sanitizeGroceryProductFormats(
+      nextFormats,
+      nonFood,
+      snap.isLooseTarget,
+      snap.nextUnit
+    );
+    const validFormatIds =
+      cleanFormats.length > 0 ? new Set(cleanFormats.map((f) => f.id)) : null;
+    const cleanVariants = sanitizeGroceryProductVariants(
+      nextVariants,
+      nonFood,
+      snap.isLooseTarget,
+      snap.nextUnit,
+      validFormatIds
+    );
+    return { variants: cleanVariants, formats: cleanFormats };
+  }
+
+  function getModalMatrixSource(
+    variants: GroceryProductVariant[],
+    formats: GroceryProductFormat[],
+    variantId: string | null,
+    formatId: string | null
+  ): GroceryVariantFormatPrice | null {
+    if (variants.length > 0 && formats.length > 0) {
+      const v = variants.find((x) => x.id === variantId) ?? variants[0];
+      const f = formats.find((x) => x.id === formatId) ?? formats[0];
+      const fp = v.formatPrices?.[f.id];
+      if (fp) {
+        return {
+          ...fp,
+          unit: fp.unit || f.unit || v.unit || unit || '1 kg',
+          ...(fp.packKg === undefined && !fp.packKgByStore && f.packKg !== undefined
+            ? { packKg: f.packKg }
+            : {}),
+          ...(fp.packKg === undefined && !fp.packKgByStore && f.packKgByStore
+            ? { packKgByStore: f.packKgByStore }
+            : {}),
+        };
+      }
+      return {
+        unit: f.unit || v.unit || unit || '1 kg',
+        ...(f.packKg !== undefined ? { packKg: f.packKg } : {}),
+        ...(f.packKgByStore ? { packKgByStore: f.packKgByStore } : {}),
+        priceIns: null,
+        priceMd: null,
+        priceConad: null,
+      };
+    }
+    if (variants.length > 0) {
+      return variants.find((x) => x.id === variantId) ?? variants[0];
+    }
+    if (formats.length > 0) {
+      return formats.find((x) => x.id === formatId) ?? formats[0];
+    }
+    return null;
   }
 
   function startRenamingFormVariant(variant: GroceryProductVariant) {
@@ -2847,6 +3073,10 @@ export function GroceryView({
     flushSync(() => {
       setAddingFlavorOpen(false);
       setNewFlavorDraft('');
+      setAddingFormatOpen(false);
+      setNewFormatDraft('');
+      setRenamingFormatId(null);
+      setRenamingFormatDraft('');
       setRenamingFlavorId(variant.id);
       setRenamingFlavorDraft(variant.label);
     });
@@ -2883,6 +3113,67 @@ export function GroceryView({
     setRenamingFlavorDraft('');
   }
 
+  function startRenamingFormFormat(fmt: GroceryProductFormat) {
+    triggerHaptic('selection');
+    flushSync(() => {
+      setAddingFormatOpen(false);
+      setNewFormatDraft('');
+      setAddingFlavorOpen(false);
+      setNewFlavorDraft('');
+      setRenamingFlavorId(null);
+      setRenamingFlavorDraft('');
+      setRenamingFormatId(fmt.id);
+      setRenamingFormatDraft(fmt.label);
+    });
+    const input = renameFormatInputRef.current;
+    if (input) {
+      try {
+        input.focus({ preventScroll: true });
+      } catch {
+        input.focus();
+      }
+      input.select();
+      scheduleKeyboardScrollIntoView(input, { force: true });
+    }
+  }
+
+  function handleCommitRenameFormFormat() {
+    if (!renamingFormatId) return;
+    const clean = renamingFormatDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) {
+      setRenamingFormatId(null);
+      setRenamingFormatDraft('');
+      return;
+    }
+    const snap = extractMatrixSnapshot();
+    const { formattedLabel, packKg: parsedFmtPackKg } = resolveVariantFormatFromLabel(clean, {
+      allowFormatInference: !nonFood && !snap.isLooseTarget,
+      isLiquid: snap.isLiquidTarget,
+      allowBareSmallKg: isDefaultMeasureUnit(unit || '1 kg'),
+    });
+    const finalLabel = formattedLabel || clean.charAt(0).toUpperCase() + clean.slice(1);
+    const hasCollision = formFormats.some(
+      (f) => f.id !== renamingFormatId && f.label.toLowerCase() === finalLabel.toLowerCase()
+    );
+    if (hasCollision) return;
+    triggerHaptic('selection');
+    setFormFormats((prev) =>
+      prev.map((f) =>
+        f.id === renamingFormatId
+          ? {
+              ...f,
+              label: finalLabel,
+              ...(parsedFmtPackKg !== null && f.packKg === undefined && !f.packKgByStore
+                ? { packKg: parsedFmtPackKg }
+                : {}),
+            }
+          : f
+      )
+    );
+    setRenamingFormatId(null);
+    setRenamingFormatDraft('');
+  }
+
   function parseFormNormalQty(raw: string): number {
     const clean = raw.trim().replace(',', '.').replace(/[^0-9.]/g, '');
     if (!clean) return 1;
@@ -2892,106 +3183,360 @@ export function GroceryView({
   }
 
   function snapshotFormVariantQtyInputs(): Record<string, string> {
-    if (!activeFormVariantId) return { ...formVariantQtyInputs };
-    return { ...formVariantQtyInputs, [activeFormVariantId]: listQtyInput };
+    const activeToken = resolveModalOptionToken(
+      formVariants,
+      formFormats,
+      activeFormVariantId,
+      activeFormFormatId
+    );
+    if (!activeToken) return { ...formVariantQtyInputs };
+    return { ...formVariantQtyInputs, [activeToken]: listQtyInput };
   }
 
   function handleSelectFormVariant(variantId: string) {
     if (variantId === activeFormVariantId) return;
-    const merged = mergeActiveMatrixIntoVariants(formVariants);
-    const target = merged.find((v) => v.id === variantId);
-    if (!target) return;
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
+    const targetVar = mergedVariants.find((v) => v.id === variantId);
+    if (!targetVar) return;
     const nextQtyDrafts = snapshotFormVariantQtyInputs();
+    const resolvedFmtId =
+      mergedFormats.length > 0
+        ? (mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id)
+        : null;
+    const nextToken = resolveModalOptionToken(
+      mergedVariants,
+      mergedFormats,
+      targetVar.id,
+      resolvedFmtId
+    );
+    const matrixSource = getModalMatrixSource(
+      mergedVariants,
+      mergedFormats,
+      targetVar.id,
+      resolvedFmtId
+    );
     triggerHaptic('selection');
-    setFormVariants(merged);
-    setActiveFormVariantId(target.id);
+    setFormVariants(mergedVariants);
+    setFormFormats(mergedFormats);
+    setActiveFormVariantId(targetVar.id);
+    if (resolvedFmtId !== activeFormFormatId) {
+      setActiveFormFormatId(resolvedFmtId);
+    }
     setFormVariantQtyInputs(nextQtyDrafts);
-    setListQtyInput(nextQtyDrafts[target.id] ?? '1');
+    setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
     setAddingFlavorOpen(false);
     setRenamingFlavorId(null);
     setRenamingFlavorDraft('');
-    applyMatrixFieldsFromSource(target, {
-      prodName: name,
-      prodCategory: category,
-      isNonFoodMode: nonFood,
-      fallbackUnit: unit || '1 kg',
-    });
+    if (matrixSource) {
+      applyMatrixFieldsFromSource(matrixSource, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: unit || '1 kg',
+      });
+    }
+  }
+
+  function handleSelectFormFormat(formatId: string) {
+    if (formatId === activeFormFormatId) return;
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
+    const targetFmt = mergedFormats.find((f) => f.id === formatId);
+    if (!targetFmt) return;
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
+    const resolvedVarId =
+      mergedVariants.length > 0
+        ? (mergedVariants.find((v) => v.id === activeFormVariantId)?.id ?? mergedVariants[0].id)
+        : null;
+    const nextToken = resolveModalOptionToken(
+      mergedVariants,
+      mergedFormats,
+      resolvedVarId,
+      targetFmt.id
+    );
+    const matrixSource = getModalMatrixSource(
+      mergedVariants,
+      mergedFormats,
+      resolvedVarId,
+      targetFmt.id
+    );
+    triggerHaptic('selection');
+    setFormVariants(mergedVariants);
+    setFormFormats(mergedFormats);
+    if (resolvedVarId !== activeFormVariantId) {
+      setActiveFormVariantId(resolvedVarId);
+    }
+    setActiveFormFormatId(targetFmt.id);
+    setFormVariantQtyInputs(nextQtyDrafts);
+    setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
+    setAddingFormatOpen(false);
+    setRenamingFormatId(null);
+    setRenamingFormatDraft('');
+    if (matrixSource) {
+      applyMatrixFieldsFromSource(matrixSource, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: unit || '1 kg',
+      });
+    }
   }
 
   function handleAddFormVariant(rawLabel: string) {
     const clean = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!clean) return;
     const formattedLabel = clean.charAt(0).toUpperCase() + clean.slice(1);
-    const merged = mergeActiveMatrixIntoVariants(formVariants);
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
     const nextQtyDrafts = snapshotFormVariantQtyInputs();
-    const existing = merged.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase());
+    const snap = extractMatrixSnapshot();
+
+    const existing = mergedVariants.find(
+      (v) => v.label.toLowerCase() === formattedLabel.toLowerCase()
+    );
     if (existing) {
-      setFormVariants(merged);
+      const targetFmtId =
+        mergedFormats.length > 0
+          ? (mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id)
+          : null;
+      const nextToken = resolveModalOptionToken(
+        mergedVariants,
+        mergedFormats,
+        existing.id,
+        targetFmtId
+      );
+      setFormVariants(mergedVariants);
+      setFormFormats(mergedFormats);
       setActiveFormVariantId(existing.id);
+      setActiveFormFormatId(targetFmtId);
       setFormVariantQtyInputs(nextQtyDrafts);
-      setListQtyInput(nextQtyDrafts[existing.id] ?? '1');
+      setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
       setAddingFlavorOpen(false);
       setNewFlavorDraft('');
-      applyMatrixFieldsFromSource(existing, {
-        prodName: name,
-        prodCategory: category,
-        isNonFoodMode: nonFood,
-        fallbackUnit: unit || '1 kg',
-      });
+      const mat = getModalMatrixSource(mergedVariants, mergedFormats, existing.id, targetFmtId);
+      if (mat) {
+        applyMatrixFieldsFromSource(mat, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: unit || '1 kg',
+        });
+      }
       return;
     }
 
     triggerHaptic('selection');
-    const snap = extractMatrixSnapshot();
+    const isFlourProd = /\bfarin[ae]\b/i.test(name);
     const hasCurrentPrices =
       snap.priceIns !== null ||
       snap.priceMd !== null ||
       snap.priceConad !== null ||
       snap.nextPlacePrices.length > 0 ||
-      Boolean(packGramsByStore.ins.trim() || packGramsByStore.md.trim() || packGramsByStore.conad.trim());
+      Boolean(
+        packGramsByStore.ins.trim() ||
+          packGramsByStore.md.trim() ||
+          packGramsByStore.conad.trim()
+      ) ||
+      mergedFormats.some(
+        (f) =>
+          f.priceIns !== null ||
+          f.priceMd !== null ||
+          f.priceConad !== null ||
+          (f.placePrices?.length ?? 0) > 0 ||
+          f.pricePlace !== undefined
+      );
 
-    if (merged.length === 0) {
-      if (!hasCurrentPrices || formattedLabel.toLowerCase() === 'classico') {
+    if (mergedVariants.length === 0) {
+      const validFormatIds =
+        mergedFormats.length > 0 ? new Set(mergedFormats.map((f) => f.id)) : null;
+
+      if (mergedFormats.length > 0) {
+        const formatPricesForFirst: Record<string, GroceryVariantFormatPrice> = {};
+        for (const f of mergedFormats) {
+          formatPricesForFirst[f.id] = extractMatrixEntryFromOption(f, snap.nextUnit);
+        }
+        const anyFmtPrices = mergedFormats.some(
+          (f) =>
+            f.priceIns !== null ||
+            f.priceMd !== null ||
+            f.priceConad !== null ||
+            (f.placePrices?.length ?? 0) > 0 ||
+            f.pricePlace !== undefined
+        );
+        const firstLabel = isFlourProd && formattedLabel === '00' ? '00' : formattedLabel;
+        const firstId = createGroceryVariantId(firstLabel);
+        const shouldSingleVariant =
+          !anyFmtPrices ||
+          formattedLabel.toLowerCase() === 'classico' ||
+          (isFlourProd && formattedLabel === '00');
+
+        if (shouldSingleVariant) {
+          const onlyVar: GroceryProductVariant = {
+            id: firstId,
+            label: firstLabel,
+            unit: snap.nextUnit,
+            priceIns: null,
+            priceMd: null,
+            priceConad: null,
+            formatPrices: formatPricesForFirst,
+          };
+          const cleanList = sanitizeGroceryProductVariants(
+            [onlyVar],
+            nonFood,
+            snap.isLooseTarget,
+            snap.nextUnit,
+            validFormatIds
+          );
+          const createdVar = cleanList[0] ?? onlyVar;
+          const activeFmtId =
+            mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id;
+          const remappedListIds = formVariantListIds
+            .map((tok) => {
+              const p = parseOptionSelectionToken(tok);
+              const fid = p.formatId;
+              return fid ? buildOptionSelectionToken(createdVar.id, fid) : undefined;
+            })
+            .filter((x): x is string => Boolean(x));
+          const remappedQtyDrafts: Record<string, string> = {};
+          for (const [k, v] of Object.entries(nextQtyDrafts)) {
+            const p = parseOptionSelectionToken(k);
+            const nextK = p.formatId
+              ? buildOptionSelectionToken(createdVar.id, p.formatId)
+              : undefined;
+            if (nextK) remappedQtyDrafts[nextK] = v;
+          }
+          const activeTok = buildOptionSelectionToken(createdVar.id, activeFmtId);
+          setFormVariants(cleanList);
+          setFormFormats(mergedFormats);
+          setActiveFormVariantId(createdVar.id);
+          setActiveFormFormatId(activeFmtId);
+          setFormVariantQtyInputs(remappedQtyDrafts);
+          if (remappedListIds.length > 0) {
+            setFormVariantListIds(remappedListIds);
+          } else if (inShoppingList && activeTok) {
+            setFormVariantListIds([activeTok]);
+          }
+          setAddingFlavorOpen(false);
+          setNewFlavorDraft('');
+          return;
+        }
+
+        const baseLabel = /\bcioccolato\b/i.test(`${name} ${notes}`)
+          ? 'Cioccolato'
+          : isFlourProd
+            ? '00'
+            : 'Classico';
+        const baseId = createGroceryVariantId(baseLabel);
+        const firstVar: GroceryProductVariant = {
+          id: baseId,
+          label: baseLabel,
+          unit: snap.nextUnit,
+          priceIns: null,
+          priceMd: null,
+          priceConad: null,
+          formatPrices: formatPricesForFirst,
+        };
+        const secondId = createGroceryVariantId(formattedLabel, [baseId]);
+        const secondVar: GroceryProductVariant = {
+          id: secondId,
+          label: formattedLabel,
+          unit: snap.nextUnit,
+          priceIns: null,
+          priceMd: null,
+          priceConad: null,
+        };
+        const cleanList = sanitizeGroceryProductVariants(
+          [firstVar, secondVar],
+          nonFood,
+          snap.isLooseTarget,
+          snap.nextUnit,
+          validFormatIds
+        );
+        const createdFirst = cleanList[0];
+        const targetAdded =
+          cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+          cleanList[cleanList.length - 1];
+        const activeFmtId =
+          mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id;
+        const remappedListIds = formVariantListIds
+          .map((tok) => {
+            const p = parseOptionSelectionToken(tok);
+            return p.formatId ? buildOptionSelectionToken(createdFirst.id, p.formatId) : undefined;
+          })
+          .filter((x): x is string => Boolean(x));
+        const remappedQtyDrafts: Record<string, string> = {};
+        for (const [k, v] of Object.entries(nextQtyDrafts)) {
+          const p = parseOptionSelectionToken(k);
+          const nextK = p.formatId
+            ? buildOptionSelectionToken(createdFirst.id, p.formatId)
+            : undefined;
+          if (nextK) remappedQtyDrafts[nextK] = v;
+        }
+        const fallbackTok = buildOptionSelectionToken(createdFirst.id, activeFmtId);
+        setFormVariants(cleanList);
+        setFormFormats(mergedFormats);
+        setActiveFormVariantId(targetAdded.id);
+        setActiveFormFormatId(activeFmtId);
+        setFormVariantQtyInputs(remappedQtyDrafts);
+        setListQtyInput('1');
+        if (remappedListIds.length > 0) {
+          setFormVariantListIds(remappedListIds);
+        } else if (inShoppingList && fallbackTok) {
+          setFormVariantListIds([fallbackTok]);
+        }
+        setAddingFlavorOpen(false);
+        setNewFlavorDraft('');
+        const mat = getModalMatrixSource(cleanList, mergedFormats, targetAdded.id, activeFmtId);
+        if (mat) {
+          applyMatrixFieldsFromSource(mat, {
+            prodName: name,
+            prodCategory: category,
+            isNonFoodMode: nonFood,
+            fallbackUnit: unit || '1 kg',
+          });
+        }
+        return;
+      }
+
+      if (
+        !hasCurrentPrices ||
+        formattedLabel.toLowerCase() === 'classico' ||
+        (isFlourProd && formattedLabel === '00')
+      ) {
         const onlyVar: GroceryProductVariant = {
           id: createGroceryVariantId(formattedLabel),
           label: formattedLabel,
-          unit: snap.nextUnit,
-          ...(snap.nextPackKg !== null ? { packKg: snap.nextPackKg } : {}),
-          ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
-          priceIns: snap.priceIns,
-          priceMd: snap.priceMd,
-          priceConad: snap.priceConad,
-          ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
-          ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
-          ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+          ...buildVariantFormatPriceFromSnapshot(snap),
         };
-        const cleanList = sanitizeGroceryProductVariants([onlyVar], nonFood, snap.isLooseTarget, snap.nextUnit);
-        const onlyVarId = cleanList[0]?.id ?? onlyVar.id;
+        const cleanList = sanitizeGroceryProductVariants(
+          [onlyVar],
+          nonFood,
+          snap.isLooseTarget,
+          onlyVar.unit || snap.nextUnit
+        );
+        const createdOnlyVar = cleanList[0] ?? onlyVar;
         setFormVariants(cleanList);
-        setActiveFormVariantId(onlyVarId);
-        setFormVariantQtyInputs({ [onlyVarId]: listQtyInput });
+        setActiveFormVariantId(createdOnlyVar.id);
+        setFormVariantQtyInputs({ [createdOnlyVar.id]: listQtyInput });
         if (inShoppingList) {
-          setFormVariantListIds([onlyVarId]);
+          setFormVariantListIds([createdOnlyVar.id]);
         }
         setAddingFlavorOpen(false);
         setNewFlavorDraft('');
         return;
       }
 
-      const firstLabel = /\bcioccolato\b/i.test(`${name} ${notes}`) ? 'Cioccolato' : 'Classico';
+      const firstLabel = /\bcioccolato\b/i.test(`${name} ${notes}`)
+        ? 'Cioccolato'
+        : isFlourProd
+          ? '00'
+          : 'Classico';
       const firstId = createGroceryVariantId(firstLabel);
       const firstVar: GroceryProductVariant = {
         id: firstId,
         label: firstLabel,
-        unit: snap.nextUnit,
-        ...(snap.nextPackKg !== null ? { packKg: snap.nextPackKg } : {}),
-        ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
-        priceIns: snap.priceIns,
-        priceMd: snap.priceMd,
-        priceConad: snap.priceConad,
-        ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
-        ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
-        ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+        ...buildVariantFormatPriceFromSnapshot(snap),
       };
       const secondId = createGroceryVariantId(formattedLabel, [firstId]);
       const secondVar: GroceryProductVariant = {
@@ -3002,8 +3547,15 @@ export function GroceryView({
         priceMd: null,
         priceConad: null,
       };
-      const cleanList = sanitizeGroceryProductVariants([firstVar, secondVar], nonFood, snap.isLooseTarget, snap.nextUnit);
-      const targetAdded = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
+      const cleanList = sanitizeGroceryProductVariants(
+        [firstVar, secondVar],
+        nonFood,
+        snap.isLooseTarget,
+        snap.nextUnit
+      );
+      const targetAdded =
+        cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+        cleanList[cleanList.length - 1];
       setFormVariants(cleanList);
       setActiveFormVariantId(targetAdded.id);
       setFormVariantQtyInputs({ [cleanList[0].id]: listQtyInput, [targetAdded.id]: '1' });
@@ -3022,7 +3574,9 @@ export function GroceryView({
       return;
     }
 
-    const usedIds = merged.map((v) => v.id);
+    const usedIds = mergedVariants.map((v) => v.id);
+    const validFormatIds =
+      mergedFormats.length > 0 ? new Set(mergedFormats.map((f) => f.id)) : null;
     const newVar: GroceryProductVariant = {
       id: createGroceryVariantId(formattedLabel, usedIds),
       label: formattedLabel,
@@ -3031,57 +3585,603 @@ export function GroceryView({
       priceMd: null,
       priceConad: null,
     };
-    const cleanList = sanitizeGroceryProductVariants([...merged, newVar], nonFood, snap.isLooseTarget, snap.nextUnit);
-    const addedVar = cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ?? cleanList[cleanList.length - 1];
+    const cleanList = sanitizeGroceryProductVariants(
+      [...mergedVariants, newVar],
+      nonFood,
+      snap.isLooseTarget,
+      snap.nextUnit,
+      validFormatIds
+    );
+    const addedVar =
+      cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+      cleanList[cleanList.length - 1];
+    const targetFmtId =
+      mergedFormats.length > 0
+        ? (mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id)
+        : null;
+    const nextToken = resolveModalOptionToken(cleanList, mergedFormats, addedVar.id, targetFmtId);
     setFormVariants(cleanList);
+    setFormFormats(mergedFormats);
     setActiveFormVariantId(addedVar.id);
-    setFormVariantQtyInputs({ ...nextQtyDrafts, [addedVar.id]: '1' });
+    setActiveFormFormatId(targetFmtId);
+    setFormVariantQtyInputs(nextToken ? { ...nextQtyDrafts, [nextToken]: '1' } : nextQtyDrafts);
     setListQtyInput('1');
     setAddingFlavorOpen(false);
     setNewFlavorDraft('');
-    applyMatrixFieldsFromSource(addedVar, {
-      prodName: name,
-      prodCategory: category,
-      isNonFoodMode: nonFood,
-      fallbackUnit: snap.nextUnit,
+    const mat = getModalMatrixSource(cleanList, mergedFormats, addedVar.id, targetFmtId);
+    if (mat) {
+      applyMatrixFieldsFromSource(mat, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: snap.nextUnit,
+      });
+    }
+  }
+
+  function handleAddFormFormat(rawLabel: string) {
+    const clean = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!clean) return;
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
+    const snap = extractMatrixSnapshot();
+    const allowFormatInference = !nonFood && !snap.isLooseTarget;
+    const allowBareSmallKg = isDefaultMeasureUnit(unit || '1 kg');
+    const { formattedLabel, packKg: parsedFormatPackKg } = resolveVariantFormatFromLabel(clean, {
+      allowFormatInference,
+      isLiquid: snap.isLiquidTarget,
+      allowBareSmallKg,
     });
+    if (!formattedLabel) return;
+
+    const existing = mergedFormats.find(
+      (f) => f.label.toLowerCase() === formattedLabel.toLowerCase()
+    );
+    if (existing) {
+      const targetVarId =
+        mergedVariants.length > 0
+          ? (mergedVariants.find((v) => v.id === activeFormVariantId)?.id ?? mergedVariants[0].id)
+          : null;
+      const nextToken = resolveModalOptionToken(
+        mergedVariants,
+        mergedFormats,
+        targetVarId,
+        existing.id
+      );
+      setFormVariants(mergedVariants);
+      setFormFormats(mergedFormats);
+      setActiveFormVariantId(targetVarId);
+      setActiveFormFormatId(existing.id);
+      setFormVariantQtyInputs(nextQtyDrafts);
+      setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
+      setAddingFormatOpen(false);
+      setNewFormatDraft('');
+      const mat = getModalMatrixSource(mergedVariants, mergedFormats, targetVarId, existing.id);
+      if (mat) {
+        applyMatrixFieldsFromSource(mat, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: unit || '1 kg',
+        });
+      }
+      return;
+    }
+
+    triggerHaptic('selection');
+    const formatUnit =
+      parsedFormatPackKg !== null ? (snap.isLiquidTarget ? '1 L' : '1 kg') : snap.nextUnit;
+
+    if (mergedFormats.length === 0) {
+      if (mergedVariants.length === 0) {
+        const hasCurrentPrices =
+          snap.priceIns !== null ||
+          snap.priceMd !== null ||
+          snap.priceConad !== null ||
+          snap.nextPlacePrices.length > 0 ||
+          Boolean(
+            packGramsByStore.ins.trim() ||
+              packGramsByStore.md.trim() ||
+              packGramsByStore.conad.trim()
+          );
+        const parsedStorePacks = [
+          parseSmartMeasureToBaseUnit(packGramsByStore.ins),
+          parseSmartMeasureToBaseUnit(packGramsByStore.md),
+          parseSmartMeasureToBaseUnit(packGramsByStore.conad),
+        ].filter((v): v is number => v !== null && v > 0);
+        const existingUniformPackKg =
+          snap.nextPackKg ??
+          (parsedStorePacks.length > 0 && new Set(parsedStorePacks).size === 1
+            ? parsedStorePacks[0]
+            : null);
+        const existingFmtLabel =
+          existingUniformPackKg !== null
+            ? formatPackWeightLabel(existingUniformPackKg, snap.isLiquidTarget)?.replace(/\s+/g, '') ?? null
+            : null;
+        const differsFromExistingPack =
+          hasCurrentPrices &&
+          existingFmtLabel !== null &&
+          existingUniformPackKg !== null &&
+          parsedFormatPackKg !== null &&
+          Math.abs(existingUniformPackKg - parsedFormatPackKg) >= 0.0005;
+
+        if (!differsFromExistingPack) {
+          const onlyPackKg = snap.nextPackKg ?? parsedFormatPackKg;
+          const onlyFmt: GroceryProductFormat = {
+            id: createGroceryFormatId(formattedLabel),
+            label: formattedLabel,
+            unit: snap.nextPackKg !== null || snap.nextPackKgByStore ? snap.nextUnit : formatUnit,
+            ...(onlyPackKg !== null && !snap.nextPackKgByStore ? { packKg: onlyPackKg } : {}),
+            ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
+            priceIns: snap.priceIns,
+            priceMd: snap.priceMd,
+            priceConad: snap.priceConad,
+            ...(snap.nextPrimaryPlace ? { buyPlace: snap.nextPrimaryPlace } : {}),
+            ...(snap.nextPrimaryPricePlace !== null ? { pricePlace: snap.nextPrimaryPricePlace } : {}),
+            ...(snap.nextPlacePrices.length > 0 ? { placePrices: snap.nextPlacePrices } : {}),
+          };
+          const cleanFmts = sanitizeGroceryProductFormats(
+            [onlyFmt],
+            nonFood,
+            snap.isLooseTarget,
+            onlyFmt.unit || snap.nextUnit
+          );
+          const createdFmt = cleanFmts[0] ?? onlyFmt;
+          const fmtTok = buildOptionSelectionToken(null, createdFmt.id)!;
+          setFormFormats(cleanFmts);
+          setActiveFormFormatId(createdFmt.id);
+          setFormVariantQtyInputs({ [fmtTok]: listQtyInput });
+          if (inShoppingList) {
+            setFormVariantListIds([fmtTok]);
+          }
+          setAddingFormatOpen(false);
+          setNewFormatDraft('');
+          if (!hasCurrentPrices && parsedFormatPackKg !== null) {
+            applyMatrixFieldsFromSource(createdFmt, {
+              prodName: name,
+              prodCategory: category,
+              isNonFoodMode: nonFood,
+              fallbackUnit: createdFmt.unit || snap.nextUnit,
+            });
+          }
+          return;
+        }
+
+        const firstFmtId = createGroceryFormatId(existingFmtLabel);
+        const firstFmt: GroceryProductFormat = {
+          id: firstFmtId,
+          label: existingFmtLabel,
+          ...buildVariantFormatPriceFromSnapshot(snap),
+        };
+        const secondFmtId = createGroceryFormatId(formattedLabel, [firstFmtId]);
+        const secondFmt: GroceryProductFormat = {
+          id: secondFmtId,
+          label: formattedLabel,
+          unit: formatUnit,
+          ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
+          priceIns: null,
+          priceMd: null,
+          priceConad: null,
+        };
+        const cleanFmts = sanitizeGroceryProductFormats(
+          [firstFmt, secondFmt],
+          nonFood,
+          snap.isLooseTarget,
+          snap.nextUnit
+        );
+        const createdFirst = cleanFmts[0];
+        const targetAdded =
+          cleanFmts.find((f) => f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+          cleanFmts[cleanFmts.length - 1];
+        const firstTok = buildOptionSelectionToken(null, createdFirst.id)!;
+        const secondTok = buildOptionSelectionToken(null, targetAdded.id)!;
+        setFormFormats(cleanFmts);
+        setActiveFormFormatId(targetAdded.id);
+        setFormVariantQtyInputs({ [firstTok]: listQtyInput, [secondTok]: '1' });
+        setListQtyInput('1');
+        if (inShoppingList && formVariantListIds.length === 0) {
+          setFormVariantListIds([firstTok]);
+        }
+        setAddingFormatOpen(false);
+        setNewFormatDraft('');
+        applyMatrixFieldsFromSource(targetAdded, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: formatUnit,
+        });
+        return;
+      }
+
+      // Existing Varianti, adding 1st Formato: move variant-level prices into formatPrices
+      const varPackSet = new Set<number>();
+      let anyVarHasData = false;
+      for (const v of mergedVariants) {
+        if (
+          v.priceIns !== null ||
+          v.priceMd !== null ||
+          v.priceConad !== null ||
+          (v.placePrices?.length ?? 0) > 0 ||
+          v.pricePlace !== undefined
+        ) {
+          anyVarHasData = true;
+        }
+        if (v.packKg != null && v.packKg > 0) {
+          varPackSet.add(v.packKg);
+        }
+      }
+      const uniformVarPackKg = varPackSet.size === 1 ? Array.from(varPackSet)[0] : null;
+      const existingFmtLabel =
+        uniformVarPackKg !== null
+          ? formatPackWeightLabel(uniformVarPackKg, snap.isLiquidTarget)?.replace(/\s+/g, '') ?? null
+          : null;
+      const splitExistingVarPack =
+        anyVarHasData &&
+        existingFmtLabel !== null &&
+        uniformVarPackKg !== null &&
+        parsedFormatPackKg !== null &&
+        Math.abs(uniformVarPackKg - parsedFormatPackKg) >= 0.0005;
+
+      const nextFormatsDraft: GroceryProductFormat[] = splitExistingVarPack
+        ? [
+            {
+              id: createGroceryFormatId(existingFmtLabel),
+              label: existingFmtLabel,
+              unit: formatUnit,
+              packKg: uniformVarPackKg,
+              priceIns: null,
+              priceMd: null,
+              priceConad: null,
+            },
+            {
+              id: createGroceryFormatId(formattedLabel, [createGroceryFormatId(existingFmtLabel)]),
+              label: formattedLabel,
+              unit: formatUnit,
+              ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
+              priceIns: null,
+              priceMd: null,
+              priceConad: null,
+            },
+          ]
+        : [
+            {
+              id: createGroceryFormatId(formattedLabel),
+              label: formattedLabel,
+              unit: formatUnit,
+              ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
+              priceIns: null,
+              priceMd: null,
+              priceConad: null,
+            },
+          ];
+
+      const cleanFmts = sanitizeGroceryProductFormats(
+        nextFormatsDraft,
+        nonFood,
+        snap.isLooseTarget,
+        snap.nextUnit
+      );
+      const validFormatIds = new Set(cleanFmts.map((f) => f.id));
+      const baseCarrierFmt = cleanFmts[0];
+      const targetFmt = cleanFmts[cleanFmts.length - 1];
+
+      const migratedVariantsDraft = mergedVariants.map((v) => {
+        const entry = extractMatrixEntryFromOption(v, snap.nextUnit);
+        const nextPack = entry.packKg ?? baseCarrierFmt.packKg;
+        return {
+          ...v,
+          formatPrices: {
+            [baseCarrierFmt.id]: {
+              ...entry,
+              ...(nextPack !== undefined && !entry.packKgByStore ? { packKg: nextPack } : {}),
+            },
+          },
+        };
+      });
+      const cleanVars = sanitizeGroceryProductVariants(
+        migratedVariantsDraft,
+        nonFood,
+        snap.isLooseTarget,
+        snap.nextUnit,
+        validFormatIds
+      );
+      const validVarIds = new Set(cleanVars.map((v) => v.id));
+      const remappedListIds = formVariantListIds
+        .map((tok) => {
+          const p = parseOptionSelectionToken(tok);
+          const vid = p.variantId && validVarIds.has(p.variantId) ? p.variantId : null;
+          return vid ? buildOptionSelectionToken(vid, baseCarrierFmt.id) : undefined;
+        })
+        .filter((x): x is string => Boolean(x));
+      const remappedQtyDrafts: Record<string, string> = {};
+      for (const [k, val] of Object.entries(nextQtyDrafts)) {
+        const p = parseOptionSelectionToken(k);
+        const vid = p.variantId && validVarIds.has(p.variantId) ? p.variantId : null;
+        const nextK = vid ? buildOptionSelectionToken(vid, baseCarrierFmt.id) : undefined;
+        if (nextK) remappedQtyDrafts[nextK] = val;
+      }
+      const nextActiveVarId =
+        activeFormVariantId && validVarIds.has(activeFormVariantId)
+          ? activeFormVariantId
+          : cleanVars[0].id;
+      setFormVariants(cleanVars);
+      setFormFormats(cleanFmts);
+      setActiveFormVariantId(nextActiveVarId);
+      setActiveFormFormatId(targetFmt.id);
+      setFormVariantQtyInputs(remappedQtyDrafts);
+      if (remappedListIds.length > 0) {
+        setFormVariantListIds(remappedListIds);
+      } else if (inShoppingList) {
+        const fallbackTok = buildOptionSelectionToken(nextActiveVarId, baseCarrierFmt.id);
+        if (fallbackTok) setFormVariantListIds([fallbackTok]);
+      }
+      const activeTok = buildOptionSelectionToken(nextActiveVarId, targetFmt.id);
+      setListQtyInput(activeTok ? (remappedQtyDrafts[activeTok] ?? '1') : '1');
+      setAddingFormatOpen(false);
+      setNewFormatDraft('');
+      const mat = getModalMatrixSource(cleanVars, cleanFmts, nextActiveVarId, targetFmt.id);
+      if (mat) {
+        applyMatrixFieldsFromSource(mat, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: formatUnit,
+        });
+      }
+      return;
+    }
+
+    const usedFmtIds = mergedFormats.map((f) => f.id);
+    const newFmt: GroceryProductFormat = {
+      id: createGroceryFormatId(formattedLabel, usedFmtIds),
+      label: formattedLabel,
+      unit: formatUnit,
+      ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
+      priceIns: null,
+      priceMd: null,
+      priceConad: null,
+    };
+    const cleanFmts = sanitizeGroceryProductFormats(
+      [...mergedFormats, newFmt],
+      nonFood,
+      snap.isLooseTarget,
+      snap.nextUnit
+    );
+    const addedFmt =
+      cleanFmts.find((f) => f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+      cleanFmts[cleanFmts.length - 1];
+    const targetVarId =
+      mergedVariants.length > 0
+        ? (mergedVariants.find((v) => v.id === activeFormVariantId)?.id ?? mergedVariants[0].id)
+        : null;
+    const nextToken = resolveModalOptionToken(mergedVariants, cleanFmts, targetVarId, addedFmt.id);
+    setFormVariants(mergedVariants);
+    setFormFormats(cleanFmts);
+    setActiveFormVariantId(targetVarId);
+    setActiveFormFormatId(addedFmt.id);
+    setFormVariantQtyInputs(nextToken ? { ...nextQtyDrafts, [nextToken]: '1' } : nextQtyDrafts);
+    setListQtyInput('1');
+    setAddingFormatOpen(false);
+    setNewFormatDraft('');
+    const mat = getModalMatrixSource(mergedVariants, cleanFmts, targetVarId, addedFmt.id);
+    if (mat) {
+      applyMatrixFieldsFromSource(mat, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: formatUnit,
+      });
+    }
   }
 
   function handleRemoveFormVariant(variantId: string) {
-    const merged = mergeActiveMatrixIntoVariants(formVariants);
-    const remaining = merged.filter((v) => v.id !== variantId);
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
+    const removedVar = mergedVariants.find((v) => v.id === variantId) ?? mergedVariants[0];
+    const remainingVars = mergedVariants.filter((v) => v.id !== variantId);
     const nextQtyDrafts = snapshotFormVariantQtyInputs();
-    delete nextQtyDrafts[variantId];
     triggerHaptic('light');
-    setFormVariants(remaining);
-    setFormVariantListIds((prev) => prev.filter((id) => id !== variantId));
-    setFormVariantQtyInputs(nextQtyDrafts);
     setRenamingFlavorId(null);
     setRenamingFlavorDraft('');
-    if (remaining.length > 0) {
-      const nextActive =
-        activeFormVariantId === variantId
-          ? remaining[0]
-          : remaining.find((v) => v.id === activeFormVariantId) ?? remaining[0];
-      setActiveFormVariantId(nextActive.id);
-      if (activeFormVariantId === variantId) {
-        setListQtyInput(nextQtyDrafts[nextActive.id] ?? '1');
+
+    if (remainingVars.length === 0 && mergedFormats.length > 0) {
+      // Collapse back to format-only mode preserving prices from removed variant where possible
+      const carrierFmts = mergedFormats.map((f) => {
+        const fp = removedVar?.formatPrices?.[f.id];
+        return fp ? { id: f.id, label: f.label, ...fp } : f;
+      });
+      const remappedListIds = Array.from(
+        new Set(
+          formVariantListIds
+            .map((tok) => {
+              const p = parseOptionSelectionToken(tok);
+              return p.formatId ? buildOptionSelectionToken(null, p.formatId) : undefined;
+            })
+            .filter((x): x is string => Boolean(x))
+        )
+      );
+      const remappedQtyDrafts: Record<string, string> = {};
+      for (const [k, v] of Object.entries(nextQtyDrafts)) {
+        const p = parseOptionSelectionToken(k);
+        if (!p.formatId) continue;
+        if (p.variantId && p.variantId !== variantId) continue;
+        const fk = buildOptionSelectionToken(null, p.formatId);
+        if (fk) remappedQtyDrafts[fk] = v;
       }
-      applyMatrixFieldsFromSource(nextActive, {
+      const nextFmt =
+        carrierFmts.find((f) => f.id === activeFormFormatId) ?? carrierFmts[0];
+      const nextTok = buildOptionSelectionToken(null, nextFmt.id);
+      setFormVariants([]);
+      setFormFormats(carrierFmts);
+      setActiveFormVariantId(null);
+      setActiveFormFormatId(nextFmt.id);
+      setFormVariantListIds(remappedListIds);
+      setFormVariantQtyInputs(remappedQtyDrafts);
+      setListQtyInput(nextTok ? (remappedQtyDrafts[nextTok] ?? '1') : '1');
+      applyMatrixFieldsFromSource(nextFmt, {
         prodName: name,
         prodCategory: category,
         isNonFoodMode: nonFood,
         fallbackUnit: unit || '1 kg',
       });
+      return;
+    }
+
+    const filteredListIds = formVariantListIds.filter((tok) => {
+      const p = parseOptionSelectionToken(tok);
+      return p.variantId !== variantId;
+    });
+    const cleanedQtyDrafts: Record<string, string> = {};
+    for (const [k, val] of Object.entries(nextQtyDrafts)) {
+      const p = parseOptionSelectionToken(k);
+      if (p.variantId !== variantId) cleanedQtyDrafts[k] = val;
+    }
+    setFormVariants(remainingVars);
+    setFormFormats(mergedFormats);
+    setFormVariantListIds(filteredListIds);
+    setFormVariantQtyInputs(cleanedQtyDrafts);
+    if (remainingVars.length > 0) {
+      const nextVar =
+        activeFormVariantId === variantId
+          ? remainingVars[0]
+          : remainingVars.find((v) => v.id === activeFormVariantId) ?? remainingVars[0];
+      const nextFmtId =
+        mergedFormats.length > 0
+          ? (mergedFormats.find((f) => f.id === activeFormFormatId)?.id ?? mergedFormats[0].id)
+          : null;
+      const nextTok = resolveModalOptionToken(remainingVars, mergedFormats, nextVar.id, nextFmtId);
+      setActiveFormVariantId(nextVar.id);
+      setActiveFormFormatId(nextFmtId);
+      if (activeFormVariantId === variantId) {
+        setListQtyInput(nextTok ? (cleanedQtyDrafts[nextTok] ?? '1') : '1');
+      }
+      const mat = getModalMatrixSource(remainingVars, mergedFormats, nextVar.id, nextFmtId);
+      if (mat) {
+        applyMatrixFieldsFromSource(mat, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: unit || '1 kg',
+        });
+      }
     } else {
       setActiveFormVariantId(null);
       setListQtyInput('1');
     }
   }
 
+  function handleRemoveFormFormat(formatId: string) {
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
+    const removedFmt = mergedFormats.find((f) => f.id === formatId) ?? mergedFormats[0];
+    const remainingFmts = mergedFormats.filter((f) => f.id !== formatId);
+    const nextQtyDrafts = snapshotFormVariantQtyInputs();
+    triggerHaptic('light');
+    setRenamingFormatId(null);
+    setRenamingFormatDraft('');
+
+    if (remainingFmts.length === 0 && mergedVariants.length > 0) {
+      // Collapse back to variant-only mode preserving prices from active/removed format
+      const fallbackFmtId = removedFmt?.id ?? formatId;
+      const carrierVars = mergedVariants.map((v) => {
+        const fp = v.formatPrices?.[fallbackFmtId];
+        const { formatPrices: _dropped, ...vRest } = v;
+        return fp ? { ...vRest, ...fp } : vRest;
+      });
+      const remappedListIds = Array.from(
+        new Set(
+          formVariantListIds
+            .map((tok) => {
+              const p = parseOptionSelectionToken(tok);
+              return p.variantId ? buildOptionSelectionToken(p.variantId, null) : undefined;
+            })
+            .filter((x): x is string => Boolean(x))
+        )
+      );
+      const remappedQtyDrafts: Record<string, string> = {};
+      for (const [k, val] of Object.entries(nextQtyDrafts)) {
+        const p = parseOptionSelectionToken(k);
+        if (!p.variantId) continue;
+        if (p.formatId && p.formatId !== formatId) continue;
+        remappedQtyDrafts[p.variantId] = val;
+      }
+      const nextVar =
+        carrierVars.find((v) => v.id === activeFormVariantId) ?? carrierVars[0];
+      setFormVariants(carrierVars);
+      setFormFormats([]);
+      setActiveFormVariantId(nextVar.id);
+      setActiveFormFormatId(null);
+      setFormVariantListIds(remappedListIds);
+      setFormVariantQtyInputs(remappedQtyDrafts);
+      setListQtyInput(remappedQtyDrafts[nextVar.id] ?? '1');
+      applyMatrixFieldsFromSource(nextVar, {
+        prodName: name,
+        prodCategory: category,
+        isNonFoodMode: nonFood,
+        fallbackUnit: unit || '1 kg',
+      });
+      return;
+    }
+
+    const filteredListIds = formVariantListIds.filter((tok) => {
+      const p = parseOptionSelectionToken(tok);
+      return p.formatId !== formatId;
+    });
+    const cleanedQtyDrafts: Record<string, string> = {};
+    for (const [k, val] of Object.entries(nextQtyDrafts)) {
+      const p = parseOptionSelectionToken(k);
+      if (p.formatId !== formatId) cleanedQtyDrafts[k] = val;
+    }
+    const validFmtIds = remainingFmts.length > 0 ? new Set(remainingFmts.map((f) => f.id)) : null;
+    const cleanedVars = sanitizeGroceryProductVariants(
+      mergedVariants,
+      nonFood,
+      false,
+      unit || '1 kg',
+      validFmtIds
+    );
+    setFormVariants(cleanedVars);
+    setFormFormats(remainingFmts);
+    setFormVariantListIds(filteredListIds);
+    setFormVariantQtyInputs(cleanedQtyDrafts);
+    if (remainingFmts.length > 0) {
+      const nextFmt =
+        activeFormFormatId === formatId
+          ? remainingFmts[0]
+          : remainingFmts.find((f) => f.id === activeFormFormatId) ?? remainingFmts[0];
+      const nextVarId =
+        cleanedVars.length > 0
+          ? (cleanedVars.find((v) => v.id === activeFormVariantId)?.id ?? cleanedVars[0].id)
+          : null;
+      const nextTok = resolveModalOptionToken(cleanedVars, remainingFmts, nextVarId, nextFmt.id);
+      setActiveFormVariantId(nextVarId);
+      setActiveFormFormatId(nextFmt.id);
+      if (activeFormFormatId === formatId) {
+        setListQtyInput(nextTok ? (cleanedQtyDrafts[nextTok] ?? '1') : '1');
+      }
+      const mat = getModalMatrixSource(cleanedVars, remainingFmts, nextVarId, nextFmt.id);
+      if (mat) {
+        applyMatrixFieldsFromSource(mat, {
+          prodName: name,
+          prodCategory: category,
+          isNonFoodMode: nonFood,
+          fallbackUnit: unit || '1 kg',
+        });
+      }
+    } else {
+      setActiveFormFormatId(null);
+      setListQtyInput('1');
+    }
+  }
+
   function openEditForm(
     rawItem: GroceryProduct,
-    options?: { focusMissingPrice?: boolean; initialVariantId?: string }
+    options?: {
+      focusMissingPrice?: boolean;
+      initialVariantId?: string;
+      initialFormatId?: string;
+    }
   ) {
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     clearFormCloseTimer();
@@ -3103,30 +4203,73 @@ export function GroceryView({
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
 
-    const existingVariants = sanitizeGroceryProductVariants(
-      item.variants,
+    const existingFormats = sanitizeGroceryProductFormats(
+      item.formats,
       defaultNonFood,
       item.loose,
       item.unit
     );
+    const validFormatIds =
+      existingFormats.length > 0 ? new Set(existingFormats.map((f) => f.id)) : null;
+    const existingVariants = sanitizeGroceryProductVariants(
+      item.variants,
+      defaultNonFood,
+      item.loose,
+      item.unit,
+      validFormatIds
+    );
+    const parsedInitial = parseOptionSelectionToken(options?.initialVariantId);
+    const requestedVarId = parsedInitial.variantId ?? options?.initialVariantId;
+    const requestedFmtId = options?.initialFormatId ?? parsedInitial.formatId;
+
     const startVariant =
       existingVariants.length > 0
-        ? (options?.initialVariantId
-            ? existingVariants.find((v) => v.id === options.initialVariantId)
-            : undefined) ?? existingVariants[0]
+        ? (requestedVarId
+            ? existingVariants.find((v) => v.id === requestedVarId)
+            : undefined) ??
+          (item.activeVariantId
+            ? existingVariants.find((v) => v.id === item.activeVariantId)
+            : undefined) ??
+          existingVariants[0]
         : undefined;
+    const startFormat =
+      existingFormats.length > 0
+        ? (requestedFmtId
+            ? existingFormats.find((f) => f.id === requestedFmtId)
+            : undefined) ??
+          (item.activeFormatId
+            ? existingFormats.find((f) => f.id === item.activeFormatId)
+            : undefined) ??
+          existingFormats[0]
+        : undefined;
+
     setFormVariants(existingVariants);
     setActiveFormVariantId(startVariant?.id ?? null);
-    setFormVariantListIds(
-      existingVariants.length > 0
-        ? sanitizeShoppingListIds(localListRef.current.variantSelections?.[item.id] ?? [])
-        : []
+    setFormFormats(existingFormats);
+    setActiveFormFormatId(startFormat?.id ?? null);
+
+    const normalizedEditProduct: GroceryProduct = {
+      ...item,
+      variants: existingVariants,
+      activeVariantId: startVariant?.id,
+      formats: existingFormats,
+      activeFormatId: startFormat?.id,
+    };
+    const allOptions = listProductValidOptionEntries(normalizedEditProduct);
+    const normalizedListTokens = Array.from(
+      new Set(
+        sanitizeShoppingListIds(localListRef.current.variantSelections?.[item.id] ?? [])
+          .map((tok) => findProductOptionEntry(normalizedEditProduct, tok)?.token)
+          .filter((x): x is string => Boolean(x))
+      )
     );
+    setFormVariantListIds(allOptions.length > 0 ? normalizedListTokens : []);
     const initialVarQtyInputs: Record<string, string> = {};
-    for (const v of existingVariants) {
-      const vQty = localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, v.id)];
+    for (const opt of allOptions) {
+      const vQty =
+        localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, opt.token)];
       if (vQty !== undefined && vQty > 0) {
-        initialVarQtyInputs[v.id] = String(Math.round(vQty * 1000) / 1000);
+        initialVarQtyInputs[opt.token] = String(Math.round(vQty * 1000) / 1000);
       }
     }
     setFormVariantQtyInputs(initialVarQtyInputs);
@@ -3134,8 +4277,18 @@ export function GroceryView({
     setNewFlavorDraft('');
     setRenamingFlavorId(null);
     setRenamingFlavorDraft('');
+    setAddingFormatOpen(false);
+    setNewFormatDraft('');
+    setRenamingFormatId(null);
+    setRenamingFormatDraft('');
 
-    const matrixSource = startVariant ?? item;
+    const matrixSource =
+      getModalMatrixSource(
+        existingVariants,
+        existingFormats,
+        startVariant?.id ?? null,
+        startFormat?.id ?? null
+      ) ?? item;
     const itemIsLiquid =
       isLiquidGroceryProduct(item.name, normalizedCat) || isLiquidUnit(matrixSource.unit || item.unit);
 
@@ -3147,8 +4300,14 @@ export function GroceryView({
     });
 
     setInShoppingList(localIdsSet.has(item.id));
-    const existingListQty = startVariant
-      ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startVariant.id)]
+    const startToken = resolveModalOptionToken(
+      existingVariants,
+      existingFormats,
+      startVariant?.id ?? null,
+      startFormat?.id ?? null
+    );
+    const existingListQty = startToken
+      ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startToken)]
       : localListRef.current.quantities?.[item.id];
     const existingListPieceCount = localListRef.current.pieceCounts?.[item.id];
     const existingListWeighed = localListRef.current.weighedPrices?.[item.id];
@@ -3572,33 +4731,59 @@ export function GroceryView({
 
   function buildFormCatalogState() {
     const snap = extractMatrixSnapshot();
-    const mergedVariants = mergeActiveMatrixIntoVariants(formVariants);
-    const primaryVariant = mergedVariants.length > 0 ? mergedVariants[0] : null;
-    const effectiveUnit = primaryVariant ? (primaryVariant.unit || snap.nextUnit) : snap.nextUnit;
-    const effectivePackKg = primaryVariant
-      ? (primaryVariant.packKg ?? null)
-      : snap.nextPackKg;
-    const effectivePackKgByStore = primaryVariant
-      ? primaryVariant.packKgByStore
-      : snap.nextPackKgByStore;
-    const effectivePriceIns = primaryVariant ? primaryVariant.priceIns : snap.priceIns;
-    const effectivePriceMd = primaryVariant ? primaryVariant.priceMd : snap.priceMd;
-    const effectivePriceConad = primaryVariant ? primaryVariant.priceConad : snap.priceConad;
-    const effectivePrimaryPlace = primaryVariant ? primaryVariant.buyPlace : snap.nextPrimaryPlace;
-    const effectivePrimaryPricePlace = primaryVariant
-      ? (primaryVariant.pricePlace ?? null)
-      : snap.nextPrimaryPricePlace;
-    const effectivePlacePrices = primaryVariant
-      ? primaryVariant.placePrices
-      : snap.nextPlacePrices.length > 0
-        ? snap.nextPlacePrices
-        : undefined;
+    const { variants: mergedVariants, formats: mergedFormats } =
+      mergeActiveMatrixIntoOptions(formVariants, formFormats);
     const resolvedActiveVariantId =
       mergedVariants.length > 0
         ? activeFormVariantId && mergedVariants.some((v) => v.id === activeFormVariantId)
           ? activeFormVariantId
           : mergedVariants[0].id
         : undefined;
+    const resolvedActiveFormatId =
+      mergedFormats.length > 0
+        ? activeFormFormatId && mergedFormats.some((f) => f.id === activeFormFormatId)
+          ? activeFormFormatId
+          : mergedFormats[0].id
+        : undefined;
+
+    const baseDraft: GroceryProduct = {
+      id: editingId || '',
+      name: formatGroceryProductName(name),
+      category: snap.finalCategory,
+      unit: snap.nextUnit,
+      ...(snap.nextPackKg !== null ? { packKg: snap.nextPackKg } : {}),
+      ...(snap.nextPackKgByStore ? { packKgByStore: snap.nextPackKgByStore } : {}),
+      priceIns: snap.priceIns,
+      priceMd: snap.priceMd,
+      priceConad: snap.priceConad,
+      inShoppingList: false,
+      nonFood: nonFood || undefined,
+      ...(!nonFood && !snap.isLiquidTarget ? { loose: snap.isLooseTarget } : {}),
+      buyPlace: snap.nextPrimaryPlace,
+      pricePlace: snap.nextPrimaryPricePlace,
+      placePrices: snap.nextPlacePrices.length > 0 ? snap.nextPlacePrices : undefined,
+      ...(mergedVariants.length > 0
+        ? { variants: mergedVariants, activeVariantId: resolvedActiveVariantId }
+        : {}),
+      ...(mergedFormats.length > 0
+        ? { formats: mergedFormats, activeFormatId: resolvedActiveFormatId }
+        : {}),
+    };
+
+    const primaryView =
+      mergedVariants.length > 0 || mergedFormats.length > 0
+        ? resolveGroceryProductVariantView(baseDraft, resolvedActiveVariantId, resolvedActiveFormatId)
+        : baseDraft;
+
+    const effectiveUnit = primaryView.unit || snap.nextUnit;
+    const effectivePackKg = primaryView.packKg ?? null;
+    const effectivePackKgByStore = primaryView.packKgByStore;
+    const effectivePriceIns = primaryView.priceIns;
+    const effectivePriceMd = primaryView.priceMd;
+    const effectivePriceConad = primaryView.priceConad;
+    const effectivePrimaryPlace = primaryView.buyPlace;
+    const effectivePrimaryPricePlace = primaryView.pricePlace ?? null;
+    const effectivePlacePrices = primaryView.placePrices;
 
     const catalogPayload: Omit<GroceryProduct, 'id'> = {
       name: formatGroceryProductName(name),
@@ -3621,6 +4806,9 @@ export function GroceryView({
       ...(mergedVariants.length > 0
         ? { variants: mergedVariants, activeVariantId: resolvedActiveVariantId }
         : { variants: undefined, activeVariantId: undefined }),
+      ...(mergedFormats.length > 0
+        ? { formats: mergedFormats, activeFormatId: resolvedActiveFormatId }
+        : { formats: undefined, activeFormatId: undefined }),
       notes: notes.trim().slice(0, 240) || undefined,
       photoDataUrl: photoDataUrl || undefined,
     };
@@ -3640,6 +4828,7 @@ export function GroceryView({
       pricePlace: catalogPayload.pricePlace ?? null,
       placePrices: catalogPayload.placePrices ?? null,
       variants: mergedVariants,
+      formats: mergedFormats,
       notes: catalogPayload.notes || '',
       photoDataUrl: catalogPayload.photoDataUrl || '',
     });
@@ -3729,29 +4918,42 @@ export function GroceryView({
         buildFormCatalogState();
       const formListState = computeFormListState(isLooseTarget);
       const finalVariants = nextCatalogPayload.variants ?? [];
-      const finalVariantIdSet = new Set(finalVariants.map((v) => v.id));
-      const mergedVarQtyInputs = finalVariants.length > 0 ? snapshotFormVariantQtyInputs() : {};
-      let nextFormVarIds = sanitizeShoppingListIds(formVariantListIds).filter((vid) =>
-        finalVariantIdSet.has(vid)
+      const finalFormats = nextCatalogPayload.formats ?? [];
+      const finalOptionProduct: GroceryProduct = {
+        id: editingId || 'tmp',
+        ...nextCatalogPayload,
+      };
+      const finalOptions = listProductValidOptionEntries(finalOptionProduct);
+      const hasAnyOptions = finalOptions.length > 0;
+      const finalOptionTokenSet = new Set(finalOptions.map((o) => o.token));
+      const mergedVarQtyInputs = hasAnyOptions ? snapshotFormVariantQtyInputs() : {};
+      let nextFormVarIds = Array.from(
+        new Set(
+          sanitizeShoppingListIds(formVariantListIds)
+            .map((tok) => findProductOptionEntry(finalOptionProduct, tok)?.token)
+            .filter((x): x is string => typeof x === 'string' && finalOptionTokenSet.has(x))
+        )
       );
-      if (!isLooseTarget && finalVariants.length > 0) {
-        for (const v of finalVariants) {
-          const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[v.id] ?? '1');
-          if (parsedVarQty > 1 && !nextFormVarIds.includes(v.id)) {
-            nextFormVarIds = [...nextFormVarIds, v.id];
+      if (!isLooseTarget && hasAnyOptions) {
+        for (const opt of finalOptions) {
+          const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[opt.token] ?? '1');
+          if (parsedVarQty > 1 && !nextFormVarIds.includes(opt.token)) {
+            nextFormVarIds = [...nextFormVarIds, opt.token];
           }
         }
       }
       const wantsInList = formListState.effectiveInShoppingList || nextFormVarIds.length > 0;
-      if (wantsInList && finalVariants.length > 0 && nextFormVarIds.length === 0) {
-        const fallbackVid =
-          activeFormVariantId && finalVariantIdSet.has(activeFormVariantId)
-            ? activeFormVariantId
-            : finalVariants[0].id;
-        nextFormVarIds = [fallbackVid];
+      if (wantsInList && hasAnyOptions && nextFormVarIds.length === 0) {
+        const fallbackTok =
+          resolveModalOptionToken(
+            finalVariants,
+            finalFormats,
+            activeFormVariantId,
+            activeFormFormatId
+          ) ?? finalOptions[0].token;
+        nextFormVarIds = [fallbackTok];
       }
-      const effectiveInShoppingList =
-        finalVariants.length > 0 ? nextFormVarIds.length > 0 : wantsInList;
+      const effectiveInShoppingList = hasAnyOptions ? nextFormVarIds.length > 0 : wantsInList;
 
       const applyListQtyForId = (
         targetId: string,
@@ -3772,7 +4974,7 @@ export function GroceryView({
           delete nextWeighed[dropQuickId];
         }
 
-        if (effectiveInShoppingList && finalVariants.length === 0) {
+        if (effectiveInShoppingList && !hasAnyOptions) {
           if (formListState.nextWeighedPrice !== undefined) {
             nextWeighed[targetId] = formListState.nextWeighedPrice;
           } else if (formListState.nextPieceCount !== undefined) {
@@ -3797,10 +4999,10 @@ export function GroceryView({
         const nextVariantSelections = { ...(prevVariantSelections || {}) };
         const nextVariantQuantities = { ...(prevVariantQuantities || {}) };
         const keyPrefix = `${targetId}::`;
-        if (finalVariants.length > 0 && nextFormVarIds.length > 0) {
+        if (hasAnyOptions && nextFormVarIds.length > 0) {
           nextVariantSelections[targetId] = nextFormVarIds;
           const keepKeys = new Set(
-            nextFormVarIds.map((vid) => buildVariantSelectionKey(targetId, vid))
+            nextFormVarIds.map((tok) => buildVariantSelectionKey(targetId, tok))
           );
           for (const k of Object.keys(nextVariantQuantities)) {
             if (k.startsWith(keyPrefix) && !keepKeys.has(k)) {
@@ -3808,9 +5010,9 @@ export function GroceryView({
             }
           }
           if (!isLooseTarget) {
-            for (const vid of nextFormVarIds) {
-              const selKey = buildVariantSelectionKey(targetId, vid);
-              const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[vid] ?? '1');
+            for (const tok of nextFormVarIds) {
+              const selKey = buildVariantSelectionKey(targetId, tok);
+              const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[tok] ?? '1');
               if (Math.abs(parsedVarQty - 1) >= 0.0005) {
                 nextVariantQuantities[selKey] = parsedVarQty;
               } else {
@@ -3852,6 +5054,7 @@ export function GroceryView({
               (prevRaw.pricePlace ?? null) !== (nextCatalogPayload.pricePlace ?? null) ||
               !arePlacePriceListsEqual(prevRaw.placePrices, nextCatalogPayload.placePrices) ||
               JSON.stringify(prevRaw.variants ?? []) !== JSON.stringify(finalVariants) ||
+              JSON.stringify(prevRaw.formats ?? []) !== JSON.stringify(finalFormats) ||
               (prevRaw.notes || '') !== (nextCatalogPayload.notes || '') ||
               (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '');
 
@@ -3874,7 +5077,7 @@ export function GroceryView({
           (k) => prevVariantQuantities[k] !== previewVarMeta.variantQuantities[k]
         );
         const variantListChanged =
-          (finalVariants.length > 0
+          (hasAnyOptions
             ? JSON.stringify(nextFormVarIds) !== JSON.stringify(prevVariantListIds)
             : prevVariantListIds.length > 0) || variantQtyChanged;
         const prevQty = localListRef.current.quantities?.[editingId];
@@ -4537,23 +5740,27 @@ export function GroceryView({
         sessionAddedIdsRef.current.delete(item.id);
         wasSessionAdded = true;
       }
-      if (hasSelectedVars && item.variants && item.variants.length > 0) {
+      const validOptionEntries = listProductValidOptionEntries(item);
+      if (hasSelectedVars && validOptionEntries.length > 0) {
         const removedBatch: RecentRemovedGroceryEntry[] = [];
         const removedNames: string[] = [];
         const now = Date.now();
-        for (const vid of activeSel) {
-          const variant = item.variants.find((v) => v.id === vid);
-          if (!variant) continue;
-          const vKey = buildVariantSelectionKey(item.id, vid);
-          const vQty = localListRef.current.variantQuantities?.[vKey];
-          const dispName = formatProductVariantDisplayName(item.name, variant.label);
+        for (const tok of activeSel) {
+          const entry = findProductOptionEntry(item, tok);
+          if (!entry) continue;
+          const vKey = buildVariantSelectionKey(item.id, tok);
+          const canonicalKey = buildVariantSelectionKey(item.id, entry.token);
+          const vQty =
+            localListRef.current.variantQuantities?.[vKey] ??
+            localListRef.current.variantQuantities?.[canonicalKey];
+          const dispName = entry.fullDisplayName;
           removedNames.push(dispName);
           removedBatch.push({
-            entryId: `rem_${now}_${vid}`,
+            entryId: `rem_${now}_${entry.token}`,
             kind: 'catalog',
             productId: item.id,
-            variantId: vid,
-            variantLabel: variant.label,
+            variantId: entry.token,
+            variantLabel: entry.optionLabel,
             ...(vQty !== undefined && vQty > 0 ? { quantity: vQty } : {}),
             name: dispName,
             category: item.category,
@@ -4565,7 +5772,7 @@ export function GroceryView({
           pushRemovedEntries(
             removedBatch.length === 1
               ? `${removedBatch[0].name} nel carrello`
-              : `${item.name} (${removedBatch.length} gusti) nel carrello`,
+              : `${item.name} (${removedBatch.length} opzioni) nel carrello`,
             removedBatch,
             false
           );
@@ -4601,40 +5808,55 @@ export function GroceryView({
       const nextWeighed = { ...(prev.weighedPrices || {}) };
       const nextVariantSelections = { ...(prev.variantSelections || {}) };
       const nextVariantQuantities = { ...(prev.variantQuantities || {}) };
+      const validOptionEntries = listProductValidOptionEntries(item);
       let nextCart = prev.cartItems || [];
       if (nextInList) {
-        if (item.variants && item.variants.length > 0) {
+        if (validOptionEntries.length > 0) {
           const defaultVid =
-            activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id;
-          nextVariantSelections[item.id] = [defaultVid];
+            item.variants && item.variants.length > 0
+              ? (activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id)
+              : null;
+          const defaultFid =
+            item.formats && item.formats.length > 0
+              ? (activeCatalogFormats[item.id] ?? item.activeFormatId ?? item.formats[0].id)
+              : null;
+          const preferredTok = buildOptionSelectionToken(defaultVid, defaultFid);
+          const chosenEntry =
+            (preferredTok ? findProductOptionEntry(item, preferredTok) : undefined) ??
+            validOptionEntries[0];
+          nextVariantSelections[item.id] = [chosenEntry.token];
         }
       } else {
-        if (hasSelectedVars && item.variants && item.variants.length > 0) {
-          for (const vid of activeSel) {
-            const variant = item.variants.find((v) => v.id === vid);
-            const vKey = buildVariantSelectionKey(item.id, vid);
-            const vQty = nextVariantQuantities[vKey];
-            if (variant) {
-              const dispName = formatProductVariantDisplayName(item.name, variant.label);
+        if (hasSelectedVars && validOptionEntries.length > 0) {
+          for (const tok of activeSel) {
+            const entry = findProductOptionEntry(item, tok);
+            const vKey = buildVariantSelectionKey(item.id, tok);
+            const canonicalKey = entry
+              ? buildVariantSelectionKey(item.id, entry.token)
+              : vKey;
+            const vQty = nextVariantQuantities[vKey] ?? nextVariantQuantities[canonicalKey];
+            if (entry) {
+              const resolvedView = resolveGroceryProductVariantView(item, entry.token);
               nextCart = upsertCartEntry(nextCart, {
-                id: `c_${vKey}`,
+                id: `c_${canonicalKey}`,
                 kind: 'catalog',
                 productId: item.id,
-                variantId: variant.id,
-                variantLabel: variant.label,
-                name: dispName,
+                variantId: entry.token,
+                variantLabel: entry.optionLabel,
+                name: entry.fullDisplayName,
                 category: item.category,
-                unit: variant.unit || item.unit,
+                unit: resolvedView.unit || item.unit,
                 ...(item.nonFood ? { nonFood: true } : {}),
                 ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
-                ...(variant.buyPlace || item.buyPlace
-                  ? { buyPlace: variant.buyPlace || item.buyPlace }
+                ...(resolvedView.buyPlace || item.buyPlace
+                  ? { buyPlace: resolvedView.buyPlace || item.buyPlace }
                   : {}),
                 quantity: vQty && vQty > 0 ? vQty : 1,
                 ...(vQty !== undefined && vQty > 0 ? { listQuantity: vQty } : {}),
               });
             }
             delete nextVariantQuantities[vKey];
+            delete nextVariantQuantities[canonicalKey];
           }
           delete nextVariantSelections[item.id];
         } else {
@@ -4692,27 +5914,43 @@ export function GroceryView({
     if (readOnly) return;
     const moveToCart = options?.moveToCart ?? true;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
-    const variant = item.variants?.find((v) => v.id === variantId);
-    if (!variant) {
+    const optionEntry = findProductOptionEntry(item, variantId);
+    if (!optionEntry) {
       toggleShoppingList(item);
       return;
     }
-    const selKey = buildVariantSelectionKey(item.id, variant.id);
+    const optionToken = optionEntry.token;
+    const resolvedView = resolveGroceryProductVariantView(item, optionToken);
+    const selKey = buildVariantSelectionKey(item.id, optionToken);
     const currentSel = sanitizeShoppingListIds(
       localListRef.current.variantSelections?.[item.id] ?? []
     );
-    const isCurrentlyIn = currentSel.includes(variant.id);
+    const matchesOptionToken = (tok: string) =>
+      tok === optionToken || findProductOptionEntry(item, tok)?.token === optionToken;
+    const matchedExistingTokens = currentSel.filter(matchesOptionToken);
+    const isCurrentlyIn = matchedExistingTokens.length > 0;
     const nextSel = isCurrentlyIn
-      ? currentSel.filter((id) => id !== variant.id)
-      : [...currentSel, variant.id];
-    const dispName = formatProductVariantDisplayName(item.name, variant.label);
-    const prevQty = localListRef.current.variantQuantities?.[selKey];
+      ? currentSel.filter((id) => !matchesOptionToken(id))
+      : [...currentSel, optionToken];
+    const dispName = optionEntry.fullDisplayName;
+    const prevQty =
+      localListRef.current.variantQuantities?.[selKey] ??
+      matchedExistingTokens
+        .map((t) => localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, t)])
+        .find((q) => q !== undefined);
     let wasSessionAdded = false;
 
     if (!isCurrentlyIn) {
       sessionAddedIdsRef.current.add(item.id);
       recordLocalEvent('added', [dispName]);
-      removeFromRecentRemoved((r) => !(r.productId === item.id && r.variantId === variant.id));
+      removeFromRecentRemoved(
+        (r) =>
+          !(
+            r.productId === item.id &&
+            (r.variantId === optionToken ||
+              (r.variantId ? findProductOptionEntry(item, r.variantId)?.token === optionToken : false))
+          )
+      );
     } else {
       if (nextSel.length === 0 && sessionAddedIdsRef.current.has(item.id)) {
         sessionAddedIdsRef.current.delete(item.id);
@@ -4727,8 +5965,8 @@ export function GroceryView({
               entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               kind: 'catalog',
               productId: item.id,
-              variantId: variant.id,
-              variantLabel: variant.label,
+              variantId: optionToken,
+              variantLabel: optionEntry.optionLabel,
               ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
               name: dispName,
               category: item.category,
@@ -4755,21 +5993,24 @@ export function GroceryView({
             id: `c_${selKey}`,
             kind: 'catalog',
             productId: item.id,
-            variantId: variant.id,
-            variantLabel: variant.label,
+            variantId: optionToken,
+            variantLabel: optionEntry.optionLabel,
             name: dispName,
             category: item.category,
-            unit: variant.unit || item.unit,
+            unit: resolvedView.unit || item.unit,
             ...(item.nonFood ? { nonFood: true } : {}),
             ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
-            ...(variant.buyPlace || item.buyPlace
-              ? { buyPlace: variant.buyPlace || item.buyPlace }
+            ...(resolvedView.buyPlace || item.buyPlace
+              ? { buyPlace: resolvedView.buyPlace || item.buyPlace }
               : {}),
             quantity: prevQty && prevQty > 0 ? prevQty : 1,
             ...(prevQty !== undefined && prevQty > 0 ? { listQuantity: prevQty } : {}),
           });
         }
         delete nextVariantQuantities[selKey];
+        for (const t of matchedExistingTokens) {
+          delete nextVariantQuantities[buildVariantSelectionKey(item.id, t)];
+        }
       }
       const nextIds =
         nextSel.length > 0
@@ -4796,21 +6037,28 @@ export function GroceryView({
   function toggleVariantCart(rawItem: GroceryProduct, variantId: string) {
     if (readOnly) return;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
-    const variant = item.variants?.find((v) => v.id === variantId);
-    if (!variant) return;
-    const selKey = buildVariantSelectionKey(item.id, variant.id);
+    const optionEntry = findProductOptionEntry(item, variantId);
+    if (!optionEntry) return;
+    const optionToken = optionEntry.token;
+    const resolvedView = resolveGroceryProductVariantView(item, optionToken);
+    const selKey = buildVariantSelectionKey(item.id, optionToken);
     const currentSel = sanitizeShoppingListIds(
       localListRef.current.variantSelections?.[item.id] ?? []
     );
-    if (currentSel.includes(variant.id)) {
-      toggleVariantShoppingList(item, variant.id, { moveToCart: true });
+    const matchesOptionToken = (tok: string) =>
+      tok === optionToken || findProductOptionEntry(item, tok)?.token === optionToken;
+    if (currentSel.some(matchesOptionToken)) {
+      toggleVariantShoppingList(item, optionToken, { moveToCart: true });
       return;
     }
-    const dispName = formatProductVariantDisplayName(item.name, variant.label);
+    const dispName = optionEntry.fullDisplayName;
     const isAlreadyInCart = (localListRef.current.cartItems ?? []).some(
       (c) =>
         c.id === `c_${selKey}` ||
-        (c.kind === 'catalog' && c.productId === item.id && (c.variantId ?? '') === variant.id)
+        (c.kind === 'catalog' &&
+          c.productId === item.id &&
+          ((c.variantId ?? '') === optionToken ||
+            (c.variantId ? findProductOptionEntry(item, c.variantId)?.token === optionToken : false)))
     );
     updateLocalList((prev) => {
       const prevCart = sanitizeCartGroceryItems(prev.cartItems);
@@ -4821,22 +6069,25 @@ export function GroceryView({
                 c.id === `c_${selKey}` ||
                 (c.kind === 'catalog' &&
                   c.productId === item.id &&
-                  (c.variantId ?? '') === variant.id)
+                  ((c.variantId ?? '') === optionToken ||
+                    (c.variantId
+                      ? findProductOptionEntry(item, c.variantId)?.token === optionToken
+                      : false)))
               )
           )
         : upsertCartEntry(prevCart, {
             id: `c_${selKey}`,
             kind: 'catalog',
             productId: item.id,
-            variantId: variant.id,
-            variantLabel: variant.label,
+            variantId: optionToken,
+            variantLabel: optionEntry.optionLabel,
             name: dispName,
             category: item.category,
-            unit: variant.unit || item.unit,
+            unit: resolvedView.unit || item.unit,
             ...(item.nonFood ? { nonFood: true } : {}),
             ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
-            ...(variant.buyPlace || item.buyPlace
-              ? { buyPlace: variant.buyPlace || item.buyPlace }
+            ...(resolvedView.buyPlace || item.buyPlace
+              ? { buyPlace: resolvedView.buyPlace || item.buyPlace }
               : {}),
             quantity: 1,
           });
@@ -4858,20 +6109,25 @@ export function GroceryView({
   function ensureVariantInShoppingList(rawItem: GroceryProduct, variantId: string) {
     if (readOnly) return;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
-    const variant = item.variants?.find((v) => v.id === variantId);
-    if (!variant) {
+    const optionEntry = findProductOptionEntry(item, variantId);
+    if (!optionEntry) {
       ensureInShoppingList(item);
       return;
     }
+    const optionToken = optionEntry.token;
     const currentSel = sanitizeShoppingListIds(
       localListRef.current.variantSelections?.[item.id] ?? []
     );
-    const dispName = formatProductVariantDisplayName(item.name, variant.label);
-    if (currentSel.includes(variant.id)) {
+    const dispName = optionEntry.fullDisplayName;
+    if (
+      currentSel.some(
+        (tok) => tok === optionToken || findProductOptionEntry(item, tok)?.token === optionToken
+      )
+    ) {
       notifyQuick(`${dispName} è già in lista`);
       return;
     }
-    toggleVariantShoppingList(item, variant.id);
+    toggleVariantShoppingList(item, optionToken);
     notifyQuick(`${dispName} aggiunto alla lista`);
   }
 
@@ -4959,7 +6215,7 @@ export function GroceryView({
 
   const totalShoppingListCount = useMemo(() => {
     const catalogCount = shoppingListItems.reduce((acc, p) => {
-      if (p.variants && p.variants.length > 0) {
+      if (getProductTotalOptionCount(p) > 0) {
         const sel = activeVariantSelections[p.id];
         return acc + (sel && sel.length > 0 ? sel.length : 1);
       }
@@ -4999,7 +6255,7 @@ export function GroceryView({
 
   const visibleShoppingListCount = useMemo(() => {
     const catalogCount = visibleShoppingListItems.reduce((acc, p) => {
-      if (p.variants && p.variants.length > 0) {
+      if (getProductTotalOptionCount(p) > 0) {
         const sel = activeVariantSelections[p.id];
         return acc + (sel && sel.length > 0 ? sel.length : 1);
       }
@@ -5074,10 +6330,21 @@ export function GroceryView({
     removeFromRecentRemoved((r) => r.productId !== item.id);
     updateLocalList((prev) => {
       const nextVariantSelections = { ...(prev.variantSelections || {}) };
-      if (item.variants && item.variants.length > 0) {
+      const validOptionEntries = listProductValidOptionEntries(item);
+      if (validOptionEntries.length > 0) {
         const defaultVid =
-          activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id;
-        nextVariantSelections[item.id] = [defaultVid];
+          item.variants && item.variants.length > 0
+            ? (activeCatalogVariants[item.id] ?? item.activeVariantId ?? item.variants[0].id)
+            : null;
+        const defaultFid =
+          item.formats && item.formats.length > 0
+            ? (activeCatalogFormats[item.id] ?? item.activeFormatId ?? item.formats[0].id)
+            : null;
+        const preferredTok = buildOptionSelectionToken(defaultVid, defaultFid);
+        const chosenEntry =
+          (preferredTok ? findProductOptionEntry(item, preferredTok) : undefined) ??
+          validOptionEntries[0];
+        nextVariantSelections[item.id] = [chosenEntry.token];
       }
       return {
         ids: prev.ids.includes(item.id) ? prev.ids : [...prev.ids, item.id],
@@ -5257,20 +6524,22 @@ export function GroceryView({
       const prod = catalogById.get(id);
       if (prod) {
         const selectedVars = sanitizeShoppingListIds(current.variantSelections?.[id] ?? []);
-        if (selectedVars.length > 0 && prod.variants && prod.variants.length > 0) {
+        if (selectedVars.length > 0 && getProductTotalOptionCount(prod) > 0) {
           for (const vid of selectedVars) {
-            const v = prod.variants.find((x) => x.id === vid);
-            if (!v) continue;
+            const entry = findProductOptionEntry(prod, vid);
+            if (!entry) continue;
             const vKey = buildVariantSelectionKey(id, vid);
-            const vQty = current.variantQuantities?.[vKey];
+            const canonicalKey = buildVariantSelectionKey(id, entry.token);
+            const vQty =
+              current.variantQuantities?.[vKey] ?? current.variantQuantities?.[canonicalKey];
             removedBatch.push({
-              entryId: `rem_${now}_${id}_${vid}`,
+              entryId: `rem_${now}_${id}_${entry.token}`,
               kind: 'catalog',
               productId: id,
-              variantId: vid,
-              variantLabel: v.label,
+              variantId: entry.token,
+              variantLabel: entry.optionLabel,
               ...(vQty !== undefined && vQty > 0 ? { quantity: vQty } : {}),
-              name: formatProductVariantDisplayName(prod.name, v.label),
+              name: entry.fullDisplayName,
               category: prod.category,
               removedAt: now,
             });
@@ -5629,18 +6898,19 @@ export function GroceryView({
 
     const catalogLines = visibleShoppingListItems.flatMap((item) => {
       const selectedVars = activeVariantSelections[item.id];
-      if (item.variants && item.variants.length > 0 && selectedVars && selectedVars.length > 0) {
+      if (getProductTotalOptionCount(item) > 0 && selectedVars && selectedVars.length > 0) {
         const varLines: string[] = [];
         for (const vid of selectedVars) {
-          const variant = item.variants.find((v) => v.id === vid);
-          if (!variant) continue;
-          const resolvedView = resolveGroceryProductVariantView(item, vid);
+          const entry = findProductOptionEntry(item, vid);
+          if (!entry) continue;
+          const resolvedView = resolveGroceryProductVariantView(item, entry.token);
           const vKey = buildVariantSelectionKey(item.id, vid);
-          const vQty = activeVariantQuantities[vKey] ?? 1;
+          const canonicalKey = buildVariantSelectionKey(item.id, entry.token);
+          const vQty = activeVariantQuantities[vKey] ?? activeVariantQuantities[canonicalKey] ?? 1;
           varLines.push(
             formatCatalogCopyLine(
               resolvedView,
-              formatProductVariantDisplayName(item.name, variant.label),
+              entry.fullDisplayName,
               vQty,
               false
             )
@@ -5818,7 +7088,7 @@ export function GroceryView({
     for (const rawP of basketSource) {
       const selectedVars = isListMode ? activeVariantSelections[rawP.id] : undefined;
       const unitViews =
-        isListMode && rawP.variants && rawP.variants.length > 0 && selectedVars && selectedVars.length > 0
+        isListMode && getProductTotalOptionCount(rawP) > 0 && selectedVars && selectedVars.length > 0
           ? selectedVars.map((vid) => ({
               prod: resolveGroceryProductVariantView(rawP, vid),
               qty: activeVariantQuantities[buildVariantSelectionKey(rawP.id, vid)] ?? 1,
@@ -5985,7 +7255,7 @@ export function GroceryView({
       if (rawP.inShoppingList && (!excludeNonFoodInList || !isItemExcludedByAlimentiFilter(rawP))) {
         const selectedVars = activeVariantSelections[rawP.id];
         const listEntries =
-          rawP.variants && rawP.variants.length > 0 && selectedVars && selectedVars.length > 0
+          getProductTotalOptionCount(rawP) > 0 && selectedVars && selectedVars.length > 0
             ? selectedVars.map((vid) => ({
                 prod: resolveGroceryProductVariantView(rawP, vid),
                 qty: activeVariantQuantities[buildVariantSelectionKey(rawP.id, vid)] ?? 1,
@@ -6418,6 +7688,10 @@ export function GroceryView({
         activeCatalogVariants={activeCatalogVariants}
         onSelectCatalogVariant={(pid, vid) =>
           setActiveCatalogVariants((prev) => ({ ...prev, [pid]: vid }))
+        }
+        activeCatalogFormats={activeCatalogFormats}
+        onSelectCatalogFormat={(pid, fid) =>
+          setActiveCatalogFormats((prev) => ({ ...prev, [pid]: fid }))
         }
         onOpenWeighModal={openWeighModal}
         onSetCartItemQuantity={setCartItemQuantity}
@@ -8348,7 +9622,20 @@ export function GroceryView({
                               category={item.category}
                               notes={
                                 [
-                                  item.variants?.[0]?.label,
+                                  item.variants?.find(
+                                    (v) =>
+                                      v.id ===
+                                      (activeCatalogVariants[item.id] ??
+                                        item.activeVariantId ??
+                                        item.variants?.[0]?.id)
+                                  )?.label,
+                                  item.formats?.find(
+                                    (f) =>
+                                      f.id ===
+                                      (activeCatalogFormats[item.id] ??
+                                        item.activeFormatId ??
+                                        item.formats?.[0]?.id)
+                                  )?.label,
                                   item.notes,
                                 ]
                                   .filter(Boolean)
@@ -8452,96 +9739,246 @@ export function GroceryView({
                                     )
                                   ))}
                               </div>
-                              {item.variants && item.variants.length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                                  {item.variants.map((variant) => {
-                                    const isViewed =
-                                      (activeCatalogVariants[item.id] ?? item.activeVariantId) ===
-                                      variant.id;
-                                    const selectedIds = activeVariantSelections[item.id] ?? [];
-                                    const isVarInList = selectedIds.includes(variant.id);
-                                    const varQty =
-                                      activeVariantQuantities[
-                                        buildVariantSelectionKey(item.id, variant.id)
-                                      ] ?? 1;
-                                    const varPrices = [
-                                      variant.priceIns,
-                                      variant.priceMd,
-                                      variant.priceConad,
-                                      variant.pricePlace,
-                                      ...(variant.placePrices ?? []).map((pp) => pp.price),
-                                    ].filter((p): p is number => typeof p === 'number' && p > 0);
-                                    const varMinPrice =
-                                      varPrices.length > 0 ? Math.min(...varPrices) : null;
-                                    return (
-                                      <div
-                                        key={variant.id}
-                                        className={`inline-flex items-center rounded-md border text-[10.5px] transition-colors overflow-hidden ${
-                                          isVarInList
-                                            ? 'border-emerald-400/85 dark:border-emerald-400/60 bg-emerald-50 dark:bg-emerald-950/55 text-emerald-900 dark:text-emerald-100'
-                                            : isViewed
-                                              ? 'border-sky-400/85 dark:border-sky-400/60 bg-sky-50 dark:bg-sky-950/45 text-sky-900 dark:text-sky-100'
-                                              : 'border-slate-200 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/70 text-slate-600 dark:text-stone-300'
-                                        }`}
-                                      >
-                                        {!readOnly && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setActiveCatalogVariants((prev) => ({
-                                                ...prev,
-                                                [item.id]: variant.id,
-                                              }));
-                                              toggleVariantShoppingList(item, variant.id, {
-                                                moveToCart: false,
-                                              });
-                                            }}
-                                            title={
-                                              isVarInList
-                                                ? `Togli ${item.name} · ${variant.label} dalla lista`
-                                                : `Aggiungi ${item.name} · ${variant.label} alla lista`
-                                            }
-                                            className={`px-1.5 py-0.5 inline-flex items-center justify-center transition-colors ${
-                                              isVarInList
-                                                ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
-                                                : 'text-slate-400 dark:text-stone-500 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
-                                            }`}
-                                          >
-                                            {isVarInList ? (
-                                              <Check className="w-3 h-3" strokeWidth={2.5} />
-                                            ) : (
-                                              <Plus className="w-3 h-3" />
-                                            )}
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setActiveCatalogVariants((prev) => ({
-                                              ...prev,
-                                              [item.id]: variant.id,
-                                            }))
-                                          }
-                                          title={`Mostra prezzi ${item.name} · ${variant.label}`}
-                                          className={`pr-1.5 ${readOnly ? 'pl-1.5' : 'pl-0.5'} py-0.5 inline-flex items-center gap-1 font-semibold hover:underline`}
-                                        >
-                                          <span>{variant.label}</span>
-                                          {varMinPrice !== null && (
-                                            <span className="font-sans tabular-nums text-[9.5px] opacity-80">
-                                              {formatPriceEur(varMinPrice)}
-                                            </span>
-                                          )}
-                                          {isVarInList && varQty !== 1 && (
-                                            <span className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300">
-                                              ×{String(varQty)}
-                                            </span>
-                                          )}
-                                        </button>
+                              {(() => {
+                                const hasVariants = Boolean(item.variants && item.variants.length > 0);
+                                const hasFormats = Boolean(item.formats && item.formats.length > 0);
+                                if (!hasVariants && !hasFormats) return null;
+                                const activeVarId = hasVariants
+                                  ? (activeCatalogVariants[item.id] ??
+                                    item.activeVariantId ??
+                                    item.variants![0].id)
+                                  : null;
+                                const activeFmtId = hasFormats
+                                  ? (activeCatalogFormats[item.id] ??
+                                    item.activeFormatId ??
+                                    item.formats![0].id)
+                                  : null;
+                                const selectedTokens = activeVariantSelections[item.id] ?? [];
+                                const isTokenSelected = (tok: string) =>
+                                  selectedTokens.some(
+                                    (t) => t === tok || findProductOptionEntry(item, t)?.token === tok
+                                  );
+
+                                return (
+                                  <div className="mt-1.5 space-y-1">
+                                    {hasVariants && (
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {item.variants!.map((variant) => {
+                                          const isViewed = activeVarId === variant.id;
+                                          const optToken = buildOptionSelectionToken(
+                                            variant.id,
+                                            activeFmtId
+                                          )!;
+                                          const isExactInList = isTokenSelected(optToken);
+                                          const anyFmtInList = hasFormats
+                                            ? selectedTokens.some(
+                                                (t) =>
+                                                  findProductOptionEntry(item, t)?.variantId ===
+                                                  variant.id
+                                              )
+                                            : isExactInList;
+                                          const optQty =
+                                            activeVariantQuantities[
+                                              buildVariantSelectionKey(item.id, optToken)
+                                            ] ?? 1;
+                                          const varView = resolveGroceryProductVariantView(
+                                            item,
+                                            variant.id,
+                                            activeFmtId
+                                          );
+                                          const varPrices = [
+                                            varView.priceIns,
+                                            varView.priceMd,
+                                            varView.priceConad,
+                                            varView.pricePlace,
+                                            ...(varView.placePrices ?? []).map((pp) => pp.price),
+                                          ].filter(
+                                            (p): p is number => typeof p === 'number' && p > 0
+                                          );
+                                          const varMinPrice =
+                                            varPrices.length > 0 ? Math.min(...varPrices) : null;
+                                          return (
+                                            <div
+                                              key={variant.id}
+                                              className={`inline-flex items-center rounded-md border text-[10.5px] transition-colors overflow-hidden ${
+                                                isExactInList || (!hasFormats && anyFmtInList)
+                                                  ? 'border-emerald-400/85 dark:border-emerald-400/60 bg-emerald-50 dark:bg-emerald-950/55 text-emerald-900 dark:text-emerald-100'
+                                                  : isViewed
+                                                    ? 'border-sky-400/85 dark:border-sky-400/60 bg-sky-50 dark:bg-sky-950/45 text-sky-900 dark:text-sky-100'
+                                                    : anyFmtInList
+                                                      ? 'border-emerald-300/75 dark:border-emerald-500/40 bg-emerald-50/45 dark:bg-emerald-950/25 text-slate-700 dark:text-stone-200'
+                                                      : 'border-slate-200 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/70 text-slate-600 dark:text-stone-300'
+                                              }`}
+                                            >
+                                              {!readOnly && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setActiveCatalogVariants((prev) => ({
+                                                      ...prev,
+                                                      [item.id]: variant.id,
+                                                    }));
+                                                    toggleVariantShoppingList(item, optToken, {
+                                                      moveToCart: false,
+                                                    });
+                                                  }}
+                                                  title={
+                                                    isExactInList
+                                                      ? `Togli ${item.name} · ${variant.label} dalla lista`
+                                                      : `Aggiungi ${item.name} · ${variant.label} alla lista`
+                                                  }
+                                                  className={`px-1.5 py-0.5 inline-flex items-center justify-center transition-colors ${
+                                                    isExactInList
+                                                      ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+                                                      : 'text-slate-400 dark:text-stone-500 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
+                                                  }`}
+                                                >
+                                                  {isExactInList ? (
+                                                    <Check className="w-3 h-3" strokeWidth={2.5} />
+                                                  ) : (
+                                                    <Plus className="w-3 h-3" />
+                                                  )}
+                                                </button>
+                                              )}
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setActiveCatalogVariants((prev) => ({
+                                                    ...prev,
+                                                    [item.id]: variant.id,
+                                                  }))
+                                                }
+                                                title={`Mostra prezzi ${item.name} · ${variant.label}`}
+                                                className={`pr-1.5 ${readOnly ? 'pl-1.5' : 'pl-0.5'} py-0.5 inline-flex items-center gap-1 font-semibold hover:underline`}
+                                              >
+                                                <span>{variant.label}</span>
+                                                {varMinPrice !== null && (
+                                                  <span className="font-sans tabular-nums text-[9.5px] opacity-80">
+                                                    {formatPriceEur(varMinPrice)}
+                                                  </span>
+                                                )}
+                                                {isExactInList && optQty !== 1 && (
+                                                  <span className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300">
+                                                    ×{String(optQty)}
+                                                  </span>
+                                                )}
+                                              </button>
+                                            </div>
+                                          );
+                                        })}
                                       </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
+                                    )}
+
+                                    {hasFormats && (
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {item.formats!.map((fmt) => {
+                                          const isViewed = activeFmtId === fmt.id;
+                                          const optToken = buildOptionSelectionToken(
+                                            activeVarId,
+                                            fmt.id
+                                          )!;
+                                          const isExactInList = isTokenSelected(optToken);
+                                          const anyVarInList = hasVariants
+                                            ? selectedTokens.some(
+                                                (t) =>
+                                                  findProductOptionEntry(item, t)?.formatId ===
+                                                  fmt.id
+                                              )
+                                            : isExactInList;
+                                          const optQty =
+                                            activeVariantQuantities[
+                                              buildVariantSelectionKey(item.id, optToken)
+                                            ] ?? 1;
+                                          const fmtView = resolveGroceryProductVariantView(
+                                            item,
+                                            activeVarId,
+                                            fmt.id
+                                          );
+                                          const fmtPrices = [
+                                            fmtView.priceIns,
+                                            fmtView.priceMd,
+                                            fmtView.priceConad,
+                                            fmtView.pricePlace,
+                                            ...(fmtView.placePrices ?? []).map((pp) => pp.price),
+                                          ].filter(
+                                            (p): p is number => typeof p === 'number' && p > 0
+                                          );
+                                          const fmtMinPrice =
+                                            fmtPrices.length > 0 ? Math.min(...fmtPrices) : null;
+                                          return (
+                                            <div
+                                              key={fmt.id}
+                                              className={`inline-flex items-center rounded-md border text-[10.5px] transition-colors overflow-hidden ${
+                                                isExactInList
+                                                  ? 'border-emerald-400/85 dark:border-emerald-400/60 bg-emerald-50 dark:bg-emerald-950/55 text-emerald-900 dark:text-emerald-100'
+                                                  : isViewed
+                                                    ? 'border-sky-400/85 dark:border-sky-400/60 bg-sky-50 dark:bg-sky-950/45 text-sky-900 dark:text-sky-100'
+                                                    : anyVarInList
+                                                      ? 'border-emerald-300/75 dark:border-emerald-500/40 bg-emerald-50/45 dark:bg-emerald-950/25 text-slate-700 dark:text-stone-200'
+                                                      : 'border-slate-200 dark:border-spesa-border-strong bg-white/80 dark:bg-spesa-card/70 text-slate-600 dark:text-stone-300'
+                                              }`}
+                                            >
+                                              {!readOnly && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setActiveCatalogFormats((prev) => ({
+                                                      ...prev,
+                                                      [item.id]: fmt.id,
+                                                    }));
+                                                    toggleVariantShoppingList(item, optToken, {
+                                                      moveToCart: false,
+                                                    });
+                                                  }}
+                                                  title={
+                                                    isExactInList
+                                                      ? `Togli ${item.name} ${fmt.label} dalla lista`
+                                                      : `Aggiungi ${item.name} ${fmt.label} alla lista`
+                                                  }
+                                                  className={`px-1.5 py-0.5 inline-flex items-center justify-center transition-colors ${
+                                                    isExactInList
+                                                      ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+                                                      : 'text-slate-400 dark:text-stone-500 hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
+                                                  }`}
+                                                >
+                                                  {isExactInList ? (
+                                                    <Check className="w-3 h-3" strokeWidth={2.5} />
+                                                  ) : (
+                                                    <Plus className="w-3 h-3" />
+                                                  )}
+                                                </button>
+                                              )}
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setActiveCatalogFormats((prev) => ({
+                                                    ...prev,
+                                                    [item.id]: fmt.id,
+                                                  }))
+                                                }
+                                                title={`Mostra formato ${item.name} ${fmt.label}`}
+                                                className={`pr-1.5 ${readOnly ? 'pl-1.5' : 'pl-0.5'} py-0.5 inline-flex items-center gap-1 font-semibold hover:underline`}
+                                              >
+                                                <span>{fmt.label}</span>
+                                                {fmtMinPrice !== null && (
+                                                  <span className="font-sans tabular-nums text-[9.5px] opacity-80">
+                                                    {formatPriceEur(fmtMinPrice)}
+                                                  </span>
+                                                )}
+                                                {isExactInList && optQty !== 1 && (
+                                                  <span className="font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300">
+                                                    ×{String(optQty)}
+                                                  </span>
+                                                )}
+                                              </button>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         </td>
@@ -8619,7 +10056,14 @@ export function GroceryView({
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => openEditForm(item)}
+                                onClick={() =>
+                                  openEditForm(item, {
+                                    initialVariantId:
+                                      activeCatalogVariants[item.id] ?? item.activeVariantId,
+                                    initialFormatId:
+                                      activeCatalogFormats[item.id] ?? item.activeFormatId,
+                                  })
+                                }
                                 aria-label={`Modifica ${item.name}`}
                                 className="p-1.5 text-slate-500 dark:text-stone-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
                               >
@@ -8835,6 +10279,8 @@ export function GroceryView({
 
         const activeFormVariant =
           formVariants.find((v) => v.id === activeFormVariantId) ?? null;
+        const activeFormFormat =
+          formFormats.find((f) => f.id === activeFormFormatId) ?? null;
 
         let submitLabel = 'Salva prodotto';
         let isNoChangesMode = false;
@@ -8851,13 +10297,21 @@ export function GroceryView({
           const hasCatalogChanges = readyBaseline
             ? catalogSignature !== readyBaseline.catalogSignature
             : false;
-          const finalModalVariants = modalCatalogPayload.variants ?? [];
-          const validModalVarIds = new Set(finalModalVariants.map((v) => v.id));
-          const cleanModalVarListIds = sanitizeShoppingListIds(formVariantListIds).filter((vid) =>
-            validModalVarIds.has(vid)
+          const modalOptionProd: GroceryProduct = {
+            id: editingId,
+            ...modalCatalogPayload,
+          };
+          const finalModalOptions = listProductValidOptionEntries(modalOptionProd);
+          const validModalOptTokens = new Set(finalModalOptions.map((o) => o.token));
+          const cleanModalVarListIds = Array.from(
+            new Set(
+              sanitizeShoppingListIds(formVariantListIds)
+                .map((tok) => findProductOptionEntry(modalOptionProd, tok)?.token)
+                .filter((x): x is string => typeof x === 'string' && validModalOptTokens.has(x))
+            )
           );
           const hasVariantListChanges = readyBaseline
-            ? finalModalVariants.length > 0
+            ? finalModalOptions.length > 0
               ? JSON.stringify(cleanModalVarListIds) !==
                 JSON.stringify(readyBaseline.origVariantListIds)
               : readyBaseline.origVariantListIds.length > 0
@@ -9047,6 +10501,11 @@ export function GroceryView({
                             : addingFlavorOpen && newFlavorDraft.trim()
                               ? newFlavorDraft.trim()
                               : activeFormVariant?.label,
+                          renamingFormatId && renamingFormatId === activeFormFormat?.id
+                            ? renamingFormatDraft.trim() || activeFormFormat.label
+                            : addingFormatOpen && newFormatDraft.trim()
+                              ? newFormatDraft.trim()
+                              : activeFormFormat?.label,
                           notes,
                         ]
                           .filter(Boolean)
@@ -9069,6 +10528,11 @@ export function GroceryView({
                             : addingFlavorOpen && newFlavorDraft.trim()
                               ? newFlavorDraft.trim()
                               : activeFormVariant?.label,
+                          renamingFormatId && renamingFormatId === activeFormFormat?.id
+                            ? renamingFormatDraft.trim() || activeFormFormat.label
+                            : addingFormatOpen && newFormatDraft.trim()
+                              ? newFormatDraft.trim()
+                              : activeFormFormat?.label,
                           notes,
                         ]
                           .filter(Boolean)
@@ -9572,28 +11036,15 @@ export function GroceryView({
                       </p>
                     )}
 
-                    {isVariantPilotProduct({ name, variants: formVariants }) &&
+                    {isVariantPilotProduct({ name, variants: formVariants, formats: formFormats }) &&
                       (() => {
-                        const normalizedFlavorProdName = name
-                          .normalize('NFD')
-                          .replace(/[\u0300-\u036f]/g, '')
-                          .toLowerCase();
-                        const basePresets = /\bgrisb[iy](?:['’]?s)?\b/.test(
-                          normalizedFlavorProdName
-                        )
-                          ? GRISBI_QUICK_FLAVOR_PRESETS
-                          : [];
-                        const remainingPresets = basePresets
-                          .filter(
-                            (preset) =>
-                              !formVariants.some(
-                                (v) => v.label.toLowerCase() === preset.toLowerCase()
-                              )
-                          )
-                          .slice(0, 3);
                         const openNewFlavorInput = () => {
                           triggerHaptic('selection');
                           flushSync(() => {
+                            setAddingFormatOpen(false);
+                            setNewFormatDraft('');
+                            setRenamingFormatId(null);
+                            setRenamingFormatDraft('');
                             setRenamingFlavorId(null);
                             setRenamingFlavorDraft('');
                             setAddingFlavorOpen(true);
@@ -9608,8 +11059,28 @@ export function GroceryView({
                             scheduleKeyboardScrollIntoView(input, { force: true });
                           }
                         };
-                        const hasUpperContent =
-                          formVariants.length > 0 || remainingPresets.length > 0;
+                        const openNewFormatInput = () => {
+                          triggerHaptic('selection');
+                          flushSync(() => {
+                            setAddingFlavorOpen(false);
+                            setNewFlavorDraft('');
+                            setRenamingFlavorId(null);
+                            setRenamingFlavorDraft('');
+                            setRenamingFormatId(null);
+                            setRenamingFormatDraft('');
+                            setAddingFormatOpen(true);
+                          });
+                          const input = newFormatInputRef.current;
+                          if (input) {
+                            try {
+                              input.focus({ preventScroll: true });
+                            } catch {
+                              input.focus();
+                            }
+                            scheduleKeyboardScrollIntoView(input, { force: true });
+                          }
+                        };
+                        const hasUpperVariants = formVariants.length > 0;
                         const isFlavorInputOpen = addingFlavorOpen || renamingFlavorId !== null;
                         const cleanRenameDraft = renamingFlavorDraft.replace(/\s+/g, ' ').trim();
                         const renameHasCollision =
@@ -9619,275 +11090,517 @@ export function GroceryView({
                               v.id !== renamingFlavorId &&
                               v.label.toLowerCase() === cleanRenameDraft.toLowerCase()
                           );
-
                         const selectedFormVariant = activeFormVariant ?? formVariants[0] ?? null;
 
+                        const hasUpperFormats = formFormats.length > 0;
+                        const isFormatInputOpen = addingFormatOpen || renamingFormatId !== null;
+                        const cleanFmtRenameDraft = renamingFormatDraft.replace(/\s+/g, ' ').trim();
+                        const fmtRenameHasCollision =
+                          Boolean(renamingFormatId && cleanFmtRenameDraft) &&
+                          formFormats.some(
+                            (f) =>
+                              f.id !== renamingFormatId &&
+                              f.label.toLowerCase() === cleanFmtRenameDraft.toLowerCase()
+                          );
+                        const selectedFormFormat = activeFormFormat ?? formFormats[0] ?? null;
+
+                        const selectedVariantCountInList = formVariants.filter((v) =>
+                          formFormats.length > 0
+                            ? formVariantListIds.some(
+                                (tok) => parseOptionSelectionToken(tok).variantId === v.id
+                              )
+                            : formVariantListIds.includes(v.id)
+                        ).length;
+
+                        const selectedFormatCountInList = formFormats.filter((f) => {
+                          if (selectedFormVariant) {
+                            const tok = buildOptionSelectionToken(selectedFormVariant.id, f.id);
+                            return Boolean(tok && formVariantListIds.includes(tok));
+                          }
+                          const tok = buildOptionSelectionToken(null, f.id);
+                          return Boolean(tok && formVariantListIds.includes(tok));
+                        }).length;
+
                         return (
-                          <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
-                            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
-                                <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                <span>Gusti</span>
-                                {formVariants.length > 0 && (
-                                  <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
-                                    · {formVariants.length}
-                                    {formVariantListIds.length > 0 && (
-                                      <span className="text-emerald-600 dark:text-emerald-400">
-                                        {' '}
-                                        · {formVariantListIds.length} in lista
-                                      </span>
+                          <>
+                            <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                              <div
+                                className={`flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 ${
+                                  hasUpperVariants || isFlavorInputOpen
+                                    ? 'border-b border-slate-200/80 dark:border-spesa-border'
+                                    : ''
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
+                                  <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span>Varianti</span>
+                                  {formVariants.length > 0 && (
+                                    <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
+                                      · {formVariants.length}
+                                      {selectedVariantCountInList > 0 && (
+                                        <span className="text-emerald-600 dark:text-emerald-400">
+                                          {' '}
+                                          · {selectedVariantCountInList} in lista
+                                        </span>
+                                      )}
+                                    </span>
+                                  )}
+                                </span>
+                                {!isFlavorInputOpen ? (
+                                  <div className="flex items-center gap-1 -mr-1 shrink-0">
+                                    {selectedFormVariant && (
+                                      <button
+                                        type="button"
+                                        onClick={() => startRenamingFormVariant(selectedFormVariant)}
+                                        aria-label={`Rinomina variante ${selectedFormVariant.label}`}
+                                        title={`Rinomina variante ${selectedFormVariant.label}`}
+                                        className="h-6 w-6 sm:w-auto sm:px-1.5 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                      >
+                                        <Pencil className="w-3 h-3 shrink-0" />
+                                        <span className="hidden sm:inline">Rinomina</span>
+                                      </button>
                                     )}
-                                  </span>
-                                )}
-                              </span>
-                              {!isFlavorInputOpen ? (
-                                <div className="flex items-center gap-1 -mr-1 shrink-0">
-                                  {selectedFormVariant && (
                                     <button
                                       type="button"
-                                      onClick={() => startRenamingFormVariant(selectedFormVariant)}
-                                      aria-label={`Rinomina gusto ${selectedFormVariant.label}`}
-                                      title={`Rinomina gusto ${selectedFormVariant.label}`}
-                                      className="h-6 w-6 sm:w-auto sm:px-1.5 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                      onClick={openNewFlavorInput}
+                                      className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
                                     >
-                                      <Pencil className="w-3 h-3 shrink-0" />
-                                      <span className="hidden sm:inline">Rinomina</span>
+                                      <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                      <span>Nuovo</span>
                                     </button>
-                                  )}
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={openNewFlavorInput}
-                                    className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                    onClick={() => {
+                                      setAddingFlavorOpen(false);
+                                      setNewFlavorDraft('');
+                                      setRenamingFlavorId(null);
+                                      setRenamingFlavorDraft('');
+                                    }}
+                                    aria-label={
+                                      renamingFlavorId
+                                        ? 'Chiudi rinomina variante'
+                                        : 'Chiudi aggiunta variante'
+                                    }
+                                    className="w-6 h-6 -mr-0.5 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
                                   >
-                                    <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                    <span>Nuovo</span>
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {formVariants.length > 0 && (
+                                <div className="p-2">
+                                  <div
+                                    role="tablist"
+                                    aria-label="Varianti disponibili"
+                                    className={`grid ${
+                                      formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                                    } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
+                                  >
+                                    {formVariants.map((v) => {
+                                      const isSelected =
+                                        v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
+                                      const isInVarList =
+                                        formFormats.length > 0
+                                          ? formVariantListIds.some(
+                                              (tok) => parseOptionSelectionToken(tok).variantId === v.id
+                                            )
+                                          : formVariantListIds.includes(v.id);
+                                      const priceCarrier =
+                                        formFormats.length > 0 && selectedFormFormat
+                                          ? v.formatPrices?.[selectedFormFormat.id]
+                                          : v;
+                                      const minVarPrice = priceCarrier
+                                        ? [
+                                            priceCarrier.priceIns,
+                                            priceCarrier.priceMd,
+                                            priceCarrier.priceConad,
+                                            priceCarrier.pricePlace,
+                                            ...(priceCarrier.placePrices ?? []).map((pp) => pp.price),
+                                          ].filter((p): p is number => typeof p === 'number' && p > 0)
+                                        : [];
+                                      const bestVarPrice =
+                                        minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
+                                      return (
+                                        <div
+                                          key={v.id}
+                                          className={`flex items-center min-w-0 w-full rounded-[10px] transition-all ${
+                                            isSelected
+                                              ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
+                                              : 'bg-transparent text-slate-600 dark:text-stone-400 hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
+                                          }`}
+                                        >
+                                          <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isSelected}
+                                            onClick={() => handleSelectFormVariant(v.id)}
+                                            className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                              isSelected
+                                                ? 'pl-2.5 pr-0.5 font-semibold'
+                                                : 'px-2.5 font-medium'
+                                            }`}
+                                          >
+                                            {isInVarList && (
+                                              <>
+                                                <span
+                                                  aria-hidden="true"
+                                                  className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
+                                                />
+                                                <span className="sr-only">in lista</span>
+                                              </>
+                                            )}
+                                            <span className="truncate">{v.label}</span>
+                                            {bestVarPrice !== null && (
+                                              <span
+                                                className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
+                                                  isSelected
+                                                    ? 'text-slate-500 dark:text-stone-300'
+                                                    : 'text-slate-400 dark:text-stone-500'
+                                                }`}
+                                              >
+                                                {formatPriceEur(bestVarPrice)}
+                                              </span>
+                                            )}
+                                          </button>
+                                          {isSelected && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveFormVariant(v.id)}
+                                              aria-label={`Rimuovi variante ${v.label}`}
+                                              title="Rimuovi variante"
+                                              className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                            >
+                                              <X className="w-3 h-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {renamingFlavorId !== null && (
+                                <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
+                                  <input
+                                    ref={renameFlavorInputRef}
+                                    type="text"
+                                    maxLength={40}
+                                    placeholder="Nuovo nome variante..."
+                                    aria-label="Rinomina variante"
+                                    value={renamingFlavorDraft}
+                                    onChange={(e) => setRenamingFlavorDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleCommitRenameFormVariant();
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setRenamingFlavorId(null);
+                                        setRenamingFlavorDraft('');
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!cleanRenameDraft || renameHasCollision}
+                                    onClick={handleCommitRenameFormVariant}
+                                    className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                  >
+                                    Rinomina
                                   </button>
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAddingFlavorOpen(false);
-                                    setNewFlavorDraft('');
-                                    setRenamingFlavorId(null);
-                                    setRenamingFlavorDraft('');
-                                  }}
-                                  aria-label={
-                                    renamingFlavorId ? 'Chiudi rinomina gusto' : 'Chiudi aggiunta gusto'
-                                  }
-                                  className="w-6 h-6 -mr-0.5 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
+                              )}
+
+                              {addingFlavorOpen && (
+                                <div
+                                  className={`flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 ${
+                                    hasUpperVariants
+                                      ? 'border-t border-slate-200/80 dark:border-spesa-border'
+                                      : ''
+                                  }`}
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
+                                  <input
+                                    ref={newFlavorInputRef}
+                                    type="text"
+                                    maxLength={40}
+                                    placeholder="Es. Classico, Integrale, Greco, Light..."
+                                    aria-label="Nuova variante"
+                                    value={newFlavorDraft}
+                                    onChange={(e) => setNewFlavorDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        if (newFlavorDraft.trim()) {
+                                          handleAddFormVariant(newFlavorDraft);
+                                        }
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setAddingFlavorOpen(false);
+                                        setNewFlavorDraft('');
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!newFlavorDraft.trim()}
+                                    onClick={() => handleAddFormVariant(newFlavorDraft)}
+                                    className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                  >
+                                    Aggiungi
+                                  </button>
+                                </div>
                               )}
                             </div>
 
-                            {formVariants.length > 0 && (
-                              <div className="p-2">
-                                <div
-                                  role="tablist"
-                                  aria-label="Gusti disponibili"
-                                  className={`grid ${
-                                    formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-                                  } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
-                                >
-                                  {formVariants.map((v) => {
-                                    const isSelected =
-                                      v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
-                                    const isInVarList = formVariantListIds.includes(v.id);
-                                    const minVarPrice = [
-                                      v.priceIns,
-                                      v.priceMd,
-                                      v.priceConad,
-                                    ].filter((p): p is number => typeof p === 'number' && p > 0);
-                                    const bestVarPrice =
-                                      minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
-                                    return (
-                                      <div
-                                        key={v.id}
-                                        className={`flex items-center min-w-0 w-full rounded-[10px] transition-all ${
-                                          isSelected
-                                            ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
-                                            : 'bg-transparent text-slate-600 dark:text-stone-400 hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
-                                        }`}
+                            {/* Formati card */}
+                            <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                              <div
+                                className={`flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 ${
+                                  hasUpperFormats || isFormatInputOpen
+                                    ? 'border-b border-slate-200/80 dark:border-spesa-border'
+                                    : ''
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
+                                  <Package className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                  <span>Formati</span>
+                                  {formFormats.length > 0 && (
+                                    <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
+                                      · {formFormats.length}
+                                      {selectedFormatCountInList > 0 && (
+                                        <span className="text-emerald-600 dark:text-emerald-400">
+                                          {' '}
+                                          · {selectedFormatCountInList} in lista
+                                        </span>
+                                      )}
+                                    </span>
+                                  )}
+                                </span>
+                                {!isFormatInputOpen ? (
+                                  <div className="flex items-center gap-1 -mr-1 shrink-0">
+                                    {selectedFormFormat && (
+                                      <button
+                                        type="button"
+                                        onClick={() => startRenamingFormFormat(selectedFormFormat)}
+                                        aria-label={`Rinomina formato ${selectedFormFormat.label}`}
+                                        title={`Rinomina formato ${selectedFormFormat.label}`}
+                                        className="h-6 w-6 sm:w-auto sm:px-1.5 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
                                       >
-                                        <button
-                                          type="button"
-                                          role="tab"
-                                          aria-selected={isSelected}
-                                          onClick={() => handleSelectFormVariant(v.id)}
-                                          className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                        <Pencil className="w-3 h-3 shrink-0" />
+                                        <span className="hidden sm:inline">Rinomina</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={openNewFormatInput}
+                                      className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                    >
+                                      <Plus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                      <span>Nuovo</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAddingFormatOpen(false);
+                                      setNewFormatDraft('');
+                                      setRenamingFormatId(null);
+                                      setRenamingFormatDraft('');
+                                    }}
+                                    aria-label={
+                                      renamingFormatId
+                                        ? 'Chiudi rinomina formato'
+                                        : 'Chiudi aggiunta formato'
+                                    }
+                                    className="w-6 h-6 -mr-0.5 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {formFormats.length > 0 && (
+                                <div className="p-2">
+                                  <div
+                                    role="tablist"
+                                    aria-label="Formati disponibili"
+                                    className={`grid ${
+                                      formFormats.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                                    } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
+                                  >
+                                    {formFormats.map((f) => {
+                                      const isSelected =
+                                        f.id === (activeFormFormat?.id ?? formFormats[0]?.id);
+                                      const optToken = selectedFormVariant
+                                        ? buildOptionSelectionToken(selectedFormVariant.id, f.id)
+                                        : buildOptionSelectionToken(null, f.id);
+                                      const isInFmtList = Boolean(
+                                        optToken && formVariantListIds.includes(optToken)
+                                      );
+                                      const priceCarrier = selectedFormVariant
+                                        ? selectedFormVariant.formatPrices?.[f.id]
+                                        : f;
+                                      const minFmtPrices = priceCarrier
+                                        ? [
+                                            priceCarrier.priceIns,
+                                            priceCarrier.priceMd,
+                                            priceCarrier.priceConad,
+                                            priceCarrier.pricePlace,
+                                            ...(priceCarrier.placePrices ?? []).map((pp) => pp.price),
+                                          ].filter((p): p is number => typeof p === 'number' && p > 0)
+                                        : [];
+                                      const bestFmtPrice =
+                                        minFmtPrices.length > 0 ? Math.min(...minFmtPrices) : null;
+                                      return (
+                                        <div
+                                          key={f.id}
+                                          className={`flex items-center min-w-0 w-full rounded-[10px] transition-all ${
                                             isSelected
-                                              ? 'pl-2.5 pr-0.5 font-semibold'
-                                              : 'px-2.5 font-medium'
+                                              ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
+                                              : 'bg-transparent text-slate-600 dark:text-stone-400 hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
                                           }`}
                                         >
-                                          {isInVarList && (
-                                            <>
-                                              <span
-                                                aria-hidden="true"
-                                                className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
-                                              />
-                                              <span className="sr-only">in lista</span>
-                                            </>
-                                          )}
-                                          <span className="truncate">{v.label}</span>
-                                          {bestVarPrice !== null && (
-                                            <span
-                                              className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
-                                                isSelected
-                                                  ? 'text-slate-500 dark:text-stone-300'
-                                                  : 'text-slate-400 dark:text-stone-500'
-                                              }`}
-                                            >
-                                              {formatPriceEur(bestVarPrice)}
-                                            </span>
-                                          )}
-                                        </button>
-                                        {isSelected && (
                                           <button
                                             type="button"
-                                            onClick={() => handleRemoveFormVariant(v.id)}
-                                            aria-label={`Rimuovi gusto ${v.label}`}
-                                            title="Rimuovi gusto"
-                                            className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                            role="tab"
+                                            aria-selected={isSelected}
+                                            onClick={() => handleSelectFormFormat(f.id)}
+                                            className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                              isSelected
+                                                ? 'pl-2.5 pr-0.5 font-semibold'
+                                                : 'px-2.5 font-medium'
+                                            }`}
                                           >
-                                            <X className="w-3 h-3" />
+                                            {isInFmtList && (
+                                              <>
+                                                <span
+                                                  aria-hidden="true"
+                                                  className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
+                                                />
+                                                <span className="sr-only">in lista</span>
+                                              </>
+                                            )}
+                                            <span className="truncate">{f.label}</span>
+                                            {bestFmtPrice !== null && (
+                                              <span
+                                                className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
+                                                  isSelected
+                                                    ? 'text-slate-500 dark:text-stone-300'
+                                                    : 'text-slate-400 dark:text-stone-500'
+                                                }`}
+                                              >
+                                                {formatPriceEur(bestFmtPrice)}
+                                              </span>
+                                            )}
                                           </button>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
+                                          {isSelected && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveFormFormat(f.id)}
+                                              aria-label={`Rimuovi formato ${f.label}`}
+                                              title="Rimuovi formato"
+                                              className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                            >
+                                              <X className="w-3 h-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              )}
 
-                            {remainingPresets.length > 0 && (
-                              <div
-                                className={`flex flex-nowrap items-center justify-between gap-2 px-3 py-2 bg-white/45 dark:bg-spesa-card/30 ${
-                                  formVariants.length > 0
-                                    ? 'border-t border-slate-200/70 dark:border-spesa-border/80'
-                                    : ''
-                                }`}
-                              >
-                                <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 shrink-0">
-                                  Suggeriti
-                                </span>
-                                <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                                  {remainingPresets.map((preset) => (
-                                    <button
-                                      key={preset}
-                                      type="button"
-                                      onClick={() => handleAddFormVariant(preset)}
-                                      className="min-h-[30px] sm:min-h-[26px] px-2.5 py-0.5 rounded-lg bg-slate-200/65 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] text-[11px] font-medium text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
-                                    >
-                                      <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                      <span>{preset}</span>
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {!hasUpperContent && !addingFlavorOpen && (
-                              <button
-                                type="button"
-                                onClick={openNewFlavorInput}
-                                className="group w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-white/55 dark:bg-spesa-card/40 hover:bg-white/90 dark:hover:bg-spesa-card/80 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-[0.99]"
-                              >
-                                <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110" />
-                                <span>
-                                  {priceIns.trim() ||
-                                  priceMd.trim() ||
-                                  priceConad.trim() ||
-                                  customStoreRows.length > 0 ||
-                                  packGramsByStore.ins.trim() ||
-                                  packGramsByStore.md.trim() ||
-                                  packGramsByStore.conad.trim()
-                                    ? 'Aggiungi un gusto alternativo'
-                                    : 'Aggiungi un gusto'}
-                                </span>
-                              </button>
-                            )}
-
-                            {renamingFlavorId !== null && (
-                              <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
-                                <input
-                                  ref={renameFlavorInputRef}
-                                  type="text"
-                                  maxLength={40}
-                                  placeholder="Nuovo nome gusto..."
-                                  aria-label="Rinomina gusto"
-                                  value={renamingFlavorDraft}
-                                  onChange={(e) => setRenamingFlavorDraft(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      handleCommitRenameFormVariant();
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      setRenamingFlavorId(null);
-                                      setRenamingFlavorDraft('');
-                                    }
-                                  }}
-                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={!cleanRenameDraft || renameHasCollision}
-                                  onClick={handleCommitRenameFormVariant}
-                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
-                                >
-                                  Rinomina
-                                </button>
-                              </div>
-                            )}
-
-                            {addingFlavorOpen && (
-                              <div
-                                className={`flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 ${
-                                  hasUpperContent
-                                    ? 'border-t border-slate-200/80 dark:border-spesa-border'
-                                    : ''
-                                }`}
-                              >
-                                <input
-                                  ref={newFlavorInputRef}
-                                  type="text"
-                                  maxLength={40}
-                                  placeholder="Nome del gusto..."
-                                  aria-label="Nuovo gusto"
-                                  value={newFlavorDraft}
-                                  onChange={(e) => setNewFlavorDraft(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      if (newFlavorDraft.trim()) {
-                                        handleAddFormVariant(newFlavorDraft);
+                              {renamingFormatId !== null && (
+                                <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
+                                  <input
+                                    ref={renameFormatInputRef}
+                                    type="text"
+                                    maxLength={40}
+                                    placeholder="Nuovo nome formato (es. 500g, 1kg)..."
+                                    aria-label="Rinomina formato"
+                                    value={renamingFormatDraft}
+                                    onChange={(e) => setRenamingFormatDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleCommitRenameFormFormat();
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setRenamingFormatId(null);
+                                        setRenamingFormatDraft('');
                                       }
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      setAddingFlavorOpen(false);
-                                      setNewFlavorDraft('');
-                                    }
-                                  }}
-                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={!newFlavorDraft.trim()}
-                                  onClick={() => handleAddFormVariant(newFlavorDraft)}
-                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                    }}
+                                    className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!cleanFmtRenameDraft || fmtRenameHasCollision}
+                                    onClick={handleCommitRenameFormFormat}
+                                    className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                  >
+                                    Rinomina
+                                  </button>
+                                </div>
+                              )}
+
+                              {addingFormatOpen && (
+                                <div
+                                  className={`flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 ${
+                                    hasUpperFormats
+                                      ? 'border-t border-slate-200/80 dark:border-spesa-border'
+                                      : ''
+                                  }`}
                                 >
-                                  Aggiungi
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                                  <input
+                                    ref={newFormatInputRef}
+                                    type="text"
+                                    maxLength={40}
+                                    placeholder="Es. 250g, 500g, 1kg, 1L..."
+                                    aria-label="Nuovo formato"
+                                    value={newFormatDraft}
+                                    onChange={(e) => setNewFormatDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        if (newFormatDraft.trim()) {
+                                          handleAddFormFormat(newFormatDraft);
+                                        }
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setAddingFormatOpen(false);
+                                        setNewFormatDraft('');
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!newFormatDraft.trim()}
+                                    onClick={() => handleAddFormFormat(newFormatDraft)}
+                                    className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                  >
+                                    Aggiungi
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </>
                         );
                       })()}
 
@@ -9957,7 +11670,10 @@ export function GroceryView({
                                   : isModalLooseWeighable
                                     ? 'Prezzi al kg per negozio'
                                     : 'Prezzi e confezioni'}
-                                {activeFormVariant ? ` · ${activeFormVariant.label}` : ''}
+                                {[activeFormVariant?.label, activeFormFormat?.label]
+                                  .filter(Boolean)
+                                  .map((lbl) => ` · ${lbl}`)
+                                  .join('')}
                               </span>
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
@@ -10396,7 +12112,7 @@ export function GroceryView({
                                         <input
                                           type="text"
                                           inputMode="decimal"
-                                          placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                          placeholder={modalIsLiquid ? 'ml/L' : 'g/kg'}
                                           aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                           value={packGramsByStore[sid]}
                                           onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
@@ -10507,7 +12223,7 @@ export function GroceryView({
                                         <input
                                           type="text"
                                           inputMode="decimal"
-                                          placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                          placeholder={modalIsLiquid ? 'ml/L' : 'g/kg'}
                                           aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${row.place} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                           value={row.packGrams}
                                           onChange={(e) => handleCustomGramsChange(row.place, e.target.value)}
