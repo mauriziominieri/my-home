@@ -21,8 +21,19 @@ export const SYSTEM_ROOM_GROCERY_META = '__spesa_meta__';
 export const SYSTEM_ROOM_GROCERY_PUSH = '__spesa_push__';
 export const GROCERY_SHOPPING_LIST_DOC_ID = 'grocery_shopping_list_state';
 export const SPESA_PUSH_SUBSCRIPTIONS_DOC_ID = 'spesa_push_subscriptions_state';
+export const SPESA_USER_PREFS_DOC_PREFIX = 'spesa_user_prefs_';
 export const CAR_PROFILE_ID = 'car_profile_ea218es';
 export const CAR_POLICY_ID = 'car_policy_ea218es';
+
+export function isSpesaSystemDocId(docId: string | null | undefined): boolean {
+  if (!docId) return false;
+  return (
+    docId === GROCERY_SHOPPING_LIST_DOC_ID ||
+    docId === SPESA_PUSH_SUBSCRIPTIONS_DOC_ID ||
+    docId === 'grocery_seed_v1_done' ||
+    docId.startsWith(SPESA_USER_PREFS_DOC_PREFIX)
+  );
+}
 
 export const DEFAULT_PANDA_PROFILE: CarProfile = {
   id: CAR_PROFILE_ID,
@@ -3645,3 +3656,230 @@ export function buildGroceryShoppingListFirestorePayload(
     createdAt,
   };
 }
+
+export type GroceryVariantDisplayMode = 'grouped' | 'separate';
+
+export interface SpesaUserPrefsRecord {
+  email: string;
+  variantDisplayMode: GroceryVariantDisplayMode;
+  updatedAt: number;
+}
+
+const SPESA_VARIANT_DISPLAY_DEVICE_KEY = 'myhome_spesa_variant_display_v1_device';
+const SPESA_VARIANT_DISPLAY_EMAIL_KEY_PREFIX = 'myhome_spesa_variant_display_v1_email_';
+
+export function normalizeSpesaUserEmail(email: string | null | undefined): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+export function getSpesaUserPrefsDocId(email: string): string {
+  const clean = normalizeSpesaUserEmail(email);
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hexHash = (hash >>> 0).toString(36);
+  const slug = clean
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 56);
+  return `${SPESA_USER_PREFS_DOC_PREFIX}${slug || 'user'}_${hexHash}`.slice(0, 120);
+}
+
+export function parseSpesaUserPrefsDoc(
+  data: Record<string, unknown> | undefined | null
+): SpesaUserPrefsRecord | null {
+  if (!data || typeof data !== 'object') return null;
+  let email = '';
+  let variantDisplayMode: GroceryVariantDisplayMode = 'grouped';
+  let updatedAt = 0;
+
+  if (typeof data.specs === 'string' && data.specs.trim()) {
+    try {
+      const parsed = JSON.parse(data.specs) as Record<string, unknown>;
+      if (typeof parsed.email === 'string') {
+        email = normalizeSpesaUserEmail(parsed.email);
+      }
+      if (parsed.variantDisplayMode === 'separate' || parsed.variantDisplayMode === 'grouped') {
+        variantDisplayMode = parsed.variantDisplayMode;
+      }
+      if (typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)) {
+        updatedAt = parsed.updatedAt;
+      }
+    } catch {
+      // ignore malformed specs json
+    }
+  }
+
+  if (!email && typeof data.brand === 'string') {
+    email = normalizeSpesaUserEmail(data.brand);
+  }
+  if (data.model === 'separate' || data.model === 'grouped') {
+    variantDisplayMode = data.model;
+  }
+
+  if (!email) return null;
+  return {
+    email,
+    variantDisplayMode,
+    updatedAt,
+  };
+}
+
+export function buildSpesaUserPrefsPayload(
+  ownerId: string,
+  prefs: SpesaUserPrefsRecord,
+  createdAt: unknown
+): Record<string, unknown> {
+  const cleanEmail = normalizeSpesaUserEmail(prefs.email);
+  const updatedAt =
+    typeof prefs.updatedAt === 'number' && Number.isFinite(prefs.updatedAt) && prefs.updatedAt > 0
+      ? Math.round(prefs.updatedAt)
+      : Date.now();
+  return {
+    ownerId: ownerId.slice(0, 128),
+    name: 'Preferenze Spesa utente',
+    brand: (cleanEmail || 'utente').slice(0, 60),
+    model: prefs.variantDisplayMode,
+    category: 'altro',
+    room: SYSTEM_ROOM_GROCERY,
+    familyWarranty: false,
+    specs: JSON.stringify({
+      email: cleanEmail.slice(0, 120),
+      variantDisplayMode: prefs.variantDisplayMode,
+      updatedAt,
+    }).slice(0, 240),
+    createdAt,
+  };
+}
+
+export interface StoredLocalSpesaDisplayPref {
+  mode: GroceryVariantDisplayMode;
+  updatedAt: number;
+  hasExplicitValue: boolean;
+}
+
+export function readLocalSpesaVariantDisplayPref(
+  userEmail?: string | null
+): StoredLocalSpesaDisplayPref {
+  if (typeof window === 'undefined') {
+    return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+  }
+  const cleanEmail = normalizeSpesaUserEmail(userEmail);
+  const key = cleanEmail
+    ? `${SPESA_VARIANT_DISPLAY_EMAIL_KEY_PREFIX}${cleanEmail}`
+    : SPESA_VARIANT_DISPLAY_DEVICE_KEY;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) {
+      return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+    }
+    if (raw === 'grouped' || raw === 'separate') {
+      return { mode: raw, updatedAt: 0, hasExplicitValue: true };
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && (parsed.mode === 'grouped' || parsed.mode === 'separate')) {
+      return {
+        mode: parsed.mode,
+        updatedAt:
+          typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+            ? parsed.updatedAt
+            : 0,
+        hasExplicitValue: true,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+}
+
+export function writeLocalSpesaVariantDisplayPref(
+  mode: GroceryVariantDisplayMode,
+  userEmail?: string | null,
+  updatedAt = Date.now()
+): void {
+  if (typeof window === 'undefined') return;
+  const cleanEmail = normalizeSpesaUserEmail(userEmail);
+  const payload = JSON.stringify({ mode, updatedAt });
+  try {
+    if (cleanEmail) {
+      window.localStorage.setItem(`${SPESA_VARIANT_DISPLAY_EMAIL_KEY_PREFIX}${cleanEmail}`, payload);
+    } else {
+      window.localStorage.setItem(SPESA_VARIANT_DISPLAY_DEVICE_KEY, payload);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface SeparateProductOrigin {
+  baseProduct: GroceryProduct;
+  entry: ProductOptionSelectionEntry;
+  artNotes?: string;
+  isDefaultEntry: boolean;
+}
+
+export interface ExpandedDisplayCatalog {
+  items: GroceryProduct[];
+  originById: Map<string, SeparateProductOrigin>;
+}
+
+export function buildExpandedDisplayCatalog(
+  products: GroceryProduct[],
+  mode: GroceryVariantDisplayMode,
+  variantSelections: Record<string, string[]> = {}
+): ExpandedDisplayCatalog {
+  const originById = new Map<string, SeparateProductOrigin>();
+  if (mode !== 'separate') {
+    return { items: products, originById };
+  }
+
+  const items: GroceryProduct[] = [];
+  for (const product of products) {
+    const entries = listProductValidOptionEntries(product);
+    if (entries.length === 0) {
+      items.push(product);
+      continue;
+    }
+
+    const rawSel = variantSelections[product.id] ?? [];
+    const selectedTokenSet = new Set<string>();
+    for (const tok of rawSel) {
+      const matched = findProductOptionEntry(product, tok);
+      if (matched) selectedTokenSet.add(matched.token);
+    }
+    const useLegacyDefault = Boolean(product.inShoppingList && selectedTokenSet.size === 0);
+
+    for (let idx = 0; idx < entries.length; idx++) {
+      const entry = entries[idx];
+      const resolved = resolveGroceryProductVariantView(product, entry.token);
+      const artLabel = [entry.variantLabel, entry.formatLabel].filter(Boolean).join(' ');
+      const artNotes = [artLabel, resolved.notes].filter(Boolean).join(' ') || undefined;
+      const isInList = selectedTokenSet.has(entry.token) || (useLegacyDefault && idx === 0);
+      const sepId = `${product.id}__sep__${entry.token}`;
+      const flatItem: GroceryProduct = {
+        ...resolved,
+        id: sepId,
+        name: entry.fullDisplayName,
+        notes: artNotes,
+        variants: undefined,
+        formats: undefined,
+        activeVariantId: undefined,
+        activeFormatId: undefined,
+        inShoppingList: isInList,
+      };
+      items.push(flatItem);
+      originById.set(sepId, {
+        baseProduct: product,
+        entry,
+        artNotes,
+        isDefaultEntry: idx === 0,
+      });
+    }
+  }
+
+  return { items, originById };
+}
+

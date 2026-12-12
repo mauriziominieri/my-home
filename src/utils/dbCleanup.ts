@@ -23,6 +23,7 @@ import {
   CAR_POLICY_ID,
   CAR_PROFILE_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
+  isSpesaSystemDocId,
   parseArticleDocumentRef,
   parseResearchDocumentRef,
   SYSTEM_ROOM_CAR,
@@ -285,7 +286,7 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
       }
 
       summary.documents += 1;
-    } else if (room === SYSTEM_ROOM_GROCERY && id !== GROCERY_SHOPPING_LIST_DOC_ID) {
+    } else if (room === SYSTEM_ROOM_GROCERY && !isSpesaSystemDocId(id)) {
       summary.grocery += 1;
     } else if (room === SYSTEM_ROOM_CAR) {
       summary.car += 1;

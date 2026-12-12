@@ -2280,6 +2280,150 @@ function resolveMatchedVariantForQuery(
   return bestVar;
 }
 
+export interface ExactCatalogOptionMatch {
+  product: GroceryProduct;
+  variantId?: string;
+  variantLabel?: string;
+  formatId?: string;
+  formatLabel?: string;
+}
+
+function isOptionQueryExactMatch(
+  productName: string,
+  optionLabel: string,
+  rawQuery: string,
+  normQuery: string,
+  qMeaningful: string[],
+  pMeaningful: string[]
+): boolean {
+  const normOpt = normalizeGroceryText(optionLabel);
+  if (!normOpt) return false;
+  const combinedForward = `${productName} ${optionLabel}`;
+  const combinedReverse = `${optionLabel} ${productName}`;
+  if (
+    areGroceryNamesEquivalent(combinedForward, rawQuery) ||
+    areGroceryNamesEquivalent(combinedReverse, rawQuery)
+  ) {
+    return true;
+  }
+  const compactQuery = normQuery.replace(/\s+/g, '');
+  if (compactQuery.length >= 4) {
+    const compactForward = normalizeGroceryText(combinedForward).replace(/\s+/g, '');
+    const compactReverse = normalizeGroceryText(combinedReverse).replace(/\s+/g, '');
+    if (compactQuery === compactForward || compactQuery === compactReverse) {
+      return true;
+    }
+  }
+  if (
+    normalizeGroceryText(optionLabel).includes(normalizeGroceryText(productName)) &&
+    areGroceryNamesEquivalent(optionLabel, rawQuery)
+  ) {
+    return true;
+  }
+
+  const oMeaningful = getMeaningfulQueryTokens(tokenize(normOpt));
+  if (qMeaningful.length < 2 || oMeaningful.length === 0 || pMeaningful.length === 0) {
+    return false;
+  }
+  const tokEq = (a: string, b: string) => a === b || areItalianWordsEquivalent(a, b);
+  const allOptionTokensCovered = oMeaningful.every((ot) =>
+    qMeaningful.some((qt) => tokEq(qt, ot))
+  );
+  if (!allOptionTokensCovered) return false;
+  const allQueryTokensCovered = qMeaningful.every(
+    (qt) => pMeaningful.some((pt) => tokEq(qt, pt)) || oMeaningful.some((ot) => tokEq(qt, ot))
+  );
+  if (!allQueryTokensCovered) return false;
+  const hitsProduct = qMeaningful.some((qt) => pMeaningful.some((pt) => tokEq(qt, pt)));
+  const hitsOption = qMeaningful.some((qt) => oMeaningful.some((ot) => tokEq(qt, ot)));
+  return hitsProduct && hitsOption;
+}
+
+export function findExactCatalogProductOptionMatch(
+  products: GroceryProduct[],
+  rawQuery: string
+): ExactCatalogOptionMatch | null {
+  const normQuery = normalizeGroceryText(rawQuery);
+  if (!normQuery) return null;
+
+  for (const product of products) {
+    const normProductName = normalizeGroceryText(product.name);
+    if (normProductName === normQuery || areGroceryNamesEquivalent(product.name, rawQuery)) {
+      return { product };
+    }
+  }
+
+  const qMeaningful = getMeaningfulQueryTokens(tokenize(normQuery));
+  for (const product of products) {
+    const normProductName = normalizeGroceryText(product.name);
+    const pMeaningful = getMeaningfulQueryTokens(tokenize(normProductName));
+    const variants = product.variants ?? [];
+    for (const variant of variants) {
+      const varFormats = Array.isArray(variant.formats)
+        ? variant.formats
+        : (product.formats ?? []);
+      if (
+        isOptionQueryExactMatch(
+          product.name,
+          variant.label,
+          rawQuery,
+          normQuery,
+          qMeaningful,
+          pMeaningful
+        )
+      ) {
+        return {
+          product,
+          variantId: variant.id,
+          variantLabel: variant.label,
+        };
+      }
+      for (const fmt of varFormats) {
+        if (
+          isOptionQueryExactMatch(
+            product.name,
+            `${variant.label} ${fmt.label}`,
+            rawQuery,
+            normQuery,
+            qMeaningful,
+            pMeaningful
+          )
+        ) {
+          return {
+            product,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            formatId: fmt.id,
+            formatLabel: fmt.label,
+          };
+        }
+      }
+    }
+    if (variants.length === 0 && product.formats && product.formats.length > 0) {
+      for (const fmt of product.formats) {
+        if (
+          isOptionQueryExactMatch(
+            product.name,
+            fmt.label,
+            rawQuery,
+            normQuery,
+            qMeaningful,
+            pMeaningful
+          )
+        ) {
+          return {
+            product,
+            formatId: fmt.id,
+            formatLabel: fmt.label,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 export function runSmartGrocerySearch(
   products: GroceryProduct[],
   quickItems: QuickGroceryItem[],
@@ -2300,12 +2444,31 @@ export function runSmartGrocerySearch(
   const semanticMembers = getSemanticExpansions(normQuery, queryTokens);
   const existingNormNames = new Set<string>();
 
-  let exactCatalogMatch: GroceryProduct | null = null;
+  const exactOptionMatch = findExactCatalogProductOptionMatch(products, rawQuery);
+  let exactCatalogMatch: GroceryProduct | null = exactOptionMatch?.product ?? null;
   const catalogMatches: Array<{ product: GroceryProduct; meta: SmartSearchMatchMeta }> = [];
 
   for (const product of products) {
     const normProductName = normalizeGroceryText(product.name);
     existingNormNames.add(normProductName);
+    for (const variant of product.variants ?? []) {
+      const combinedVar = normalizeGroceryText(`${product.name} ${variant.label}`);
+      if (combinedVar) existingNormNames.add(combinedVar);
+      const normVar = normalizeGroceryText(variant.label);
+      if (normVar && normProductName && normVar.includes(normProductName)) {
+        existingNormNames.add(normVar);
+      }
+      for (const fmt of variant.formats ?? []) {
+        const combinedVarFmt = normalizeGroceryText(
+          `${product.name} ${variant.label} ${fmt.label}`
+        );
+        if (combinedVarFmt) existingNormNames.add(combinedVarFmt);
+      }
+    }
+    for (const fmt of product.formats ?? []) {
+      const combinedFmt = normalizeGroceryText(`${product.name} ${fmt.label}`);
+      if (combinedFmt) existingNormNames.add(combinedFmt);
+    }
     if (normProductName === normQuery) {
       exactCatalogMatch = product;
     } else if (!exactCatalogMatch && areGroceryNamesEquivalent(product.name, rawQuery)) {
@@ -2316,6 +2479,8 @@ export function runSmartGrocerySearch(
       product.buyPlace,
       ...(product.placePrices?.map((p) => p.place) ?? []),
       ...(product.variants?.map((v) => v.label) ?? []),
+      ...(product.variants?.map((v) => v.notes) ?? []),
+      ...(product.variants?.flatMap((v) => v.formats?.map((f) => f.label) ?? []) ?? []),
       ...(product.formats?.map((f) => f.label) ?? []),
     ]
       .filter(Boolean)
@@ -2327,15 +2492,25 @@ export function runSmartGrocerySearch(
       rawQuery,
       semanticMembers
     );
-    if (baseMeta) {
-      const matchedVariant = resolveMatchedVariantForQuery(product, rawQuery);
+    const isExactOptionProduct = exactOptionMatch?.product.id === product.id;
+    if (baseMeta || isExactOptionProduct) {
+      const matchedVariant =
+        (isExactOptionProduct && exactOptionMatch.variantId && exactOptionMatch.variantLabel
+          ? { id: exactOptionMatch.variantId, label: exactOptionMatch.variantLabel }
+          : undefined) ?? resolveMatchedVariantForQuery(product, rawQuery);
+      const effectiveBase: SmartSearchMatchMeta = isExactOptionProduct
+        ? {
+            score: Math.max(baseMeta?.score ?? 0, 945),
+            matchKind: 'exact',
+          }
+        : baseMeta!;
       const meta: SmartSearchMatchMeta = matchedVariant
         ? {
-            ...baseMeta,
+            ...effectiveBase,
             matchedVariantId: matchedVariant.id,
             matchedVariantLabel: matchedVariant.label,
           }
-        : baseMeta;
+        : effectiveBase;
       catalogMatches.push({ product, meta });
     }
   }

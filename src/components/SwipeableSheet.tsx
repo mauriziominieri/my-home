@@ -5,6 +5,7 @@ import {
   acquireOverlayScrollLock,
   attachOverlayTouchScrollContainment,
   attachOverlayVisualViewportSync,
+  scheduleResetLockedMobileViewportScroll,
 } from '../utils/mobileKeyboardScroll';
 
 export type SwipeMobileBreakpoint = 'sm' | 'md' | 'always';
@@ -317,6 +318,8 @@ export interface SwipeableSheetProps {
   topZonePx?: number;
   /** Optional bottom swipe-down zone height (px, default 0px). */
   bottomZonePx?: number;
+  /** Whether to resize/offset the sheet when a soft keyboard is open (disable for non-input picker sheets). */
+  trackKeyboardViewport?: boolean;
   /** Render into document.body using createPortal. */
   portal?: boolean;
   backdropClassName: string;
@@ -339,6 +342,7 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
   mobileBreakpoint = 'always',
   topZonePx = 76,
   bottomZonePx = 0,
+  trackKeyboardViewport = true,
   portal = false,
   backdropClassName,
   sheetClassName,
@@ -381,12 +385,21 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
     const backdropEl = backdropRef.current;
     const sheetEl = sheetRef.current;
     if (!backdropEl || !sheetEl || typeof window === 'undefined') return;
+    if (!trackKeyboardViewport) {
+      backdropEl.style.top = '';
+      backdropEl.style.height = '';
+      backdropEl.style.bottom = '';
+      sheetEl.style.maxHeight = '';
+      sheetEl.style.paddingBottom = '';
+      scheduleResetLockedMobileViewportScroll();
+      return;
+    }
 
     return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
       mobileBreakpoint,
       expandWhenKeyboardOpen: true,
     });
-  }, [mobileBreakpoint]);
+  }, [mobileBreakpoint, trackKeyboardViewport]);
 
   useEffect(() => {
     const backdropEl = backdropRef.current;

@@ -542,6 +542,7 @@ import {
   articleToGroceryProduct,
   buildGroceryShoppingListFirestorePayload,
   buildResearchDocumentRef,
+  buildSpesaUserPrefsPayload,
   CAR_POLICY_ID,
   CAR_PROFILE_ID,
   carInsuranceToArticlePayload,
@@ -549,16 +550,21 @@ import {
   carProfileToArticlePayload,
   DEFAULT_CONTE_POLICY_OWNER,
   getDocumentsForResearch,
+  getSpesaUserPrefsDocId,
   GROCERY_SHOPPING_LIST_DOC_ID,
   GroceryShoppingListCloudState,
+  GroceryVariantDisplayMode,
   groceryProductToArticlePayload,
   isCarLinkedDocument,
+  isSpesaSystemDocId,
   parseArticleDocumentRef,
   parseCarDocumentRef,
   parseGroceryShoppingListDoc,
   parseResearchDocumentRef,
+  parseSpesaUserPrefsDoc,
   SPESA_PUSH_SUBSCRIPTIONS_DOC_ID,
   SpesaCloudEvent,
+  SpesaUserPrefsRecord,
   SYSTEM_ROOM_CAR,
   SYSTEM_ROOM_GROCERY,
   SYSTEM_ROOM_GROCERY_META,
@@ -1090,8 +1096,7 @@ function readSpesaFallbackFromArticlesCache(ownerUid?: string | null): {
         (a) =>
           a &&
           a.room === SYSTEM_ROOM_GROCERY &&
-          a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-          a.id !== 'grocery_seed_v1_done' &&
+          !isSpesaSystemDocId(a.id) &&
           Boolean(a.name)
       );
       const listDoc = (parsed as HomeArticleRecord[]).find(
@@ -1125,8 +1130,7 @@ function applySimulatedOpsToSpesaArticles(
   return mapRawHomeArticles(merged).filter(
     (a) =>
       a.room === SYSTEM_ROOM_GROCERY &&
-      a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-      a.id !== 'grocery_seed_v1_done' &&
+      !isSpesaSystemDocId(a.id) &&
       Boolean(a.name)
   );
 }
@@ -1324,10 +1328,9 @@ function mapRawHomeArticles(docs: RawDocEntry[]): HomeArticleRecord[] {
   return docs
     .filter(
       (d) =>
-        d.id !== 'grocery_seed_v1_done' &&
+        !isSpesaSystemDocId(d.id) &&
         d.id !== VINTED_CSV_SEED_MARKER_ID &&
         d.id !== APP_SETTINGS_DOC_ID &&
-        d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
         Boolean(d.data?.name)
     )
     .map((d) => {
@@ -1687,8 +1690,7 @@ export default function App() {
           const nextSpesaList = mapRawHomeArticles(filteredRawSpesa).filter(
             (a) =>
               a.room === SYSTEM_ROOM_GROCERY &&
-              a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-              a.id !== 'grocery_seed_v1_done' &&
+              !isSpesaSystemDocId(a.id) &&
               Boolean(a.name)
           );
           writeCachedSpesaArticles(nextSpesaList);
@@ -1832,6 +1834,11 @@ export default function App() {
   const flushPendingSpesaPushRef = useRef<() => Promise<void>>(async () => {});
   const [spesaActorName, setSpesaActorName] = useState<string>(() =>
     getSavedSpesaActorName(null)
+  );
+  const [userSpesaPrefs, setUserSpesaPrefs] = useState<SpesaUserPrefsRecord | null>(null);
+  const userSpesaPrefsDocId = useMemo(
+    () => (user?.email ? getSpesaUserPrefsDocId(user.email) : null),
+    [user?.email]
   );
   const [homeArticlesLoaded, setHomeArticlesLoaded] = useState(false);
   const [homeArticlesServerSynced, setHomeArticlesServerSynced] = useState(false);
@@ -3230,14 +3237,20 @@ export default function App() {
     };
   }, [authReady, dataOwnerUid, isHouseOwner, isAppForeground]);
 
+  // Reset cloud user Spesa prefs when signed-out email clears
+  useEffect(() => {
+    if (!userSpesaPrefsDocId) {
+      setUserSpesaPrefs(null);
+    }
+  }, [userSpesaPrefsDocId]);
+
   // Mirror grocery items from homeArticles when quota/offline prevented unsubSpesa from populating yet
   useEffect(() => {
     if (spesaServerSynced || homeArticles.length === 0) return;
     const groceryFromArticles = homeArticles.filter(
       (a) =>
         a.room === SYSTEM_ROOM_GROCERY &&
-        a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-        a.id !== 'grocery_seed_v1_done' &&
+        !isSpesaSystemDocId(a.id) &&
         Boolean(a.name)
     );
     if (groceryFromArticles.length > 0) {
@@ -3259,7 +3272,20 @@ export default function App() {
         });
       }
     }
-  }, [homeArticles, spesaServerSynced]);
+    if (userSpesaPrefsDocId) {
+      const prefsArticle = homeArticles.find((a) => a.id === userSpesaPrefsDocId);
+      if (prefsArticle) {
+        const parsedPrefs = parseSpesaUserPrefsDoc(prefsArticle as unknown as Record<string, unknown>);
+        if (parsedPrefs) {
+          setUserSpesaPrefs((prev) =>
+            prev && prev.email === parsedPrefs.email && prev.updatedAt >= parsedPrefs.updatedAt
+              ? prev
+              : parsedPrefs
+          );
+        }
+      }
+    }
+  }, [homeArticles, spesaServerSynced, userSpesaPrefsDocId]);
 
   // Real-time Spesa listener (catalog + shopping list) active for owner, partner, and read-only view
   useEffect(() => {
@@ -3343,11 +3369,19 @@ export default function App() {
           writeCachedCloudShoppingListState(null);
         }
 
+        if (userSpesaPrefsDocId) {
+          const prefsDoc = mergedDocs.find((d) => d.id === userSpesaPrefsDocId);
+          if (prefsDoc) {
+            setUserSpesaPrefs(parseSpesaUserPrefsDoc(prefsDoc.data));
+          } else if (!snap.metadata.fromCache) {
+            setUserSpesaPrefs(null);
+          }
+        }
+
         const list: HomeArticleRecord[] = mergedDocs
           .filter(
             (d) =>
-              d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-              d.id !== 'grocery_seed_v1_done' &&
+              !isSpesaSystemDocId(d.id) &&
               d.data?.room === SYSTEM_ROOM_GROCERY &&
               Boolean(d.data?.name)
           )
@@ -3389,7 +3423,7 @@ export default function App() {
     );
 
     return () => unsubSpesa();
-  }, [authReady, spesaOwnerUid, isAppForeground]);
+  }, [authReady, spesaOwnerUid, isAppForeground, userSpesaPrefsDocId]);
 
   // Real-time Spesa Web Push device subscriptions listener (authorized owner & partners only)
   useEffect(() => {
@@ -3568,16 +3602,19 @@ export default function App() {
     const parsedList = listStateDoc ? parseGroceryShoppingListDoc(listStateDoc.data) : null;
     setCloudShoppingListState(parsedList);
     writeCachedCloudShoppingListState(parsedList);
+    if (userSpesaPrefsDocId) {
+      const prefsDoc = mergedDocs.find((d) => d.id === userSpesaPrefsDocId);
+      setUserSpesaPrefs(prefsDoc ? parseSpesaUserPrefsDoc(prefsDoc.data) : null);
+    }
     const nextList = mapRawHomeArticles(mergedDocs).filter(
       (a) =>
         a.room === SYSTEM_ROOM_GROCERY &&
-        a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-        a.id !== 'grocery_seed_v1_done' &&
+        !isSpesaSystemDocId(a.id) &&
         Boolean(a.name)
     );
     setSpesaArticles(nextList);
     writeCachedSpesaArticles(nextList);
-  }, [simulatedOps, authReady, spesaOwnerUid]);
+  }, [simulatedOps, authReady, spesaOwnerUid, userSpesaPrefsDocId]);
 
   const isPublicNonSpesaTab = activeNav !== 'spesa';
 
@@ -7261,6 +7298,33 @@ export default function App() {
     }
   }
 
+  async function handleSaveUserSpesaPrefs(
+    mode: GroceryVariantDisplayMode,
+    updatedAt: number
+  ) {
+    if (!user?.email || !canEditSpesa || !spesaOwnerUid) return;
+    const cleanEmail = user.email.trim().toLowerCase();
+    const docId = getSpesaUserPrefsDocId(cleanEmail);
+    const path = `users/${spesaOwnerUid}/homeArticles/${docId}`;
+    const prefs: SpesaUserPrefsRecord = {
+      email: cleanEmail,
+      variantDisplayMode: mode,
+      updatedAt,
+    };
+    const payload = buildSpesaUserPrefsPayload(spesaOwnerUid, prefs, serverTimestamp());
+    try {
+      setSimulatedOpDetailHint(path, {
+        title: `Preferenza vista Spesa (${mode === 'separate' ? 'Separati' : 'Raggruppati'})`,
+        actionLabel: 'Preferenze Spesa salvate',
+      });
+      await setDoc(doc(db, path), payload);
+      setUserSpesaPrefs(prefs);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+      throw error;
+    }
+  }
+
   async function syncDocumentSideEffects(
     syncPlan: ReturnType<typeof buildSyncPlanFromDocument>,
     snap: ReturnType<typeof getLatestCarSnapshot>,
@@ -8928,7 +8992,7 @@ export default function App() {
   const groceryProducts = useMemo(
     () =>
       spesaArticles
-        .filter((a) => a.room === SYSTEM_ROOM_GROCERY && a.id !== GROCERY_SHOPPING_LIST_DOC_ID)
+        .filter((a) => a.room === SYSTEM_ROOM_GROCERY && !isSpesaSystemDocId(a.id))
         .map(articleToGroceryProduct),
     [spesaArticles]
   );
@@ -11209,6 +11273,10 @@ export default function App() {
                 authReady && canEditSpesa ? handleSyncGroceryShoppingList : undefined
               }
               onShoppingListActivity={handleSpesaLocalActivity}
+              userSpesaPrefs={userSpesaPrefs}
+              onSaveUserSpesaPrefs={
+                authReady && canEditSpesa && user?.email ? handleSaveUserSpesaPrefs : undefined
+              }
               mealVoucherValueEur={latestMealVoucherInfo.unitEur}
               mealVoucherSourceLabel={latestMealVoucherInfo.sourceLabel}
             />
