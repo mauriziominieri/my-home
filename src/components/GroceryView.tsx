@@ -60,7 +60,6 @@ import {
   formatCustomUnit,
   formatPackWeightLabel,
   formatProductVariantDisplayName,
-  getBestPriceForVariantAcrossFormats,
   getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
   getProductTotalOptionCount,
@@ -80,6 +79,7 @@ import {
   isLiquidUnit,
   isNonFoodGroceryItem,
   isPieceUnit,
+  isUnknownGroceryFormatLabel,
   isVariantPilotProduct,
   isWeighableLooseItem,
   listProductValidOptionEntries,
@@ -110,7 +110,9 @@ import {
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
   shouldDefaultCatalogQuantoToPieceCount,
+  sortGroceryProductFormats,
   SpesaCloudEvent,
+  UNKNOWN_GROCERY_FORMAT_LABEL,
 } from '../utils/carGroceryStore';
 import { compressGroceryPhotoToDataUrl } from '../utils/groceryPhoto';
 import {
@@ -120,6 +122,7 @@ import {
   inferNonFoodDefaults,
   isExplicitNonFoodName,
   runSmartGrocerySearch,
+  SmartSearchMatchMeta,
   SmartSuggestionItem,
 } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
@@ -127,6 +130,8 @@ import {
   acquireOverlayScrollLock,
   attachOverlayTouchScrollContainment,
   attachOverlayVisualViewportSync,
+  isEditableKeyboardControl,
+  isMobileKeyboardEnvironment,
   scheduleKeyboardScrollIntoView,
   scheduleResetLockedMobileViewportScroll,
 } from '../utils/mobileKeyboardScroll';
@@ -1065,7 +1070,7 @@ export function GroceryView({
     Record<
       string,
       {
-        formatId: string;
+        formatId: string | null;
         measureText: string;
         pieceText: string;
         packText: string;
@@ -1184,6 +1189,7 @@ export function GroceryView({
   const [showCatalogPicker, setShowCatalogPicker] = useState(false);
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
   const newStoreInputRef = useRef<HTMLInputElement | null>(null);
   const customStoreInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -2979,7 +2985,7 @@ export function GroceryView({
     const withVarRename = applyPendingFlavorRename(baseVariants);
     const withFmtRename = applyPendingFormatRename(baseFormats);
 
-    if (withFmtRename.length >= 2 && activeFormFormatId === null) {
+    if (withFmtRename.length >= 1 && activeFormFormatId === null) {
       const inferred = inferGroceryCategory(name);
       const finalCategory = categoryManuallyPicked
         ? category.trim() || inferred || 'Casa & Altro'
@@ -3206,12 +3212,58 @@ export function GroceryView({
     }
   }
 
+  function runWithModalKeyboardPreserved(action: () => void) {
+    const sheet = formSheetRef.current;
+    const activeBefore = document.activeElement;
+    const hadEditableFocus =
+      isMobileKeyboardEnvironment() &&
+      isEditableKeyboardControl(activeBefore) &&
+      Boolean(sheet?.contains(activeBefore));
+
+    if (!hadEditableFocus) {
+      action();
+      return;
+    }
+
+    flushSync(() => {
+      action();
+    });
+
+    const activeAfter = document.activeElement;
+    if (
+      isEditableKeyboardControl(activeAfter) &&
+      sheet?.contains(activeAfter) &&
+      activeAfter.isConnected
+    ) {
+      return;
+    }
+
+    const candidates = [
+      lastOtherFormInputRef.current,
+      nameInputRef.current,
+      notesInputRef.current,
+      priceInsInputRef.current,
+    ];
+    for (const cand of candidates) {
+      if (cand && cand.isConnected && !cand.disabled && !cand.readOnly && sheet?.contains(cand)) {
+        try {
+          cand.focus({ preventScroll: true });
+        } catch {
+          cand.focus();
+        }
+        return;
+      }
+    }
+  }
+
   function handleCommitRenameFormVariant() {
     if (!renamingFlavorId) return;
     const clean = renamingFlavorDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!clean) {
-      setRenamingFlavorId(null);
-      setRenamingFlavorDraft('');
+      runWithModalKeyboardPreserved(() => {
+        setRenamingFlavorId(null);
+        setRenamingFlavorDraft('');
+      });
       return;
     }
     const formatted = clean.charAt(0).toUpperCase() + clean.slice(1);
@@ -3220,11 +3272,13 @@ export function GroceryView({
     );
     if (hasCollision) return;
     triggerHaptic('selection');
-    setFormVariants((prev) =>
-      prev.map((v) => (v.id === renamingFlavorId ? { ...v, label: formatted } : v))
-    );
-    setRenamingFlavorId(null);
-    setRenamingFlavorDraft('');
+    runWithModalKeyboardPreserved(() => {
+      setFormVariants((prev) =>
+        prev.map((v) => (v.id === renamingFlavorId ? { ...v, label: formatted } : v))
+      );
+      setRenamingFlavorId(null);
+      setRenamingFlavorDraft('');
+    });
   }
 
   function startRenamingFormFormat(fmt: GroceryProductFormat) {
@@ -3255,8 +3309,10 @@ export function GroceryView({
     if (!renamingFormatId) return;
     const clean = renamingFormatDraft.replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!clean) {
-      setRenamingFormatId(null);
-      setRenamingFormatDraft('');
+      runWithModalKeyboardPreserved(() => {
+        setRenamingFormatId(null);
+        setRenamingFormatDraft('');
+      });
       return;
     }
     const snap = extractMatrixSnapshot();
@@ -3271,29 +3327,34 @@ export function GroceryView({
     );
     if (hasCollision) return;
     triggerHaptic('selection');
-    const applyRenameFmt = (f: GroceryProductFormat): GroceryProductFormat =>
-      f.id === renamingFormatId
-        ? {
-            ...f,
-            label: finalLabel,
-            ...(parsedFmtPackKg !== null && f.packKg === undefined && !f.packKgByStore
-              ? { packKg: parsedFmtPackKg }
-              : {}),
-          }
-        : f;
-    setFormFormats((prev) => prev.map(applyRenameFmt));
-    if (formVariants.length > 0) {
-      const targetVarId = activeFormVariantId ?? formVariants[0].id;
-      setFormVariants((prev) =>
-        prev.map((v) =>
-          v.id === targetVarId && Array.isArray(v.formats)
-            ? { ...v, formats: v.formats.map(applyRenameFmt) }
-            : v
-        )
-      );
-    }
-    setRenamingFormatId(null);
-    setRenamingFormatDraft('');
+    const isRenamedUnknown = isUnknownGroceryFormatLabel(finalLabel);
+    const applyRenameFmt = (f: GroceryProductFormat): GroceryProductFormat => {
+      if (f.id !== renamingFormatId) return f;
+      if (isRenamedUnknown) {
+        const { packKg: _dropPack, packKgByStore: _dropByStore, ...rest } = f;
+        return { ...rest, label: finalLabel };
+      }
+      return {
+        ...f,
+        label: finalLabel,
+        ...(parsedFmtPackKg !== null && !f.packKgByStore ? { packKg: parsedFmtPackKg } : {}),
+      };
+    };
+    runWithModalKeyboardPreserved(() => {
+      setFormFormats((prev) => sortGroceryProductFormats(prev.map(applyRenameFmt)));
+      if (formVariants.length > 0) {
+        const targetVarId = activeFormVariantId ?? formVariants[0].id;
+        setFormVariants((prev) =>
+          prev.map((v) =>
+            v.id === targetVarId && Array.isArray(v.formats)
+              ? { ...v, formats: sortGroceryProductFormats(v.formats.map(applyRenameFmt)) }
+              : v
+          )
+        );
+      }
+      setRenamingFormatId(null);
+      setRenamingFormatDraft('');
+    });
   }
 
   function parseFormNormalQty(raw: string): number {
@@ -3404,7 +3465,7 @@ export function GroceryView({
 
   function handleSelectFormFormat(formatId: string | null) {
     const targetFormatId =
-      formatId !== null && formatId === activeFormFormatId && formFormats.length >= 2
+      formatId !== null && formatId === activeFormFormatId && formFormats.length >= 1
         ? null
         : formatId;
     if (targetFormatId === activeFormFormatId) return;
@@ -3417,7 +3478,7 @@ export function GroceryView({
         : null;
 
     if (targetFormatId === null) {
-      if (mergedFormats.length < 2) return;
+      if (mergedFormats.length < 1) return;
       const nextToken = resolveModalOptionToken(mergedVariants, mergedFormats, resolvedVarId, null);
       const bestView = resolveGroceryProductBestFormatsView(
         {
@@ -3952,8 +4013,9 @@ export function GroceryView({
           hasCurrentPrices &&
           existingFmtLabel !== null &&
           existingUniformPackKg !== null &&
-          parsedFormatPackKg !== null &&
-          Math.abs(existingUniformPackKg - parsedFormatPackKg) >= 0.0005;
+          (isUnknownGroceryFormatLabel(formattedLabel) ||
+            (parsedFormatPackKg !== null &&
+              Math.abs(existingUniformPackKg - parsedFormatPackKg) >= 0.0005));
 
         if (!differsFromExistingPack) {
           const onlyPackKg = snap.nextPackKg ?? parsedFormatPackKg;
@@ -4019,9 +4081,11 @@ export function GroceryView({
           snap.isLooseTarget,
           snap.nextUnit
         );
-        const createdFirst = cleanFmts[0];
+        const createdFirst =
+          cleanFmts.find((f) => f.id === firstFmtId || f.label.toLowerCase() === existingFmtLabel.toLowerCase()) ??
+          cleanFmts[0];
         const targetAdded =
-          cleanFmts.find((f) => f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+          cleanFmts.find((f) => f.id === secondFmtId || f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
           cleanFmts[cleanFmts.length - 1];
         const firstTok = buildOptionSelectionToken(null, createdFirst.id)!;
         const secondTok = buildOptionSelectionToken(null, targetAdded.id)!;
@@ -4074,13 +4138,20 @@ export function GroceryView({
         anyVarHasData &&
         existingFmtLabel !== null &&
         uniformVarPackKg !== null &&
-        parsedFormatPackKg !== null &&
-        Math.abs(uniformVarPackKg - parsedFormatPackKg) >= 0.0005;
+        (isUnknownGroceryFormatLabel(formattedLabel) ||
+          (parsedFormatPackKg !== null &&
+            Math.abs(uniformVarPackKg - parsedFormatPackKg) >= 0.0005));
 
+      const carrierDraftId = splitExistingVarPack
+        ? createGroceryFormatId(existingFmtLabel)
+        : createGroceryFormatId(formattedLabel);
+      const targetDraftId = splitExistingVarPack
+        ? createGroceryFormatId(formattedLabel, [carrierDraftId])
+        : carrierDraftId;
       const nextFormatsDraft: GroceryProductFormat[] = splitExistingVarPack
         ? [
             {
-              id: createGroceryFormatId(existingFmtLabel),
+              id: carrierDraftId,
               label: existingFmtLabel,
               unit: formatUnit,
               packKg: uniformVarPackKg,
@@ -4089,7 +4160,7 @@ export function GroceryView({
               priceConad: null,
             },
             {
-              id: createGroceryFormatId(formattedLabel, [createGroceryFormatId(existingFmtLabel)]),
+              id: targetDraftId,
               label: formattedLabel,
               unit: formatUnit,
               ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
@@ -4100,7 +4171,7 @@ export function GroceryView({
           ]
         : [
             {
-              id: createGroceryFormatId(formattedLabel),
+              id: targetDraftId,
               label: formattedLabel,
               unit: formatUnit,
               ...(parsedFormatPackKg !== null ? { packKg: parsedFormatPackKg } : {}),
@@ -4116,8 +4187,11 @@ export function GroceryView({
         snap.isLooseTarget,
         snap.nextUnit
       );
-      const baseCarrierFmt = cleanFmts[0];
-      const targetFmt = cleanFmts[cleanFmts.length - 1];
+      const baseCarrierFmt =
+        cleanFmts.find((f) => f.id === carrierDraftId) ?? cleanFmts[0];
+      const targetFmt =
+        cleanFmts.find((f) => f.id === targetDraftId || f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
+        cleanFmts[cleanFmts.length - 1];
 
       const migratedVariantsDraft = mergedVariants.map((v) => {
         if (v.id !== targetVarId) return v;
@@ -4221,8 +4295,9 @@ export function GroceryView({
       snap.nextUnit
     );
     const addedFmt =
-      cleanFmts.find((f) => f.label.toLowerCase() === formattedLabel.toLowerCase()) ??
-      cleanFmts[cleanFmts.length - 1];
+      cleanFmts.find(
+        (f) => f.id === newFmt.id || f.label.toLowerCase() === formattedLabel.toLowerCase()
+      ) ?? cleanFmts[cleanFmts.length - 1];
     const targetVarId =
       mergedVariants.length > 0
         ? (mergedVariants.find((v) => v.id === activeFormVariantId)?.id ?? mergedVariants[0].id)
@@ -4768,7 +4843,7 @@ export function GroceryView({
     const cleaned = formatCustomPlaceName(rawPlace);
     if (!cleaned || cleaned.toLowerCase() === 'dove capita') return;
     const low = cleaned.toLowerCase();
-    const inBestMode = formFormats.length >= 2 && activeFormFormatId === null;
+    const inBestMode = formFormats.length >= 1 && activeFormFormatId === null;
 
     const activateOrFocusSupermarket = (
       sid: SupermarketId,
@@ -4856,7 +4931,7 @@ export function GroceryView({
 
   function removeCustomStoreRow(placeToRemove: string) {
     const low = placeToRemove.toLowerCase();
-    if (formFormats.length >= 2 && activeFormFormatId === null) {
+    if (formFormats.length >= 1 && activeFormFormatId === null) {
       setBestExtraCustomPlaces((prev) => prev.filter((p) => p.toLowerCase() !== low));
       setBestMatrixDrafts((prev) => {
         const key = `custom:${low}`;
@@ -4913,7 +4988,7 @@ export function GroceryView({
 
   function removeNonFoodSupermarket(sid: SupermarketId) {
     setVisibleNonFoodSupermarkets((prev) => prev.filter((id) => id !== sid));
-    if (formFormats.length >= 2 && activeFormFormatId === null) {
+    if (formFormats.length >= 1 && activeFormFormatId === null) {
       setBestMatrixDrafts((prev) => {
         const key = `super:${sid}`;
         if (!(key in prev)) return prev;
@@ -4957,12 +5032,27 @@ export function GroceryView({
     setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
   }
 
+  function hasAnyFormatCarrierData(
+    c: GroceryVariantFormatPrice | undefined | null
+  ): boolean {
+    if (!c) return false;
+    return (
+      c.priceIns !== null ||
+      c.priceMd !== null ||
+      c.priceConad !== null ||
+      (c.pricePlace !== undefined && c.pricePlace !== null) ||
+      Boolean(c.buyPlace && c.buyPlace.trim()) ||
+      Boolean(c.placePrices && c.placePrices.length > 0)
+    );
+  }
+
   function commitBestStoreEntryToFormat(
     targetFormatId: string,
     clearOldFormatId: string | null,
     storeTarget: { kind: 'super'; sid: SupermarketId } | { kind: 'custom'; place: string },
-    values: { measureText: string; pieceText: string; packText: string }
-  ) {
+    values: { measureText: string; pieceText: string; packText: string },
+    ensureTargetFmt?: GroceryProductFormat
+  ): { prunedUnknownFormatId: string | null } {
     const inferred = inferGroceryCategory(name);
     const finalCategory = categoryManuallyPicked
       ? category.trim() || inferred || 'Casa & Altro'
@@ -5007,7 +5097,11 @@ export function GroceryView({
       isClearing: boolean
     ): GroceryVariantFormatPrice => {
       const effUnit = carrier.unit || fmt.unit || rawUnit;
-      const allowPack = !nonFood && !isLooseTarget && isDefaultMeasureUnit(effUnit);
+      const allowPack =
+        !nonFood &&
+        !isLooseTarget &&
+        !isUnknownGroceryFormatLabel(fmt.label) &&
+        isDefaultMeasureUnit(effUnit);
       if (storeTarget.kind === 'super') {
         const sid = storeTarget.sid;
         const nextPrice = isClearing ? null : resolvedPrice;
@@ -5086,8 +5180,8 @@ export function GroceryView({
         (nextBuyPlace && carrier.pricePlace !== undefined ? carrier.pricePlace : undefined);
       return {
         ...(carrier.unit ? { unit: carrier.unit } : {}),
-        ...(carrier.packKg !== undefined ? { packKg: carrier.packKg } : {}),
-        ...(carrier.packKgByStore ? { packKgByStore: carrier.packKgByStore } : {}),
+        ...(allowPack && carrier.packKg !== undefined ? { packKg: carrier.packKg } : {}),
+        ...(allowPack && carrier.packKgByStore ? { packKgByStore: carrier.packKgByStore } : {}),
         priceIns: carrier.priceIns,
         priceMd: carrier.priceMd,
         priceConad: carrier.priceConad,
@@ -5097,46 +5191,83 @@ export function GroceryView({
       };
     };
 
+    const baseFormats =
+      ensureTargetFmt && !formFormats.some((f) => f.id === ensureTargetFmt.id)
+        ? [...formFormats, ensureTargetFmt]
+        : formFormats;
+    let prunedUnknownFormatId: string | null = null;
+
     if (formVariants.length > 0) {
       const targetVarId = activeFormVariantId ?? formVariants[0].id;
+      const activeVar = formVariants.find((v) => v.id === targetVarId) ?? formVariants[0];
+      const nextFp: Record<string, GroceryVariantFormatPrice> = { ...(activeVar.formatPrices || {}) };
+      if (clearOldFormatId && clearOldFormatId !== targetFormatId) {
+        const oldFmt = baseFormats.find((f) => f.id === clearOldFormatId);
+        if (oldFmt && nextFp[clearOldFormatId]) {
+          nextFp[clearOldFormatId] = patchCarrier(nextFp[clearOldFormatId], oldFmt, true);
+        }
+      }
+      const targetFmt = baseFormats.find((f) => f.id === targetFormatId);
+      if (targetFmt) {
+        const baseCarrier: GroceryVariantFormatPrice = nextFp[targetFormatId] ?? {
+          unit: targetFmt.unit || rawUnit,
+          ...(targetFmt.packKg !== undefined && !isUnknownGroceryFormatLabel(targetFmt.label)
+            ? { packKg: targetFmt.packKg }
+            : {}),
+          ...(targetFmt.packKgByStore && !isUnknownGroceryFormatLabel(targetFmt.label)
+            ? { packKgByStore: targetFmt.packKgByStore }
+            : {}),
+          priceIns: null,
+          priceMd: null,
+          priceConad: null,
+        };
+        nextFp[targetFormatId] = patchCarrier(baseCarrier, targetFmt, false);
+      }
+      const finalFormats = baseFormats.filter((f) => {
+        if (!isUnknownGroceryFormatLabel(f.label)) return true;
+        const optTok = buildOptionSelectionToken(targetVarId, f.id);
+        if (optTok && formVariantListIds.includes(optTok)) return true;
+        if (hasAnyFormatCarrierData(nextFp[f.id]) || hasAnyFormatCarrierData(f)) return true;
+        delete nextFp[f.id];
+        prunedUnknownFormatId = f.id;
+        return false;
+      });
+      if (ensureTargetFmt || prunedUnknownFormatId) {
+        setFormFormats(finalFormats);
+      }
       setFormVariants((prev) =>
-        prev.map((v) => {
-          if (v.id !== targetVarId) return v;
-          const nextFp: Record<string, GroceryVariantFormatPrice> = { ...(v.formatPrices || {}) };
-          if (clearOldFormatId && clearOldFormatId !== targetFormatId) {
-            const oldFmt = formFormats.find((f) => f.id === clearOldFormatId);
-            if (oldFmt && nextFp[clearOldFormatId]) {
-              nextFp[clearOldFormatId] = patchCarrier(nextFp[clearOldFormatId], oldFmt, true);
-            }
-          }
-          const targetFmt = formFormats.find((f) => f.id === targetFormatId);
-          if (targetFmt) {
-            const baseCarrier: GroceryVariantFormatPrice = nextFp[targetFormatId] ?? {
-              unit: targetFmt.unit || rawUnit,
-              ...(targetFmt.packKg !== undefined ? { packKg: targetFmt.packKg } : {}),
-              ...(targetFmt.packKgByStore ? { packKgByStore: targetFmt.packKgByStore } : {}),
-              priceIns: null,
-              priceMd: null,
-              priceConad: null,
-            };
-            nextFp[targetFormatId] = patchCarrier(baseCarrier, targetFmt, false);
-          }
-          return { ...v, formatPrices: nextFp };
-        })
+        prev.map((v) =>
+          v.id === targetVarId
+            ? {
+                ...v,
+                formats: finalFormats,
+                formatPrices: nextFp,
+              }
+            : v
+        )
       );
-    } else {
-      setFormFormats((prev) =>
-        prev.map((f) => {
-          if (clearOldFormatId && f.id === clearOldFormatId && clearOldFormatId !== targetFormatId) {
-            return { ...f, ...patchCarrier(f, f, true) };
-          }
-          if (f.id === targetFormatId) {
-            return { ...f, ...patchCarrier(f, f, false) };
-          }
-          return f;
-        })
-      );
+      return { prunedUnknownFormatId };
     }
+
+    const updatedFormats = baseFormats.map((f) => {
+      if (clearOldFormatId && f.id === clearOldFormatId && clearOldFormatId !== targetFormatId) {
+        return { ...f, ...patchCarrier(f, f, true) };
+      }
+      if (f.id === targetFormatId) {
+        return { ...f, ...patchCarrier(f, f, false) };
+      }
+      return f;
+    });
+    const finalFormats = updatedFormats.filter((f) => {
+      if (!isUnknownGroceryFormatLabel(f.label)) return true;
+      const optTok = buildOptionSelectionToken(null, f.id);
+      if (optTok && formVariantListIds.includes(optTok)) return true;
+      if (hasAnyFormatCarrierData(f)) return true;
+      prunedUnknownFormatId = f.id;
+      return false;
+    });
+    setFormFormats(finalFormats);
+    return { prunedUnknownFormatId };
   }
 
   function handleBestMatrixFieldChange(
@@ -5156,8 +5287,6 @@ export function GroceryView({
         ? `super:${storeTarget.sid}`
         : `custom:${storeTarget.place.trim().toLowerCase()}`;
     const existingDraft = bestMatrixDrafts[storeKey];
-    const baseFormatId = existingDraft?.formatId ?? seed.formatId ?? formFormats[0]?.id ?? '';
-    if (!baseFormatId) return;
 
     const startedEmpty = existingDraft?.startedEmpty ?? seed.startedEmpty;
     let nextMeasure = existingDraft ? existingDraft.measureText : seed.measureText;
@@ -5273,39 +5402,128 @@ export function GroceryView({
       }
     }
 
-    let targetFormatId = baseFormatId;
-    let clearOldFormatId: string | null = null;
-    const baseFmtObj = formFormats.find((f) => f.id === baseFormatId);
-    const baseFmtPackKg = baseFmtObj
-      ? (baseFmtObj.packKg ?? parseVariantFormatPackKg(baseFmtObj.label))
-      : null;
     const enteredKgForMatch = !nonFood ? parseSmartMeasureToBaseUnit(nextPack) : null;
-    if (startedEmpty && !nonFood) {
+    const hasValidEnteredPrice =
+      parseOptionalPrice(nextMeasure) !== null || parseOptionalPrice(nextPiece) !== null;
+    const existingUnknownFmt = formFormats.find((f) => isUnknownGroceryFormatLabel(f.label));
+
+    let baseFormatId: string | null = existingDraft?.formatId ?? seed.formatId ?? null;
+    let ensureTargetFmt: GroceryProductFormat | undefined;
+
+    if (baseFormatId === null && field !== 'pack' && hasValidEnteredPrice) {
       if (enteredKgForMatch !== null && enteredKgForMatch > 0) {
         const matchedFmt = formFormats.find((f) => {
           const fKg = f.packKg ?? parseVariantFormatPackKg(f.label);
           return fKg !== null && Math.abs(fKg - enteredKgForMatch) < 0.0005;
         });
-        if (matchedFmt && matchedFmt.id !== targetFormatId) {
-          clearOldFormatId = targetFormatId;
-          targetFormatId = matchedFmt.id;
+        if (matchedFmt) {
+          baseFormatId = matchedFmt.id;
+        } else {
+          const packLbl =
+            formatPackWeightLabel(enteredKgForMatch, isLiq)?.replace(/\s+/g, '') || '';
+          if (packLbl) {
+            const createdPackFmt: GroceryProductFormat = {
+              id: createGroceryFormatId(
+                packLbl,
+                formFormats.map((f) => f.id)
+              ),
+              label: packLbl,
+              unit: isLiq ? '1 L' : '1 kg',
+              packKg: enteredKgForMatch,
+              priceIns: null,
+              priceMd: null,
+              priceConad: null,
+            };
+            baseFormatId = createdPackFmt.id;
+            ensureTargetFmt = createdPackFmt;
+          }
         }
+      }
+      if (baseFormatId === null) {
+        if (existingUnknownFmt) {
+          baseFormatId = existingUnknownFmt.id;
+        } else {
+          const createdUnknownFmt: GroceryProductFormat = {
+            id: createGroceryFormatId(
+              UNKNOWN_GROCERY_FORMAT_LABEL,
+              formFormats.map((f) => f.id)
+            ),
+            label: UNKNOWN_GROCERY_FORMAT_LABEL,
+            unit: isLiq ? '1 L' : '1 kg',
+            priceIns: null,
+            priceMd: null,
+            priceConad: null,
+          };
+          baseFormatId = createdUnknownFmt.id;
+          ensureTargetFmt = createdUnknownFmt;
+        }
+      }
+    }
+
+    let targetFormatId = baseFormatId;
+    let clearOldFormatId: string | null = null;
+    const baseFmtObj = targetFormatId ? formFormats.find((f) => f.id === targetFormatId) : undefined;
+    const isBaseUnknown = Boolean(baseFmtObj && isUnknownGroceryFormatLabel(baseFmtObj.label));
+    const baseFmtPackKg = baseFmtObj
+      ? (baseFmtObj.packKg ?? parseVariantFormatPackKg(baseFmtObj.label))
+      : null;
+
+    if (
+      startedEmpty &&
+      !nonFood &&
+      field !== 'pack' &&
+      targetFormatId !== null &&
+      enteredKgForMatch !== null &&
+      enteredKgForMatch > 0
+    ) {
+      const matchedFmt = formFormats.find((f) => {
+        const fKg = f.packKg ?? parseVariantFormatPackKg(f.label);
+        return fKg !== null && Math.abs(fKg - enteredKgForMatch) < 0.0005;
+      });
+      if (matchedFmt && matchedFmt.id !== targetFormatId) {
+        clearOldFormatId = targetFormatId;
+        targetFormatId = matchedFmt.id;
       }
     }
 
     const deferPackCommitUntilBlur =
       field === 'pack' &&
       !nonFood &&
-      baseFmtPackKg !== null &&
       enteredKgForMatch !== null &&
       enteredKgForMatch > 0 &&
-      Math.abs(enteredKgForMatch - baseFmtPackKg) >= 0.0005 &&
+      (targetFormatId === null ||
+        isBaseUnknown ||
+        (baseFmtPackKg !== null && Math.abs(enteredKgForMatch - baseFmtPackKg) >= 0.0005)) &&
       targetFormatId === baseFormatId;
+
+    let finalDraftFormatId: string | null = targetFormatId;
+    if (!deferPackCommitUntilBlur && targetFormatId !== null) {
+      const commitRes = commitBestStoreEntryToFormat(
+        targetFormatId,
+        clearOldFormatId,
+        storeTarget,
+        {
+          measureText: nextMeasure,
+          pieceText: nextPiece,
+          packText: nextPack,
+        },
+        ensureTargetFmt
+      );
+      if (
+        commitRes.prunedUnknownFormatId &&
+        commitRes.prunedUnknownFormatId === finalDraftFormatId &&
+        !nextMeasure.trim() &&
+        !nextPiece.trim() &&
+        !nextPack.trim()
+      ) {
+        finalDraftFormatId = null;
+      }
+    }
 
     setBestMatrixDrafts((prev) => ({
       ...prev,
       [storeKey]: {
-        formatId: targetFormatId,
+        formatId: finalDraftFormatId,
         measureText: nextMeasure,
         pieceText: nextPiece,
         packText: nextPack,
@@ -5315,14 +5533,6 @@ export function GroceryView({
         startedEmpty,
       },
     }));
-
-    if (!deferPackCommitUntilBlur) {
-      commitBestStoreEntryToFormat(targetFormatId, clearOldFormatId, storeTarget, {
-        measureText: nextMeasure,
-        pieceText: nextPiece,
-        packText: nextPack,
-      });
-    }
   }
 
   function commitBestPackFormatChange(
@@ -5336,7 +5546,7 @@ export function GroceryView({
       startedEmpty: boolean;
     }
   ): { moved: boolean; hasPrice: boolean } {
-    const isBestMode = formFormats.length >= 2 && activeFormFormatId === null;
+    const isBestMode = formFormats.length >= 1 && activeFormFormatId === null;
     if (!isBestMode || nonFood || isPieceUnit(unit)) {
       return { moved: false, hasPrice: false };
     }
@@ -5367,13 +5577,15 @@ export function GroceryView({
         : `custom:${storeTarget.place.trim().toLowerCase()}`;
     const draft = bestMatrixDrafts[storeKey];
     const currentFmtId = draft?.formatId ?? seed.formatId ?? '';
-    const currentFmt = formFormats.find((f) => f.id === currentFmtId);
-    if (!currentFmt) return { moved: false, hasPrice: false };
+    const currentFmt = currentFmtId ? formFormats.find((f) => f.id === currentFmtId) : undefined;
+    const isCurrentUnknown = Boolean(currentFmt && isUnknownGroceryFormatLabel(currentFmt.label));
 
-    const currentFmtPackKg =
-      currentFmt.packKg ?? parseVariantFormatPackKg(currentFmt.label);
-    if (currentFmtPackKg === null || Math.abs(enteredKg - currentFmtPackKg) < 0.0005) {
-      return { moved: false, hasPrice: false };
+    if (currentFmt && !isCurrentUnknown) {
+      const currentFmtPackKg =
+        currentFmt.packKg ?? parseVariantFormatPackKg(currentFmt.label);
+      if (currentFmtPackKg === null || Math.abs(enteredKg - currentFmtPackKg) < 0.0005) {
+        return { moved: false, hasPrice: false };
+      }
     }
 
     const targetLabel =
@@ -5406,6 +5618,11 @@ export function GroceryView({
     const resolvedPrice =
       m !== null ? m : p !== null ? Math.round((p / enteredKg) * 100) / 100 : null;
 
+    if (!currentFmt && !existingTargetFmt && resolvedPrice === null) {
+      // Empty row with only Peso typed so far: don't add empty orphan format unless user keeps/adds a price,
+      // unless they match an existing format or enter a price. Actually adding targetFmt lets subsequent price entry bind directly!
+    }
+
     const patchMovedCarrier = (
       carrier: GroceryVariantFormatPrice,
       fmt: GroceryProductFormat,
@@ -5413,6 +5630,7 @@ export function GroceryView({
     ): GroceryVariantFormatPrice => {
       const effUnit = carrier.unit || fmt.unit || rawUnit;
       const fmtPackKg = fmt.packKg ?? parseVariantFormatPackKg(fmt.label);
+      const isUnknownFmt = isUnknownGroceryFormatLabel(fmt.label);
       if (storeTarget.kind === 'super') {
         const sid = storeTarget.sid;
         const nextPrice = mode === 'clear' ? null : resolvedPrice;
@@ -5428,16 +5646,18 @@ export function GroceryView({
               : fmt.packKgByStore,
         };
         const byStore: Partial<Record<SupermarketId, number>> = {};
-        for (const s of ['ins', 'md', 'conad'] as SupermarketId[]) {
-          if (s === sid) {
-            if (mode === 'set') {
-              byStore[s] = enteredKg;
-            } else if (fmtPackKg !== null) {
-              byStore[s] = fmtPackKg;
+        if (!isUnknownFmt) {
+          for (const s of ['ins', 'md', 'conad'] as SupermarketId[]) {
+            if (s === sid) {
+              if (mode === 'set') {
+                byStore[s] = enteredKg;
+              } else if (fmtPackKg !== null) {
+                byStore[s] = fmtPackKg;
+              }
+            } else {
+              const pk = getStorePackKg(basePackProd, s);
+              if (pk !== null) byStore[s] = pk;
             }
-          } else {
-            const pk = getStorePackKg(basePackProd, s);
-            if (pk !== null) byStore[s] = pk;
           }
         }
         const cleanByStore = sanitizePackKgByStore(byStore);
@@ -5457,14 +5677,16 @@ export function GroceryView({
             ? { placePrices: carrier.placePrices }
             : {}),
         };
-        if (vals.length === 3 && new Set(vals).size === 1) {
-          nextCarrier.packKg = vals[0];
-        } else if (cleanByStore) {
-          nextCarrier.packKgByStore = cleanByStore;
-        } else if (mode === 'clear' && fmt.packKg !== undefined) {
-          nextCarrier.packKg = fmt.packKg;
-        } else if (mode === 'set') {
-          nextCarrier.packKg = enteredKg;
+        if (!isUnknownFmt) {
+          if (vals.length === 3 && new Set(vals).size === 1) {
+            nextCarrier.packKg = vals[0];
+          } else if (cleanByStore) {
+            nextCarrier.packKgByStore = cleanByStore;
+          } else if (mode === 'clear' && fmt.packKg !== undefined) {
+            nextCarrier.packKg = fmt.packKg;
+          } else if (mode === 'set') {
+            nextCarrier.packKg = enteredKg;
+          }
         }
         return nextCarrier;
       }
@@ -5488,8 +5710,8 @@ export function GroceryView({
         (nextBuyPlace && carrier.pricePlace !== undefined ? carrier.pricePlace : undefined);
       return {
         ...(carrier.unit ? { unit: carrier.unit } : {}),
-        ...(carrier.packKg !== undefined ? { packKg: carrier.packKg } : {}),
-        ...(carrier.packKgByStore ? { packKgByStore: carrier.packKgByStore } : {}),
+        ...(!isUnknownFmt && carrier.packKg !== undefined ? { packKg: carrier.packKg } : {}),
+        ...(!isUnknownFmt && carrier.packKgByStore ? { packKgByStore: carrier.packKgByStore } : {}),
         priceIns: carrier.priceIns,
         priceMd: carrier.priceMd,
         priceConad: carrier.priceConad,
@@ -5500,52 +5722,64 @@ export function GroceryView({
     };
 
     triggerHaptic('selection');
-    const nextFormats = existingTargetFmt ? formFormats : [...formFormats, targetFmt];
+    const baseNextFormats = existingTargetFmt ? formFormats : [...formFormats, targetFmt];
 
     if (formVariants.length > 0) {
       const targetVarId = activeFormVariantId ?? formVariants[0].id;
-      setFormFormats(nextFormats);
-      setFormVariants((prev) =>
-        prev.map((v) => {
-          if (v.id !== targetVarId) return v;
-          const nextFp: Record<string, GroceryVariantFormatPrice> = { ...(v.formatPrices || {}) };
-          if (nextFp[currentFmt.id]) {
-            nextFp[currentFmt.id] = patchMovedCarrier(nextFp[currentFmt.id], currentFmt, 'clear');
-          }
-          const baseTargetCarrier: GroceryVariantFormatPrice = nextFp[targetFmt.id] ?? {
-            unit: targetFmt.unit || rawUnit,
-            packKg: enteredKg,
-            priceIns: null,
-            priceMd: null,
-            priceConad: null,
-          };
-          nextFp[targetFmt.id] = patchMovedCarrier(baseTargetCarrier, targetFmt, 'set');
-          return {
-            ...v,
-            formats: nextFormats,
-            formatPrices: nextFp,
-          };
+      const activeVar = formVariants.find((v) => v.id === targetVarId) ?? formVariants[0];
+      const nextFp: Record<string, GroceryVariantFormatPrice> = { ...(activeVar.formatPrices || {}) };
+      if (currentFmt && nextFp[currentFmt.id]) {
+        nextFp[currentFmt.id] = patchMovedCarrier(nextFp[currentFmt.id], currentFmt, 'clear');
+      }
+      const baseTargetCarrier: GroceryVariantFormatPrice = nextFp[targetFmt.id] ?? {
+        unit: targetFmt.unit || rawUnit,
+        packKg: enteredKg,
+        priceIns: null,
+        priceMd: null,
+        priceConad: null,
+      };
+      nextFp[targetFmt.id] = patchMovedCarrier(baseTargetCarrier, targetFmt, 'set');
+      const finalFormats = sortGroceryProductFormats(
+        baseNextFormats.filter((f) => {
+          if (!isUnknownGroceryFormatLabel(f.label)) return true;
+          const optTok = buildOptionSelectionToken(targetVarId, f.id);
+          if (optTok && formVariantListIds.includes(optTok)) return true;
+          if (hasAnyFormatCarrierData(nextFp[f.id]) || hasAnyFormatCarrierData(f)) return true;
+          delete nextFp[f.id];
+          return false;
         })
       );
+      setFormFormats(finalFormats);
+      setFormVariants((prev) =>
+        prev.map((v) =>
+          v.id === targetVarId
+            ? {
+                ...v,
+                formats: finalFormats,
+                formatPrices: nextFp,
+              }
+            : v
+        )
+      );
     } else {
-      setFormFormats((prev) => {
-        const updated = prev.map((f) => {
-          if (f.id === currentFmt.id) {
-            return { ...f, ...patchMovedCarrier(f, f, 'clear') };
-          }
-          if (f.id === targetFmt.id) {
-            return { ...f, ...patchMovedCarrier(f, f, 'set') };
-          }
-          return f;
-        });
-        if (!existingTargetFmt) {
-          updated.push({
-            ...targetFmt,
-            ...patchMovedCarrier(targetFmt, targetFmt, 'set'),
-          });
+      const updated = baseNextFormats.map((f) => {
+        if (currentFmt && f.id === currentFmt.id) {
+          return { ...f, ...patchMovedCarrier(f, f, 'clear') };
         }
-        return updated;
+        if (f.id === targetFmt.id) {
+          return { ...f, ...patchMovedCarrier(f, f, 'set') };
+        }
+        return f;
       });
+      const finalFormats = sortGroceryProductFormats(
+        updated.filter((f) => {
+          if (!isUnknownGroceryFormatLabel(f.label)) return true;
+          const optTok = buildOptionSelectionToken(null, f.id);
+          if (optTok && formVariantListIds.includes(optTok)) return true;
+          return hasAnyFormatCarrierData(f);
+        })
+      );
+      setFormFormats(finalFormats);
     }
 
     setBestMatrixDrafts((prev) => {
@@ -5577,7 +5811,7 @@ export function GroceryView({
     storeTarget: { kind: 'super'; sid: SupermarketId } | { kind: 'custom'; place: string },
     rawPackVal: string
   ) {
-    const isBestMode = formFormats.length >= 2 && activeFormFormatId === null;
+    const isBestMode = formFormats.length >= 1 && activeFormFormatId === null;
     if (isBestMode || formFormats.length === 0) return;
     const currentFmt =
       (activeFormFormatId
@@ -5586,16 +5820,17 @@ export function GroceryView({
     if (!currentFmt) return;
     if (nonFood || isPieceUnit(unit)) return;
 
+    const isUnknownCurrent = isUnknownGroceryFormatLabel(currentFmt.label);
     const currentFmtPackKg =
       currentFmt.packKg ?? parseVariantFormatPackKg(currentFmt.label);
-    if (currentFmtPackKg === null) return;
+    if (!isUnknownCurrent && currentFmtPackKg === null) return;
 
     const snap = extractMatrixSnapshot();
     if (snap.isLooseTarget || !isDefaultMeasureUnit(snap.nextUnit)) return;
 
     const enteredKg = parseSmartMeasureToBaseUnit(rawPackVal);
     if (enteredKg === null || enteredKg <= 0) return;
-    if (Math.abs(enteredKg - currentFmtPackKg) < 0.0005) return;
+    if (currentFmtPackKg !== null && Math.abs(enteredKg - currentFmtPackKg) < 0.0005) return;
 
     const isLiq = snap.isLiquidTarget;
     const targetLabel =
@@ -5627,27 +5862,29 @@ export function GroceryView({
         ? (oldPlacePrices[0]?.price ?? null)
         : snap.nextPrimaryPricePlace;
 
-    let oldPackKg: number | undefined = currentFmtPackKg;
+    let oldPackKg: number | undefined = isUnknownCurrent ? undefined : (currentFmtPackKg ?? undefined);
     let oldPackKgByStore: Partial<Record<SupermarketId, number>> | undefined;
-    if (storeTarget.kind === 'super') {
-      const byStore: Partial<Record<SupermarketId, number>> = {};
-      for (const s of ['ins', 'md', 'conad'] as SupermarketId[]) {
-        if (s === storeTarget.sid) {
-          byStore[s] = currentFmtPackKg;
-        } else {
-          byStore[s] = snap.nextPackKgByStore?.[s] ?? snap.nextPackKg ?? currentFmtPackKg;
+    if (!isUnknownCurrent && currentFmtPackKg !== null) {
+      if (storeTarget.kind === 'super') {
+        const byStore: Partial<Record<SupermarketId, number>> = {};
+        for (const s of ['ins', 'md', 'conad'] as SupermarketId[]) {
+          if (s === storeTarget.sid) {
+            byStore[s] = currentFmtPackKg;
+          } else {
+            byStore[s] = snap.nextPackKgByStore?.[s] ?? snap.nextPackKg ?? currentFmtPackKg;
+          }
         }
-      }
-      const vals = (['ins', 'md', 'conad'] as SupermarketId[]).map((s) => byStore[s]!);
-      if (new Set(vals).size === 1) {
-        oldPackKg = vals[0];
+        const vals = (['ins', 'md', 'conad'] as SupermarketId[]).map((s) => byStore[s]!);
+        if (new Set(vals).size === 1) {
+          oldPackKg = vals[0];
+        } else {
+          oldPackKg = undefined;
+          oldPackKgByStore = sanitizePackKgByStore(byStore);
+        }
       } else {
-        oldPackKg = undefined;
-        oldPackKgByStore = sanitizePackKgByStore(byStore);
+        oldPackKg = snap.nextPackKg ?? undefined;
+        oldPackKgByStore = snap.nextPackKgByStore;
       }
-    } else {
-      oldPackKg = snap.nextPackKg ?? undefined;
-      oldPackKgByStore = snap.nextPackKgByStore;
     }
 
     const oldCarrier: GroceryVariantFormatPrice = {
@@ -5769,9 +6006,6 @@ export function GroceryView({
     if (formVariants.length > 0) {
       const targetVarId = activeFormVariantId ?? formVariants[0].id;
       const rawVarFormats = existingTargetFmt ? formFormats : [...formFormats, targetFmt];
-      nextFormats = rawVarFormats.map((f) =>
-        f.id === currentFmt.id ? { ...f, ...oldCarrier } : f
-      );
       const activeVar = formVariants.find((v) => v.id === targetVarId) ?? formVariants[0];
       const nextFp: Record<string, GroceryVariantFormatPrice> = {
         ...(activeVar.formatPrices || {}),
@@ -5791,6 +6025,16 @@ export function GroceryView({
         targetFmt.packKg
       );
       nextFp[targetFmt.id] = updatedTargetCarrier;
+      nextFormats = rawVarFormats
+        .map((f) => (f.id === currentFmt.id ? { ...f, ...oldCarrier } : f))
+        .filter((f) => {
+          if (!isUnknownGroceryFormatLabel(f.label)) return true;
+          const optTok = buildOptionSelectionToken(targetVarId, f.id);
+          if (optTok && formVariantListIds.includes(optTok)) return true;
+          if (hasAnyFormatCarrierData(nextFp[f.id])) return true;
+          delete nextFp[f.id];
+          return false;
+        });
       nextVariants = formVariants.map((v) =>
         v.id === targetVarId
           ? {
@@ -5817,7 +6061,12 @@ export function GroceryView({
           ...mergeMovedStoreIntoCarrier(targetFmt, targetFmt.packKg),
         });
       }
-      nextFormats = baseFormats;
+      nextFormats = baseFormats.filter((f) => {
+        if (!isUnknownGroceryFormatLabel(f.label)) return true;
+        const optTok = buildOptionSelectionToken(null, f.id);
+        if (optTok && formVariantListIds.includes(optTok)) return true;
+        return hasAnyFormatCarrierData(f);
+      });
       nextMatrixSource = nextFormats.find((f) => f.id === targetFmt.id) ?? targetFmt;
     }
 
@@ -8769,8 +9018,10 @@ export function GroceryView({
     if (!q) return null;
     const res = runSmartGrocerySearch(effectiveProducts, localList.quickItems, q);
     const matchScoreById = new Map<string, number>();
+    const matchMetaById = new Map<string, SmartSearchMatchMeta>();
     for (const entry of res.catalogMatches) {
       matchScoreById.set(entry.product.id, entry.meta.score);
+      matchMetaById.set(entry.product.id, entry.meta);
     }
     const filteredSuggestions =
       selectedCategory === 'all'
@@ -8778,6 +9029,7 @@ export function GroceryView({
         : res.suggestions.filter((s) => s.category === selectedCategory);
     return {
       matchScoreById,
+      matchMetaById,
       quickMatches: res.quickMatches.slice(0, 4),
       suggestions: filteredSuggestions.slice(0, 10),
       exactMatch: res.exactCatalogMatch,
@@ -10838,7 +11090,32 @@ export function GroceryView({
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((item, idx) => {
+                filteredProducts.map((rawItem, idx) => {
+                  const searchMeta = desktopSmartSearch?.matchMetaById.get(rawItem.id);
+                  const searchVarId =
+                    desktopSmartSearch && rawItem.variants && rawItem.variants.length > 0
+                      ? (searchMeta?.matchedVariantId ?? rawItem.variants[0].id)
+                      : undefined;
+                  const item = (() => {
+                    if (!searchVarId) return rawItem;
+                    const sFmts = getVariantFormats(rawItem, searchVarId);
+                    const sExplicitFmtId = activeCatalogFormats[rawItem.id];
+                    const resolvedFmtId =
+                      sExplicitFmtId && sFmts.some((f) => f.id === sExplicitFmtId)
+                        ? sExplicitFmtId
+                        : undefined;
+                    const resolvedView =
+                      sFmts.length >= 2 && !resolvedFmtId
+                        ? resolveGroceryProductBestFormatsView(rawItem, searchVarId)
+                        : resolveGroceryProductVariantView(rawItem, searchVarId, resolvedFmtId);
+                    return { ...resolvedView, inShoppingList: rawItem.inShoppingList };
+                  })();
+                  const displayItemTitle =
+                    desktopSmartSearch &&
+                    searchMeta?.matchedVariantLabel &&
+                    !item.name.toLowerCase().includes(searchMeta.matchedVariantLabel.toLowerCase())
+                      ? `${item.name} ${searchMeta.matchedVariantLabel}`
+                      : item.name;
                   const best = getBestSupermarkets(item);
                   const showListHeader = groupedInStoreProducts.hasSplit && idx === 0;
                   const showCatalogDivider =
@@ -11073,6 +11350,7 @@ export function GroceryView({
                               notes={
                                 (() => {
                                   const rowActiveVarId =
+                                    searchVarId ??
                                     activeCatalogVariants[item.id] ??
                                     item.activeVariantId ??
                                     item.variants?.[0]?.id;
@@ -11130,7 +11408,7 @@ export function GroceryView({
                                     : 'font-medium text-slate-600 dark:text-stone-300'
                                 }`}
                               >
-                                <span>{item.name}</span>
+                                <span>{displayItemTitle}</span>
                                 {(() => {
                                   const unitBadge =
                                     formatCustomUnit(item.unit) ||
@@ -11197,7 +11475,8 @@ export function GroceryView({
                               {(() => {
                                 const hasVariants = Boolean(item.variants && item.variants.length > 0);
                                 const activeVarId = hasVariants
-                                  ? (activeCatalogVariants[item.id] ??
+                                  ? (searchVarId ??
+                                    activeCatalogVariants[item.id] ??
                                     item.activeVariantId ??
                                     item.variants![0].id)
                                   : null;
@@ -11444,7 +11723,15 @@ export function GroceryView({
                                                 title={`Mostra formato ${item.name} ${fmt.label}`}
                                                 className={`pr-1.5 ${readOnly ? 'pl-1.5' : 'pl-0.5'} py-0.5 inline-flex items-center gap-1 font-semibold hover:underline`}
                                               >
-                                                <span>{fmt.label}</span>
+                                                <span
+                                                  className={
+                                                    isUnknownGroceryFormatLabel(fmt.label)
+                                                      ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                                      : undefined
+                                                  }
+                                                >
+                                                  {fmt.label}
+                                                </span>
                                                 {fmtMinPrice !== null && (
                                                   <span className="font-sans tabular-nums text-[9.5px] opacity-80">
                                                     {formatPriceEur(fmtMinPrice)}
@@ -11543,6 +11830,7 @@ export function GroceryView({
                                 type="button"
                                 onClick={() => {
                                   const rowActiveVarId =
+                                    searchVarId ??
                                     activeCatalogVariants[item.id] ??
                                     item.activeVariantId ??
                                     item.variants?.[0]?.id;
@@ -11729,7 +12017,7 @@ export function GroceryView({
           formVariants.find((v) => v.id === activeFormVariantId) ?? null;
         const activeFormFormat =
           formFormats.find((f) => f.id === activeFormFormatId) ?? null;
-        const isBestFormatMatrix = formFormats.length >= 2 && activeFormFormatId === null;
+        const isBestFormatMatrix = formFormats.length >= 1 && activeFormFormatId === null;
 
         const bestResolution = isBestFormatMatrix
           ? resolveBestFormatEntriesForVariant(
@@ -12078,6 +12366,10 @@ export function GroceryView({
               if (
                 (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
                 target !== newStoreInputRef.current &&
+                target !== newFlavorInputRef.current &&
+                target !== renameFlavorInputRef.current &&
+                target !== newFormatInputRef.current &&
+                target !== renameFormatInputRef.current &&
                 !target.disabled &&
                 !target.readOnly
               ) {
@@ -12218,6 +12510,7 @@ export function GroceryView({
                   className="flex-1 min-w-0 sm:w-full sm:max-w-md select-text touch-auto"
                 >
                   <input
+                    ref={nameInputRef}
                     type="text"
                     required
                     maxLength={80}
@@ -12842,10 +13135,12 @@ export function GroceryView({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setAddingFlavorOpen(false);
-                                      setNewFlavorDraft('');
-                                      setRenamingFlavorId(null);
-                                      setRenamingFlavorDraft('');
+                                      runWithModalKeyboardPreserved(() => {
+                                        setAddingFlavorOpen(false);
+                                        setNewFlavorDraft('');
+                                        setRenamingFlavorId(null);
+                                        setRenamingFlavorDraft('');
+                                      });
                                     }}
                                     aria-label={
                                       renamingFlavorId
@@ -12865,7 +13160,11 @@ export function GroceryView({
                                     role="tablist"
                                     aria-label="Varianti disponibili"
                                     className={`grid ${
-                                      formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                                      formVariants.length === 1
+                                        ? 'grid-cols-1'
+                                        : formVariants.length === 2
+                                          ? 'grid-cols-2'
+                                          : 'grid-cols-3'
                                     } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
                                   >
                                     {formVariants.map((v) => {
@@ -12878,56 +13177,6 @@ export function GroceryView({
                                               (tok) => parseOptionSelectionToken(tok).variantId === v.id
                                             )
                                           : formVariantListIds.includes(v.id);
-                                      const bestVarPrice = (() => {
-                                        if (vFmts.length === 0) {
-                                          const minVarPrice = [
-                                            v.priceIns,
-                                            v.priceMd,
-                                            v.priceConad,
-                                            v.pricePlace,
-                                            ...(v.placePrices ?? []).map((pp) => pp.price),
-                                          ].filter(
-                                            (p): p is number => typeof p === 'number' && p > 0
-                                          );
-                                          return minVarPrice.length > 0
-                                            ? Math.min(...minVarPrice)
-                                            : null;
-                                        }
-                                        if (
-                                          !isBestFormatMatrix &&
-                                          selectedFormFormat &&
-                                          vFmts.some((f) => f.id === selectedFormFormat.id)
-                                        ) {
-                                          const priceCarrier =
-                                            v.formatPrices?.[selectedFormFormat.id];
-                                          const minVarPrice = priceCarrier
-                                            ? [
-                                                priceCarrier.priceIns,
-                                                priceCarrier.priceMd,
-                                                priceCarrier.priceConad,
-                                                priceCarrier.pricePlace,
-                                                ...(priceCarrier.placePrices ?? []).map(
-                                                  (pp) => pp.price
-                                                ),
-                                              ].filter(
-                                                (p): p is number => typeof p === 'number' && p > 0
-                                              )
-                                            : [];
-                                          return minVarPrice.length > 0
-                                            ? Math.min(...minVarPrice)
-                                            : null;
-                                        }
-                                        return getBestPriceForVariantAcrossFormats(
-                                          {
-                                            unit,
-                                            nonFood,
-                                            packKg: undefined,
-                                            packKgByStore: undefined,
-                                            variants: [v],
-                                          },
-                                          v
-                                        );
-                                      })();
                                       return (
                                         <div
                                           key={v.id}
@@ -12941,11 +13190,15 @@ export function GroceryView({
                                             type="button"
                                             role="tab"
                                             aria-selected={isSelected}
-                                            onClick={() => handleSelectFormVariant(v.id)}
-                                            className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                            onClick={() =>
+                                              runWithModalKeyboardPreserved(() =>
+                                                handleSelectFormVariant(v.id)
+                                              )
+                                            }
+                                            className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1 py-1 text-[11.5px] sm:text-xs whitespace-nowrap transition-colors ${
                                               isSelected
-                                                ? 'pl-2.5 pr-0.5 font-semibold'
-                                                : 'px-2.5 font-medium'
+                                                ? 'pl-2 pr-0.5 font-semibold'
+                                                : 'px-1.5 font-medium'
                                             }`}
                                           >
                                             {isInVarList && (
@@ -12958,25 +13211,18 @@ export function GroceryView({
                                               </>
                                             )}
                                             <span className="truncate">{v.label}</span>
-                                            {bestVarPrice !== null && (
-                                              <span
-                                                className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
-                                                  isSelected
-                                                    ? 'text-slate-500 dark:text-stone-300'
-                                                    : 'text-slate-400 dark:text-stone-500'
-                                                }`}
-                                              >
-                                                {formatPriceEur(bestVarPrice)}
-                                              </span>
-                                            )}
                                           </button>
                                           {isSelected && (
                                             <button
                                               type="button"
-                                              onClick={() => handleRemoveFormVariant(v.id)}
+                                              onClick={() =>
+                                                runWithModalKeyboardPreserved(() =>
+                                                  handleRemoveFormVariant(v.id)
+                                                )
+                                              }
                                               aria-label={`Rimuovi variante ${v.label}`}
                                               title="Rimuovi variante"
-                                              className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                              className="w-4 h-4 sm:w-5 sm:h-5 mr-1 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
                                             >
                                               <X className="w-3 h-3" />
                                             </button>
@@ -13006,8 +13252,10 @@ export function GroceryView({
                                       } else if (e.key === 'Escape') {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        setRenamingFlavorId(null);
-                                        setRenamingFlavorDraft('');
+                                        runWithModalKeyboardPreserved(() => {
+                                          setRenamingFlavorId(null);
+                                          setRenamingFlavorDraft('');
+                                        });
                                       }
                                     }}
                                     className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
@@ -13044,13 +13292,17 @@ export function GroceryView({
                                         e.preventDefault();
                                         e.stopPropagation();
                                         if (newFlavorDraft.trim()) {
-                                          handleAddFormVariant(newFlavorDraft);
+                                          runWithModalKeyboardPreserved(() =>
+                                            handleAddFormVariant(newFlavorDraft)
+                                          );
                                         }
                                       } else if (e.key === 'Escape') {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        setAddingFlavorOpen(false);
-                                        setNewFlavorDraft('');
+                                        runWithModalKeyboardPreserved(() => {
+                                          setAddingFlavorOpen(false);
+                                          setNewFlavorDraft('');
+                                        });
                                       }
                                     }}
                                     className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
@@ -13058,7 +13310,11 @@ export function GroceryView({
                                   <button
                                     type="button"
                                     disabled={!newFlavorDraft.trim()}
-                                    onClick={() => handleAddFormVariant(newFlavorDraft)}
+                                    onClick={() =>
+                                      runWithModalKeyboardPreserved(() =>
+                                        handleAddFormVariant(newFlavorDraft)
+                                      )
+                                    }
                                     className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
                                   >
                                     Aggiungi
@@ -13093,11 +13349,15 @@ export function GroceryView({
                                 </span>
                                 {!isFormatInputOpen ? (
                                   <div className="flex items-center gap-1 -mr-1 shrink-0">
-                                    {formFormats.length >= 2 && (
+                                    {(formFormats.length >= 2 || isBestFormatMatrix) && (
                                       <button
                                         type="button"
                                         aria-pressed={isBestFormatMatrix}
-                                        onClick={() => handleSelectFormFormat(null)}
+                                        onClick={() =>
+                                          runWithModalKeyboardPreserved(() =>
+                                            handleSelectFormFormat(null)
+                                          )
+                                        }
                                         title="Mostra per ogni negozio il formato più conveniente"
                                         className={`h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold shrink-0 active:scale-95 transition-all ${
                                           isBestFormatMatrix
@@ -13109,6 +13369,25 @@ export function GroceryView({
                                         <span>Più conveniente</span>
                                       </button>
                                     )}
+                                    {formFormats.length === 1 &&
+                                      !isBestFormatMatrix &&
+                                      !formFormats.some((f) => isUnknownGroceryFormatLabel(f.label)) &&
+                                      !nonFood &&
+                                      !isModalLooseWeighable &&
+                                      !isPieceUnit(unit) && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            runWithModalKeyboardPreserved(() =>
+                                              handleAddFormFormat(UNKNOWN_GROCERY_FORMAT_LABEL)
+                                            )
+                                          }
+                                          title="Salva un prezzo senza sapere il peso della confezione"
+                                          className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15 shrink-0 active:scale-95 transition-all"
+                                        >
+                                          <span>Formato ?</span>
+                                        </button>
+                                      )}
                                     {!isBestFormatMatrix && selectedFormFormat && (
                                       <button
                                         type="button"
@@ -13134,10 +13413,12 @@ export function GroceryView({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setAddingFormatOpen(false);
-                                      setNewFormatDraft('');
-                                      setRenamingFormatId(null);
-                                      setRenamingFormatDraft('');
+                                      runWithModalKeyboardPreserved(() => {
+                                        setAddingFormatOpen(false);
+                                        setNewFormatDraft('');
+                                        setRenamingFormatId(null);
+                                        setRenamingFormatDraft('');
+                                      });
                                     }}
                                     aria-label={
                                       renamingFormatId
@@ -13199,7 +13480,11 @@ export function GroceryView({
                                             type="button"
                                             role="tab"
                                             aria-selected={isSelected}
-                                            onClick={() => handleSelectFormFormat(f.id)}
+                                            onClick={() =>
+                                              runWithModalKeyboardPreserved(() =>
+                                                handleSelectFormFormat(f.id)
+                                              )
+                                            }
                                             className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
                                               isSelected
                                                 ? 'pl-2.5 pr-0.5 font-semibold'
@@ -13215,7 +13500,20 @@ export function GroceryView({
                                                 <span className="sr-only">in lista</span>
                                               </>
                                             )}
-                                            <span className="truncate">{f.label}</span>
+                                            <span
+                                              className={`truncate ${
+                                                isUnknownGroceryFormatLabel(f.label)
+                                                  ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                                  : ''
+                                              }`}
+                                              title={
+                                                isUnknownGroceryFormatLabel(f.label)
+                                                  ? 'Formato sconosciuto (temporaneo)'
+                                                  : f.label
+                                              }
+                                            >
+                                              {f.label}
+                                            </span>
                                             {bestFmtPrice !== null && (
                                               <span
                                                 className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
@@ -13231,7 +13529,11 @@ export function GroceryView({
                                           {isSelected && (
                                             <button
                                               type="button"
-                                              onClick={() => handleRemoveFormFormat(f.id)}
+                                              onClick={() =>
+                                                runWithModalKeyboardPreserved(() =>
+                                                  handleRemoveFormFormat(f.id)
+                                                )
+                                              }
                                               aria-label={`Rimuovi formato ${f.label}`}
                                               title="Rimuovi formato"
                                               className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
@@ -13264,8 +13566,10 @@ export function GroceryView({
                                       } else if (e.key === 'Escape') {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        setRenamingFormatId(null);
-                                        setRenamingFormatDraft('');
+                                        runWithModalKeyboardPreserved(() => {
+                                          setRenamingFormatId(null);
+                                          setRenamingFormatDraft('');
+                                        });
                                       }
                                     }}
                                     className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
@@ -13293,7 +13597,7 @@ export function GroceryView({
                                     ref={newFormatInputRef}
                                     type="text"
                                     maxLength={40}
-                                    placeholder="Es. 250g, 500g, 1kg, 1L..."
+                                    placeholder="Es. 250g, 500g, 1kg, ?..."
                                     aria-label="Nuovo formato"
                                     value={newFormatDraft}
                                     onChange={(e) => setNewFormatDraft(e.target.value)}
@@ -13302,13 +13606,17 @@ export function GroceryView({
                                         e.preventDefault();
                                         e.stopPropagation();
                                         if (newFormatDraft.trim()) {
-                                          handleAddFormFormat(newFormatDraft);
+                                          runWithModalKeyboardPreserved(() =>
+                                            handleAddFormFormat(newFormatDraft)
+                                          );
                                         }
                                       } else if (e.key === 'Escape') {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        setAddingFormatOpen(false);
-                                        setNewFormatDraft('');
+                                        runWithModalKeyboardPreserved(() => {
+                                          setAddingFormatOpen(false);
+                                          setNewFormatDraft('');
+                                        });
                                       }
                                     }}
                                     className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
@@ -13316,7 +13624,11 @@ export function GroceryView({
                                   <button
                                     type="button"
                                     disabled={!newFormatDraft.trim()}
-                                    onClick={() => handleAddFormFormat(newFormatDraft)}
+                                    onClick={() =>
+                                      runWithModalKeyboardPreserved(() =>
+                                        handleAddFormFormat(newFormatDraft)
+                                      )
+                                    }
                                     className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
                                   >
                                     Aggiungi
@@ -13497,7 +13809,15 @@ export function GroceryView({
                                                 {label}
                                               </span>
                                               {isBestFormatMatrix && rowState.formatLabel && (
-                                                <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                                <span
+                                                  className={`text-[10px] truncate ${
+                                                    isUnknownGroceryFormatLabel(
+                                                      rowState.formatLabel
+                                                    )
+                                                      ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                      : 'font-medium text-slate-500 dark:text-stone-400'
+                                                  }`}
+                                                >
                                                   {rowState.formatLabel}
                                                 </span>
                                               )}
@@ -13619,7 +13939,13 @@ export function GroceryView({
                                                 {row.place}
                                               </span>
                                               {isBestFormatMatrix && row.formatLabel && (
-                                                <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                                <span
+                                                  className={`text-[10px] truncate ${
+                                                    isUnknownGroceryFormatLabel(row.formatLabel)
+                                                      ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                      : 'font-medium text-slate-500 dark:text-stone-400'
+                                                  }`}
+                                                >
                                                   {row.formatLabel}
                                                 </span>
                                               )}
@@ -13740,7 +14066,15 @@ export function GroceryView({
                                               {label}
                                             </span>
                                             {isBestFormatMatrix && rowState.formatLabel && (
-                                              <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                              <span
+                                                className={`text-[10px] truncate ${
+                                                  isUnknownGroceryFormatLabel(
+                                                    rowState.formatLabel
+                                                  )
+                                                    ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                    : 'font-medium text-slate-500 dark:text-stone-400'
+                                                }`}
+                                              >
                                                 {rowState.formatLabel}
                                               </span>
                                             )}
@@ -13848,7 +14182,13 @@ export function GroceryView({
                                                 {row.place}
                                               </span>
                                               {isBestFormatMatrix && row.formatLabel && (
-                                                <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                                <span
+                                                  className={`text-[10px] truncate ${
+                                                    isUnknownGroceryFormatLabel(row.formatLabel)
+                                                      ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                      : 'font-medium text-slate-500 dark:text-stone-400'
+                                                  }`}
+                                                >
                                                   {row.formatLabel}
                                                 </span>
                                               )}
@@ -13977,7 +14317,15 @@ export function GroceryView({
                                               {label}
                                             </span>
                                             {isBestFormatMatrix && rowState.formatLabel && (
-                                              <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                              <span
+                                                className={`text-[10px] truncate ${
+                                                  isUnknownGroceryFormatLabel(
+                                                    rowState.formatLabel
+                                                  )
+                                                    ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                    : 'font-medium text-slate-500 dark:text-stone-400'
+                                                }`}
+                                              >
                                                 {rowState.formatLabel}
                                               </span>
                                             )}
@@ -14199,7 +14547,13 @@ export function GroceryView({
                                                 {row.place}
                                               </span>
                                               {isBestFormatMatrix && row.formatLabel && (
-                                                <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                                                <span
+                                                  className={`text-[10px] truncate ${
+                                                    isUnknownGroceryFormatLabel(row.formatLabel)
+                                                      ? 'font-semibold text-amber-600/90 dark:text-amber-400/90'
+                                                      : 'font-medium text-slate-500 dark:text-stone-400'
+                                                  }`}
+                                                >
                                                   {row.formatLabel}
                                                 </span>
                                               )}

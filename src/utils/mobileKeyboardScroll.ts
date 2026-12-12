@@ -170,10 +170,35 @@ function isKbBlurAllowedTarget(rawTarget: EventTarget | null, sheetEl: HTMLEleme
   return false;
 }
 
-function isClickableNonTextControl(rawTarget: EventTarget | null, sheetEl: HTMLElement): boolean {
-  if (!rawTarget || !(rawTarget instanceof Element)) return false;
-  const ctrl = rawTarget.closest('button, [role="button"], [role="switch"]');
-  return Boolean(ctrl && sheetEl.contains(ctrl));
+function findClickableNonTextControl(
+  rawTarget: EventTarget | null,
+  sheetEl: HTMLElement
+): HTMLElement | null {
+  if (!rawTarget || !(rawTarget instanceof Element)) return null;
+  const ctrl = rawTarget.closest('button, [role="button"], [role="switch"], [role="tab"]');
+  if (!(ctrl instanceof HTMLElement) || !sheetEl.contains(ctrl)) return null;
+  if (
+    (ctrl as HTMLButtonElement).disabled ||
+    ctrl.getAttribute('aria-disabled') === 'true'
+  ) {
+    return null;
+  }
+  return ctrl;
+}
+
+function findFallbackEditableInSheet(
+  sheetEl: HTMLElement,
+  excludeEl?: HTMLElement | null
+): HTMLElement | null {
+  const candidates = sheetEl.querySelectorAll<HTMLElement>('input, textarea, [contenteditable]');
+  for (const el of candidates) {
+    if (el === excludeEl) continue;
+    if (!isEditableKeyboardControl(el)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    return el;
+  }
+  return null;
 }
 
 function captureScrollSnapshot(sheetEl?: HTMLElement | null): ScrollSnapshot {
@@ -608,13 +633,21 @@ function findScrollableAncestors(el: HTMLElement): HTMLElement[] {
   return result;
 }
 
-export function scrollElementIntoVisualViewport(
+interface ViewportVisibilityBand {
+  bandTop: number;
+  bandBottom: number;
+  comfortTop: number;
+  comfortBottom: number;
+  elRect: DOMRect;
+}
+
+function getContainerVisibilityBand(
   el: HTMLElement,
-  options?: { behavior?: ScrollBehavior; predictKeyboard?: boolean }
-): void {
-  if (typeof window === 'undefined' || !el.isConnected) return;
-  if (!isMobileKeyboardEnvironment()) return;
-  if (el.closest('[data-no-kb-scroll="true"]')) return;
+  container: HTMLElement,
+  options?: { predictKeyboard?: boolean }
+): ViewportVisibilityBand | null {
+  const elRect = el.getBoundingClientRect();
+  if (elRect.width === 0 && elRect.height === 0) return null;
 
   const vv = window.visualViewport;
   const rawVvTop = vv ? vv.offsetTop : 0;
@@ -637,53 +670,90 @@ export function scrollElementIntoVisualViewport(
       ? window.innerHeight - effectiveKbHeight
       : Number.POSITIVE_INFINITY;
   const vvBottom = Math.min(vvTop + vvHeight, predictedBottom);
-  const bottomAccessoryGuard = kbOpen ? (insideFixedOverlay ? 0 : 18) : shouldPredictKb ? 68 : 16;
-  const behavior: ScrollBehavior = options?.behavior ?? 'auto';
-
-  const ancestors = findScrollableAncestors(el);
-  if (ancestors.length === 0) return;
+  const bottomAccessoryGuard = kbOpen ? (insideFixedOverlay ? 14 : 18) : shouldPredictKb ? 68 : 16;
 
   const rootScroller =
     (document.scrollingElement as HTMLElement | null) || document.documentElement;
+  const isRoot =
+    container === rootScroller ||
+    container === document.documentElement ||
+    container === document.body;
+
+  let bandTop: number;
+  let bandBottom: number;
+
+  if (isRoot) {
+    const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
+    bandTop = Math.max(vvTop + 10, stickyTop > 0 ? stickyTop + 8 : vvTop + 10);
+    const guardedBottom = vvBottom - bottomAccessoryGuard;
+    bandBottom = guardedBottom - bandTop >= 44 ? guardedBottom : vvBottom - 16;
+  } else {
+    const cRect = container.getBoundingClientRect();
+    const stickyTop =
+      container.tagName === 'MAIN'
+        ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
+        : 0;
+    bandTop = Math.max(
+      cRect.top + 6,
+      vvTop + (insideFixedOverlay ? 0 : 4),
+      stickyTop > 0 ? stickyTop + 6 : cRect.top + 6
+    );
+    const guardedBottom = Math.min(cRect.bottom - 8, vvBottom - bottomAccessoryGuard);
+    bandBottom =
+      guardedBottom - bandTop >= 44 ? guardedBottom : Math.min(cRect.bottom, vvBottom);
+  }
+
+  const bandHeight = bandBottom - bandTop;
+  if (bandHeight < 36) return null;
+
+  return {
+    bandTop,
+    bandBottom,
+    comfortTop: bandTop + 6,
+    comfortBottom: bandBottom - 10,
+    elRect,
+  };
+}
+
+function isElementComfortablyVisibleInVisualViewport(
+  el: HTMLElement,
+  options?: { predictKeyboard?: boolean }
+): boolean {
+  if (typeof window === 'undefined' || !el.isConnected) return true;
+  if (!isMobileKeyboardEnvironment()) return true;
+  if (el.closest('[data-no-kb-scroll="true"]')) return true;
+
+  const ancestors = findScrollableAncestors(el);
+  if (ancestors.length === 0) return true;
 
   for (const container of ancestors) {
-    const elRect = el.getBoundingClientRect();
-    if (elRect.width === 0 && elRect.height === 0) continue;
-
-    const isRoot =
-      container === rootScroller ||
-      container === document.documentElement ||
-      container === document.body;
-
-    let bandTop: number;
-    let bandBottom: number;
-
-    if (isRoot) {
-      const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
-      bandTop = Math.max(vvTop + 10, stickyTop > 0 ? stickyTop + 8 : vvTop + 10);
-      const guardedBottom = vvBottom - bottomAccessoryGuard;
-      bandBottom = guardedBottom - bandTop >= 44 ? guardedBottom : vvBottom - 16;
-    } else {
-      const cRect = container.getBoundingClientRect();
-      const stickyTop =
-        container.tagName === 'MAIN'
-          ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
-          : 0;
-      bandTop = Math.max(
-        cRect.top + 6,
-        vvTop + (insideFixedOverlay ? 0 : 4),
-        stickyTop > 0 ? stickyTop + 6 : cRect.top + 6
-      );
-      const guardedBottom = Math.min(cRect.bottom - 8, vvBottom - bottomAccessoryGuard);
-      bandBottom =
-        guardedBottom - bandTop >= 44 ? guardedBottom : Math.min(cRect.bottom, vvBottom);
+    const band = getContainerVisibilityBand(el, container, options);
+    if (!band) continue;
+    if (band.elRect.top < band.comfortTop || band.elRect.bottom > band.comfortBottom) {
+      return false;
     }
+  }
+  return true;
+}
 
+export function scrollElementIntoVisualViewport(
+  el: HTMLElement,
+  options?: { behavior?: ScrollBehavior; predictKeyboard?: boolean }
+): void {
+  if (typeof window === 'undefined' || !el.isConnected) return;
+  if (!isMobileKeyboardEnvironment()) return;
+  if (el.closest('[data-no-kb-scroll="true"]')) return;
+
+  const behavior: ScrollBehavior = options?.behavior ?? 'auto';
+  const ancestors = findScrollableAncestors(el);
+  if (ancestors.length === 0) return;
+
+  for (const container of ancestors) {
+    const band = getContainerVisibilityBand(el, container, options);
+    if (!band) continue;
+
+    const { bandTop, bandBottom, comfortTop, comfortBottom, elRect } = band;
     const bandHeight = bandBottom - bandTop;
-    if (bandHeight < 36) continue;
-
-    const comfortTop = bandTop + 6;
-    const comfortBottom = bandBottom - 10;
 
     if (elRect.top >= comfortTop && elRect.bottom <= comfortBottom) {
       continue;
@@ -884,17 +954,32 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       if (isMobileKeyboardEnvironment()) {
         runFirstFocusScroll(target);
       }
-    } else {
-      session.firstFocusActive = false;
-      session.forcedScrollActive = false;
-      clearScheduledScrolls();
-      if (isMobileKeyboardEnvironment()) {
+    } else if (isMobileKeyboardEnvironment()) {
+      const vvCur = window.visualViewport;
+      const kbOpenNow = Boolean(vvCur && window.innerHeight - vvCur.height > 90);
+      const needsScroll = !isElementComfortablyVisibleInVisualViewport(target, {
+        predictKeyboard: !kbOpenNow,
+      });
+      if (needsScroll) {
+        cancelScrollFreezeGuard();
+        session.firstFocusedEl = target;
+        session.firstFocusActive = true;
+        session.forcedScrollActive = true;
+        runFirstFocusScroll(target);
+      } else {
+        session.firstFocusActive = false;
+        session.forcedScrollActive = false;
+        clearScheduledScrolls();
         const recent =
           lastPreFocusSnapshot && performance.now() - lastPreFocusSnapshot.at < 700
             ? lastPreFocusSnapshot.snapshot
             : captureScrollSnapshot(overlay?.sheetEl ?? null);
-        armScrollFreezeGuard(recent, 460);
+        armScrollFreezeGuard(recent, 360);
       }
+    } else {
+      session.firstFocusActive = false;
+      session.forcedScrollActive = false;
+      clearScheduledScrolls();
     }
   };
 
@@ -1199,14 +1284,17 @@ export function attachOverlayVisualViewportSync(
       }
     }
 
+    const prevWasKbOpen = wasKbOpen;
     const rawVvHeight = Math.max(220, Math.round(vv.height));
-    // During an input-to-input switch, ignore transient upward vv.height blips so paddingBottom
-    // never drops and bounces back up once the target field finishes focusing.
+    // During an input-to-input switch gap before the next input finishes focusing, ignore transient
+    // upward vv.height blips so paddingBottom never drops and bounces back up. When activeInSheet
+    // is already focused (e.g. QWERTY -> shorter numeric pad), apply the exact keyboard height immediately.
     if (
       kbOpen &&
       wasKbOpen &&
       inFocusHandoff &&
       !isExplicitBlur &&
+      !activeInSheet &&
       lastStableKbVvHeight > 0 &&
       rawVvHeight > lastStableKbVvHeight + 12
     ) {
@@ -1311,11 +1399,18 @@ export function attachOverlayVisualViewportSync(
     }
 
     const active = document.activeElement;
-    if (sheetEl.contains(active) && isFirstFocusScrollAllowed(active)) {
-      scrollElementIntoVisualViewport(active, {
-        behavior: 'auto',
-        predictKeyboard: !kbOpen,
-      });
+    if (sheetEl.contains(active) && isEditableKeyboardControl(active)) {
+      if (
+        isFirstFocusScrollAllowed(active) ||
+        (kbOpen &&
+          !prevWasKbOpen &&
+          !isElementComfortablyVisibleInVisualViewport(active, { predictKeyboard: false }))
+      ) {
+        scrollElementIntoVisualViewport(active, {
+          behavior: 'auto',
+          predictKeyboard: !kbOpen,
+        });
+      }
     }
   };
 
@@ -1387,6 +1482,9 @@ export function attachOverlayVisualViewportSync(
     if (dx > slop || dy > slop) {
       touchMoved = true;
       touchPreFocusSnapshot = null;
+      overlaySession.firstFocusActive = false;
+      overlaySession.forcedScrollActive = false;
+      clearScheduledScrolls();
       cancelScrollFreezeGuard();
     }
   };
@@ -1415,24 +1513,43 @@ export function attachOverlayVisualViewportSync(
             : null);
 
         if (targetEditable && !isKbBlurAllowedTarget(e.target, sheetEl)) {
-          extendFocusHandoff(480);
-          if (isClickableNonTextControl(e.target, sheetEl)) {
+          extendFocusHandoff(520);
+          // Prevent iOS Safari native blur between touchend and delayed click on non-text controls
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+          if (document.activeElement !== targetEditable && targetEditable.isConnected) {
+            try {
+              targetEditable.focus({ preventScroll: true });
+            } catch {
+              targetEditable.focus();
+            }
+          }
+          const ctrl = findClickableNonTextControl(e.target, sheetEl);
+          if (ctrl) {
             pendingRestoreTarget = targetEditable;
             pendingRestoreFromTapAt = performance.now();
-          } else {
-            if (e.cancelable) {
-              e.preventDefault();
+            ctrl.click();
+            pendingRestoreTarget = null;
+            pendingRestoreFromTapAt = 0;
+
+            const afterActive = document.activeElement;
+            if (!(isEditableKeyboardControl(afterActive) && sheetEl.contains(afterActive))) {
+              const fallback = targetEditable.isConnected
+                ? targetEditable
+                : findFallbackEditableInSheet(sheetEl);
+              if (fallback) {
+                try {
+                  fallback.focus({ preventScroll: true });
+                } catch {
+                  fallback.focus();
+                }
+              }
             }
-            if (document.activeElement !== targetEditable) {
-              const nonTextSnap = captureScrollSnapshot(sheetEl);
-              if (overlaySession.focusCount >= 1) {
-                armScrollFreezeGuard(nonTextSnap, 320);
-              }
-              try {
-                targetEditable.focus({ preventScroll: true });
-              } catch {
-                targetEditable.focus();
-              }
+          } else {
+            const nonTextSnap = captureScrollSnapshot(sheetEl);
+            if (overlaySession.focusCount >= 1) {
+              armScrollFreezeGuard(nonTextSnap, 320);
             }
           }
         }
@@ -1444,25 +1561,43 @@ export function attachOverlayVisualViewportSync(
       extendFocusHandoff(480);
     }
 
+    const vvCur = window.visualViewport;
+    const kbOpenNow = Boolean(vvCur && window.innerHeight - vvCur.height > 90);
+    const alreadyComfortablyVisible = isElementComfortablyVisibleInVisualViewport(editable, {
+      predictKeyboard: !kbOpenNow,
+    });
     const isSubsequentFocus = overlaySession.focusCount >= 1;
+
     if (isSubsequentFocus) {
       const activeSnap = snap ?? captureScrollSnapshot(sheetEl);
       lastPreFocusSnapshot = { snapshot: activeSnap, at: performance.now(), target: editable };
 
       if (document.activeElement === editable) {
-        // Allow native caret placement inside the already-focused field, but keep scroll pinned
-        armScrollFreezeGuard(activeSnap, 320);
+        if (alreadyComfortablyVisible) {
+          armScrollFreezeGuard(activeSnap, 320);
+        } else {
+          cancelScrollFreezeGuard();
+          scheduleKeyboardScrollIntoView(editable, { force: true });
+        }
         return;
       }
 
-      // Keep scroll pinned across field switches while preventing iOS native ScrollRectToVisible
-      armScrollFreezeGuard(activeSnap, 460);
+      if (alreadyComfortablyVisible) {
+        // Keep scroll pinned across field switches only when the target field is already visible
+        armScrollFreezeGuard(activeSnap, 360);
+      } else {
+        cancelScrollFreezeGuard();
+      }
     } else if (document.activeElement === editable) {
+      if (!alreadyComfortablyVisible) {
+        cancelScrollFreezeGuard();
+        scheduleKeyboardScrollIntoView(editable, { force: true });
+      }
       return;
     }
 
     // Focus synchronously with preventScroll on both Tap 1 and subsequent taps so iOS Safari
-    // cannot pan visualViewport.offsetTop; on Tap 1 our focusin handler scrolls the inner body cleanly.
+    // cannot pan visualViewport.offsetTop; onFocusIn scrolls the inner body cleanly whenever needed.
     if (e.cancelable) {
       e.preventDefault();
     }

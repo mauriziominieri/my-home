@@ -1970,6 +1970,8 @@ function getSemanticExpansions(normQuery: string, queryTokens: string[]): string
 export interface SmartSearchMatchMeta {
   score: number;
   matchKind: 'exact' | 'prefix' | 'contains' | 'smart';
+  matchedVariantId?: string;
+  matchedVariantLabel?: string;
 }
 
 function isSafeFuzzyTokenMatch(
@@ -2189,6 +2191,95 @@ export interface SmartSearchResults {
   exactQuickMatch: QuickGroceryItem | null;
 }
 
+function resolveMatchedVariantForQuery(
+  product: GroceryProduct,
+  rawQuery: string
+): { id: string; label: string } | undefined {
+  const variants = product.variants;
+  if (!variants || variants.length === 0) return undefined;
+  const normQuery = normalizeGroceryText(rawQuery);
+  if (!normQuery) return undefined;
+
+  const queryTokens = tokenize(normQuery);
+  const meaningfulQueryTokens = getMeaningfulQueryTokens(queryTokens);
+  if (meaningfulQueryTokens.length === 0) return undefined;
+
+  const normName = normalizeGroceryText(product.name);
+  const nameTokens = tokenize(normName);
+
+  const residualTokens = meaningfulQueryTokens.filter(
+    (qt) =>
+      !nameTokens.some((nt) => {
+        if (areNonEquivalentItalianPair(qt, nt)) return false;
+        if (nt === qt || nt.startsWith(qt) || areItalianWordsEquivalent(qt, nt)) return true;
+        return qt.length >= 4 && stemItalianGroceryWord(nt) === stemItalianGroceryWord(qt);
+      })
+  );
+  if (residualTokens.length === 0) return undefined;
+
+  const residualPhrase = residualTokens.join(' ');
+  const residualCompact = residualTokens.join('');
+
+  let bestVar: { id: string; label: string } | undefined;
+  let bestScore = 0;
+
+  for (const variant of variants) {
+    const normV = normalizeGroceryText(variant.label);
+    if (!normV) continue;
+    const compactV = normV.replace(/\s+/g, '');
+    const vTokens = tokenize(normV);
+
+    let score = 0;
+    let hits = 0;
+
+    if (normV === residualPhrase || (residualCompact.length >= 2 && compactV === residualCompact)) {
+      score += 500;
+    } else if (
+      normV.startsWith(residualPhrase) ||
+      (residualCompact.length >= 2 && compactV.startsWith(residualCompact))
+    ) {
+      score += 400;
+    }
+
+    for (const rt of residualTokens) {
+      let tokBest = 0;
+      for (const vt of vTokens) {
+        if (areNonEquivalentItalianPair(rt, vt)) continue;
+        if (vt === rt) {
+          tokBest = Math.max(tokBest, 160);
+        } else if (areItalianWordsEquivalent(rt, vt)) {
+          tokBest = Math.max(tokBest, 145);
+        } else if (rt.length >= 2 && vt.startsWith(rt)) {
+          tokBest = Math.max(tokBest, 120 + Math.min(20, rt.length * 3));
+        } else if (rt.length >= 4 && stemItalianGroceryWord(vt) === stemItalianGroceryWord(rt)) {
+          tokBest = Math.max(tokBest, 95);
+        } else if (isSafeFuzzyTokenMatch(rt, vt, meaningfulQueryTokens.length >= 2)) {
+          tokBest = Math.max(tokBest, 50);
+        }
+      }
+      if (tokBest === 0 && rt.length >= 4 && normV.includes(rt)) {
+        tokBest = 60;
+      }
+      if (tokBest > 0) {
+        hits += 1;
+        score += tokBest;
+      }
+    }
+
+    if (hits === 0) continue;
+    if (hits === residualTokens.length) {
+      score += 80;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestVar = { id: variant.id, label: variant.label };
+    }
+  }
+
+  return bestVar;
+}
+
 export function runSmartGrocerySearch(
   products: GroceryProduct[],
   quickItems: QuickGroceryItem[],
@@ -2229,14 +2320,22 @@ export function runSmartGrocerySearch(
     ]
       .filter(Boolean)
       .join(' ');
-    const meta = scoreGrocerySearchCandidate(
+    const baseMeta = scoreGrocerySearchCandidate(
       product.name,
       product.category,
       placeSearchTokens || undefined,
       rawQuery,
       semanticMembers
     );
-    if (meta) {
+    if (baseMeta) {
+      const matchedVariant = resolveMatchedVariantForQuery(product, rawQuery);
+      const meta: SmartSearchMatchMeta = matchedVariant
+        ? {
+            ...baseMeta,
+            matchedVariantId: matchedVariant.id,
+            matchedVariantLabel: matchedVariant.label,
+          }
+        : baseMeta;
       catalogMatches.push({ product, meta });
     }
   }
