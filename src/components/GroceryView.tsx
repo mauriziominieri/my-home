@@ -1292,6 +1292,8 @@ export function GroceryView({
   const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
   const [formIsClosing, setFormIsClosing] = useState(false);
   const formCloseTimerRef = useRef<number | null>(null);
+  const [formSavedFeedback, setFormSavedFeedback] = useState<string | null>(null);
+  const formSavedTimerRef = useRef<number | null>(null);
   const formReturnActionRef = useRef<((reason: 'dismiss' | 'save' | 'delete') => void) | null>(
     null
   );
@@ -2096,6 +2098,26 @@ export function GroceryView({
     }
   }
 
+  function clearFormSavedFeedback() {
+    if (formSavedTimerRef.current !== null) {
+      window.clearTimeout(formSavedTimerRef.current);
+      formSavedTimerRef.current = null;
+    }
+    setFormSavedFeedback(null);
+  }
+
+  function triggerFormSavedFeedback(message = 'Modifiche salvate') {
+    if (formSavedTimerRef.current !== null) {
+      window.clearTimeout(formSavedTimerRef.current);
+      formSavedTimerRef.current = null;
+    }
+    setFormSavedFeedback(message);
+    formSavedTimerRef.current = window.setTimeout(() => {
+      formSavedTimerRef.current = null;
+      setFormSavedFeedback(null);
+    }, 2400);
+  }
+
   function clearFormCloseTimer() {
     if (formCloseTimerRef.current !== null) {
       window.clearTimeout(formCloseTimerRef.current);
@@ -2105,6 +2127,7 @@ export function GroceryView({
 
   function closeForm(reason: 'dismiss' | 'save' | 'delete' = 'dismiss') {
     clearFormCloseTimer();
+    clearFormSavedFeedback();
     const onAfterClose = formReturnActionRef.current;
     formReturnActionRef.current = null;
     const active = document.activeElement as HTMLElement | null;
@@ -2141,7 +2164,13 @@ export function GroceryView({
     }, 205);
   }
 
-  useEffect(() => () => clearFormCloseTimer(), []);
+  useEffect(
+    () => () => {
+      clearFormCloseTimer();
+      clearFormSavedFeedback();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!formPlayEnterAnim) return;
@@ -2659,6 +2688,7 @@ export function GroceryView({
 
   function openNewForm() {
     clearFormCloseTimer();
+    clearFormSavedFeedback();
     setFormIsClosing(false);
     resetForm();
     formOpenedAtRef.current = Date.now();
@@ -2670,6 +2700,7 @@ export function GroceryView({
 
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
     clearFormCloseTimer();
+    clearFormSavedFeedback();
     setFormIsClosing(false);
     resetForm();
     formOpenedAtRef.current = Date.now();
@@ -5357,7 +5388,12 @@ export function GroceryView({
   }
 
   function handleRemoveFormVariant(variantId: string) {
-    blurActiveFormInput();
+    const prevActive =
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      formSheetRef.current?.contains(document.activeElement)
+        ? document.activeElement
+        : null;
     const { variants: mergedVariants, formats: mergedFormats } =
       mergeActiveMatrixIntoOptions(formVariants, formFormats);
     const removedVar = mergedVariants.find((v) => v.id === variantId) ?? mergedVariants[0];
@@ -5413,6 +5449,7 @@ export function GroceryView({
           fallbackUnit: unit || '1 kg',
         });
       }
+      keepFocusedFormFieldVisibleAfterSwitch(prevActive);
       return;
     }
 
@@ -5471,10 +5508,16 @@ export function GroceryView({
       setActiveFormFormatId(null);
       setListQtyInput('1');
     }
+    keepFocusedFormFieldVisibleAfterSwitch(prevActive);
   }
 
   function handleRemoveFormFormat(formatId: string) {
-    blurActiveFormInput();
+    const prevActive =
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      formSheetRef.current?.contains(document.activeElement)
+        ? document.activeElement
+        : null;
     const { variants: mergedVariants, formats: mergedFormats } =
       mergeActiveMatrixIntoOptions(formVariants, formFormats);
     const removedFmt = mergedFormats.find((f) => f.id === formatId) ?? mergedFormats[0];
@@ -5532,6 +5575,7 @@ export function GroceryView({
           isNonFoodMode: nonFood,
           fallbackUnit: unit || '1 kg',
         });
+        keepFocusedFormFieldVisibleAfterSwitch(prevActive);
         return;
       }
 
@@ -5596,6 +5640,7 @@ export function GroceryView({
           });
         }
       }
+      keepFocusedFormFieldVisibleAfterSwitch(prevActive);
       return;
     }
 
@@ -5630,6 +5675,7 @@ export function GroceryView({
           fallbackUnit: unit || '1 kg',
         });
       }
+      keepFocusedFormFieldVisibleAfterSwitch(prevActive);
       return;
     }
 
@@ -5669,6 +5715,7 @@ export function GroceryView({
         });
       }
     }
+    keepFocusedFormFieldVisibleAfterSwitch(prevActive);
   }
 
   function openEditForm(
@@ -5682,6 +5729,7 @@ export function GroceryView({
   ) {
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     clearFormCloseTimer();
+    clearFormSavedFeedback();
     formReturnActionRef.current = options?.onAfterClose ?? null;
     setFormIsClosing(false);
     lastOtherFormInputRef.current = null;
@@ -8746,7 +8794,46 @@ export function GroceryView({
         });
 
         triggerHaptic('success');
-        closeForm('save');
+        if (editingId) {
+          const mergedVars = mergePlan.mergedPayload.variants ?? [];
+          const incVar =
+            mergedVars.find((v) => v.id === mergePlan.incomingAssignedVariantId) ?? mergedVars[0];
+          const savedTargetId = mergePlan.targetProductId;
+          const savedSels = sanitizeShoppingListIds(
+            localListRef.current.variantSelections?.[savedTargetId] ?? []
+          );
+          const mergedTargetForOpts: GroceryProduct = {
+            id: savedTargetId,
+            ...mergePlan.mergedPayload,
+          };
+          const savedQtyInputs: Record<string, string> = {};
+          for (const opt of listProductValidOptionEntries(mergedTargetForOpts)) {
+            const q =
+              localListRef.current.variantQuantities?.[
+                buildVariantSelectionKey(savedTargetId, opt.token)
+              ];
+            if (q !== undefined && q > 0) {
+              savedQtyInputs[opt.token] = String(Math.round(q * 1000) / 1000);
+            }
+          }
+          setEditingId(savedTargetId);
+          setPromotingQuickId(null);
+          setName(mergePlan.mergedPayload.name);
+          setCategory(mergePlan.mergedPayload.category);
+          setFormVariants(mergedVars);
+          setActiveFormVariantId(incVar?.id ?? null);
+          setFormFormats(incVar?.formats ?? []);
+          setActiveFormFormatId(null);
+          setBestMatrixDrafts({});
+          setBestExtraCustomPlaces([]);
+          setFormVariantListIds(savedSels);
+          setFormVariantQtyInputs(savedQtyInputs);
+          setInShoppingList(formListState.effectiveInShoppingList);
+          setEditBaseline(null);
+          triggerFormSavedFeedback('Modifiche salvate');
+        } else {
+          closeForm('save');
+        }
         return;
       }
 
@@ -8896,9 +8983,15 @@ export function GroceryView({
           !listMetaChanged &&
           !variantListChanged
         ) {
-          closeForm('save');
           return;
         }
+
+        const wasOnlyAddToBuySave =
+          !catalogChanged &&
+          variantDisplayMode !== 'separate' &&
+          !variantListChanged &&
+          !wasLocallyInList &&
+          effectiveInShoppingList;
 
         if (catalogChanged) {
           await onUpdateProduct(editingId, nextCatalogPayload);
@@ -8964,6 +9057,43 @@ export function GroceryView({
             };
           });
         }
+
+        const finalActiveVarId =
+          finalVariants.length > 0
+            ? (activeFormVariantId && finalVariants.some((v) => v.id === activeFormVariantId)
+                ? activeFormVariantId
+                : finalVariants[0].id)
+            : null;
+        const finalActiveFmts =
+          finalVariants.length > 0
+            ? getVariantFormats({ variants: finalVariants }, finalActiveVarId)
+            : finalFormats;
+        const nextActiveFmtId =
+          variantDisplayMode === 'separate'
+            ? null
+            : finalActiveFmts.length === 1
+              ? finalActiveFmts[0].id
+              : activeFormFormatId && finalActiveFmts.some((f) => f.id === activeFormFormatId)
+                ? activeFormFormatId
+                : null;
+        setName(nextCatalogPayload.name);
+        setCategory(nextCatalogPayload.category);
+        setFormVariants(finalVariants);
+        setActiveFormVariantId(finalActiveVarId);
+        setFormFormats(finalActiveFmts);
+        setActiveFormFormatId(nextActiveFmtId);
+        setBestMatrixDrafts({});
+        setBestExtraCustomPlaces([]);
+        setFormVariantListIds(nextFormVarIds);
+        setFormVariantQtyInputs(mergedVarQtyInputs);
+        setInShoppingList(
+          variantDisplayMode === 'separate' && finalVariants.length > 0
+            ? formListState.effectiveInShoppingList
+            : effectiveInShoppingList
+        );
+        setEditBaseline(null);
+        triggerHaptic('success');
+        triggerFormSavedFeedback(wasOnlyAddToBuySave ? 'Aggiunto alla lista' : 'Modifiche salvate');
       } else {
         const newId = await onAddProduct(nextCatalogPayload);
         if (typeof newId === 'string' && newId) {
@@ -9008,9 +9138,9 @@ export function GroceryView({
             };
           });
         }
+        triggerHaptic('success');
+        closeForm('save');
       }
-      triggerHaptic('success');
-      closeForm('save');
     } finally {
       setSaving(false);
     }
@@ -14725,6 +14855,9 @@ export function GroceryView({
               : 'Salva modifiche';
         }
 
+        const showSavedConfirmation = Boolean(
+          editingId && formSavedFeedback && isNoChangesMode && !saving
+        );
         const isSubmitDisabled =
           saving || photoLoading || !name.trim() || (Boolean(editingId) && isNoChangesMode);
 
@@ -15551,6 +15684,24 @@ export function GroceryView({
 
                         const hasUpperFormats = formFormats.length > 0;
                         const isFormatInputOpen = addingFormatOpen || renamingFormatId !== null;
+                        const maxVariantFormatCount = formVariants.reduce(
+                          (max, v) => Math.max(max, v.formats?.length ?? 0),
+                          formFormats.length
+                        );
+                        const maxVariantFormatRows = Math.min(
+                          3,
+                          Math.max(1, Math.ceil(maxVariantFormatCount / 2))
+                        );
+                        const formatBodySlotMinHeightClass =
+                          formVariants.length > 0
+                            ? maxVariantFormatRows >= 3
+                              ? 'min-h-[146px] sm:min-h-[134px]'
+                              : maxVariantFormatRows === 2
+                                ? 'min-h-[104px] sm:min-h-[96px]'
+                                : 'min-h-[62px] sm:min-h-[58px]'
+                            : '';
+                        const showFormatsBodySlot =
+                          hasUpperFormats || (formVariants.length > 0 && !isFormatInputOpen);
                         const cleanFmtRenameDraft = renamingFormatDraft.replace(/\s+/g, ' ').trim();
                         const fmtRenameHasCollision =
                           Boolean(renamingFormatId && cleanFmtRenameDraft) &&
@@ -15710,8 +15861,8 @@ export function GroceryView({
                                           {isSelected && (
                                             <button
                                               type="button"
-                                              data-allow-kb-blur="true"
                                               data-no-kb-scroll="true"
+                                              onMouseDown={(e) => e.preventDefault()}
                                               onClick={() => handleRemoveFormVariant(v.id)}
                                               aria-label={`Rimuovi variante ${v.label}`}
                                               title="Rimuovi variante"
@@ -15820,7 +15971,7 @@ export function GroceryView({
                             <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
                               <div
                                 className={`flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 ${
-                                  hasUpperFormats || isFormatInputOpen
+                                  hasUpperFormats || isFormatInputOpen || showFormatsBodySlot
                                     ? 'border-b border-slate-200/80 dark:border-spesa-border'
                                     : ''
                                 }`}
@@ -15925,8 +16076,8 @@ export function GroceryView({
                                 )}
                               </div>
 
-                              {formFormats.length > 0 && (
-                                <div className="p-2">
+                              {formFormats.length > 0 ? (
+                                <div className={`p-2 flex flex-col justify-start ${formatBodySlotMinHeightClass}`}>
                                   <div
                                     role="tablist"
                                     aria-label="Formati disponibili"
@@ -16020,8 +16171,8 @@ export function GroceryView({
                                           {isSelected && (
                                             <button
                                               type="button"
-                                              data-allow-kb-blur="true"
                                               data-no-kb-scroll="true"
+                                              onMouseDown={(e) => e.preventDefault()}
                                               onClick={() => handleRemoveFormFormat(f.id)}
                                               aria-label={`Rimuovi formato ${f.label}`}
                                               title="Rimuovi formato"
@@ -16035,7 +16186,20 @@ export function GroceryView({
                                     })}
                                   </div>
                                 </div>
-                              )}
+                              ) : showFormatsBodySlot ? (
+                                <div className={`p-2 flex flex-col justify-start ${formatBodySlotMinHeightClass}`}>
+                                  <button
+                                    type="button"
+                                    onClick={openNewFormatInput}
+                                    className="w-full min-h-[46px] sm:min-h-[42px] px-3 rounded-xl bg-slate-200/45 hover:bg-slate-200/75 dark:bg-black/20 dark:hover:bg-black/30 text-[11.5px] font-medium text-slate-500 dark:text-stone-400 inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.99]"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                    <span className="truncate">
+                                      Nessun formato · tocca per aggiungere peso o confezione
+                                    </span>
+                                  </button>
+                                </div>
+                              ) : null}
 
                               {renamingFormatId !== null && (
                                 <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
@@ -16173,7 +16337,7 @@ export function GroceryView({
                       const defaultCellInputClass =
                         'text-slate-800 dark:text-stone-100 font-medium';
                       const baseTableInputClass =
-                        'w-full min-h-[44px] sm:min-h-[38px] px-1.5 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-transparent placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:bg-white dark:focus:bg-white/[0.06] focus:ring-1 focus:ring-inset transition-colors';
+                        'w-full min-h-[44px] sm:min-h-[40px] px-1.5 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-transparent placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:bg-white dark:focus:bg-white/[0.06] focus:ring-1 focus:ring-inset transition-colors';
                       const bestSummarySuffix =
                         isSimpleSingleCol
                           ? headerUnit === 'pezzo'
@@ -16304,7 +16468,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-1.5 min-w-0">
                                           <div className="flex items-center gap-2 min-w-0">
                                             <SupermarketLogo
                                               store={sid}
@@ -16425,7 +16589,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-1.5 min-w-0">
                                           <div className="flex items-center gap-2 min-w-0">
                                             <CustomStoreLogo
                                               place={row.place}
@@ -16562,7 +16726,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center gap-2 min-w-0">
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center gap-2 min-w-0">
                                           <SupermarketLogo
                                             store={sid}
                                             className="w-5 h-5 rounded-[5px] shrink-0"
@@ -16668,7 +16832,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-1.5 min-w-0">
                                           <div className="flex items-center gap-2 min-w-0">
                                             <CustomStoreLogo
                                               place={row.place}
@@ -16813,7 +16977,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center gap-1.5 sm:gap-2 min-w-0">
                                           <SupermarketLogo
                                             store={sid}
                                             className="w-5 h-5 rounded-[5px] shrink-0"
@@ -17033,7 +17197,7 @@ export function GroceryView({
                                             : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1 min-w-0">
+                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-1 min-w-0">
                                           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                             <CustomStoreLogo
                                               place={row.place}
@@ -17493,14 +17657,23 @@ export function GroceryView({
                 <button
                   type="submit"
                   disabled={isSubmitDisabled}
+                  aria-live="polite"
                   className={`flex-1 min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                    isSubmitDisabled
-                      ? 'bg-slate-200/75 dark:bg-white/[0.06] text-slate-400 dark:text-stone-500 border border-slate-200/75 dark:border-white/[0.07] cursor-not-allowed'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-stone-950 border border-transparent shadow-sm shadow-emerald-600/20 active:scale-[0.98]'
+                    showSavedConfirmation
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-300/90 dark:border-emerald-500/40 shadow-2xs cursor-default'
+                      : isSubmitDisabled
+                        ? 'bg-slate-200/75 dark:bg-white/[0.06] text-slate-400 dark:text-stone-500 border border-slate-200/75 dark:border-white/[0.07] cursor-not-allowed'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-stone-950 border border-transparent shadow-sm shadow-emerald-600/20 active:scale-[0.98]'
                   }`}
                 >
                   {!saving && <Check className="w-4 h-4 shrink-0" />}
-                  <span>{saving ? 'Salvataggio...' : submitLabel}</span>
+                  <span>
+                    {saving
+                      ? 'Salvataggio...'
+                      : showSavedConfirmation
+                        ? formSavedFeedback
+                        : submitLabel}
+                  </span>
                 </button>
               </div>
             </div>
