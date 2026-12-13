@@ -27,14 +27,18 @@ import {
 } from 'lucide-react';
 import { RecipeCategory, RecipeRecord } from '../types/home';
 import {
+  extractIngredientArtName,
   formatMinutesLabel,
   formatRecipeLinkHost,
   getRecipeTotalMinutes,
   RECIPE_CATEGORIES,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
+import { getDefaultRecipeCover } from '../utils/recipeDefaultCover';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { GroceryProductArt } from './GroceryProductArt';
+import { RecipeDishCoverArt } from './RecipeDishCoverArt';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -1245,20 +1249,48 @@ export function RecipesMobileView({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-5">
-        {readerRecipe.photoFileKey && photoUrls[readerRecipe.photoFileKey] && (
-          <button
-            type="button"
-            onClick={() => onOpenLightbox(photoUrls[readerRecipe.photoFileKey!]!)}
-            className="block w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
-          >
-            <img
-              src={photoUrls[readerRecipe.photoFileKey]}
-              alt={readerRecipe.title}
-              referrerPolicy="no-referrer"
-              className="w-full max-h-60 object-cover"
-            />
-          </button>
-        )}
+        {(() => {
+          const customCoverUrl = readerRecipe.photoFileKey
+            ? photoUrls[readerRecipe.photoFileKey]
+            : undefined;
+          const readerCoverUrl =
+            customCoverUrl ||
+            (!readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
+              ? getDefaultRecipeCover(
+                  readerRecipe.category,
+                  readerRecipe.title,
+                  readerRecipe.ingredients
+                )
+              : null);
+          if (!readerCoverUrl) {
+            if (readerRecipe.photoFileKey && !missingPhotoKeys[readerRecipe.photoFileKey]) {
+              return null;
+            }
+            return (
+              <div className="w-full h-40 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-spesa-border">
+                <RecipeDishCoverArt
+                  title={readerRecipe.title}
+                  category={readerRecipe.category}
+                  ingredients={readerRecipe.ingredients}
+                />
+              </div>
+            );
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => onOpenLightbox(readerCoverUrl)}
+              className="block w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
+            >
+              <img
+                src={readerCoverUrl}
+                alt={readerRecipe.title}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-60 object-cover"
+              />
+            </button>
+          );
+        })()}
 
         {(readerRecipe.linkUrl ||
           readerRecipe.servings ||
@@ -1358,7 +1390,14 @@ export function RecipesMobileView({
                       >
                         {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
                       </span>
-                      <span className="leading-snug">{item}</span>
+                      <span className="w-8 h-8 rounded-xl bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shrink-0">
+                        <GroceryProductArt
+                          name={extractIngredientArtName(item)}
+                          className="w-6 h-6"
+                          muted={checked}
+                        />
+                      </span>
+                      <span className="leading-snug flex-1 min-w-0">{item}</span>
                     </button>
                   </li>
                 );
@@ -1447,18 +1486,23 @@ export function RecipesMobileView({
       style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
       {drawerOpen && (
-        <div
-          onClick={closeDrawer}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Chiudi ricerca"
           onTouchMove={(e) => e.preventDefault()}
-          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/60 backdrop-blur-[2px] touch-none animate-sheet-backdrop-in"
-          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeDrawer();
+          }}
+          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
         />
       )}
 
       <div
         className={`pointer-events-auto touch-manipulation ${
           drawerOpen
-            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+            ? `relative z-10 max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
             : 'contents'
@@ -1966,6 +2010,16 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
+            const defaultCoverUrl = getDefaultRecipeCover(
+              recipe.category,
+              recipe.title,
+              recipe.ingredients
+            );
+            const displayCoverUrl =
+              coverUrl ||
+              (!recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? defaultCoverUrl
+                : null);
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -1999,21 +2053,23 @@ export function RecipesMobileView({
                 {renderHoldProgressBar(itemKey)}
 
                 <div className="relative aspect-[4/3] bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
-                  {coverUrl ? (
+                  {displayCoverUrl ? (
                     <img
-                      src={coverUrl}
+                      src={displayCoverUrl}
                       alt={recipe.title}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
-                  ) : (
+                  ) : recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey] ? (
                     <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-stone-500">
-                      {recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey] ? (
-                        <ImageIcon className="w-6 h-6 opacity-60 animate-pulse" />
-                      ) : (
-                        <UtensilsCrossed className="w-6 h-6 opacity-55" strokeWidth={1.6} />
-                      )}
+                      <ImageIcon className="w-6 h-6 opacity-60 animate-pulse" />
                     </div>
+                  ) : (
+                    <RecipeDishCoverArt
+                      title={recipe.title}
+                      category={recipe.category}
+                      ingredients={recipe.ingredients}
+                    />
                   )}
 
                   {!readOnly && (
@@ -2058,6 +2114,16 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
+            const defaultCoverUrl = getDefaultRecipeCover(
+              recipe.category,
+              recipe.title,
+              recipe.ingredients
+            );
+            const displayCoverUrl =
+              coverUrl ||
+              (!recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? defaultCoverUrl
+                : null);
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -2092,15 +2158,20 @@ export function RecipesMobileView({
                 {renderHoldProgressBar(itemKey)}
 
                 <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-spesa-canvas overflow-hidden flex items-center justify-center shrink-0">
-                  {coverUrl ? (
+                  {displayCoverUrl ? (
                     <img
-                      src={coverUrl}
+                      src={displayCoverUrl}
                       alt={recipe.title}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <UtensilsCrossed className="w-5 h-5 text-amber-600/70 dark:text-amber-400/75" />
+                    <RecipeDishCoverArt
+                      title={recipe.title}
+                      category={recipe.category}
+                      ingredients={recipe.ingredients}
+                      compact
+                    />
                   )}
                 </div>
 

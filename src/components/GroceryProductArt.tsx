@@ -803,7 +803,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
 
   // Dairy, Plant Milk, Cheese & Soy Proteins
-  { pattern: /\b(uov[ao]|albume)\b/, key: 'eggs' },
+  { pattern: /\b(uov[ao]|albume|tuorl[oi])\b/, key: 'eggs' },
   { pattern: /\b(tofu|tempeh|seitan)\b/, key: 'tofu' },
   { pattern: /\b(ricott\w*|fiocchi\s+di\s+latte|fior\s+di\s+ricotta)\b/, key: 'ricotta' },
   { pattern: /\b(burrat[ae]|stracciatell[ae])\b/, key: 'burrata' },

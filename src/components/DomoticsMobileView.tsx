@@ -779,11 +779,19 @@ export function DomoticsMobileView({
       ref={portalRef}
       className={`md:hidden fixed inset-x-0 ${
         drawerOpen
-          ? 'top-0 h-[100dvh] z-[75] flex flex-col justify-end overflow-hidden bg-stone-950/50 backdrop-blur-[2px]'
+          ? 'top-0 h-[100dvh] z-[75] flex flex-col justify-end overflow-hidden bg-stone-950/50 backdrop-blur-[2px] touch-none select-none'
           : 'bottom-0 z-[70] pointer-events-none px-4 pt-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
       }`}
+      onTouchMove={(e) => {
+        if (drawerOpen && e.target === e.currentTarget && e.cancelable) {
+          e.preventDefault();
+        }
+      }}
       onClick={(e) => {
-        if (drawerOpen && e.target === e.currentTarget) closeDrawer();
+        if (drawerOpen && e.target === e.currentTarget) {
+          e.stopPropagation();
+          closeDrawer();
+        }
       }}
     >
       {drawerOpen ? (

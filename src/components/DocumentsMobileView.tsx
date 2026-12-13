@@ -1989,18 +1989,23 @@ export function DocumentsMobileView({
       style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
       {drawerOpen && (
-        <div
-          onClick={closeDrawer}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Chiudi ricerca"
           onTouchMove={(e) => e.preventDefault()}
-          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-stone-950/60 touch-none animate-sheet-backdrop-in"
-          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeDrawer();
+          }}
+          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
         />
       )}
 
       <div
         className={
           drawerOpen
-            ? `pointer-events-auto touch-manipulation max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card/96 border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.85)] ${
+            ? `relative z-10 pointer-events-auto touch-manipulation max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card/96 border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.85)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
             : 'w-full min-w-0'

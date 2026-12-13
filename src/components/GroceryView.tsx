@@ -1067,6 +1067,7 @@ export function GroceryView({
     origPieceCount: number | null;
     origWeighedPrice: number | null;
     origVariantListIds: string[];
+    origVariantQuantities: Record<string, number>;
   } | null>(null);
   const [promotingQuickId, setPromotingQuickId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -2300,15 +2301,19 @@ export function GroceryView({
           (tok) => parseOptionSelectionToken(tok).variantId === activeBaselineVarId
         ) || legacyFirstInList
       : localIdsSet.has(editingId);
+    const activeBaselineFormats = hasBaselineVariants
+      ? getVariantFormats({ variants: catalogPayload.variants }, activeBaselineVarId)
+      : (catalogPayload.formats ?? []);
     const origQtyKeyTok = isSepGroupedBaseline && activeBaselineVarId
       ? origVarIds.find(
           (tok) => parseOptionSelectionToken(tok).variantId === activeBaselineVarId
         ) ?? resolvePreferredOptionTokenForVariant(baselineProduct, activeBaselineVarId)
-      : resolveModalOptionToken(
+      : resolveModalActiveOptionToken(
           catalogPayload.variants ?? [],
-          catalogPayload.formats ?? [],
+          activeBaselineFormats,
           activeFormVariantId,
-          activeFormFormatId
+          activeFormFormatId,
+          origVarIds
         );
     const origQty =
       origQtyKeyTok
@@ -2317,6 +2322,28 @@ export function GroceryView({
           ] ??
           (legacyFirstInList ? (localListRef.current.quantities?.[editingId] ?? null) : null))
         : (localListRef.current.quantities?.[editingId] ?? null);
+    const origVarIdSet = new Set(origVarIds);
+    const origVariantQuantities: Record<string, number> = {};
+    const qtyPrefix = `${editingId}::`;
+    for (const [k, rawVal] of Object.entries(localListRef.current.variantQuantities ?? {})) {
+      if (!k.startsWith(qtyPrefix)) continue;
+      if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal <= 0) continue;
+      if (Math.abs(rawVal - 1) < 0.0005) continue;
+      const rawTok = k.slice(qtyPrefix.length);
+      const mappedTok = findProductOptionEntry(baselineProduct, rawTok)?.token ?? rawTok;
+      if (origVarIdSet.has(mappedTok)) {
+        origVariantQuantities[mappedTok] = Math.round(rawVal * 1000) / 1000;
+      }
+    }
+    if (
+      legacyFirstInList &&
+      origQtyKeyTok &&
+      origQty !== null &&
+      origQty > 0 &&
+      Math.abs(origQty - 1) >= 0.0005
+    ) {
+      origVariantQuantities[origQtyKeyTok] = Math.round(origQty * 1000) / 1000;
+    }
     setEditBaseline({
       productId: editingId,
       catalogSignature,
@@ -2325,6 +2352,7 @@ export function GroceryView({
       origPieceCount: localListRef.current.pieceCounts?.[editingId] ?? null,
       origWeighedPrice: localListRef.current.weighedPrices?.[editingId] ?? null,
       origVariantListIds: origVarIds,
+      origVariantQuantities,
     });
   }, [showForm, editingId, editBaseline]);
 
@@ -3082,6 +3110,37 @@ export function GroceryView({
         ? (formats.find((f) => f.id === formatId)?.id ?? formats[0].id)
         : null;
     return buildOptionSelectionToken(effVid, effFid) ?? null;
+  }
+
+  function resolveModalActiveOptionToken(
+    variants: Array<{ id: string }>,
+    formats: Array<{ id: string }>,
+    variantId: string | null,
+    formatId: string | null,
+    selectedListIds: string[] = []
+  ): string | null {
+    const effVid =
+      variants.length > 0
+        ? (variants.find((v) => v.id === variantId)?.id ?? variants[0].id)
+        : null;
+    if (formats.length > 0 && formatId) {
+      const matchedFmt = formats.find((f) => f.id === formatId);
+      if (matchedFmt) {
+        return buildOptionSelectionToken(effVid, matchedFmt.id) ?? null;
+      }
+    }
+    if (formats.length >= 2 && formatId === null && selectedListIds.length > 0) {
+      const validFmtIds = new Set(formats.map((f) => f.id));
+      const matchedListTok = selectedListIds.find((tok) => {
+        const p = parseOptionSelectionToken(tok);
+        if (effVid !== null) {
+          return p.variantId === effVid && (p.formatId ? validFmtIds.has(p.formatId) : false);
+        }
+        return p.variantId === null && (p.formatId ? validFmtIds.has(p.formatId) : false);
+      });
+      if (matchedListTok) return matchedListTok;
+    }
+    return resolveModalOptionToken(variants, formats, effVid, formatId);
   }
 
   function resolvePreferredOptionTokenForVariant(
@@ -4368,15 +4427,29 @@ export function GroceryView({
         activeToken = resolvePreferredOptionTokenForVariant(draftProd, activeFormVariantId);
       }
     } else {
-      activeToken = resolveModalOptionToken(
+      activeToken = resolveModalActiveOptionToken(
         formVariants,
         formFormats,
         activeFormVariantId,
-        activeFormFormatId
+        activeFormFormatId,
+        formVariantListIds
       );
     }
     if (!activeToken) return { ...formVariantQtyInputs };
-    return { ...formVariantQtyInputs, [activeToken]: listQtyInput };
+    const isModalLooseActive =
+      !nonFood &&
+      !(isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)) &&
+      normalizeGroceryCategory(category) === 'Frutta & Verdura' &&
+      loose;
+    const syncedQtyStr = isModalLooseActive
+      ? (() => {
+          const parsedLoose = parseSmartMeasureToBaseUnit(listLooseWeightInput);
+          return parsedLoose !== null && parsedLoose > 0
+            ? String(Math.round(parsedLoose * 1000) / 1000)
+            : '1';
+        })()
+      : listQtyInput;
+    return { ...formVariantQtyInputs, [activeToken]: syncedQtyStr };
   }
 
   function keepFocusedFormFieldVisibleAfterSwitch(prevActive: HTMLElement | null) {
@@ -4419,11 +4492,12 @@ export function GroceryView({
             ? null
             : (matchedFmt?.id ?? null);
     const isNextBestMode = targetFormats.length >= 2 && resolvedFmtId === null;
-    const nextToken = resolveModalOptionToken(
+    const nextToken = resolveModalActiveOptionToken(
       mergedVariants,
       targetFormats,
       targetVar.id,
-      resolvedFmtId
+      resolvedFmtId,
+      formVariantListIds
     );
     const matrixSource = !isNextBestMode
       ? getModalMatrixSource(mergedVariants, targetFormats, targetVar.id, resolvedFmtId)
@@ -4438,7 +4512,18 @@ export function GroceryView({
       setActiveFormFormatId(resolvedFmtId);
     }
     setFormVariantQtyInputs(nextQtyDrafts);
-    setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
+    const nextQtyStr = nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1';
+    setListQtyInput(nextQtyStr);
+    if (loose) {
+      const nextParsedLoose = parseFormNormalQty(nextQtyStr);
+      const nextIsLiq = isLiquidGroceryProduct(name, category) || isLiquidUnit(unit);
+      setListLooseWeightInput(
+        Math.abs(nextParsedLoose - 1) >= 0.0005
+          ? formatWeightInputFromKg(nextParsedLoose, nextIsLiq)
+          : ''
+      );
+      setLooseStepperDraft(null);
+    }
     setAddingFlavorOpen(false);
     setRenamingFlavorId(null);
     setRenamingFlavorDraft('');
@@ -4566,7 +4651,13 @@ export function GroceryView({
     }
 
     if (targetFormatId === null) {
-      const nextToken = resolveModalOptionToken(mergedVariants, mergedFormats, resolvedVarId, null);
+      const nextToken = resolveModalActiveOptionToken(
+        mergedVariants,
+        mergedFormats,
+        resolvedVarId,
+        null,
+        formVariantListIds
+      );
       const bestView = resolveGroceryProductBestFormatsView(
         {
           id: editingId || '',
@@ -4598,7 +4689,17 @@ export function GroceryView({
       }
       setActiveFormFormatId(null);
       setFormVariantQtyInputs(nextQtyDrafts);
-      setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
+      const nextBestQtyStr = nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1';
+      setListQtyInput(nextBestQtyStr);
+      if (loose) {
+        const parsedBestLoose = parseFormNormalQty(nextBestQtyStr);
+        setListLooseWeightInput(
+          Math.abs(parsedBestLoose - 1) >= 0.0005
+            ? formatWeightInputFromKg(parsedBestLoose, itemIsLiquid)
+            : ''
+        );
+        setLooseStepperDraft(null);
+      }
       setAddingFormatOpen(false);
       setRenamingFormatId(null);
       setRenamingFormatDraft('');
@@ -4617,11 +4718,12 @@ export function GroceryView({
 
     const targetFmt = mergedFormats.find((f) => f.id === targetFormatId);
     if (!targetFmt) return;
-    const nextToken = resolveModalOptionToken(
+    const nextToken = resolveModalActiveOptionToken(
       mergedVariants,
       mergedFormats,
       resolvedVarId,
-      targetFmt.id
+      targetFmt.id,
+      formVariantListIds
     );
     const matrixSource = getModalMatrixSource(
       mergedVariants,
@@ -4639,7 +4741,18 @@ export function GroceryView({
     }
     setActiveFormFormatId(targetFmt.id);
     setFormVariantQtyInputs(nextQtyDrafts);
-    setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
+    const nextFmtQtyStr = nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1';
+    setListQtyInput(nextFmtQtyStr);
+    if (loose) {
+      const parsedFmtLoose = parseFormNormalQty(nextFmtQtyStr);
+      const fmtIsLiq = isLiquidGroceryProduct(name, category) || isLiquidUnit(unit);
+      setListLooseWeightInput(
+        Math.abs(parsedFmtLoose - 1) >= 0.0005
+          ? formatWeightInputFromKg(parsedFmtLoose, fmtIsLiq)
+          : ''
+      );
+      setLooseStepperDraft(null);
+    }
     setAddingFormatOpen(false);
     setRenamingFormatId(null);
     setRenamingFormatDraft('');
@@ -5915,11 +6028,12 @@ export function GroceryView({
         (startVariant
           ? resolvePreferredOptionTokenForVariant(normalizedEditProduct, startVariant.id)
           : null)
-      : resolveModalOptionToken(
+      : resolveModalActiveOptionToken(
           existingVariants,
           existingFormats,
           startVariant?.id ?? null,
-          startFormat?.id ?? null
+          startFormat?.id ?? null,
+          normalizedListTokens
         );
     const existingListQty = startToken
       ? localListRef.current.variantQuantities?.[buildVariantSelectionKey(item.id, startToken)] ??
@@ -8406,19 +8520,24 @@ export function GroceryView({
       )
     );
 
-    if (variantDisplayMode === 'separate' && finalVariants.length > 0) {
-      const targetVarId =
-        activeFormVariantId && finalVariants.some((v) => v.id === activeFormVariantId)
-          ? activeFormVariantId
-          : finalVariants[0].id;
+    let activeLooseOptionToken: string | null = null;
+    const targetSepVarId =
+      variantDisplayMode === 'separate' && finalVariants.length > 0
+        ? (activeFormVariantId && finalVariants.some((v) => v.id === activeFormVariantId)
+            ? activeFormVariantId
+            : finalVariants[0].id)
+        : null;
+
+    if (variantDisplayMode === 'separate' && finalVariants.length > 0 && targetSepVarId) {
       const otherVarToks = nextFormVarIds.filter(
-        (tok) => parseOptionSelectionToken(tok).variantId !== targetVarId
+        (tok) => parseOptionSelectionToken(tok).variantId !== targetSepVarId
       );
       const targetVarToks = nextFormVarIds.filter(
-        (tok) => parseOptionSelectionToken(tok).variantId === targetVarId
+        (tok) => parseOptionSelectionToken(tok).variantId === targetSepVarId
       );
       const targetPreferredTok =
-        targetVarToks[0] ?? resolvePreferredOptionTokenForVariant(finalOptionProduct, targetVarId);
+        targetVarToks[0] ?? resolvePreferredOptionTokenForVariant(finalOptionProduct, targetSepVarId);
+      activeLooseOptionToken = targetPreferredTok;
       if (formListState.effectiveInShoppingList) {
         nextFormVarIds =
           targetVarToks.length > 0
@@ -8426,15 +8545,19 @@ export function GroceryView({
             : targetPreferredTok
               ? [...otherVarToks, targetPreferredTok]
               : otherVarToks;
-        if (!isLooseTarget && targetPreferredTok) {
-          mergedVarQtyInputs[targetPreferredTok] = listQtyInput;
+        if (targetPreferredTok) {
+          mergedVarQtyInputs[targetPreferredTok] = isLooseTarget
+            ? formListState.nextQty !== undefined
+              ? String(formListState.nextQty)
+              : '1'
+            : listQtyInput;
         }
       } else {
         nextFormVarIds = otherVarToks;
       }
       if (!isLooseTarget) {
         for (const tok of nextFormVarIds) {
-          if (parseOptionSelectionToken(tok).variantId === targetVarId) {
+          if (parseOptionSelectionToken(tok).variantId === targetSepVarId) {
             mergedVarQtyInputs[tok] = listQtyInput;
           }
         }
@@ -8449,19 +8572,64 @@ export function GroceryView({
         }
       }
       const wantsInList = formListState.effectiveInShoppingList || nextFormVarIds.length > 0;
-      if (wantsInList && hasAnyOptions && nextFormVarIds.length === 0) {
-        const activeFormatsForSubmit =
-          finalVariants.length > 0
-            ? getVariantFormats({ variants: finalVariants }, activeFormVariantId)
-            : finalFormats;
-        const fallbackTok =
-          resolveModalOptionToken(
+      const activeFormatsForSubmit =
+        finalVariants.length > 0
+          ? getVariantFormats({ variants: finalVariants }, activeFormVariantId)
+          : finalFormats;
+      activeLooseOptionToken = hasAnyOptions
+        ? (resolveModalActiveOptionToken(
             finalVariants,
             activeFormatsForSubmit,
             activeFormVariantId,
-            activeFormFormatId
-          ) ?? finalOptions[0].token;
+            activeFormFormatId,
+            nextFormVarIds
+          ) ??
+            nextFormVarIds[0] ??
+            finalOptions[0]?.token ??
+            null)
+        : null;
+      if (wantsInList && hasAnyOptions && nextFormVarIds.length === 0) {
+        const fallbackTok = activeLooseOptionToken ?? finalOptions[0].token;
         nextFormVarIds = [fallbackTok];
+      }
+    }
+
+    const nextVariantQuantitiesMap: Record<string, number> = {};
+    if (hasAnyOptions && nextFormVarIds.length > 0) {
+      if (!isLooseTarget) {
+        for (const tok of nextFormVarIds) {
+          const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[tok] ?? '1');
+          if (Math.abs(parsedVarQty - 1) >= 0.0005) {
+            nextVariantQuantitiesMap[tok] = parsedVarQty;
+          }
+        }
+      } else {
+        for (const tok of nextFormVarIds) {
+          const matchesActiveLooseTarget =
+            targetSepVarId !== null
+              ? parseOptionSelectionToken(tok).variantId === targetSepVarId
+              : tok === activeLooseOptionToken;
+          if (matchesActiveLooseTarget) {
+            if (
+              formListState.nextWeighedPrice === undefined &&
+              formListState.nextPieceCount === undefined &&
+              formListState.nextQty !== undefined &&
+              Math.abs(formListState.nextQty - 1) >= 0.0005
+            ) {
+              nextVariantQuantitiesMap[tok] = Math.round(formListState.nextQty * 1000) / 1000;
+            }
+          } else if (editingId) {
+            const preservedQty =
+              localListRef.current.variantQuantities?.[buildVariantSelectionKey(editingId, tok)];
+            if (
+              preservedQty !== undefined &&
+              preservedQty > 0 &&
+              Math.abs(preservedQty - 1) >= 0.0005
+            ) {
+              nextVariantQuantitiesMap[tok] = Math.round(preservedQty * 1000) / 1000;
+            }
+          }
+        }
       }
     }
 
@@ -8474,6 +8642,7 @@ export function GroceryView({
       hasAnyOptions,
       mergedVarQtyInputs,
       nextFormVarIds,
+      nextVariantQuantitiesMap,
       effectiveInShoppingList,
     };
   }
@@ -8496,6 +8665,7 @@ export function GroceryView({
         hasAnyOptions,
         mergedVarQtyInputs,
         nextFormVarIds,
+        nextVariantQuantitiesMap,
         effectiveInShoppingList,
       } = computeFormOptionListResolution(finalOptionProduct, isLooseTarget, formListState);
 
@@ -8910,13 +9080,21 @@ export function GroceryView({
           delete nextWeighed[dropQuickId];
         }
 
-        if (effectiveInShoppingList && !hasAnyOptions) {
-          if (formListState.nextWeighedPrice !== undefined) {
-            nextWeighed[targetId] = formListState.nextWeighedPrice;
-          } else if (formListState.nextPieceCount !== undefined) {
-            nextPieceCounts[targetId] = formListState.nextPieceCount;
-          } else if (formListState.nextQty !== undefined) {
-            nextQuantities[targetId] = formListState.nextQty;
+        if (effectiveInShoppingList) {
+          if (!hasAnyOptions) {
+            if (formListState.nextWeighedPrice !== undefined) {
+              nextWeighed[targetId] = formListState.nextWeighedPrice;
+            } else if (formListState.nextPieceCount !== undefined) {
+              nextPieceCounts[targetId] = formListState.nextPieceCount;
+            } else if (formListState.nextQty !== undefined) {
+              nextQuantities[targetId] = formListState.nextQty;
+            }
+          } else if (isLooseTarget) {
+            if (formListState.nextWeighedPrice !== undefined) {
+              nextWeighed[targetId] = formListState.nextWeighedPrice;
+            } else if (formListState.nextPieceCount !== undefined) {
+              nextPieceCounts[targetId] = formListState.nextPieceCount;
+            }
           }
         }
 
@@ -8945,15 +9123,13 @@ export function GroceryView({
               delete nextVariantQuantities[k];
             }
           }
-          if (!isLooseTarget) {
-            for (const tok of nextFormVarIds) {
-              const selKey = buildVariantSelectionKey(targetId, tok);
-              const parsedVarQty = parseFormNormalQty(mergedVarQtyInputs[tok] ?? '1');
-              if (Math.abs(parsedVarQty - 1) >= 0.0005) {
-                nextVariantQuantities[selKey] = parsedVarQty;
-              } else {
-                delete nextVariantQuantities[selKey];
-              }
+          for (const tok of nextFormVarIds) {
+            const selKey = buildVariantSelectionKey(targetId, tok);
+            const nextVarQty = nextVariantQuantitiesMap[tok];
+            if (nextVarQty !== undefined && nextVarQty > 0 && Math.abs(nextVarQty - 1) >= 0.0005) {
+              nextVariantQuantities[selKey] = nextVarQty;
+            } else {
+              delete nextVariantQuantities[selKey];
             }
           }
         } else {
@@ -14953,21 +15129,54 @@ export function GroceryView({
           const {
             finalOptions: finalModalOptions,
             nextFormVarIds: cleanModalVarListIds,
+            nextVariantQuantitiesMap: nextModalVarQtyMap,
           } = computeFormOptionListResolution(modalOptionProd, modalLooseTarget, currentListState);
+          const activeSepVarIdModal = isSepVariantModal
+            ? (activeFormVariantId &&
+              (modalCatalogPayload.variants ?? []).some((v) => v.id === activeFormVariantId)
+                ? activeFormVariantId
+                : modalCatalogPayload.variants?.[0]?.id ?? null)
+            : null;
+          const hasVariantQtyChanges = readyBaseline
+            ? (() => {
+                const origMap = readyBaseline.origVariantQuantities ?? {};
+                const keysToCompare = new Set([
+                  ...Object.keys(origMap),
+                  ...Object.keys(nextModalVarQtyMap),
+                ]);
+                for (const tok of keysToCompare) {
+                  if (
+                    isSepVariantModal &&
+                    activeSepVarIdModal &&
+                    parseOptionSelectionToken(tok).variantId !== activeSepVarIdModal
+                  ) {
+                    continue;
+                  }
+                  const a = origMap[tok] ?? null;
+                  const b = nextModalVarQtyMap[tok] ?? null;
+                  if (a !== b) return true;
+                }
+                return false;
+              })()
+            : false;
           const hasVariantListChanges = isSepVariantModal
-            ? false
+            ? hasVariantQtyChanges
             : readyBaseline
-              ? finalModalOptions.length > 0
-                ? JSON.stringify(cleanModalVarListIds) !==
-                  JSON.stringify(readyBaseline.origVariantListIds)
-                : readyBaseline.origVariantListIds.length > 0
+              ? (finalModalOptions.length > 0
+                  ? JSON.stringify(cleanModalVarListIds) !==
+                    JSON.stringify(readyBaseline.origVariantListIds)
+                  : readyBaseline.origVariantListIds.length > 0) || hasVariantQtyChanges
               : false;
           const hasListChanges = readyBaseline
             ? readyBaseline.wasInShoppingList
-              ? !currentListState.effectiveInShoppingList ||
-                (currentListState.nextQty ?? null) !== readyBaseline.origQty ||
-                (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
-                (currentListState.nextWeighedPrice ?? null) !== readyBaseline.origWeighedPrice
+              ? finalModalOptions.length > 0 && !isSepVariantModal
+                ? !currentListState.effectiveInShoppingList ||
+                  (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
+                  (currentListState.nextWeighedPrice ?? null) !== readyBaseline.origWeighedPrice
+                : !currentListState.effectiveInShoppingList ||
+                  (currentListState.nextQty ?? null) !== readyBaseline.origQty ||
+                  (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
+                  (currentListState.nextWeighedPrice ?? null) !== readyBaseline.origWeighedPrice
               : currentListState.effectiveInShoppingList
             : false;
 
@@ -15654,6 +15863,17 @@ export function GroceryView({
                                   onChange={(e) => {
                                     const nextVal = e.target.value;
                                     setLooseStepperDraft(nextVal);
+                                    const trimmed = nextVal.trim();
+                                    const pieceMatch = trimmed.match(/^([1-9][0-9]*)\s*(?:pz|pezz[oi])$/i);
+                                    if (pieceMatch) {
+                                      const n = Math.min(99, Number.parseInt(pieceMatch[1], 10));
+                                      if (Number.isFinite(n) && n >= 1) {
+                                        setListLoosePiecesInput(String(n));
+                                        setListLooseWeightInput('');
+                                        setListLoosePriceInput('');
+                                        return;
+                                      }
+                                    }
                                     const parsed = parseSmartMeasureToBaseUnit(nextVal);
                                     if (parsed !== null && parsed > 0) {
                                       setListLooseWeightInput(
@@ -15667,10 +15887,22 @@ export function GroceryView({
                                     const raw = (looseStepperDraft ?? '').trim();
                                     setLooseStepperDraft(null);
                                     if (!raw) return;
+                                    const pieceMatch = raw.match(/^([1-9][0-9]*)\s*(?:pz|pezz[oi])$/i);
+                                    if (pieceMatch) {
+                                      const n = Math.min(99, Number.parseInt(pieceMatch[1], 10));
+                                      if (Number.isFinite(n) && n >= 1) {
+                                        setListLoosePiecesInput(String(n));
+                                        setListLooseWeightInput('');
+                                        setListLoosePriceInput('');
+                                        return;
+                                      }
+                                    }
                                     const parsed = parseSmartMeasureToBaseUnit(raw);
                                     if (parsed !== null && parsed > 0) {
                                       if (
                                         !listLooseWeightInput.trim() &&
+                                        !listLoosePiecesInput.trim() &&
+                                        !listLoosePriceInput.trim() &&
                                         Math.abs(parsed - 1) < 0.0005
                                       ) {
                                         return;

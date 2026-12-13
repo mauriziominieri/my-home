@@ -469,19 +469,21 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
                   }}
                   aria-label="Imposta foto profilo"
                   title="Imposta foto profilo"
-                  className="group/avatar relative w-9 h-9 rounded-full overflow-hidden inline-flex items-center justify-center shrink-0 text-[11px] font-bold tracking-tight bg-brand-600/14 text-brand-700 dark:bg-brand-400/20 dark:text-brand-200 ring-1 ring-brand-500/20 dark:ring-brand-400/30 active:scale-95 transition-transform"
+                  className="group/avatar relative w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 text-[11px] font-bold tracking-tight bg-brand-600/14 text-brand-700 dark:bg-brand-400/20 dark:text-brand-200 ring-1 ring-brand-500/20 dark:ring-brand-400/30 active:scale-95 transition-transform"
                 >
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={user.displayName || 'Profilo'}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{userInitials}</span>
-                  )}
-                  <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong flex items-center justify-center shadow-2xs">
-                    <Camera className="w-2 h-2 text-brand-600 dark:text-brand-400" />
+                  <span className="w-full h-full rounded-full overflow-hidden inline-flex items-center justify-center">
+                    {avatarUrl ? (
+                      <img
+                        src={avatarUrl}
+                        alt={user.displayName || 'Profilo'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{userInitials}</span>
+                    )}
+                  </span>
+                  <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong ring-1 ring-white/80 dark:ring-[#2a2825] flex items-center justify-center shadow-2xs">
+                    <Camera className="w-2.5 h-2.5 text-brand-600 dark:text-brand-400" />
                   </span>
                 </button>
                 <div className="min-w-0">
