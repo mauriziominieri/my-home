@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, Home, LogOut, Settings, X } from 'lucide-react';
+import { BookOpen, Camera, Home, LogOut, Settings, X } from 'lucide-react';
 import type { NavSection } from '../types/home';
 import { triggerHaptic } from '../utils/haptics';
 import { attachOverlayTouchScrollContainment } from '../utils/mobileKeyboardScroll';
@@ -29,6 +29,8 @@ export interface MobileSidebarDrawerProps {
   dueRemindersCount: number;
   hasWhatsappBotAlert: boolean;
   user: MobileSidebarDrawerUser | null;
+  avatarUrl?: string | null;
+  onEditAvatar?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -57,6 +59,8 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
   dueRemindersCount,
   hasWhatsappBotAlert,
   user,
+  avatarUrl,
+  onEditAvatar,
   onSignIn,
   onSignOut,
 }) => {
@@ -456,9 +460,30 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
           {user ? (
             <div className="flex items-center justify-between gap-2 p-2 pl-2.5 rounded-2xl bg-stone-900/[0.04] dark:bg-white/[0.05]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 text-[11px] font-bold tracking-tight bg-brand-600/14 text-brand-700 dark:bg-brand-400/20 dark:text-brand-200">
-                  {userInitials}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onClose();
+                    onEditAvatar?.();
+                  }}
+                  aria-label="Imposta foto profilo"
+                  title="Imposta foto profilo"
+                  className="group/avatar relative w-9 h-9 rounded-full overflow-hidden inline-flex items-center justify-center shrink-0 text-[11px] font-bold tracking-tight bg-brand-600/14 text-brand-700 dark:bg-brand-400/20 dark:text-brand-200 ring-1 ring-brand-500/20 dark:ring-brand-400/30 active:scale-95 transition-transform"
+                >
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={user.displayName || 'Profilo'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{userInitials}</span>
+                  )}
+                  <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong flex items-center justify-center shadow-2xs">
+                    <Camera className="w-2 h-2 text-brand-600 dark:text-brand-400" />
+                  </span>
+                </button>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
                     {user.displayName || 'Proprietario'}

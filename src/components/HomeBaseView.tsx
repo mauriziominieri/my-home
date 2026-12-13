@@ -4,9 +4,11 @@ import {
   BookOpen,
   Briefcase,
   Car,
+  ChefHat,
   ChevronRight,
   Database,
   FolderOpen,
+  Laugh,
   LayoutDashboard,
   Receipt,
   Settings,
@@ -31,6 +33,7 @@ interface HomeBaseViewProps {
 const START_SECTION_LABELS: Record<string, string> = {
   home: 'Pagina Base',
   spesa: 'Spesa',
+  ricette: 'Ricette',
   remember_last: 'Ultima pagina',
   panoramica: 'Panoramica',
   consumi: 'Consumi Annuali',
@@ -41,6 +44,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   macchina: 'Macchina',
   promemoria: 'Promemoria',
   vinted: 'Vinted',
+  pasticci: 'Pasticci',
   lavoro: 'Lavoro',
   info: 'Info Utili',
   impostazioni: 'Impostazioni',
@@ -126,11 +130,25 @@ const OTHER_SECTIONS: LauncherTile[] = ([
     iconBoxClass: 'bg-fuchsia-500/12 text-fuchsia-600 dark:bg-fuchsia-400/15 dark:text-fuchsia-300',
   },
   {
+    id: 'ricette',
+    label: 'Ricette',
+    description: 'Piatti, foto e link',
+    icon: ChefHat,
+    iconBoxClass: 'bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300',
+  },
+  {
     id: 'vinted',
     label: 'Vinted',
     description: 'Vendite e spedizioni',
     icon: Tag,
     iconBoxClass: 'bg-pink-500/12 text-pink-600 dark:bg-pink-400/15 dark:text-pink-300',
+  },
+  {
+    id: 'pasticci',
+    label: 'Pasticci',
+    description: 'Episodi di Roberta',
+    icon: Laugh,
+    iconBoxClass: 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300',
   },
 ] satisfies LauncherTile[]).sort((a, b) =>
   a.label.localeCompare(b.label, 'it', { sensitivity: 'base' })

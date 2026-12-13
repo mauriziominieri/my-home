@@ -14,8 +14,10 @@ import {
   BellRing,
   BookOpen,
   Briefcase,
+  Camera,
   Car,
   CheckCircle2,
+  ChefHat,
   ChevronDown,
   Clock,
   CloudUpload,
@@ -25,6 +27,7 @@ import {
   FlaskConical,
   FolderOpen,
   Home,
+  Laugh,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
@@ -111,10 +114,12 @@ import {
   HomeSystemConfig,
   NavSection,
   ParsedCarStructuredData,
+  PasticcioRecord,
   ProductResearchCategory,
   ProductResearchRecord,
   ProductResearchStatus,
   ReadingSource,
+  RecipeRecord,
   ReminderNotificationConfig,
   RoomId,
   TariBillRecord,
@@ -391,6 +396,8 @@ function diffHomeArticleFields(
   const isReminderRecord = next.room === '__promemoria__' || docId.startsWith('rem_');
   const isVintedRecord = next.room === '__vinted__' || docId.startsWith('vinted_');
   const isLavoroRecord = next.room === '__lavoro__' || docId.startsWith('lavoro_');
+  const isRecipeRecord = next.room === '__ricette__' || docId.startsWith('ricetta_');
+  const isPasticcioRecord = next.room === '__pasticci__' || docId.startsWith('pasticcio_');
 
   if (prev.name.trim() !== next.name.trim()) {
     changedFields.push('name');
@@ -402,9 +409,11 @@ function diffHomeArticleFields(
       `${
         isDocRecord
           ? 'Fornitore'
-          : isSpesaRecord || isReminderRecord || isVintedRecord
-            ? 'Categoria'
-            : 'Marca'
+          : isRecipeRecord || isPasticcioRecord
+            ? 'Autore'
+            : isSpesaRecord || isReminderRecord || isVintedRecord
+              ? 'Categoria'
+              : 'Marca'
       }: ${next.brand?.trim() || '—'}`
     );
   }
@@ -414,11 +423,13 @@ function diffHomeArticleFields(
       `${
         isDocRecord
           ? 'Categoria'
-          : isReminderRecord
-            ? 'Ciclo'
-            : isVintedRecord
-              ? 'Brand/Taglia'
-              : 'Modello'
+          : isRecipeRecord || isPasticcioRecord
+            ? 'Categoria'
+            : isReminderRecord
+              ? 'Ciclo'
+              : isVintedRecord
+                ? 'Brand/Taglia'
+                : 'Modello'
       }: ${next.model?.trim() || '—'}`
     );
   }
@@ -436,11 +447,15 @@ function diffHomeArticleFields(
       `${
         isDocRecord
           ? 'Data emissione'
-          : isReminderRecord
-            ? 'Data inizio'
-            : isVintedRecord
-              ? 'Data vendita'
-              : 'Data acquisto'
+          : isRecipeRecord
+            ? 'Aggiornata il'
+            : isPasticcioRecord
+              ? 'Data episodio'
+              : isReminderRecord
+                ? 'Data inizio'
+                : isVintedRecord
+                  ? 'Data vendita'
+                  : 'Data acquisto'
       }: ${next.purchaseDate?.trim() || 'Rimossa'}`
     );
   }
@@ -463,21 +478,25 @@ function diffHomeArticleFields(
         ? next.familyWarranty
           ? 'Aggiunto a lista spesa'
           : 'Rimosso da lista spesa'
-        : isDocRecord
+        : isRecipeRecord
           ? next.familyWarranty
-            ? 'Documento in evidenza'
-            : 'Rimosso da evidenza'
-          : isReminderRecord
+            ? 'Segnata tra le preferite'
+            : 'Rimossa dalle preferite'
+          : isDocRecord
             ? next.familyWarranty
-              ? 'Notifiche attive'
-              : 'Notifiche disattivate'
-            : isVintedRecord
+              ? 'Documento in evidenza'
+              : 'Rimosso da evidenza'
+            : isReminderRecord
               ? next.familyWarranty
-                ? 'Vendita completata'
-                : 'Vendita in corso'
-              : next.familyWarranty
-                ? 'Garanzia Extra Family attivata'
-                : 'Garanzia Extra Family disattivata'
+                ? 'Notifiche attive'
+                : 'Notifiche disattivate'
+              : isVintedRecord
+                ? next.familyWarranty
+                  ? 'Vendita completata'
+                  : 'Vendita in corso'
+                : next.familyWarranty
+                  ? 'Garanzia Extra Family attivata'
+                  : 'Garanzia Extra Family disattivata'
     );
   }
   if ((prev.serialNumber || '').trim() !== (next.serialNumber || '').trim()) {
@@ -488,7 +507,7 @@ function diffHomeArticleFields(
       changedDetails.push(`Tipo allegato: ${prevResDoc.docType} → ${nextResDoc.docType}`);
     } else {
       changedDetails.push(
-        isDocRecord || isReminderRecord || isVintedRecord
+        isDocRecord || isReminderRecord || isVintedRecord || isRecipeRecord
           ? 'Stato aggiornato'
           : 'Seriale aggiornato'
       );
@@ -499,9 +518,11 @@ function diffHomeArticleFields(
     changedDetails.push(
       isSpesaRecord
         ? 'Prezzi supermercati aggiornati'
-        : isVintedRecord
-          ? 'Profitto aggiornato'
-          : 'Specifiche aggiornate'
+        : isRecipeRecord
+          ? 'Dettagli ricetta aggiornati'
+          : isVintedRecord
+            ? 'Profitto aggiornato'
+            : 'Specifiche aggiornate'
     );
   }
   if ((prev.notes || '').trim() !== (next.notes || '').trim()) {
@@ -518,6 +539,9 @@ function diffHomeArticleFields(
     if (isSpesaRecord) {
       changedFields.push('manualExtractText');
       changedDetails.push(next.manualExtractText?.trim() ? 'Foto prodotto aggiornata' : 'Foto prodotto rimossa');
+    } else if (isRecipeRecord) {
+      changedFields.push('manualExtractText');
+      changedDetails.push('Ingredienti o preparazione aggiornati');
     } else if (isLavoroRecord) {
       changedFields.push('manualExtractText');
       changedDetails.push(
@@ -767,6 +791,23 @@ import {
   workProfileToArticlePayload,
 } from './utils/workCareerStore';
 import { VintedView } from './components/VintedView';
+import { PasticciView } from './components/PasticciView';
+import {
+  getMissingPasticciSeedItems,
+  INITIAL_PASTICCI_ID_SET,
+  markLocalDeletedPasticcioSeedId,
+  PASTICCI_SEED_MARKER_ID,
+  pasticcioToArticlePayload,
+  readLocalDeletedPasticciSeedIds,
+  resolveEffectivePasticci,
+  SYSTEM_ROOM_PASTICCI,
+} from './utils/pasticciStore';
+import { RecipesView } from './components/RecipesView';
+import {
+  articleToRecipe,
+  recipeToArticlePayload,
+  SYSTEM_ROOM_RECIPES,
+} from './utils/recipesStore';
 import { WorkCareerView } from './components/WorkCareerView';
 import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
@@ -777,6 +818,14 @@ import {
 } from './components/SimulatedOpsQueueList';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
 import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
+import { UserAvatarModal } from './components/UserAvatarModal';
+import {
+  getUserAvatarDocId,
+  parseUserAvatarFromArticles,
+  readCachedUserAvatar,
+  userAvatarToArticlePayload,
+  writeCachedUserAvatar,
+} from './utils/userAvatarStore';
 import {
   readSpesaOfflineSnapshotFromIdb,
   writeSpesaArticlesToIdb,
@@ -855,6 +904,7 @@ function isFirestorePermissionDenied(err: unknown): boolean {
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'home', label: 'Pagina Base', icon: Home },
   { id: 'spesa', label: 'Spesa', icon: ShoppingCart },
+  { id: 'ricette', label: 'Ricette', icon: ChefHat },
   { id: 'promemoria', label: 'Promemoria', icon: BellRing },
   { id: 'panoramica', label: 'Panoramica', icon: LayoutDashboard },
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
@@ -865,13 +915,14 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'macchina', label: 'Macchina', icon: Car },
   { id: 'ricerche', label: 'Prodotti', icon: ShoppingBag },
   { id: 'vinted', label: 'Vinted', icon: Tag },
+  { id: 'pasticci', label: 'Pasticci', icon: Laugh },
   { id: 'info', label: 'Info Utili', icon: BookOpen },
   { id: 'impostazioni', label: 'Impostazioni', icon: Settings },
 ];
 
-const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 3);
-const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(3, 7);
-const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(7, 12);
+const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 4);
+const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 8);
+const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(8, 14);
 const SIDEBAR_MORE_IDS = new Set<NavSection>(SIDEBAR_MORE_ITEMS.map((item) => item.id));
 
 const VALID_NAV_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
@@ -1531,6 +1582,10 @@ export default function App() {
   const showQuotaBanner = firestoreQuotaExceeded && !quotaBannerDismissed;
   const [activeNav, setActiveNav] = useState<NavSection>(() => resolveInitialNavSection());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [localAvatarOverride, setLocalAvatarOverride] = useState<
+    { email: string; url: string | null } | null
+  >(null);
 
   useEffect(() => {
     return subscribeFirestoreQuotaExceeded((active) => {
@@ -1936,6 +1991,10 @@ export default function App() {
   const clearingBillArchiveRef = useRef(false);
   const carPolicySeededRef = useRef(false);
   const vintedCsvSeededRef = useRef(false);
+  const pasticciSeededRef = useRef(false);
+  const [localDeletedPasticciSeeds, setLocalDeletedPasticciSeeds] = useState<Set<string>>(() =>
+    readLocalDeletedPasticciSeedIds()
+  );
   const ownerCheckedUidRef = useRef<string | null>(null);
   const autoReminderEmailAttemptedDateRef = useRef<string | null>(null);
   const skippedTrashIdsRef = useRef<Set<string>>(new Set());
@@ -2807,6 +2866,7 @@ export default function App() {
       syncVaultE2eeContextFromArticles(null, []);
       carPolicySeededRef.current = false;
       vintedCsvSeededRef.current = false;
+      pasticciSeededRef.current = false;
       setReadingsLoading(true);
       return;
     }
@@ -6780,6 +6840,20 @@ export default function App() {
         actionOverride: 'Documento veicolo',
       };
     }
+    if (article.room === SYSTEM_ROOM_RECIPES || docId.startsWith('ricetta_')) {
+      return {
+        groupKey: `recipe:${docId}`,
+        groupSection: 'Ricette',
+        groupTitle: article.name.slice(0, 80),
+      };
+    }
+    if (article.room === SYSTEM_ROOM_PASTICCI || docId.startsWith('pasticcio_')) {
+      return {
+        groupKey: `pasticcio:${docId}`,
+        groupSection: 'Pasticci',
+        groupTitle: article.name.slice(0, 80),
+      };
+    }
     if (!article.room.startsWith('__') && !docId.startsWith('car_')) {
       return {
         groupKey: `article:${docId}`,
@@ -8295,6 +8369,121 @@ export default function App() {
     await handleUpdateArticle(id, vintedSaleToArticlePayload(sale));
   }
 
+  async function handleAddRecipe(recipe: Omit<RecipeRecord, 'id'>): Promise<string | undefined> {
+    return await handleAddArticle(recipeToArticlePayload(recipe), 'ricetta');
+  }
+
+  async function handleUpdateRecipe(id: string, recipe: Omit<RecipeRecord, 'id'>) {
+    await handleUpdateArticle(id, recipeToArticlePayload(recipe));
+  }
+
+  async function handleBatchSeedPasticci(items: PasticcioRecord[]): Promise<number> {
+    if (!user || !dataOwnerUid) return 0;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
+    const addedRecords: HomeArticleRecord[] = [];
+    const ops: { docId: string; payload: Record<string, unknown>; record?: HomeArticleRecord }[] = [];
+
+    for (const item of items) {
+      const { id: seedId, ...entryRest } = item;
+      const article = pasticcioToArticlePayload(entryRest);
+      const docId = seedId;
+      const payload: Record<string, unknown> = {
+        ownerId: dataOwnerUid,
+        name: article.name.slice(0, 80),
+        brand: article.brand.slice(0, 60),
+        model: article.model.slice(0, 80),
+        category: article.category,
+        room: article.room.slice(0, 60),
+        familyWarranty: Boolean(article.familyWarranty),
+        createdAt: serverTimestamp(),
+      };
+      if (article.purchaseDate?.trim()) {
+        payload.purchaseDate = article.purchaseDate.trim().slice(0, 20);
+      }
+      if (article.specs?.trim()) {
+        payload.specs = article.specs.trim().slice(0, 240);
+      }
+      if (article.notes?.trim()) {
+        payload.notes = article.notes.trim().slice(0, 240);
+      }
+      if (article.manualExtractText?.trim()) {
+        payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
+      }
+      const record: HomeArticleRecord = { ...article, id: docId };
+      addedRecords.push(record);
+      ops.push({ docId, payload, record });
+    }
+
+    ops.push({
+      docId: PASTICCI_SEED_MARKER_ID,
+      payload: {
+        ownerId: dataOwnerUid,
+        name: 'Pasticci di Roberta Seed v1',
+        brand: 'Pasticci',
+        model: 'seed-v1',
+        category: 'altro',
+        room: SYSTEM_ROOM_PASTICCI,
+        familyWarranty: true,
+        createdAt: serverTimestamp(),
+      },
+    });
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.record) {
+          const artDiff = diffHomeArticleFields(undefined, op.record, op.docId);
+          setSimulatedOpDetailHint(`${basePath}/${op.docId}`, {
+            title: op.record.name.slice(0, 80),
+            actionLabel: 'Inizializzazione Pasticci',
+            groupKey: 'pasticci_seed_v1',
+            groupSection: 'Pasticci',
+            groupTitle: 'I Pasticci di Roberta (primi 18)',
+            changedFields: artDiff.changedFields,
+            changedDetails: artDiff.changedDetails,
+          });
+        }
+        batch.set(doc(db, basePath, op.docId), op.payload);
+      }
+      await batch.commit();
+    }
+
+    if (addedRecords.length > 0) {
+      latestHomeArticlesRef.current = [...latestHomeArticlesRef.current, ...addedRecords];
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setHomeArticles((prev) => [...prev, ...addedRecords]);
+      }
+    }
+    return addedRecords.length;
+  }
+
+  async function handleAddPasticcio(
+    entry: Omit<PasticcioRecord, 'id'>
+  ): Promise<string | undefined> {
+    return await handleAddArticle(pasticcioToArticlePayload(entry), 'pasticcio');
+  }
+
+  async function handleUpdatePasticcio(id: string, entry: Omit<PasticcioRecord, 'id'>) {
+    await handleUpdateArticle(id, pasticcioToArticlePayload(entry));
+  }
+
+  async function handleDeletePasticcio(id: string) {
+    if (INITIAL_PASTICCI_ID_SET.has(id)) {
+      markLocalDeletedPasticcioSeedId(id);
+      setLocalDeletedPasticciSeeds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    }
+    const existsInCloudOrLocalStore = latestHomeArticlesRef.current.some((a) => a.id === id);
+    if (existsInCloudOrLocalStore) {
+      await handleDeleteArticle(id);
+    }
+  }
+
   async function handleSaveWorkProfile(profile: WorkCareerProfile) {
     const docId = getWorkProfileDocId(profile.holder);
     const holderPayslips = latestHomeArticlesRef.current
@@ -9090,6 +9279,64 @@ export default function App() {
     [homeArticles]
   );
 
+  const recipes = useMemo<RecipeRecord[]>(
+    () =>
+      homeArticles
+        .filter((a) => a.room === SYSTEM_ROOM_RECIPES)
+        .map(articleToRecipe),
+    [homeArticles]
+  );
+
+  const pasticci = useMemo<PasticcioRecord[]>(
+    () => resolveEffectivePasticci(homeArticles, localDeletedPasticciSeeds),
+    [homeArticles, localDeletedPasticciSeeds]
+  );
+
+  const currentUserInitials = useMemo(() => {
+    const source = (user?.displayName || user?.email || 'P').trim();
+    if (!source) return 'P';
+    const parts = source
+      .replace(/@.*$/, '')
+      .split(/[\s._-]+/)
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  }, [user?.displayName, user?.email]);
+
+  const currentUserAvatarUrl = useMemo(() => {
+    const email = user?.email?.trim().toLowerCase() || null;
+    if (!email) return null;
+    if (localAvatarOverride && localAvatarOverride.email === email) {
+      return localAvatarOverride.url;
+    }
+    const fromCloud = parseUserAvatarFromArticles(homeArticles, email);
+    if (fromCloud) return fromCloud;
+    return readCachedUserAvatar(email);
+  }, [user?.email, homeArticles, localAvatarOverride]);
+
+  async function handleSaveUserAvatar(dataUrl: string) {
+    const email = user?.email?.trim().toLowerCase();
+    if (!email || !canEdit) return;
+    const docId = getUserAvatarDocId(email);
+    writeCachedUserAvatar(email, dataUrl);
+    setLocalAvatarOverride({ email, url: dataUrl });
+    await handleUpdateArticle(docId, userAvatarToArticlePayload(email, dataUrl));
+  }
+
+  async function handleRemoveUserAvatar() {
+    const email = user?.email?.trim().toLowerCase();
+    if (!email || !canEdit) return;
+    const docId = getUserAvatarDocId(email);
+    writeCachedUserAvatar(email, null);
+    setLocalAvatarOverride({ email, url: null });
+    const existsInCloud = latestHomeArticlesRef.current.some((a) => a.id === docId);
+    if (existsInCloud) {
+      await handleDeleteArticle(docId);
+    }
+  }
+
   const handleMarkRemindersNotifiedToday = useCallback(
     async (reminderIds: string[]) => {
       if (!user || reminderIds.length === 0) return;
@@ -9495,6 +9742,31 @@ export default function App() {
     }).catch((err) => {
       vintedCsvSeededRef.current = false;
       console.warn('Auto-seed vendite Vinted CSV saltato:', err);
+    });
+  }, [user, canEdit, homeArticlesLoaded, homeArticlesServerSynced]);
+
+  // Auto-seed initial 18 "Pasticci di Roberta" episodes once when Firestore sync is active
+  useEffect(() => {
+    if (
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      !homeArticlesServerSynced ||
+      pasticciSeededRef.current
+    ) {
+      return;
+    }
+    if (isFirestoreWritesDisabled()) return;
+    const rawDocs = rawSnapshotsRef.current.homeArticles || [];
+    if (rawDocs.some((d) => d.id === PASTICCI_SEED_MARKER_ID)) {
+      pasticciSeededRef.current = true;
+      return;
+    }
+    pasticciSeededRef.current = true;
+    const missing = getMissingPasticciSeedItems(latestHomeArticlesRef.current);
+    void handleBatchSeedPasticci(missing).catch((err) => {
+      pasticciSeededRef.current = false;
+      console.warn('Auto-seed pasticci saltato:', err);
     });
   }, [user, canEdit, homeArticlesLoaded, homeArticlesServerSynced]);
 
@@ -10333,6 +10605,8 @@ export default function App() {
       carLogs,
       reminders,
       vintedSales,
+      pasticci,
+      recipes,
       workProfiles,
       workPayslips,
       groceries: groceryProducts,
@@ -10382,6 +10656,7 @@ export default function App() {
       data-mobile-locked-shell={
         activeNav === 'home' ||
         activeNav === 'spesa' ||
+        activeNav === 'ricette' ||
         activeNav === 'promemoria' ||
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
@@ -10392,6 +10667,7 @@ export default function App() {
         activeNav === 'macchina' ||
         activeNav === 'ricerche' ||
         activeNav === 'vinted' ||
+        activeNav === 'pasticci' ||
         activeNav === 'info' ||
         activeNav === 'impostazioni'
           ? 'true'
@@ -10400,6 +10676,7 @@ export default function App() {
       className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
         activeNav === 'home' ||
         activeNav === 'spesa' ||
+        activeNav === 'ricette' ||
         activeNav === 'promemoria' ||
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
@@ -10410,6 +10687,7 @@ export default function App() {
         activeNav === 'macchina' ||
         activeNav === 'ricerche' ||
         activeNav === 'vinted' ||
+        activeNav === 'pasticci' ||
         activeNav === 'info' ||
         activeNav === 'impostazioni'
           ? 'max-md:fixed max-md:inset-0 max-md:min-h-0 max-md:overflow-hidden'
@@ -10606,16 +10884,38 @@ export default function App() {
         <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           {user ? (
             <>
-              <div
-                className={`min-w-0 transition-opacity duration-150 pl-1 ${
-                  sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                }`}
-              >
-                <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                  {user.displayName || 'Proprietario'}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {user.email}
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setAvatarModalOpen(true)}
+                  aria-label="Imposta foto profilo"
+                  title="Imposta foto profilo"
+                  className="group/avatar relative w-8 h-8 rounded-full overflow-hidden inline-flex items-center justify-center shrink-0 text-[11px] font-bold tracking-tight bg-brand-600/14 text-brand-700 dark:bg-brand-400/20 dark:text-brand-200 ring-1 ring-brand-500/20 dark:ring-brand-400/30 hover:ring-brand-500/60 transition-all"
+                >
+                  {currentUserAvatarUrl ? (
+                    <img
+                      src={currentUserAvatarUrl}
+                      alt={user.displayName || 'Profilo'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{currentUserInitials}</span>
+                  )}
+                  <span className="absolute inset-0 bg-slate-950/45 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity">
+                    <Camera className="w-3 h-3" />
+                  </span>
+                </button>
+                <div
+                  className={`min-w-0 transition-opacity duration-150 ${
+                    sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                    {user.displayName || 'Proprietario'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {user.email}
+                  </div>
                 </div>
               </div>
               <button
@@ -10623,7 +10923,9 @@ export default function App() {
                 onClick={() => void handleSignOut()}
                 aria-label="Esci"
                 title="Esci"
-                className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg transition-colors shrink-0"
+                className={`p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg transition-all shrink-0 ${
+                  sidebarPinned ? 'opacity-100' : 'hidden group-hover:inline-flex'
+                }`}
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -10657,6 +10959,8 @@ export default function App() {
         dueRemindersCount={dueRemindersToday.length}
         hasWhatsappBotAlert={hasWhatsappBotAlert}
         user={user}
+        avatarUrl={currentUserAvatarUrl}
+        onEditAvatar={() => setAvatarModalOpen(true)}
         onSignIn={handleSignIn}
         onSignOut={() => {
           void handleSignOut();
@@ -10670,6 +10974,7 @@ export default function App() {
         } ${
           activeNav === 'home' ||
           activeNav === 'spesa' ||
+          activeNav === 'ricette' ||
           activeNav === 'promemoria' ||
           activeNav === 'panoramica' ||
           activeNav === 'documenti' ||
@@ -10677,6 +10982,7 @@ export default function App() {
           activeNav === 'macchina' ||
           activeNav === 'ricerche' ||
           activeNav === 'vinted' ||
+          activeNav === 'pasticci' ||
           activeNav === 'info' ||
           activeNav === 'impostazioni'
             ? 'max-md:min-h-0 max-md:h-full max-md:overflow-hidden'
@@ -11258,6 +11564,7 @@ export default function App() {
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
             activeNav === 'home' ||
             activeNav === 'spesa' ||
+            activeNav === 'ricette' ||
             activeNav === 'promemoria' ||
             activeNav === 'panoramica' ||
             activeNav === 'consumi' ||
@@ -11268,6 +11575,7 @@ export default function App() {
             activeNav === 'macchina' ||
             activeNav === 'ricerche' ||
             activeNav === 'vinted' ||
+            activeNav === 'pasticci' ||
             activeNav === 'info' ||
             activeNav === 'impostazioni'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
@@ -11499,6 +11807,18 @@ export default function App() {
             />
           )}
 
+          {activeNav === 'pasticci' && (
+            <PasticciView
+              entries={pasticci}
+              ownerUid={dataOwnerUid}
+              readOnly={!canEdit}
+              onSignIn={handleSignIn}
+              onAddEntry={handleAddPasticcio}
+              onUpdateEntry={handleUpdatePasticcio}
+              onDeleteEntry={handleDeletePasticcio}
+            />
+          )}
+
           {activeNav === 'lavoro' && (
             <WorkCareerView
               profiles={workProfiles}
@@ -11554,6 +11874,19 @@ export default function App() {
               onSyncMeatFish={
                 authReady && canEditSpesa ? handleSyncGroceryMeatFish : undefined
               }
+            />
+          )}
+
+          {activeNav === 'ricette' && (
+            <RecipesView
+              recipes={recipes}
+              ownerUid={dataOwnerUid}
+              userEmail={user?.email || null}
+              readOnly={!canEdit}
+              onSignIn={handleSignIn}
+              onAddRecipe={handleAddRecipe}
+              onUpdateRecipe={handleUpdateRecipe}
+              onDeleteRecipe={handleDeleteArticle}
             />
           )}
 
@@ -11774,6 +12107,17 @@ export default function App() {
           </div>
         </div>
       )}
+      <UserAvatarModal
+        open={avatarModalOpen}
+        onClose={() => setAvatarModalOpen(false)}
+        userName={user?.displayName || 'Proprietario'}
+        userEmail={user?.email || null}
+        userInitials={currentUserInitials}
+        currentAvatarUrl={currentUserAvatarUrl}
+        readOnly={!canEdit}
+        onSaveAvatar={handleSaveUserAvatar}
+        onRemoveAvatar={handleRemoveUserAvatar}
+      />
       <OfflineIndicator />
     </div>
   );

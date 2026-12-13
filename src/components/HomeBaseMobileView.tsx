@@ -38,6 +38,7 @@ export interface HomeBaseMobileViewProps {
 const START_SECTION_LABELS: Record<string, string> = {
   home: 'Pagina Base',
   spesa: 'Spesa',
+  ricette: 'Ricette',
   remember_last: 'Ultima pagina',
   panoramica: 'Panoramica',
   consumi: 'Consumi Annuali',
@@ -48,6 +49,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   macchina: 'Macchina',
   promemoria: 'Promemoria',
   vinted: 'Vinted',
+  pasticci: 'Pasticci',
   lavoro: 'Lavoro',
   info: 'Info Utili',
   impostazioni: 'Impostazioni',
@@ -70,6 +72,14 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     group: 'organizzazione',
     menuOrder: 1,
     keywords: ['lista', 'carrello', 'supermercato', 'ins', 'md', 'conad', 'prezzi', 'catalogo', 'buoni pasto', 'spesa'],
+  },
+  {
+    id: 'ricette',
+    label: 'Ricette',
+    shortDesc: 'Piatti, foto e link',
+    group: 'organizzazione',
+    menuOrder: 2,
+    keywords: ['cucina', 'ingredienti', 'preparazione', 'piatti', 'ricettario', 'dolci', 'primi', 'secondi'],
   },
   {
     id: 'promemoria',
@@ -150,6 +160,14 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     group: 'organizzazione',
     menuOrder: 11,
     keywords: ['vendite', 'pacchi', 'spedizioni', 'etichette', 'vestiti', 'incassi'],
+  },
+  {
+    id: 'pasticci',
+    label: 'Pasticci',
+    shortDesc: 'Episodi di Roberta',
+    group: 'organizzazione',
+    menuOrder: 12,
+    keywords: ['roberta', 'guai', 'pasticci', 'dimenticanze', 'risate', 'episodi', 'archivio'],
   },
   {
     id: 'info',
@@ -239,6 +257,23 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
             <rect x="10" y="13" width="20" height="20" rx="4.5" fill="#10b981" stroke="#047857" strokeWidth="1.2" />
             <rect x="13" y="17.5" width="14" height="10" rx="2.5" fill="#d1fae5" />
             <path d="M16 22.5 L18.7 25 L24 19.5" fill="none" stroke="#047857" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
+
+      case 'ricette':
+        return (
+          <>
+            {/* Cappello chef / pentola ricette */}
+            <path
+              d="M12.5 18 C10.2 18 9 16.3 9 14.3 C9 12.2 10.6 10.6 12.7 10.6 C13.5 10.6 14.2 10.8 14.8 11.2 C15.7 9.4 17.7 8.3 20 8.3 C22.3 8.3 24.3 9.4 25.2 11.2 C25.8 10.8 26.5 10.6 27.3 10.6 C29.4 10.6 31 12.2 31 14.3 C31 16.3 29.8 18 27.5 18 V22.5 H12.5 Z"
+              fill="#fef3c7"
+              stroke="#d97706"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+            <rect x="12" y="22.5" width="16" height="4.2" rx="1.4" fill="#fbbf24" stroke="#b45309" strokeWidth="1.2" />
+            <path d="M11.5 28.8 H28.5" stroke="#b45309" strokeWidth="2.1" strokeLinecap="round" />
+            <circle cx="20" cy="14.5" r="2.2" fill="#f97316" />
           </>
         );
 
@@ -367,6 +402,18 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
             />
             <circle cx="26.5" cy="13.5" r="2.1" fill="#fff1f2" />
             <line x1="15.5" y1="20.5" x2="21.5" y2="14.5" stroke="#ffe4e6" strokeWidth="1.8" strokeLinecap="round" />
+          </>
+        );
+
+      case 'pasticci':
+        return (
+          <>
+            {/* Diario pasticci divertenti */}
+            <circle cx="20" cy="20" r="11.5" fill="#ffe4e6" stroke="#e11d48" strokeWidth="1.4" />
+            <path d="M14.5 17.5 Q16 15.5 17.5 17.5" fill="none" stroke="#9f1239" strokeWidth="1.9" strokeLinecap="round" />
+            <path d="M22.5 17.5 Q24 15.5 25.5 17.5" fill="none" stroke="#9f1239" strokeWidth="1.9" strokeLinecap="round" />
+            <path d="M14.2 21.5 H25.8 C25.2 25.6 22.8 27.6 20 27.6 C17.2 27.6 14.8 25.6 14.2 21.5 Z" fill="#fb7185" stroke="#9f1239" strokeWidth="1.2" strokeLinejoin="round" />
+            <circle cx="29.5" cy="11" r="3" fill="#fbbf24" stroke="#d97706" strokeWidth="1" />
           </>
         );
 

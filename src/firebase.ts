@@ -679,6 +679,7 @@ function describePathSectionAndTitle(
         ? 'Spesa'
         : room === '__app_settings__' ||
             docId === 'app_settings_state' ||
+            docId.startsWith('app_avatar_') ||
             room === '__telemetry__' ||
             docId.startsWith('telemetry_')
           ? 'Impostazioni'
@@ -686,13 +687,17 @@ function describePathSectionAndTitle(
             ? 'Promemoria'
             : room === '__vinted__' || docId.startsWith('vinted_')
               ? 'Vinted'
-              : room === '__lavoro__' || docId.startsWith('lavoro_')
-                ? 'Lavoro'
-                : room === '__documenti__' || docId.startsWith('doc_') || docId.startsWith('resdoc_') || docId.startsWith('artdoc_')
-                  ? 'Documenti'
-                  : room === '__macchina__' || docId.startsWith('car_')
-                    ? 'Macchina'
-                    : 'Archivio';
+              : room === '__ricette__' || docId.startsWith('ricetta_')
+                ? 'Ricette'
+                : room === '__pasticci__' || docId.startsWith('pasticcio_')
+                  ? 'Pasticci'
+                  : room === '__lavoro__' || docId.startsWith('lavoro_')
+                    ? 'Lavoro'
+                    : room === '__documenti__' || docId.startsWith('doc_') || docId.startsWith('resdoc_') || docId.startsWith('artdoc_')
+                      ? 'Documenti'
+                      : room === '__macchina__' || docId.startsWith('car_')
+                        ? 'Macchina'
+                        : 'Archivio';
     const title =
       docId === 'grocery_shopping_list_state' || docId === 'spesa_meat_fish_state'
         ? String(hintedTitle || data?.name || docId)

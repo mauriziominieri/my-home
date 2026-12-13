@@ -242,9 +242,12 @@ function resolveOpGroupMeta(
         docId.startsWith('spesa_') ||
         docId.startsWith('rem_') ||
         docId.startsWith('vinted_') ||
+        docId.startsWith('ricetta_') ||
+        docId.startsWith('pasticcio_') ||
         docId.startsWith('lavoro_') ||
         docId.startsWith('car_') ||
         docId.startsWith('telemetry_') ||
+        docId.startsWith('app_avatar_') ||
         docId === 'app_settings_state' ||
         docId === 'climate_autopilot_state' ||
         docId === 'reminders_notify_config';

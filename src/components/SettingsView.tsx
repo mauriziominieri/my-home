@@ -268,6 +268,7 @@ function getInitialSettingsTab(): SettingsTabId {
 const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
   { value: 'home', label: 'Pagina Base (menu principale)' },
   { value: 'spesa', label: 'Spesa' },
+  { value: 'ricette', label: 'Ricette' },
   { value: 'remember_last', label: 'Ricorda ultima pagina aperta' },
   { value: 'panoramica', label: 'Panoramica' },
   { value: 'consumi', label: 'Consumi Annuali' },
@@ -278,6 +279,7 @@ const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
   { value: 'macchina', label: 'Macchina' },
   { value: 'promemoria', label: 'Promemoria' },
   { value: 'vinted', label: 'Vinted' },
+  { value: 'pasticci', label: 'Pasticci' },
   { value: 'lavoro', label: 'Lavoro' },
   { value: 'info', label: 'Info Utili' },
 ];

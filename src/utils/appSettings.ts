@@ -91,6 +91,8 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'vinted',
   'lavoro',
   'spesa',
+  'ricette',
+  'pasticci',
   'info',
   'impostazioni',
 ];

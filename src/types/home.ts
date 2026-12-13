@@ -17,6 +17,8 @@ export type NavSection =
   | 'promemoria'
   | 'vinted'
   | 'spesa'
+  | 'ricette'
+  | 'pasticci'
   | 'info'
   | 'impostazioni';
 
@@ -892,4 +894,60 @@ export interface WorkPayslipEntry {
   parsedFromPdf?: boolean;
   updatedAtMs?: number;
 }
+
+export type RecipeCategory =
+  | 'Primi'
+  | 'Secondi'
+  | 'Contorni'
+  | 'Antipasti & Salse'
+  | 'Pane & Lievitati'
+  | 'Dolci'
+  | 'Altro';
+
+export type RecipeAuthor = 'Maurizio' | 'Roberta' | 'Entrambi';
+
+export interface RecipeRecord {
+  id: string;
+  title: string;
+  category: RecipeCategory;
+  author: RecipeAuthor;
+  servings?: string;
+  prepMinutes?: number;
+  cookMinutes?: number;
+  ingredients: string[];
+  preparation: string;
+  linkUrl?: string;
+  photoFileKey?: string;
+  photoFileName?: string;
+  photoFileMime?: string;
+  favorite?: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export type PasticcioCategory =
+  | 'Cucina & Spesa'
+  | 'Oggetti persi'
+  | 'Viaggi & Trasporti'
+  | 'Scuola & Lavoro'
+  | 'Salute & Impegni'
+  | 'Altro';
+
+export type PasticcioAuthor = 'Roberta' | 'Maurizio';
+
+export interface PasticcioRecord {
+  id: string;
+  orderIndex?: number;
+  title: string;
+  category: PasticcioCategory;
+  author: PasticcioAuthor;
+  dateIso?: string;
+  notes?: string;
+  iconic?: boolean;
+  photoFileKey?: string;
+  photoFileName?: string;
+  photoFileMime?: string;
+}
+
+
 

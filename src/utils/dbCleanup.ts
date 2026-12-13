@@ -54,6 +54,12 @@ import { SYSTEM_ROOM_TELEMETRY } from './telemetrySync';
 import { SYSTEM_ROOM_VINTED } from './vintedStore';
 import { VINTED_CSV_SEED_MARKER_ID } from './vintedCsvSeed';
 import { SYSTEM_ROOM_LAVORO } from './workCareerStore';
+import { articleToRecipe, SYSTEM_ROOM_RECIPES } from './recipesStore';
+import {
+  articleToPasticcio,
+  PASTICCI_SEED_MARKER_ID,
+  SYSTEM_ROOM_PASTICCI,
+} from './pasticciStore';
 
 const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_CAR,
@@ -63,6 +69,8 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_VINTED,
   SYSTEM_ROOM_LAVORO,
   SYSTEM_ROOM_REMINDERS,
+  SYSTEM_ROOM_RECIPES,
+  SYSTEM_ROOM_PASTICCI,
   SYSTEM_ROOM_CLIMATE_AUTO,
   SYSTEM_ROOM_TELEMETRY,
   SYSTEM_ROOM_APP_SETTINGS,
@@ -72,6 +80,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
 const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   'grocery_seed_v1_done',
   VINTED_CSV_SEED_MARKER_ID,
+  PASTICCI_SEED_MARKER_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
   GROCERY_MEAT_FISH_DOC_ID,
   CAR_PROFILE_ID,
@@ -135,6 +144,9 @@ function isProtectedSystemArticle(id: string, room: string): boolean {
     id.startsWith('spesa_') ||
     id.startsWith('vinted_') ||
     id.startsWith('lavoro_') ||
+    id.startsWith('ricetta_') ||
+    id.startsWith('pasticcio_') ||
+    id.startsWith('app_avatar_') ||
     id.startsWith('telemetry_')
   ) {
     return true;
@@ -296,6 +308,36 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
       summary.reminders += 1;
     } else if (room === SYSTEM_ROOM_VINTED) {
       summary.vinted += 1;
+    } else if (room === SYSTEM_ROOM_RECIPES) {
+      const parsedRecipe = articleToRecipe({
+        id,
+        name,
+        brand,
+        model,
+        category: 'altro',
+        room,
+        familyWarranty: Boolean(data.familyWarranty),
+        manualExtractText:
+          typeof data.manualExtractText === 'string' ? data.manualExtractText : undefined,
+      });
+      if (parsedRecipe.photoFileKey) {
+        activeReferencedVaultKeys.add(parsedRecipe.photoFileKey);
+      }
+    } else if (room === SYSTEM_ROOM_PASTICCI && id !== PASTICCI_SEED_MARKER_ID) {
+      const parsedPasticcio = articleToPasticcio({
+        id,
+        name,
+        brand,
+        model,
+        category: 'altro',
+        room,
+        familyWarranty: Boolean(data.familyWarranty),
+        manualExtractText:
+          typeof data.manualExtractText === 'string' ? data.manualExtractText : undefined,
+      });
+      if (parsedPasticcio.photoFileKey) {
+        activeReferencedVaultKeys.add(parsedPasticcio.photoFileKey);
+      }
     }
 
     if (manualFileKey) {
