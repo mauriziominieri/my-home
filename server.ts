@@ -1767,6 +1767,455 @@ async function startServer() {
     res.json(emptyResult);
   });
 
+  const recipePhotoCandidatesCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      candidates: Array<{
+        imageUrl: string;
+        sourceTitle: string;
+        sourceUrl: string;
+        score: number;
+      }>;
+    }
+  >();
+
+  app.post('/api/recipes/find-photo', async (req, res) => {
+    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const cleanTitle = rawTitle.replace(/\s+/g, ' ').slice(0, 120);
+    if (cleanTitle.length < 2) {
+      res.status(400).json({ ok: false, message: 'Inserisci almeno 2 caratteri nel titolo della ricetta.' });
+      return;
+    }
+
+    const rawExcludeUrls = Array.isArray(req.body?.excludeUrls) ? req.body.excludeUrls : [];
+    const excludeUrls = rawExcludeUrls
+      .filter((u: unknown): u is string => typeof u === 'string' && u.startsWith('https://'))
+      .slice(0, 30);
+
+    const wikiHeaders = {
+      'User-Agent': 'MyHomeRecipePhoto/1.0 (https://github.com/mauriziominieri/my-home)',
+      Accept: 'application/json',
+    };
+
+    const normalizeKeyText = (val: string): string =>
+      val
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const extractImageFileKey = (url: string): string => {
+      try {
+        const pathname = new URL(url).pathname;
+        const parts = pathname.split('/').filter(Boolean);
+        const last = parts[parts.length - 1] || '';
+        const prev = parts.length >= 2 ? parts[parts.length - 2] : '';
+        if (last === 'thumb' && prev) return prev.toLowerCase();
+        if (/^\d+px-/.test(last) && prev) return prev.toLowerCase();
+        return last.replace(/^\d+px-/, '').toLowerCase();
+      } catch {
+        return url.toLowerCase();
+      }
+    };
+
+    const isUsablePhotoUrl = (url: string): boolean => {
+      if (!url || !url.startsWith('https://')) return false;
+      const lower = url.toLowerCase();
+      if (
+        lower.endsWith('.svg') ||
+        lower.includes('.svg/') ||
+        lower.endsWith('.tif') ||
+        lower.endsWith('.tiff') ||
+        lower.includes('flag_of_') ||
+        lower.includes('locator_') ||
+        lower.includes('commons-logo') ||
+        lower.includes('ambox_') ||
+        lower.includes('question_book') ||
+        lower.includes('nuvola_') ||
+        lower.includes('map_of_')
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    interface FoundDishImage {
+      imageUrl: string;
+      sourceTitle: string;
+      sourceUrl: string;
+      score: number;
+    }
+
+    const titleTokens = normalizeKeyText(cleanTitle)
+      .split(' ')
+      .filter((t) => t.length >= 3);
+
+    const scoreCandidateTitle = (
+      candidateLabel: string,
+      baseBoost: number,
+      width?: number,
+      height?: number
+    ): number => {
+      const normLabel = normalizeKeyText(candidateLabel);
+      let hits = 0;
+      for (const tok of titleTokens) {
+        if (normLabel.includes(tok)) hits += 1;
+      }
+      let aspectBonus = 0;
+      if (width && height && width > 0 && height > 0) {
+        const ratio = width / height;
+        if (ratio >= 1.15 && ratio <= 1.85) aspectBonus = 24;
+        else if (ratio > 1.85 && ratio <= 2.35) aspectBonus = 10;
+        else if (ratio >= 0.9 && ratio < 1.15) aspectBonus = -4;
+        else aspectBonus = -20;
+      }
+      return baseBoost + hits * 10 + aspectBonus;
+    };
+
+    const searchWikipediaImages = async (
+      query: string,
+      lang: 'it' | 'en'
+    ): Promise<FoundDishImage[]> => {
+      const out: FoundDishImage[] = [];
+      try {
+        const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+          query
+        )}&srlimit=5&utf8=1&format=json`;
+        const searchRes = await fetch(searchUrl, {
+          headers: wikiHeaders,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!searchRes.ok) return out;
+        const searchJson = (await searchRes.json()) as {
+          query?: { search?: { title?: string }[] };
+        };
+        const titles = (searchJson.query?.search || [])
+          .map((item) => item.title?.trim() || '')
+          .filter(
+            (t) =>
+              t &&
+              !/disambigua|disambiguation|\((?:film|album|brano|singolo|gruppo|comune|citt[aà]|libro|romanzo|serie|personaggio|azienda|videogioco|telefilm|opera|edizion[ei]|programma)\)|\b(?:vettura|treno|locomotiv\w*|ferrovi\w*|masterchef|reality)\b/i.test(
+                t
+              )
+          )
+          .slice(0, 1);
+        if (titles.length === 0) return out;
+
+        const infoUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=pageimages|info&inprop=url&pithumbsize=900&titles=${encodeURIComponent(
+          titles.join('|')
+        )}&format=json`;
+        const infoRes = await fetch(infoUrl, {
+          headers: wikiHeaders,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!infoRes.ok) return out;
+        const infoJson = (await infoRes.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                title?: string;
+                fullurl?: string;
+                thumbnail?: { source?: string; width?: number; height?: number };
+              }
+            >;
+          };
+        };
+        const pages = Object.values(infoJson.query?.pages || {});
+        for (let idx = 0; idx < titles.length; idx++) {
+          const candidateTitle = titles[idx];
+          const match = pages.find(
+            (p) => p.title?.toLowerCase() === candidateTitle.toLowerCase()
+          );
+          const thumbUrl = match?.thumbnail?.source || '';
+          if (thumbUrl && isUsablePhotoUrl(thumbUrl)) {
+            const label = match?.title || candidateTitle;
+            const boost = lang === 'it' ? 38 : 26;
+            out.push({
+              imageUrl: thumbUrl,
+              sourceTitle: label,
+              sourceUrl:
+                match?.fullurl ||
+                `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(candidateTitle)}`,
+              score: scoreCandidateTitle(
+                label,
+                boost,
+                match?.thumbnail?.width,
+                match?.thumbnail?.height
+              ),
+            });
+          }
+        }
+      } catch {
+        // Ignore
+      }
+      return out;
+    };
+
+    const searchCommonsImages = async (query: string): Promise<FoundDishImage[]> => {
+      const out: FoundDishImage[] = [];
+      try {
+        const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+          query
+        )}&gsrlimit=18&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=900&format=json`;
+        const resCommons = await fetch(commonsUrl, {
+          headers: wikiHeaders,
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!resCommons.ok) return out;
+        const jsonCommons = (await resCommons.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              {
+                title?: string;
+                imageinfo?: Array<{
+                  url?: string;
+                  thumburl?: string;
+                  mime?: string;
+                  width?: number;
+                  height?: number;
+                  descriptionurl?: string;
+                }>;
+              }
+            >;
+          };
+        };
+        for (const page of Object.values(jsonCommons.query?.pages || {})) {
+          const info = page.imageinfo?.[0];
+          if (!info) continue;
+          const mime = (info.mime || '').toLowerCase();
+          if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') continue;
+          if ((info.width || 0) < 280 || (info.height || 0) < 180) continue;
+          const candidateUrl = info.thumburl || info.url || '';
+          if (!candidateUrl || !isUsablePhotoUrl(candidateUrl)) continue;
+          const label = (page.title || cleanTitle).replace(/^File:/i, '').replace(/\.[^.]+$/, '');
+          if (/\b(?:poster|locandina|film|movie|dvd|logo|stemma|banner|vettura|train|tram|masterchef)\b/i.test(label)) continue;
+          const titleCheckScore = scoreCandidateTitle(label, 0);
+          // Skip completely unrelated files (e.g., buildings/parks) unless title matches
+          if (titleTokens.length > 0 && titleCheckScore === 0) continue;
+          const score = scoreCandidateTitle(label, 28, info.width, info.height);
+          out.push({
+            imageUrl: candidateUrl,
+            sourceTitle: label,
+            sourceUrl: info.descriptionurl || 'https://commons.wikimedia.org',
+            score,
+          });
+        }
+      } catch {
+        // Ignore
+      }
+      return out;
+    };
+
+    const searchOpenverseImages = async (query: string): Promise<FoundDishImage[]> => {
+      const out: FoundDishImage[] = [];
+      try {
+        const openverseUrl = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(
+          query
+        )}&category=photograph&aspect_ratio=wide&mature=false&page_size=18`;
+        const resOpenverse = await fetch(openverseUrl, {
+          headers: wikiHeaders,
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!resOpenverse.ok) return out;
+        const jsonOpenverse = (await resOpenverse.json()) as {
+          results?: Array<{
+            title?: string;
+            provider?: string;
+            width?: number;
+            height?: number;
+            thumbnail?: string;
+            foreign_landing_url?: string;
+            tags?: Array<{ name?: string }>;
+          }>;
+        };
+        for (const item of jsonOpenverse.results || []) {
+          const thumb = item.thumbnail || '';
+          if (!thumb || !isUsablePhotoUrl(thumb)) continue;
+          if ((item.width || 0) < 480 || (item.height || 0) < 300) continue;
+          const label = item.title || cleanTitle;
+          const tagNames = (item.tags || []).map((t) => t.name || '').join(' ');
+          const normCombined = normalizeKeyText(`${label} ${tagNames}`);
+          if (
+            /\b(?:poster|locandina|film|movie|dvd|logo|stemma|banner|vettura|train|tram|menu|receipt|storefront|exterior|selfie|portrait|street|car|bus|masterchef)\b/i.test(
+              normCombined
+            )
+          ) {
+            continue;
+          }
+          const titleCheck = scoreCandidateTitle(normCombined, 0);
+          if (titleTokens.length > 0 && titleCheck === 0) continue;
+          const provider = (item.provider || '').toLowerCase();
+          const providerBoost =
+            provider === 'stocksnap' || provider === 'wordpress'
+              ? 22
+              : provider === 'flickr'
+                ? 16
+                : provider === 'wikimedia'
+                  ? 4
+                  : 10;
+          out.push({
+            imageUrl: thumb,
+            sourceTitle: label,
+            sourceUrl: item.foreign_landing_url || 'https://openverse.org',
+            score: scoreCandidateTitle(label, 24 + providerBoost, item.width, item.height),
+          });
+        }
+      } catch {
+        // Ignore
+      }
+      return out;
+    };
+
+    try {
+      const asciiTitle = normalizeKeyText(cleanTitle);
+      const cacheKey = asciiTitle || cleanTitle.toLowerCase();
+      const forceRefresh = req.body?.forceRefresh === true;
+      let deduped: FoundDishImage[] = [];
+
+      const cachedEntry = !forceRefresh ? recipePhotoCandidatesCache.get(cacheKey) : undefined;
+      if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+        deduped = cachedEntry.candidates;
+      } else {
+        const strippedTitle = cleanTitle
+          .replace(/\b(?:fatt[oa]\s+in\s+casa|della\s+nonna|sicilian[oa]|napoletan[oa]|romagnola|toscana)\b/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const broadCore = asciiTitle.split(' ').slice(0, 2).join(' ').trim();
+
+        const batches = await Promise.all([
+          searchOpenverseImages(asciiTitle || cleanTitle),
+          broadCore && broadCore !== asciiTitle && broadCore.length >= 4
+            ? searchOpenverseImages(broadCore)
+            : Promise.resolve([]),
+          searchWikipediaImages(cleanTitle, 'it'),
+          strippedTitle && strippedTitle.toLowerCase() !== cleanTitle.toLowerCase()
+            ? searchWikipediaImages(strippedTitle, 'it')
+            : Promise.resolve([]),
+          searchCommonsImages(cleanTitle),
+          asciiTitle && asciiTitle !== cleanTitle.toLowerCase()
+            ? searchCommonsImages(asciiTitle)
+            : Promise.resolve([]),
+          searchWikipediaImages(cleanTitle, 'en'),
+        ]);
+
+        const rawCandidates = batches.flat().sort((a, b) => b.score - a.score);
+        const seenKeys = new Set<string>();
+        for (const cand of rawCandidates) {
+          const key = extractImageFileKey(cand.imageUrl);
+          if (seenKeys.has(key)) continue;
+          seenKeys.add(key);
+          deduped.push(cand);
+        }
+
+        if (deduped.length > 0) {
+          if (recipePhotoCandidatesCache.size >= 200) {
+            const oldestKey = recipePhotoCandidatesCache.keys().next().value;
+            if (oldestKey) recipePhotoCandidatesCache.delete(oldestKey);
+          }
+          recipePhotoCandidatesCache.set(cacheKey, {
+            expiresAt: Date.now() + 15 * 60 * 1000,
+            candidates: deduped,
+          });
+        }
+      }
+
+      if (deduped.length === 0) {
+        res.status(404).json({
+          ok: false,
+          message:
+            'Nessuna foto trovata per questo piatto. Puoi caricare una foto dal dispositivo o usare l’illustrazione automatica.',
+        });
+        return;
+      }
+
+      if (req.body?.listOnly === true) {
+        res.json({
+          ok: true,
+          candidates: deduped.slice(0, 16).map((c) => ({
+            url: c.imageUrl,
+            title: c.sourceTitle,
+          })),
+        });
+        return;
+      }
+
+      const excludedKeys = new Set(excludeUrls.map(extractImageFileKey));
+      const lastExcludedKey =
+        excludeUrls.length > 0 ? extractImageFileKey(excludeUrls[excludeUrls.length - 1]) : '';
+
+      const unseenCandidates = deduped.filter(
+        (c) => !excludedKeys.has(extractImageFileKey(c.imageUrl))
+      );
+      const orderedPool =
+        unseenCandidates.length > 0
+          ? unseenCandidates
+          : deduped.filter((c) => extractImageFileKey(c.imageUrl) !== lastExcludedKey);
+      const finalPool = orderedPool.length > 0 ? orderedPool : deduped;
+
+      let chosen: FoundDishImage | null = null;
+      let chosenBuf: Buffer | null = null;
+      let chosenMime = 'image/jpeg';
+
+      for (const candidate of finalPool.slice(0, 6)) {
+        try {
+          const imgRes = await fetch(candidate.imageUrl, {
+            headers: {
+              'User-Agent': 'MyHomeRecipePhoto/1.0 (https://github.com/mauriziominieri/my-home)',
+              Accept: 'image/*',
+            },
+            signal: AbortSignal.timeout(6000),
+          });
+          if (!imgRes.ok) continue;
+          const rawMime = (imgRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (
+            rawMime !== 'image/jpeg' &&
+            rawMime !== 'image/jpg' &&
+            rawMime !== 'image/png' &&
+            rawMime !== 'image/webp'
+          ) {
+            continue;
+          }
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if (buf.length < 1500 || buf.length > 6_000_000) continue;
+          chosen = candidate;
+          chosenBuf = buf;
+          chosenMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+          break;
+        } catch {
+          // Try next candidate
+        }
+      }
+
+      if (!chosen || !chosenBuf) {
+        res.status(502).json({
+          ok: false,
+          message: 'Impossibile scaricare una foto adatta al momento. Riprova tra poco.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        mimeType: chosenMime,
+        dataBase64: chosenBuf.toString('base64'),
+        sourceTitle: chosen.sourceTitle,
+        sourceUrl: chosen.sourceUrl,
+        imageUrl: chosen.imageUrl,
+        wrapped: unseenCandidates.length === 0 && excludeUrls.length > 0,
+        totalCandidates: deduped.length,
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        message: 'Errore di rete durante la ricerca della foto del piatto.',
+      });
+    }
+  });
+
   app.post('/api/articles/manual', async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const brand = typeof req.body?.brand === 'string' ? req.body.brand.trim() : '';

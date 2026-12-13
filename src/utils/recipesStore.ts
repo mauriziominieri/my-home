@@ -2,6 +2,7 @@ import {
   HomeArticleRecord,
   RecipeAuthor,
   RecipeCategory,
+  RecipePhotoFraming,
   RecipeRecord,
 } from '../types/home';
 
@@ -477,6 +478,43 @@ export function buildRecipePhotoFileKey(recipeIdOrSeed?: string): string {
   return `recipe_photo_${safeSeed || 'item'}_${ts}_${rand}`.slice(0, 76);
 }
 
+function sanitizeRecipePhotoFraming(raw: unknown): RecipePhotoFraming | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Partial<RecipePhotoFraming>;
+  const rawX = typeof obj.x === 'number' && Number.isFinite(obj.x) ? obj.x : 50;
+  const rawY = typeof obj.y === 'number' && Number.isFinite(obj.y) ? obj.y : 50;
+  const rawZoom = typeof obj.zoom === 'number' && Number.isFinite(obj.zoom) ? obj.zoom : 1;
+  const x = Math.round(Math.max(0, Math.min(100, rawX)) * 10) / 10;
+  const y = Math.round(Math.max(0, Math.min(100, rawY)) * 10) / 10;
+  const zoom = Math.round(Math.max(1, Math.min(2.6, rawZoom)) * 100) / 100;
+  if (Math.abs(x - 50) < 0.2 && Math.abs(y - 50) < 0.2 && Math.abs(zoom - 1) < 0.01) {
+    return undefined;
+  }
+  return { x, y, zoom };
+}
+
+function sanitizeRecipeDefaultPhotoUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://') || trimmed.length > 500) return undefined;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase();
+    if (
+      host === 'api.openverse.org' ||
+      host === 'live.staticflickr.com' ||
+      host === 'www.themealdb.com' ||
+      host === 'upload.wikimedia.org' ||
+      host === 'thumb.wikimedia.org' ||
+      host.endsWith('.wikimedia.org')
+    ) {
+      return trimmed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function articleToRecipe(article: HomeArticleRecord): RecipeRecord {
   if (article.manualExtractText) {
     try {
@@ -513,6 +551,8 @@ export function articleToRecipe(article: HomeArticleRecord): RecipeRecord {
           typeof parsed.photoFileMime === 'string' && parsed.photoFileMime.trim()
             ? parsed.photoFileMime.trim().slice(0, 60)
             : undefined,
+        defaultPhotoUrl: sanitizeRecipeDefaultPhotoUrl(parsed.defaultPhotoUrl),
+        photoFraming: sanitizeRecipePhotoFraming(parsed.photoFraming),
         favorite: typeof parsed.favorite === 'boolean' ? parsed.favorite : Boolean(article.familyWarranty),
         notes:
           typeof parsed.notes === 'string' && parsed.notes.trim()
@@ -566,6 +606,10 @@ export function recipeToArticlePayload(
   const photoFileMime = photoFileKey
     ? recipe.photoFileMime?.trim().slice(0, 60) || undefined
     : undefined;
+  const defaultPhotoUrl = !photoFileKey
+    ? sanitizeRecipeDefaultPhotoUrl(recipe.defaultPhotoUrl)
+    : undefined;
+  const photoFraming = sanitizeRecipePhotoFraming(recipe.photoFraming);
 
   const buildEnvelope = (prepText: string, ingList: string[], notesText?: string) => ({
     title: cleanTitle,
@@ -580,6 +624,8 @@ export function recipeToArticlePayload(
     ...(photoFileKey ? { photoFileKey } : {}),
     ...(photoFileName ? { photoFileName } : {}),
     ...(photoFileMime ? { photoFileMime } : {}),
+    ...(defaultPhotoUrl ? { defaultPhotoUrl } : {}),
+    ...(photoFraming ? { photoFraming } : {}),
     favorite: Boolean(recipe.favorite),
     ...(notesText ? { notes: notesText } : {}),
     updatedAt,

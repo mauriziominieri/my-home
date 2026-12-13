@@ -37,6 +37,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { getDefaultRecipeCover } from '../utils/recipeDefaultCover';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { FramedRecipePhoto } from './FramedRecipePhoto';
 import { GroceryProductArt } from './GroceryProductArt';
 import { RecipeDishCoverArt } from './RecipeDishCoverArt';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
@@ -187,6 +188,7 @@ export interface RecipesMobileViewProps {
   quickCount: number;
   photoUrls: Record<string, string>;
   missingPhotoKeys: Record<string, boolean>;
+  onlineCoverUrls?: Record<string, string>;
   search: string;
   onChangeSearch: (value: string) => void;
   filterCat: 'all' | RecipeCategory;
@@ -225,6 +227,7 @@ export function RecipesMobileView({
   quickCount,
   photoUrls,
   missingPhotoKeys,
+  onlineCoverUrls,
   search,
   onChangeSearch,
   filterCat,
@@ -259,6 +262,7 @@ export function RecipesMobileView({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readerRecipeId, setReaderRecipeId] = useState<string | null>(null);
   const [actionRecipeId, setActionRecipeId] = useState<string | null>(null);
+  const [brokenPhotoUrls, setBrokenPhotoUrls] = useState<Record<string, boolean>>({});
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -1253,15 +1257,21 @@ export function RecipesMobileView({
           const customCoverUrl = readerRecipe.photoFileKey
             ? photoUrls[readerRecipe.photoFileKey]
             : undefined;
-          const readerCoverUrl =
-            customCoverUrl ||
-            (!readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
-              ? getDefaultRecipeCover(
+          const rawFallbackCoverUrl =
+            !readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
+              ? readerRecipe.defaultPhotoUrl ||
+                onlineCoverUrls?.[readerRecipe.id] ||
+                getDefaultRecipeCover(
                   readerRecipe.category,
                   readerRecipe.title,
                   readerRecipe.ingredients
                 )
-              : null);
+              : null;
+          const fallbackCoverUrl =
+            rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
+              ? rawFallbackCoverUrl
+              : null;
+          const readerCoverUrl = customCoverUrl || fallbackCoverUrl;
           if (!readerCoverUrl) {
             if (readerRecipe.photoFileKey && !missingPhotoKeys[readerRecipe.photoFileKey]) {
               return null;
@@ -1280,13 +1290,21 @@ export function RecipesMobileView({
             <button
               type="button"
               onClick={() => onOpenLightbox(readerCoverUrl)}
-              className="block w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
+              className="block w-full h-52 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
             >
-              <img
+              <FramedRecipePhoto
                 src={readerCoverUrl}
                 alt={readerRecipe.title}
-                referrerPolicy="no-referrer"
-                className="w-full max-h-60 object-cover"
+                framing={readerRecipe.photoFraming}
+                className="w-full h-full"
+                onError={() => {
+                  if (fallbackCoverUrl && readerCoverUrl === fallbackCoverUrl) {
+                    setBrokenPhotoUrls((prev) => ({
+                      ...prev,
+                      [fallbackCoverUrl]: true,
+                    }));
+                  }
+                }}
               />
             </button>
           );
@@ -2010,16 +2028,17 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const defaultCoverUrl = getDefaultRecipeCover(
-              recipe.category,
-              recipe.title,
-              recipe.ingredients
-            );
-            const displayCoverUrl =
-              coverUrl ||
-              (!recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? defaultCoverUrl
-                : null);
+            const rawFallbackCoverUrl =
+              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? recipe.defaultPhotoUrl ||
+                  onlineCoverUrls?.[recipe.id] ||
+                  getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients)
+                : null;
+            const fallbackCoverUrl =
+              rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
+                ? rawFallbackCoverUrl
+                : null;
+            const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -2054,11 +2073,18 @@ export function RecipesMobileView({
 
                 <div className="relative aspect-[4/3] bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
                   {displayCoverUrl ? (
-                    <img
+                    <FramedRecipePhoto
                       src={displayCoverUrl}
                       alt={recipe.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      framing={recipe.photoFraming}
+                      onError={() => {
+                        if (fallbackCoverUrl && displayCoverUrl === fallbackCoverUrl) {
+                          setBrokenPhotoUrls((prev) => ({
+                            ...prev,
+                            [fallbackCoverUrl]: true,
+                          }));
+                        }
+                      }}
                     />
                   ) : recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey] ? (
                     <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-stone-500">
@@ -2114,16 +2140,17 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const defaultCoverUrl = getDefaultRecipeCover(
-              recipe.category,
-              recipe.title,
-              recipe.ingredients
-            );
-            const displayCoverUrl =
-              coverUrl ||
-              (!recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? defaultCoverUrl
-                : null);
+            const rawFallbackCoverUrl =
+              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? recipe.defaultPhotoUrl ||
+                  onlineCoverUrls?.[recipe.id] ||
+                  getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients)
+                : null;
+            const fallbackCoverUrl =
+              rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
+                ? rawFallbackCoverUrl
+                : null;
+            const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -2159,11 +2186,18 @@ export function RecipesMobileView({
 
                 <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-spesa-canvas overflow-hidden flex items-center justify-center shrink-0">
                   {displayCoverUrl ? (
-                    <img
+                    <FramedRecipePhoto
                       src={displayCoverUrl}
                       alt={recipe.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      framing={recipe.photoFraming}
+                      onError={() => {
+                        if (fallbackCoverUrl && displayCoverUrl === fallbackCoverUrl) {
+                          setBrokenPhotoUrls((prev) => ({
+                            ...prev,
+                            [fallbackCoverUrl]: true,
+                          }));
+                        }
+                      }}
                     />
                   ) : (
                     <RecipeDishCoverArt
