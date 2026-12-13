@@ -100,6 +100,7 @@ import {
   ClimateSession,
   DEFAULT_HOME_CONFIG,
   EnergyReading,
+  GroceryMeatFishState,
   GroceryProduct,
   GsePaymentRecord,
   GsePaymentType,
@@ -540,6 +541,7 @@ import {
   articleToCarLog,
   articleToCarProfile,
   articleToGroceryProduct,
+  buildGroceryMeatFishFirestorePayload,
   buildGroceryShoppingListFirestorePayload,
   buildResearchDocumentRef,
   buildSpesaUserPrefsPayload,
@@ -551,6 +553,7 @@ import {
   DEFAULT_CONTE_POLICY_OWNER,
   getDocumentsForResearch,
   getSpesaUserPrefsDocId,
+  GROCERY_MEAT_FISH_DOC_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
   GroceryShoppingListCloudState,
   GroceryVariantDisplayMode,
@@ -559,9 +562,11 @@ import {
   isSpesaSystemDocId,
   parseArticleDocumentRef,
   parseCarDocumentRef,
+  parseGroceryMeatFishDoc,
   parseGroceryShoppingListDoc,
   parseResearchDocumentRef,
   parseSpesaUserPrefsDoc,
+  sanitizeGroceryMeatFishState,
   SPESA_PUSH_SUBSCRIPTIONS_DOC_ID,
   SpesaCloudEvent,
   SpesaUserPrefsRecord,
@@ -773,6 +778,7 @@ import { MobileSidebarDrawer } from './components/MobileSidebarDrawer';
 import {
   readSpesaOfflineSnapshotFromIdb,
   writeSpesaArticlesToIdb,
+  writeSpesaMeatFishToIdb,
   writeSpesaOwnerUidToIdb,
   writeSpesaShoppingListToIdb,
 } from './utils/spesaOfflineCache';
@@ -925,6 +931,7 @@ const AVAILABLE_YEARS = Array.from(
 );
 const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
 const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
+const PUBLIC_GROCERY_MEAT_FISH_CACHE_KEY = 'myhome_public_grocery_meat_fish_v1';
 const PUBLIC_OWNER_UID_CACHE_KEY = 'myhome_public_owner_uid_cache_v1';
 const SPESA_EDITOR_SESSION_HINT_KEY = 'myhome_spesa_editor_session_hint_v1';
 const QUOTA_BANNER_DISMISSED_KEY = 'myhome_quota_banner_dismissed_v1';
@@ -1067,11 +1074,41 @@ function writeCachedCloudShoppingListState(
   }
 }
 
+function readCachedMeatFishState(): GroceryMeatFishState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_GROCERY_MEAT_FISH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GroceryMeatFishState> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return sanitizeGroceryMeatFishState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedMeatFishState(state: GroceryMeatFishState | null): void {
+  writeSpesaMeatFishToIdb(state);
+  if (typeof window === 'undefined') return;
+  try {
+    if (state) {
+      window.localStorage.setItem(PUBLIC_GROCERY_MEAT_FISH_CACHE_KEY, JSON.stringify(state));
+    } else {
+      window.localStorage.removeItem(PUBLIC_GROCERY_MEAT_FISH_CACHE_KEY);
+    }
+  } catch {
+    // ignore localStorage quota errors (IndexedDB retains full copy)
+  }
+}
+
 function readSpesaFallbackFromArticlesCache(ownerUid?: string | null): {
   articles: HomeArticleRecord[];
   shoppingList: GroceryShoppingListCloudState | null;
+  meatFishState: GroceryMeatFishState | null;
 } {
-  if (typeof window === 'undefined') return { articles: [], shoppingList: null };
+  if (typeof window === 'undefined') {
+    return { articles: [], shoppingList: null, meatFishState: null };
+  }
   const candidateKeys: string[] = [];
   if (ownerUid) {
     candidateKeys.push(`myhome_articles_cache_${ownerUid}`);
@@ -1106,14 +1143,21 @@ function readSpesaFallbackFromArticlesCache(ownerUid?: string | null): {
       if (listDoc) {
         shoppingList = parseGroceryShoppingListDoc(listDoc as unknown as DocumentData);
       }
-      if (spesaItems.length > 0 || shoppingList) {
-        return { articles: spesaItems, shoppingList };
+      const meatFishDoc = (parsed as HomeArticleRecord[]).find(
+        (a) => a && a.id === GROCERY_MEAT_FISH_DOC_ID
+      );
+      let meatFishState: GroceryMeatFishState | null = null;
+      if (meatFishDoc) {
+        meatFishState = parseGroceryMeatFishDoc(meatFishDoc as unknown as DocumentData);
+      }
+      if (spesaItems.length > 0 || shoppingList || meatFishState) {
+        return { articles: spesaItems, shoppingList, meatFishState };
       }
     } catch {
       // ignore malformed cache entry
     }
   }
-  return { articles: [], shoppingList: null };
+  return { articles: [], shoppingList: null, meatFishState: null };
 }
 
 function applySimulatedOpsToSpesaArticles(
@@ -1152,6 +1196,25 @@ function applySimulatedOpsToSpesaShoppingList(
   const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs, { registerBase: false });
   const docEntry = merged.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
   return docEntry ? parseGroceryShoppingListDoc(docEntry.data) : null;
+}
+
+function applySimulatedOpsToMeatFishState(
+  baseState: GroceryMeatFishState | null,
+  ownerUid: string | null | undefined
+): GroceryMeatFishState | null {
+  if (!ownerUid) return baseState;
+  const spesaPath = `users/${ownerUid}/homeArticles`;
+  const rawDocs: RawDocEntry[] = baseState
+    ? [
+        {
+          id: GROCERY_MEAT_FISH_DOC_ID,
+          data: buildGroceryMeatFishFirestorePayload(ownerUid, baseState, baseState.updatedAt),
+        },
+      ]
+    : [];
+  const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs, { registerBase: false });
+  const docEntry = merged.find((d) => d.id === GROCERY_MEAT_FISH_DOC_ID);
+  return docEntry ? parseGroceryMeatFishDoc(docEntry.data) : null;
 }
 
 const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
@@ -1672,7 +1735,12 @@ export default function App() {
           (docId, subOp, existingDoc) => {
             if (existingDoc) return true;
             if (subOp.op === 'delete') return true;
-            if (docId === GROCERY_SHOPPING_LIST_DOC_ID) return true;
+            if (
+              docId === GROCERY_SHOPPING_LIST_DOC_ID ||
+              docId === GROCERY_MEAT_FISH_DOC_ID
+            ) {
+              return true;
+            }
             return subOp.data?.room === SYSTEM_ROOM_GROCERY;
           }
         );
@@ -1680,12 +1748,17 @@ export default function App() {
           const filteredRawSpesa = res.docs.filter(
             (d) =>
               d.id === GROCERY_SHOPPING_LIST_DOC_ID ||
+              d.id === GROCERY_MEAT_FISH_DOC_ID ||
               d.data?.room === SYSTEM_ROOM_GROCERY
           );
           raw.spesaArticles = filteredRawSpesa;
           const listStateDoc = filteredRawSpesa.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
           if (listStateDoc) {
             writeCachedCloudShoppingListState(parseGroceryShoppingListDoc(listStateDoc.data));
+          }
+          const meatFishDoc = filteredRawSpesa.find((d) => d.id === GROCERY_MEAT_FISH_DOC_ID);
+          if (meatFishDoc) {
+            writeCachedMeatFishState(parseGroceryMeatFishDoc(meatFishDoc.data));
           }
           const nextSpesaList = mapRawHomeArticles(filteredRawSpesa).filter(
             (a) =>
@@ -1814,6 +1887,13 @@ export default function App() {
         readSpesaFallbackFromArticlesCache(ownerHint).shoppingList;
       return applySimulatedOpsToSpesaShoppingList(cached, ownerHint);
     });
+  const [meatFishState, setMeatFishState] = useState<GroceryMeatFishState | null>(() => {
+    const ownerHint = readCachedPublicOwnerUid();
+    const cached =
+      readCachedMeatFishState() ??
+      readSpesaFallbackFromArticlesCache(ownerHint).meatFishState;
+    return applySimulatedOpsToMeatFishState(cached, ownerHint);
+  });
   const [spesaPartnerEmails, setSpesaPartnerEmails] = useState<string[]>([]);
   const [spesaPushSubscriptions, setSpesaPushSubscriptions] = useState<
     SpesaPushSubscriptionRecord[]
@@ -2555,6 +2635,19 @@ export default function App() {
           return prev;
         });
       }
+      if (!spesaServerSynced && snap.meatFishState) {
+        const mergedIdbMeatFish = applySimulatedOpsToMeatFishState(
+          snap.meatFishState,
+          effectiveOwnerHint
+        );
+        setMeatFishState((prev) => {
+          if (!prev) return mergedIdbMeatFish;
+          if (mergedIdbMeatFish && mergedIdbMeatFish.updatedAt > prev.updatedAt) {
+            return mergedIdbMeatFish;
+          }
+          return prev;
+        });
+      }
     });
     return () => {
       cancelled = true;
@@ -3272,6 +3365,19 @@ export default function App() {
         });
       }
     }
+    const meatFishArticle = homeArticles.find((a) => a.id === GROCERY_MEAT_FISH_DOC_ID);
+    if (meatFishArticle) {
+      const parsedMeatFish = parseGroceryMeatFishDoc(
+        meatFishArticle as unknown as DocumentData
+      );
+      if (parsedMeatFish) {
+        setMeatFishState((prev) => {
+          if (prev && prev.updatedAt >= parsedMeatFish.updatedAt) return prev;
+          writeCachedMeatFishState(parsedMeatFish);
+          return parsedMeatFish;
+        });
+      }
+    }
     if (userSpesaPrefsDocId) {
       const prefsArticle = homeArticles.find((a) => a.id === userSpesaPrefsDocId);
       if (prefsArticle) {
@@ -3323,6 +3429,13 @@ export default function App() {
         setCloudShoppingListState(mergedListState);
         writeCachedCloudShoppingListState(mergedListState);
       }
+      const cachedMeatFish =
+        readCachedMeatFishState() ?? articlesFallback.meatFishState;
+      const mergedMeatFish = applySimulatedOpsToMeatFishState(cachedMeatFish, spesaOwnerUid);
+      if (mergedMeatFish) {
+        setMeatFishState(mergedMeatFish);
+        writeCachedMeatFishState(mergedMeatFish);
+      }
       setSpesaArticlesLoaded(true);
       void readSpesaOfflineSnapshotFromIdb().then((idbSnap) => {
         if (idbSnap.articles.length > 0 && latestSpesaArticlesRef.current.length === 0) {
@@ -3338,6 +3451,19 @@ export default function App() {
           if (mergedIdbList) {
             setCloudShoppingListState((prev) =>
               !prev || mergedIdbList.updatedAt > prev.updatedAt ? mergedIdbList : prev
+            );
+          }
+        }
+        if (idbSnap.meatFishState) {
+          const mergedIdbMeatFish = applySimulatedOpsToMeatFishState(
+            idbSnap.meatFishState,
+            spesaOwnerUid
+          );
+          if (mergedIdbMeatFish) {
+            setMeatFishState((prev) =>
+              !prev || mergedIdbMeatFish.updatedAt > prev.updatedAt
+                ? mergedIdbMeatFish
+                : prev
             );
           }
         }
@@ -3367,6 +3493,16 @@ export default function App() {
         } else if (!snap.metadata.fromCache) {
           setCloudShoppingListState(null);
           writeCachedCloudShoppingListState(null);
+        }
+
+        const meatFishDoc = mergedDocs.find((d) => d.id === GROCERY_MEAT_FISH_DOC_ID);
+        if (meatFishDoc) {
+          const parsedMeatFish = parseGroceryMeatFishDoc(meatFishDoc.data);
+          setMeatFishState(parsedMeatFish);
+          writeCachedMeatFishState(parsedMeatFish);
+        } else if (!snap.metadata.fromCache) {
+          setMeatFishState(null);
+          writeCachedMeatFishState(null);
         }
 
         if (userSpesaPrefsDocId) {
@@ -3602,6 +3738,10 @@ export default function App() {
     const parsedList = listStateDoc ? parseGroceryShoppingListDoc(listStateDoc.data) : null;
     setCloudShoppingListState(parsedList);
     writeCachedCloudShoppingListState(parsedList);
+    const meatFishDoc = mergedDocs.find((d) => d.id === GROCERY_MEAT_FISH_DOC_ID);
+    const parsedMeatFish = meatFishDoc ? parseGroceryMeatFishDoc(meatFishDoc.data) : null;
+    setMeatFishState(parsedMeatFish);
+    writeCachedMeatFishState(parsedMeatFish);
     if (userSpesaPrefsDocId) {
       const prefsDoc = mergedDocs.find((d) => d.id === userSpesaPrefsDocId);
       setUserSpesaPrefs(prefsDoc ? parseSpesaUserPrefsDoc(prefsDoc.data) : null);
@@ -7292,6 +7432,34 @@ export default function App() {
       if (state.lastEvent && state.lastEvent.deviceId === spesaDeviceId) {
         void notifySpesaPeers(state.lastEvent);
       }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+      throw error;
+    }
+  }
+
+  async function handleSyncGroceryMeatFish(nextState: GroceryMeatFishState) {
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const path = `users/${spesaOwnerUid}/homeArticles/${GROCERY_MEAT_FISH_DOC_ID}`;
+    const stampedState: GroceryMeatFishState = {
+      ...nextState,
+      updatedAt: Date.now(),
+    };
+    const payload = buildGroceryMeatFishFirestorePayload(
+      spesaOwnerUid,
+      stampedState,
+      serverTimestamp()
+    );
+    try {
+      const fishToBuyCount = stampedState.fishItems.filter((item) => item.toBuy).length;
+      const meatSelectedCount = stampedState.butcherItems.filter((item) => item.checked).length;
+      setSimulatedOpDetailHint(path, {
+        title: `Carne & Pesce (${meatSelectedCount} tagli · ${fishToBuyCount} pesce)`,
+        actionLabel: 'Ordine carne e pesce aggiornato',
+      });
+      setMeatFishState(stampedState);
+      writeCachedMeatFishState(stampedState);
+      await liveSetDoc(doc(db, path), payload);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
       throw error;
@@ -11279,6 +11447,10 @@ export default function App() {
               }
               mealVoucherValueEur={latestMealVoucherInfo.unitEur}
               mealVoucherSourceLabel={latestMealVoucherInfo.sourceLabel}
+              meatFishState={meatFishState}
+              onSyncMeatFish={
+                authReady && canEditSpesa ? handleSyncGroceryMeatFish : undefined
+              }
             />
           )}
 

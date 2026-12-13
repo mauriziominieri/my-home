@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
+  Beef,
   BellRing,
   Check,
   ChevronDown,
@@ -29,7 +30,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { GroceryProduct, SupermarketId } from '../types/home';
+import { GroceryMeatFishState, GroceryProduct, SupermarketId } from '../types/home';
 import {
   buildOptionSelectionToken,
   buildVariantSelectionKey,
@@ -38,6 +39,7 @@ import {
   findProductOptionEntry,
   formatPackWeightLabel,
   getEffectiveCheckoutUnitPrice,
+  getGroceryIncompleteStores,
   getGroceryPlacePrices,
   getProductTotalOptionCount,
   getStorePackKg,
@@ -86,6 +88,7 @@ import {
   RecentRemovedGroceryEntry,
   UndoCountdownSeconds,
 } from './GroceryView';
+import { GroceryMeatFishSection } from './GroceryMeatFishSection';
 import { GroceryProductArt } from './GroceryProductArt';
 import { compareSortValues, SortState } from './SortableHeader';
 import { getCustomStoreTone, SupermarketLogo } from './SupermarketLogo';
@@ -236,6 +239,10 @@ interface GroceryMobileViewProps {
   formatPriceEur: (val: number) => string;
   formatCustomUnit: (unit?: string | null) => string | null;
   inferCategory: (rawName: string) => string | null;
+  spesaSection?: 'supermarkets' | 'meat_fish';
+  onChangeSpesaSection?: (section: 'supermarkets' | 'meat_fish') => void;
+  meatFishState?: GroceryMeatFishState;
+  onUpdateMeatFishState?: (nextState: GroceryMeatFishState) => void;
 }
 
 const MOBILE_SORT_CRITERIA: Array<{
@@ -353,6 +360,10 @@ export function GroceryMobileView({
   formatPriceEur,
   formatCustomUnit,
   inferCategory,
+  spesaSection = 'supermarkets',
+  onChangeSpesaSection,
+  meatFishState,
+  onUpdateMeatFishState,
 }: GroceryMobileViewProps) {
   const [layoutMode, setLayoutMode] = useState<MobileGroceryLayoutMode>(() =>
     readStoredLayoutMode()
@@ -362,6 +373,10 @@ export function GroceryMobileView({
   const [storePickerOpen, setStorePickerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [isClosingSearch, setIsClosingSearch] = useState(false);
+  const meatFishToBuyBadgeCount = useMemo(
+    () => (meatFishState ? meatFishState.fishItems.filter((item) => item.toBuy).length : 0),
+    [meatFishState]
+  );
   const [recentListExpanded, setRecentListExpanded] = useState(false);
   const [notInListExpanded, setNotInListExpanded] = useState(false);
   const autoExpandedCatalogRef = useRef(false);
@@ -1753,20 +1768,11 @@ export function GroceryMobileView({
   };
 
   function getMissingStoreLabels(item: GroceryProduct): string[] {
-    if (bestStoreFilter !== 'all') {
-      const storePrice =
-        bestStoreFilter === 'ins'
-          ? item.priceIns
-          : bestStoreFilter === 'conad'
-            ? item.priceConad
-            : item.priceMd;
-      return storePrice === null ? [storeMeta[bestStoreFilter].label] : [];
-    }
-    const missing: string[] = [];
-    if (item.priceIns === null) missing.push(storeMeta.ins.label);
-    if (item.priceConad === null) missing.push(storeMeta.conad.label);
-    if (item.priceMd === null) missing.push(storeMeta.md.label);
-    return missing;
+    return getGroceryIncompleteStores(
+      item,
+      bestStoreFilter,
+      priceFilter !== 'missing_kg'
+    ).map((sid) => storeMeta[sid].label);
   }
 
   const renderTileBestMeta = (
@@ -1846,7 +1852,7 @@ export function GroceryMobileView({
       const missingStores = getMissingStoreLabels(item);
       if (missingStores.length > 0) {
         const missingText =
-          bestStoreFilter === 'all' && missingStores.length === 3
+          bestStoreFilter === 'all' && missingStores.length === 3 && best.minPrice === null
             ? 'Nessun €'
             : `Manca ${missingStores.join('·')}`;
         if (mode === 'grid') {
@@ -1870,7 +1876,7 @@ export function GroceryMobileView({
         }
         return (
           <span className="inline-flex items-center rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 whitespace-nowrap">
-            {bestStoreFilter === 'all' && missingStores.length === 3
+            {bestStoreFilter === 'all' && missingStores.length === 3 && best.minPrice === null
               ? 'Nessun €'
               : `Manca ${missingStores.join(' · ')}`}
           </span>
@@ -3863,14 +3869,14 @@ export function GroceryMobileView({
       mobileBreakpoint="always"
       backdropClassName="md:hidden fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
       sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[82vh] flex flex-col animate-sheet-slide-up"
-      ariaLabel="Scegli supermercato"
+      ariaLabel="Scegli negozio"
     >
       <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
-            Scegli supermercato
+            Scegli negozio
           </h3>
         </div>
         <button
@@ -3919,7 +3925,7 @@ export function GroceryMobileView({
             },
           ] as const
         ).map((opt) => {
-          const active = bestStoreFilter === opt.id;
+          const active = spesaSection === 'supermarkets' && bestStoreFilter === opt.id;
           return (
             <button
               key={opt.id}
@@ -3927,6 +3933,7 @@ export function GroceryMobileView({
               aria-pressed={active}
               onClick={() => {
                 triggerHaptic('selection');
+                onChangeSpesaSection?.('supermarkets');
                 onSelectSupermarket(opt.id, true);
                 setStorePickerOpen(false);
               }}
@@ -3960,6 +3967,51 @@ export function GroceryMobileView({
             </button>
           );
         })}
+
+        {onChangeSpesaSection && (
+          <div className="pt-2 mt-1 border-t border-slate-200/80 dark:border-spesa-border space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+              Macelleria &amp; Pescheria
+            </div>
+            <button
+              type="button"
+              aria-pressed={spesaSection === 'meat_fish'}
+              onClick={() => {
+                triggerHaptic('selection');
+                setSearchOpen(false);
+                setIsClosingSearch(false);
+                setSettingsOpen(false);
+                setStorePickerOpen(false);
+                onChangeSpesaSection('meat_fish');
+              }}
+              className={`w-full min-h-[64px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.985] ${
+                spesaSection === 'meat_fish'
+                  ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-400 dark:border-rose-500/60 ring-1 ring-rose-500/25'
+                  : 'bg-slate-50/85 dark:bg-spesa-canvas/60 border-slate-200/80 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <span className="w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                  <Beef className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100">
+                    Carne &amp; Pesce
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 leading-snug truncate">
+                    {meatFishState?.butcherName || 'La Bottega della Carne'} ·{' '}
+                    {meatFishState?.fishStoreName || 'Sapore di Mare'}
+                    {meatFishToBuyBadgeCount > 0 ? ` · ${meatFishToBuyBadgeCount} da prendere` : ''}
+                  </div>
+                </div>
+              </div>
+
+              {spesaSection === 'meat_fish' && (
+                <Check className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={2.5} />
+              )}
+            </button>
+          </div>
+        )}
       </div>
     </SwipeableSheet>
   ) : null;
@@ -4787,14 +4839,16 @@ export function GroceryMobileView({
   return (
     <div
       className={`md:hidden space-y-3 ${
-        searchOpen
-          ? 'pb-[70dvh]'
-          : 'pb-[calc(6.25rem+env(safe-area-inset-bottom))]'
+        spesaSection === 'meat_fish'
+          ? 'pb-[calc(1.75rem+env(safe-area-inset-bottom))]'
+          : searchOpen
+            ? 'pb-[70dvh]'
+            : 'pb-[calc(6.25rem+env(safe-area-inset-bottom))]'
       }`}
     >
-      {/* Clean Native Mobile Header: Title + Store Switcher + Impostazioni */}
+      {/* Clean Native Mobile Header: 1 single row (Title + Store/Section Switcher + Impostazioni) */}
       <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 min-h-[44px]">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100">
             Spesa
           </h1>
@@ -4806,49 +4860,63 @@ export function GroceryMobileView({
                 triggerHaptic('light');
                 setStorePickerOpen(true);
               }}
-              aria-label={`Supermercato selezionato: ${
-                bestStoreFilter === 'all' ? 'Negozi' : storeMeta[bestStoreFilter].label
+              aria-label={`Sezione selezionata: ${
+                spesaSection === 'meat_fish'
+                  ? 'Carne e Pesce'
+                  : bestStoreFilter === 'all'
+                    ? 'Negozi'
+                    : storeMeta[bestStoreFilter].label
               }. Tocca per cambiare`}
               className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${
-                bestStoreFilter === 'ins'
-                  ? 'border-amber-300/85 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                  : bestStoreFilter === 'md'
-                    ? 'border-sky-300/85 dark:border-sky-500/40 bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
-                    : bestStoreFilter === 'conad'
-                      ? 'border-orange-300/85 dark:border-orange-500/40 bg-orange-50/90 dark:bg-orange-500/15 text-orange-800 dark:text-orange-200'
-                      : 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                spesaSection === 'meat_fish'
+                  ? 'border-rose-300/85 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200'
+                  : bestStoreFilter === 'ins'
+                    ? 'border-amber-300/85 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                    : bestStoreFilter === 'md'
+                      ? 'border-sky-300/85 dark:border-sky-500/40 bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
+                      : bestStoreFilter === 'conad'
+                        ? 'border-orange-300/85 dark:border-orange-500/40 bg-orange-50/90 dark:bg-orange-500/15 text-orange-800 dark:text-orange-200'
+                        : 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
               }`}
             >
-              {bestStoreFilter === 'all' ? (
+              {spesaSection === 'meat_fish' ? (
+                <Beef className="w-4 h-4 shrink-0" />
+              ) : bestStoreFilter === 'all' ? (
                 <Store className="w-4 h-4 shrink-0" />
               ) : (
                 <SupermarketLogo store={bestStoreFilter} className="w-5 h-5" />
               )}
               <span className="uppercase tracking-wide">
-                {bestStoreFilter === 'all' ? 'Negozi' : storeMeta[bestStoreFilter].label}
+                {spesaSection === 'meat_fish'
+                  ? 'Carne & Pesce'
+                  : bestStoreFilter === 'all'
+                    ? 'Negozi'
+                    : storeMeta[bestStoreFilter].label}
               </span>
               <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setSettingsOpen(true);
-              }}
-              aria-label="Impostazioni Spesa"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsFilterCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-                  {activeSettingsFilterCount}
-                </span>
-              )}
-              {!pushSubscribedHere && onOpenSyncModal && activeSettingsFilterCount === 0 && (
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400" />
-              )}
-            </button>
+            {spesaSection === 'supermarkets' && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setSettingsOpen(true);
+                }}
+                aria-label="Impostazioni Spesa"
+                className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+              >
+                <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+                {activeSettingsFilterCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                    {activeSettingsFilterCount}
+                  </span>
+                )}
+                {!pushSubscribedHere && onOpenSyncModal && activeSettingsFilterCount === 0 && (
+                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -4883,6 +4951,16 @@ export function GroceryMobileView({
         </div>
       )}
 
+      {spesaSection === 'meat_fish' ? (
+        meatFishState && onUpdateMeatFishState ? (
+          <GroceryMeatFishSection
+            state={meatFishState}
+            readOnly={readOnly}
+            onUpdateState={onUpdateMeatFishState}
+          />
+        ) : null
+      ) : (
+      <>
       {/* Escape hatch only if desktop "onlyShoppingList" mode was left enabled */}
       {onlyShoppingList && (
         <div className="flex items-center justify-end px-0.5 text-xs">
@@ -5985,13 +6063,19 @@ export function GroceryMobileView({
           </section>
         )}
       </div>
+      </>
+      )}
 
-      {typeof document !== 'undefined' ? createPortal(searchBarPortalNode, document.body) : searchBarPortalNode}
+      {spesaSection === 'supermarkets' &&
+        (typeof document !== 'undefined'
+          ? createPortal(searchBarPortalNode, document.body)
+          : searchBarPortalNode)}
       {storePickerPortalNode &&
         (typeof document !== 'undefined'
           ? createPortal(storePickerPortalNode, document.body)
           : storePickerPortalNode)}
-      {settingsPortalNode &&
+      {spesaSection === 'supermarkets' &&
+        settingsPortalNode &&
         (typeof document !== 'undefined'
           ? createPortal(settingsPortalNode, document.body)
           : settingsPortalNode)}

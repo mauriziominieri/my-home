@@ -22,6 +22,7 @@ import { resolveApiUrl } from './apiBase';
 import {
   CAR_POLICY_ID,
   CAR_PROFILE_ID,
+  GROCERY_MEAT_FISH_DOC_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
   isSpesaSystemDocId,
   parseArticleDocumentRef,
@@ -72,6 +73,7 @@ const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   'grocery_seed_v1_done',
   VINTED_CSV_SEED_MARKER_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
+  GROCERY_MEAT_FISH_DOC_ID,
   CAR_PROFILE_ID,
   CAR_POLICY_ID,
   REMINDERS_CONFIG_DOC_ID,

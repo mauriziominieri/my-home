@@ -1,4 +1,4 @@
-import { HomeArticleRecord } from '../types/home';
+import { GroceryMeatFishState, HomeArticleRecord } from '../types/home';
 import { GroceryShoppingListCloudState } from './carGroceryStore';
 
 const SPESA_OFFLINE_DB_NAME = 'myhome_spesa_offline_v1';
@@ -6,11 +6,13 @@ const SPESA_OFFLINE_DB_VERSION = 1;
 const SPESA_OFFLINE_STORE_NAME = 'spesa_state';
 const SPESA_ARTICLES_KEY = 'catalog_articles';
 const SPESA_LIST_KEY = 'shopping_list';
+const SPESA_MEAT_FISH_KEY = 'meat_fish_state';
 const SPESA_OWNER_UID_KEY = 'owner_uid';
 
 export interface SpesaOfflineSnapshot {
   articles: HomeArticleRecord[];
   shoppingList: GroceryShoppingListCloudState | null;
+  meatFishState: GroceryMeatFishState | null;
   ownerUid: string | null;
 }
 
@@ -88,9 +90,10 @@ async function idbPutValue(key: string, value: unknown): Promise<void> {
 }
 
 export async function readSpesaOfflineSnapshotFromIdb(): Promise<SpesaOfflineSnapshot> {
-  const [rawArticles, rawList, rawOwnerUid] = await Promise.all([
+  const [rawArticles, rawList, rawMeatFish, rawOwnerUid] = await Promise.all([
     idbGetValue<HomeArticleRecord[]>(SPESA_ARTICLES_KEY),
     idbGetValue<GroceryShoppingListCloudState>(SPESA_LIST_KEY),
+    idbGetValue<GroceryMeatFishState>(SPESA_MEAT_FISH_KEY),
     idbGetValue<string>(SPESA_OWNER_UID_KEY),
   ]);
 
@@ -102,9 +105,15 @@ export async function readSpesaOfflineSnapshotFromIdb(): Promise<SpesaOfflineSna
     Array.isArray(rawList.quickItems)
       ? rawList
       : null;
+  const meatFishState =
+    rawMeatFish &&
+    typeof rawMeatFish === 'object' &&
+    Array.isArray(rawMeatFish.butcherItems)
+      ? rawMeatFish
+      : null;
   const ownerUid = typeof rawOwnerUid === 'string' && rawOwnerUid.trim() ? rawOwnerUid.trim() : null;
 
-  return { articles, shoppingList, ownerUid };
+  return { articles, shoppingList, meatFishState, ownerUid };
 }
 
 export function writeSpesaArticlesToIdb(articles: HomeArticleRecord[]): void {
@@ -115,6 +124,12 @@ export function writeSpesaShoppingListToIdb(
   shoppingList: GroceryShoppingListCloudState | null
 ): void {
   void idbPutValue(SPESA_LIST_KEY, shoppingList);
+}
+
+export function writeSpesaMeatFishToIdb(
+  meatFishState: GroceryMeatFishState | null
+): void {
+  void idbPutValue(SPESA_MEAT_FISH_KEY, meatFishState);
 }
 
 export function writeSpesaOwnerUidToIdb(ownerUid: string | null): void {

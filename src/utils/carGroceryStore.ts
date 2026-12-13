@@ -5,12 +5,18 @@ import {
   CarInsurancePolicy,
   CarLogEntry,
   CarProfile,
+  ButcherOrderItem,
+  FishStoreItem,
+  FreezerDivisionBag,
+  FreezerDivisionItem,
+  GroceryMeatFishState,
   GroceryProduct,
   GroceryProductFormat,
   GroceryProductVariant,
   GroceryVariantFormatPrice,
   HomeArticleRecord,
   HomeDocumentRecord,
+  MeatOrderGroup,
   SupermarketId,
 } from '../types/home';
 import { resolveDocumentDisplayFileName } from './vaultCrypto';
@@ -20,6 +26,7 @@ export const SYSTEM_ROOM_GROCERY = '__spesa__';
 export const SYSTEM_ROOM_GROCERY_META = '__spesa_meta__';
 export const SYSTEM_ROOM_GROCERY_PUSH = '__spesa_push__';
 export const GROCERY_SHOPPING_LIST_DOC_ID = 'grocery_shopping_list_state';
+export const GROCERY_MEAT_FISH_DOC_ID = 'spesa_meat_fish_state';
 export const SPESA_PUSH_SUBSCRIPTIONS_DOC_ID = 'spesa_push_subscriptions_state';
 export const SPESA_USER_PREFS_DOC_PREFIX = 'spesa_user_prefs_';
 export const CAR_PROFILE_ID = 'car_profile_ea218es';
@@ -29,6 +36,7 @@ export function isSpesaSystemDocId(docId: string | null | undefined): boolean {
   if (!docId) return false;
   return (
     docId === GROCERY_SHOPPING_LIST_DOC_ID ||
+    docId === GROCERY_MEAT_FISH_DOC_ID ||
     docId === SPESA_PUSH_SUBSCRIPTIONS_DOC_ID ||
     docId === 'grocery_seed_v1_done' ||
     docId.startsWith(SPESA_USER_PREFS_DOC_PREFIX)
@@ -1332,58 +1340,94 @@ export function getGroceryStorePriceCompleteness(
   return { store, incomplete: true, kind: 'missing_weight' };
 }
 
-export function isGroceryProductPriceIncomplete(
-  item: Pick<
-    GroceryProduct,
-    | 'name'
-    | 'category'
-    | 'unit'
-    | 'packKg'
-    | 'packKgByStore'
-    | 'priceIns'
-    | 'priceMd'
-    | 'priceConad'
-    | 'nonFood'
-    | 'loose'
-  >,
-  bestStoreFilter: 'all' | SupermarketId = 'all'
+type PriceCompletenessItem = Pick<
+  GroceryProduct,
+  | 'name'
+  | 'category'
+  | 'unit'
+  | 'packKg'
+  | 'packKgByStore'
+  | 'priceIns'
+  | 'priceMd'
+  | 'priceConad'
+  | 'nonFood'
+  | 'loose'
+  | 'variants'
+  | 'formats'
+  | 'activeVariantId'
+>;
+
+function isStoreCompleteInAnyFormatForOption(
+  item: PriceCompletenessItem,
+  store: SupermarketId,
+  variant: GroceryProductVariant | undefined,
+  requirePiecePack: boolean
 ): boolean {
-  if (item.nonFood) return false;
-  if (bestStoreFilter !== 'all') {
-    return getGroceryStorePriceCompleteness(item, bestStoreFilter).incomplete;
+  const formats = getVariantFormats(item, variant);
+  const fallbackUnit = variant?.unit || item.unit || '1 kg';
+  if (formats.length === 0) {
+    const target = variant
+      ? resolveGroceryProductVariantView(item as GroceryProduct, variant.id)
+      : item;
+    const status = getGroceryStorePriceCompleteness(target, store);
+    if (requirePiecePack) return !status.incomplete;
+    return status.kind !== 'missing_all' && status.kind !== 'missing_weight';
   }
-  return (
-    getGroceryStorePriceCompleteness(item, 'ins').incomplete ||
-    getGroceryStorePriceCompleteness(item, 'conad').incomplete ||
-    getGroceryStorePriceCompleteness(item, 'md').incomplete
+  return formats.some((fmt) => {
+    const entry = buildMergedVariantFormatEntry(variant, fmt, fallbackUnit);
+    const status = getGroceryStorePriceCompleteness(
+      {
+        name: item.name,
+        category: item.category,
+        unit: entry.unit || fallbackUnit,
+        packKg: entry.packKg,
+        packKgByStore: entry.packKgByStore,
+        priceIns: entry.priceIns,
+        priceMd: entry.priceMd,
+        priceConad: entry.priceConad,
+        nonFood: item.nonFood,
+        loose: item.loose,
+      },
+      store
+    );
+    if (requirePiecePack) return !status.incomplete;
+    return status.kind !== 'missing_all' && status.kind !== 'missing_weight';
+  });
+}
+
+export function getGroceryIncompleteStores(
+  item: PriceCompletenessItem,
+  bestStoreFilter: 'all' | SupermarketId = 'all',
+  requirePiecePack = true
+): SupermarketId[] {
+  if (item.nonFood) return [];
+  const candidateStores: SupermarketId[] =
+    bestStoreFilter !== 'all' ? [bestStoreFilter] : ['ins', 'conad', 'md'];
+  const variants = item.variants ?? [];
+  if (variants.length > 0) {
+    return candidateStores.filter((store) =>
+      variants.some(
+        (variant) => !isStoreCompleteInAnyFormatForOption(item, store, variant, requirePiecePack)
+      )
+    );
+  }
+  return candidateStores.filter(
+    (store) => !isStoreCompleteInAnyFormatForOption(item, store, undefined, requirePiecePack)
   );
 }
 
-export function isGroceryProductKgPriceIncomplete(
-  item: Pick<
-    GroceryProduct,
-    | 'name'
-    | 'category'
-    | 'unit'
-    | 'packKg'
-    | 'packKgByStore'
-    | 'priceIns'
-    | 'priceMd'
-    | 'priceConad'
-    | 'nonFood'
-    | 'loose'
-  >,
+export function isGroceryProductPriceIncomplete(
+  item: PriceCompletenessItem,
   bestStoreFilter: 'all' | SupermarketId = 'all'
 ): boolean {
-  if (item.nonFood) return false;
-  const isStoreKgMissing = (store: SupermarketId) => {
-    const status = getGroceryStorePriceCompleteness(item, store);
-    return status.kind === 'missing_all' || status.kind === 'missing_weight';
-  };
-  if (bestStoreFilter !== 'all') {
-    return isStoreKgMissing(bestStoreFilter);
-  }
-  return isStoreKgMissing('ins') || isStoreKgMissing('conad') || isStoreKgMissing('md');
+  return getGroceryIncompleteStores(item, bestStoreFilter, true).length > 0;
+}
+
+export function isGroceryProductKgPriceIncomplete(
+  item: PriceCompletenessItem,
+  bestStoreFilter: 'all' | SupermarketId = 'all'
+): boolean {
+  return getGroceryIncompleteStores(item, bestStoreFilter, false).length > 0;
 }
 
 export function isCartLineCheckoutPriceUnknown(
@@ -5062,5 +5106,402 @@ export function removeVariantFromProductPayload(
     ),
   };
 }
+
+export function createDefaultGroceryMeatFishState(): GroceryMeatFishState {
+  return {
+    butcherName: 'La Bottega della Carne',
+    butcherPhone: '049 768049',
+    butcherCadence: '1 mese e mezzo',
+    butcherItems: [
+      {
+        id: 'bot_macinato_manzo_500',
+        group: 'bottega',
+        quantityLabel: '500g',
+        name: 'Macinato manzo',
+      },
+      {
+        id: 'bot_macinato_pollo_500',
+        group: 'bottega',
+        quantityLabel: '500g',
+        name: 'Macinato pollo',
+      },
+      {
+        id: 'bot_macinato_pollo_2kg',
+        group: 'bottega',
+        quantityLabel: '2kg',
+        name: 'Macinato pollo',
+      },
+      {
+        id: 'bot_cosce_pollo_4',
+        group: 'bottega',
+        quantityLabel: '4',
+        name: 'Cosce di pollo aperte',
+      },
+      {
+        id: 'bot_fette_petto_pollo_3kg',
+        group: 'bottega',
+        quantityLabel: '3kg',
+        name: 'Fette di petti pollo',
+      },
+      {
+        id: 'bot_spiedini_8',
+        group: 'bottega',
+        quantityLabel: '8',
+        name: 'Spiedini',
+        note: '4 peperone e 4 salvia',
+      },
+      {
+        id: 'bot_svizzere_manzo_4',
+        group: 'bottega',
+        quantityLabel: '4 × 200g',
+        name: 'Svizzere di manzo',
+      },
+      {
+        id: 'bot_svizzere_pollo_8',
+        group: 'bottega',
+        quantityLabel: '8 × 150g',
+        name: 'Svizzere di pollo',
+      },
+      {
+        id: 'bot_spezzatino_1kg',
+        group: 'bottega',
+        quantityLabel: '1kg',
+        name: 'Spezzatino',
+        note: '500g manzo e 500g vitello',
+      },
+      {
+        id: 'bot_straccetti_pollo_1kg',
+        group: 'bottega',
+        quantityLabel: '1kg',
+        name: 'Straccetti di pollo',
+        note: 'Faccio io a mano perché da 16 costa 18€',
+        selfPrep: true,
+      },
+      {
+        id: 'long_salsicce_suino_8',
+        group: 'longato',
+        quantityLabel: '8',
+        name: 'Salsicce suino',
+      },
+      {
+        id: 'long_salsicce_tacchino_10',
+        group: 'longato',
+        quantityLabel: '10',
+        name: 'Salsicce di tacchino',
+      },
+    ],
+    divisionItems: [
+      {
+        id: 'div_fette_petto_pollo',
+        productLabel: 'Fette petto pollo',
+        summary: '3 da 400g pranzi e 3 da 600g cene',
+        bags: [
+          {
+            id: 'bag_pranzi_400',
+            label: '3 × 400g · Pranzi (1,2 kg)',
+          },
+          {
+            id: 'bag_cene_600',
+            label: '3 × 600g · Cene (1,8 kg)',
+          },
+        ],
+      },
+    ],
+    fishStoreName: 'Sapore di Mare',
+    fishStoreLocation: 'Limena',
+    fishItems: [],
+    updatedAt: 0,
+  };
+}
+
+function sanitizeMeatOrderGroup(raw: unknown): MeatOrderGroup {
+  return raw === 'longato' ? 'longato' : 'bottega';
+}
+
+function sanitizeButcherItems(raw: unknown): ButcherOrderItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ButcherOrderItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<ButcherOrderItem>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+    const quantityLabel =
+      typeof obj.quantityLabel === 'string' ? obj.quantityLabel.trim().slice(0, 32) : '';
+    if (!name) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const id = rawId || `meat_${out.length + 1}_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`.slice(0, 48);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const note = typeof obj.note === 'string' && obj.note.trim() ? obj.note.trim().slice(0, 140) : undefined;
+    out.push({
+      id,
+      group: sanitizeMeatOrderGroup(obj.group),
+      name,
+      quantityLabel: quantityLabel || '1',
+      ...(note ? { note } : {}),
+      ...(obj.checked ? { checked: true } : {}),
+      ...(obj.selfPrep ? { selfPrep: true } : {}),
+    });
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+
+function sanitizeDivisionBags(raw: unknown): FreezerDivisionBag[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: FreezerDivisionBag[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<FreezerDivisionBag>;
+    const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 80) : '';
+    if (!label) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const id = rawId || `bag_${out.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      label,
+      ...(obj.checked ? { checked: true } : {}),
+    });
+    if (out.length >= 20) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeDivisionItems(raw: unknown): FreezerDivisionItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FreezerDivisionItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<FreezerDivisionItem>;
+    const productLabel =
+      typeof obj.productLabel === 'string' ? obj.productLabel.trim().slice(0, 80) : '';
+    const summary = typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 140) : '';
+    if (!productLabel || !summary) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const id = rawId || `div_${out.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const bags = sanitizeDivisionBags(obj.bags);
+    out.push({
+      id,
+      productLabel,
+      summary,
+      ...(bags ? { bags } : {}),
+    });
+    if (out.length >= 25) break;
+  }
+  return out;
+}
+
+function sanitizeFishItems(raw: unknown): FishStoreItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FishStoreItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<FishStoreItem>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+    if (!name) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+    const id = rawId || `fish_${out.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const quantityLabel =
+      typeof obj.quantityLabel === 'string' && obj.quantityLabel.trim()
+        ? obj.quantityLabel.trim().slice(0, 32)
+        : undefined;
+    const note = typeof obj.note === 'string' && obj.note.trim() ? obj.note.trim().slice(0, 140) : undefined;
+    const priceEur =
+      typeof obj.priceEur === 'number' && Number.isFinite(obj.priceEur) && obj.priceEur >= 0
+        ? Number(obj.priceEur.toFixed(2))
+        : undefined;
+    out.push({
+      id,
+      name,
+      ...(quantityLabel ? { quantityLabel } : {}),
+      ...(note ? { note } : {}),
+      toBuy: Boolean(obj.toBuy),
+      ...(obj.checked ? { checked: true } : {}),
+      ...(priceEur !== undefined ? { priceEur } : {}),
+    });
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+
+export function sanitizeGroceryMeatFishState(
+  raw: Partial<GroceryMeatFishState> | null | undefined
+): GroceryMeatFishState {
+  const defaults = createDefaultGroceryMeatFishState();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const butcherName =
+    typeof raw.butcherName === 'string' && raw.butcherName.trim()
+      ? raw.butcherName.trim().slice(0, 80)
+      : defaults.butcherName;
+  const butcherPhone =
+    typeof raw.butcherPhone === 'string' && raw.butcherPhone.trim()
+      ? raw.butcherPhone.trim().slice(0, 32)
+      : defaults.butcherPhone;
+  const butcherCadence =
+    typeof raw.butcherCadence === 'string' && raw.butcherCadence.trim()
+      ? raw.butcherCadence.trim().slice(0, 48)
+      : defaults.butcherCadence;
+  const lastButcherOrderDate =
+    typeof raw.lastButcherOrderDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(raw.lastButcherOrderDate.trim())
+      ? raw.lastButcherOrderDate.trim()
+      : undefined;
+  const butcherItems = Array.isArray(raw.butcherItems)
+    ? sanitizeButcherItems(raw.butcherItems)
+    : defaults.butcherItems;
+  const divisionItems = Array.isArray(raw.divisionItems)
+    ? sanitizeDivisionItems(raw.divisionItems)
+    : defaults.divisionItems;
+  const fishStoreName =
+    typeof raw.fishStoreName === 'string' && raw.fishStoreName.trim()
+      ? raw.fishStoreName.trim().slice(0, 80)
+      : defaults.fishStoreName;
+  const fishStoreLocation =
+    typeof raw.fishStoreLocation === 'string' && raw.fishStoreLocation.trim()
+      ? raw.fishStoreLocation.trim().slice(0, 60)
+      : defaults.fishStoreLocation;
+  const fishStorePhone =
+    typeof raw.fishStorePhone === 'string' && raw.fishStorePhone.trim()
+      ? raw.fishStorePhone.trim().slice(0, 32)
+      : undefined;
+  const fishStoreNotes =
+    typeof raw.fishStoreNotes === 'string' && raw.fishStoreNotes.trim()
+      ? raw.fishStoreNotes.trim().slice(0, 180)
+      : undefined;
+  const fishItems = Array.isArray(raw.fishItems) ? sanitizeFishItems(raw.fishItems) : [];
+  const updatedAt =
+    typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+      ? Math.round(raw.updatedAt)
+      : 0;
+
+  return {
+    butcherName,
+    butcherPhone,
+    butcherCadence,
+    ...(lastButcherOrderDate ? { lastButcherOrderDate } : {}),
+    butcherItems,
+    divisionItems,
+    fishStoreName,
+    fishStoreLocation,
+    ...(fishStorePhone ? { fishStorePhone } : {}),
+    ...(fishStoreNotes ? { fishStoreNotes } : {}),
+    fishItems,
+    updatedAt,
+  };
+}
+
+export function parseGroceryMeatFishDoc(
+  data?: Record<string, unknown> | null
+): GroceryMeatFishState | null {
+  if (!data || typeof data.manualExtractText !== 'string') return null;
+  try {
+    const parsed = JSON.parse(data.manualExtractText) as Partial<GroceryMeatFishState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return sanitizeGroceryMeatFishState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function buildGroceryMeatFishFirestorePayload(
+  ownerId: string,
+  state: GroceryMeatFishState,
+  createdAt: unknown
+): Record<string, unknown> {
+  const clean = sanitizeGroceryMeatFishState(state);
+  const updatedAt = clean.updatedAt > 0 ? clean.updatedAt : Date.now();
+  const payloadObj: GroceryMeatFishState = {
+    ...clean,
+    updatedAt,
+  };
+  let serialized = JSON.stringify(payloadObj);
+  if (serialized.length > 12_000) {
+    const trimmed: GroceryMeatFishState = {
+      ...payloadObj,
+      fishItems: payloadObj.fishItems.slice(0, 45),
+      butcherItems: payloadObj.butcherItems.slice(0, 50),
+    };
+    serialized = JSON.stringify(trimmed);
+  }
+  return {
+    ownerId: ownerId.slice(0, 128),
+    name: 'Carne e Pesce',
+    brand: 'spesa',
+    model: 'meat_fish_v1',
+    category: 'altro',
+    room: SYSTEM_ROOM_GROCERY,
+    familyWarranty: false,
+    specs: JSON.stringify({
+      updatedAt,
+      butcher: clean.butcherItems.length,
+      fish: clean.fishItems.length,
+      fishToBuy: clean.fishItems.filter((f) => f.toBuy).length,
+    }).slice(0, 240),
+    manualExtractText: serialized.slice(0, 12_000),
+    createdAt,
+  };
+}
+
+export function formatButcherOrderCopyText(
+  state: GroceryMeatFishState,
+  opts?: { includeSelfPrep?: boolean }
+): string {
+  const includeSelfPrep = opts?.includeSelfPrep ?? false;
+  const bottegaItems = state.butcherItems.filter(
+    (item) => item.group === 'bottega' && (includeSelfPrep || !item.selfPrep)
+  );
+  const longatoItems = state.butcherItems.filter(
+    (item) => item.group === 'longato' && (includeSelfPrep || !item.selfPrep)
+  );
+  const lines: string[] = [
+    `${state.butcherName}${state.butcherPhone ? ` (${state.butcherPhone})` : ''}`,
+    `—— ${state.butcherCadence || '1 mese e mezzo'} ——`,
+  ];
+  for (const item of bottegaItems) {
+    const qty = item.quantityLabel.trim();
+    const note = item.note ? ` (${item.note})` : '';
+    lines.push(`${qty ? `${qty} ` : ''}${item.name}${note}`);
+  }
+  if (longatoItems.length > 0) {
+    lines.push('—— Longato ——');
+    for (const item of longatoItems) {
+      const qty = item.quantityLabel.trim();
+      const note = item.note ? ` (${item.note})` : '';
+      lines.push(`${qty ? `${qty} ` : ''}${item.name}${note}`);
+    }
+  }
+  if (state.divisionItems.length > 0) {
+    lines.push('—— Divisione ——');
+    for (const div of state.divisionItems) {
+      lines.push(`${div.productLabel}: ${div.summary}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function formatFishOrderCopyText(state: GroceryMeatFishState): string {
+  const toBuy = state.fishItems.filter((i) => i.toBuy);
+  const list = toBuy.length > 0 ? toBuy : state.fishItems;
+  const title = `${state.fishStoreName}${state.fishStoreLocation ? ` (${state.fishStoreLocation})` : ''}`;
+  if (list.length === 0) return title;
+  const lines = [title];
+  for (const item of list) {
+    const qty = item.quantityLabel ? `${item.quantityLabel} ` : '';
+    const note = item.note ? ` (${item.note})` : '';
+    lines.push(`- ${qty}${item.name}${note}`);
+  }
+  return lines.join('\n');
+}
+
 
 

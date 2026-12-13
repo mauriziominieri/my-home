@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import {
   AlertTriangle,
   Award,
+  Beef,
   Bell,
   BellRing,
   Calculator,
@@ -40,6 +41,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {
+  GroceryMeatFishState,
   GroceryPlacePrice,
   GroceryProduct,
   GroceryProductFormat,
@@ -55,6 +57,7 @@ import {
   calculateMealVoucherBreakdown,
   CartGroceryItem,
   compareGroceryCategories,
+  createDefaultGroceryMeatFishState,
   createGroceryFormatId,
   createGroceryVariantId,
   findBestPackKgForPrice,
@@ -163,6 +166,7 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { GroceryMeatFishSection } from './GroceryMeatFishSection';
 import { GroceryMobileView } from './GroceryMobileView';
 import {
   GroceryPhotoLightbox,
@@ -269,6 +273,8 @@ interface GroceryViewProps {
     mode: GroceryVariantDisplayMode,
     updatedAt: number
   ) => Promise<void> | void;
+  meatFishState?: GroceryMeatFishState | null;
+  onSyncMeatFish?: (state: GroceryMeatFishState) => Promise<void>;
 }
 
 const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
@@ -818,6 +824,8 @@ export function GroceryView({
   mealVoucherSourceLabel = null,
   userSpesaPrefs = null,
   onSaveUserSpesaPrefs,
+  meatFishState = null,
+  onSyncMeatFish,
 }: GroceryViewProps) {
   const effectiveVoucherValueEur = useMemo(
     () =>
@@ -837,6 +845,26 @@ export function GroceryView({
   const pushSubscribedHere = pushSubscriptions.some((s) => s.deviceId === effectiveDeviceId);
   const pushSubscribedHereRef = useRef(pushSubscribedHere);
   pushSubscribedHereRef.current = pushSubscribedHere;
+
+  const [spesaSection, setSpesaSection] = useState<'supermarkets' | 'meat_fish'>('supermarkets');
+  const [localMeatFishFallback, setLocalMeatFishFallback] =
+    useState<GroceryMeatFishState | null>(null);
+  const effectiveMeatFishState = useMemo(
+    () => meatFishState ?? localMeatFishFallback ?? createDefaultGroceryMeatFishState(),
+    [meatFishState, localMeatFishFallback]
+  );
+  const handleUpdateMeatFishState = (nextState: GroceryMeatFishState) => {
+    if (readOnly) return;
+    const stamped: GroceryMeatFishState = { ...nextState, updatedAt: Date.now() };
+    setLocalMeatFishFallback(stamped);
+    if (onSyncMeatFish) {
+      void onSyncMeatFish(stamped);
+    }
+  };
+  const meatFishToBuyBadgeCount = useMemo(
+    () => effectiveMeatFishState.fishItems.filter((item) => item.toBuy).length,
+    [effectiveMeatFishState.fishItems]
+  );
 
   const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
     readLocalShoppingList()
@@ -3258,7 +3286,6 @@ export function GroceryView({
 
     const hasUnknownPriced = unknownSupers.length > 0 || unknownCustoms.length > 0;
     if (knownGroups.size === 0) return null;
-    if (knownGroups.size === 1 && !hasUnknownPriced && !hasAnyCustomPack) return null;
 
     const usedIds = new Set<string>();
     const rawFormats: GroceryProductFormat[] = [];
@@ -6612,6 +6639,26 @@ export function GroceryView({
       if (matchedFmt && matchedFmt.id !== targetFormatId) {
         clearOldFormatId = targetFormatId;
         targetFormatId = matchedFmt.id;
+      } else if (!matchedFmt && isBaseUnknown) {
+        const packLbl =
+          formatPackWeightLabel(enteredKgForMatch, isLiq)?.replace(/\s+/g, '') || '';
+        if (packLbl) {
+          const createdPackFmt: GroceryProductFormat = {
+            id: createGroceryFormatId(
+              packLbl,
+              formFormats.map((f) => f.id)
+            ),
+            label: packLbl,
+            unit: isLiq ? '1 L' : '1 kg',
+            packKg: enteredKgForMatch,
+            priceIns: null,
+            priceMd: null,
+            priceConad: null,
+          };
+          clearOldFormatId = targetFormatId;
+          targetFormatId = createdPackFmt.id;
+          ensureTargetFmt = createdPackFmt;
+        }
       }
     }
 
@@ -6682,7 +6729,7 @@ export function GroceryView({
     }
   ): { moved: boolean; hasPrice: boolean } {
     const isBestMode = formFormats.length >= 1 && activeFormFormatId === null;
-    if (!isBestMode || nonFood || isPieceUnit(unit)) {
+    if (!isBestMode || nonFood || (!rawPackVal.trim() && isPieceUnit(unit))) {
       return { moved: false, hasPrice: false };
     }
     const inferred = inferGroceryCategory(name);
@@ -7110,7 +7157,7 @@ export function GroceryView({
     if (isBestMode) return;
 
     if (formFormats.length === 0) {
-      if (nonFood || isPieceUnit(unit)) return;
+      if (nonFood) return;
       const enteredKg = parseSmartMeasureToBaseUnit(rawPackVal);
       if (enteredKg === null || enteredKg <= 0) return;
       const snap = extractMatrixSnapshot();
@@ -7210,7 +7257,7 @@ export function GroceryView({
       setRenamingFormatId(null);
       setRenamingFormatDraft('');
 
-      if (movedStoreHasPrice || variantDisplayMode === 'separate') {
+      if ((movedStoreHasPrice || variantDisplayMode === 'separate') && split.formats.length >= 2) {
         setActiveFormFormatId(null);
         if (!movedStoreHasPrice) {
           const storeKey =
@@ -7263,7 +7310,7 @@ export function GroceryView({
         ? formFormats.find((f) => f.id === activeFormFormatId)
         : undefined) ?? formFormats[0];
     if (!currentFmt) return;
-    if (nonFood || isPieceUnit(unit)) return;
+    if (nonFood || (!rawPackVal.trim() && isPieceUnit(unit))) return;
 
     const isUnknownCurrent = isUnknownGroceryFormatLabel(currentFmt.label);
     const currentFmtPackKg =
@@ -7798,7 +7845,9 @@ export function GroceryView({
     setBestExtraCustomPlaces([]);
     setFormVariants(nextVariants);
     setFormFormats(nextFormats);
-    setActiveFormFormatId(variantDisplayMode === 'separate' ? null : targetFmt.id);
+    setActiveFormFormatId(
+      variantDisplayMode === 'separate' && nextFormats.length >= 2 ? null : targetFmt.id
+    );
     setFormVariantQtyInputs(nextQtyDrafts);
     setListQtyInput(nextToken ? (nextQtyDrafts[nextToken] ?? '1') : '1');
     setAddingFormatOpen(false);
@@ -9069,13 +9118,14 @@ export function GroceryView({
             ? getVariantFormats({ variants: finalVariants }, finalActiveVarId)
             : finalFormats;
         const nextActiveFmtId =
-          variantDisplayMode === 'separate'
-            ? null
-            : finalActiveFmts.length === 1
-              ? finalActiveFmts[0].id
+          finalActiveFmts.length === 1
+            ? finalActiveFmts[0].id
+            : variantDisplayMode === 'separate'
+              ? null
               : activeFormFormatId && finalActiveFmts.some((f) => f.id === activeFormFormatId)
                 ? activeFormFormatId
                 : null;
+        const hadZeroFormatsBeforeSave = formFormats.length === 0;
         setName(nextCatalogPayload.name);
         setCategory(nextCatalogPayload.category);
         setFormVariants(finalVariants);
@@ -9091,6 +9141,22 @@ export function GroceryView({
             ? formListState.effectiveInShoppingList
             : effectiveInShoppingList
         );
+        if (hadZeroFormatsBeforeSave && nextActiveFmtId !== null) {
+          const syncedMat = getModalMatrixSource(
+            finalVariants,
+            finalActiveFmts,
+            finalActiveVarId,
+            nextActiveFmtId
+          );
+          if (syncedMat) {
+            applyMatrixFieldsFromSource(syncedMat, {
+              prodName: nextCatalogPayload.name,
+              prodCategory: nextCatalogPayload.category,
+              isNonFoodMode: Boolean(nextCatalogPayload.nonFood),
+              fallbackUnit: nextCatalogPayload.unit || unit || '1 kg',
+            });
+          }
+        }
         setEditBaseline(null);
         triggerHaptic('success');
         triggerFormSavedFeedback(wasOnlyAddToBuySave ? 'Aggiunto alla lista' : 'Modifiche salvate');
@@ -11866,6 +11932,10 @@ export function GroceryView({
         formatPriceEur={formatPriceEur}
         formatCustomUnit={formatCustomUnit}
         inferCategory={inferGroceryCategory}
+        spesaSection={spesaSection}
+        onChangeSpesaSection={setSpesaSection}
+        meatFishState={effectiveMeatFishState}
+        onUpdateMeatFishState={handleUpdateMeatFishState}
       />
 
       {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
@@ -11874,65 +11944,104 @@ export function GroceryView({
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2 tracking-tight">
-            <ShoppingCart className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>Spesa — IN&apos;S · MD · CONAD ({catalogProductsForDisplay.length})</span>
+            {spesaSection === 'meat_fish' ? (
+              <Beef className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+            ) : (
+              <ShoppingCart className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            )}
+            <span>
+              {spesaSection === 'meat_fish'
+                ? 'Spesa — Carne & Pesce'
+                : `Spesa — IN'S · MD · CONAD (${catalogProductsForDisplay.length})`}
+            </span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-stone-400 mt-0.5 leading-relaxed">
-            Prezzi al kg (salvo diversa indicazione) · lista sincronizzata in tempo reale tra i dispositivi autorizzati.
+            {spesaSection === 'meat_fish'
+              ? `${effectiveMeatFishState.butcherName} (${effectiveMeatFishState.butcherPhone}) · ${effectiveMeatFishState.fishStoreName} (${effectiveMeatFishState.fishStoreLocation}).`
+              : 'Prezzi al kg (salvo diversa indicazione) · lista sincronizzata in tempo reale tra i dispositivi autorizzati.'}
           </p>
         </div>
 
-        {(visibleShoppingListCount > 0 || !readOnly) && (
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowSyncModal(true)}
-              className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
-                pushSubscribedHere
-                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50'
-                  : 'text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong'
-              }`}
-            >
-              <BellRing className="w-3.5 h-3.5 shrink-0" />
-              <span>Sync &amp; Notifiche</span>
-            </button>
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              setSpesaSection((prev) => (prev === 'meat_fish' ? 'supermarkets' : 'meat_fish'))
+            }
+            className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+              spesaSection === 'meat_fish'
+                ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/55'
+                : 'border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/25 text-rose-800 dark:text-rose-200 hover:bg-rose-100/75 dark:hover:bg-rose-950/45'
+            }`}
+          >
+            {spesaSection === 'meat_fish' ? (
+              <>
+                <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                <span>Supermercati ({catalogProductsForDisplay.length})</span>
+              </>
+            ) : (
+              <>
+                <Beef className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Carne &amp; Pesce
+                  {meatFishToBuyBadgeCount > 0 ? ` (${meatFishToBuyBadgeCount})` : ''}
+                </span>
+              </>
+            )}
+          </button>
 
-            {visibleShoppingListCount > 0 && (
+          {(visibleShoppingListCount > 0 || !readOnly) && (
+            <>
               <button
                 type="button"
-                onClick={() => void handleCopyShoppingList()}
-                title="Copia la lista da comprare negli appunti per incollarla in WhatsApp o Note"
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong rounded-xl transition-colors whitespace-nowrap ${
-                  readOnly ? 'col-span-2 sm:col-span-1' : ''
+                onClick={() => setShowSyncModal(true)}
+                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  pushSubscribedHere
+                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50'
+                    : 'text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong'
                 }`}
               >
-                {copiedList ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="text-emerald-700 dark:text-emerald-300">Copiata!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <span>Copia lista ({visibleShoppingListCount})</span>
-                  </>
-                )}
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>Sync &amp; Notifiche</span>
               </button>
-            )}
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={openNewForm}
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-stone-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
-                  visibleShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
-                }`}
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Aggiungi prodotto</span>
-              </button>
-            )}
-          </div>
-        )}
+
+              {spesaSection === 'supermarkets' && visibleShoppingListCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShoppingList()}
+                  title="Copia la lista da comprare negli appunti per incollarla in WhatsApp o Note"
+                  className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong rounded-xl transition-colors whitespace-nowrap ${
+                    readOnly ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
+                >
+                  {copiedList ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="text-emerald-700 dark:text-emerald-300">Copiata!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>Copia lista ({visibleShoppingListCount})</span>
+                    </>
+                  )}
+                </button>
+              )}
+              {spesaSection === 'supermarkets' && !readOnly && (
+                <button
+                  type="button"
+                  onClick={openNewForm}
+                  className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-stone-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
+                    visibleShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>Aggiungi prodotto</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {remoteAlert && (
@@ -11955,7 +12064,7 @@ export function GroceryView({
         </div>
       )}
 
-      {!readOnly && (undoBanner || recentRemoved.length > 0) && (
+      {spesaSection === 'supermarkets' && !readOnly && (undoBanner || recentRemoved.length > 0) && (
         <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           {undoBanner ? (
             <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-stone-100">
@@ -12024,6 +12133,14 @@ export function GroceryView({
         ]}
       />
 
+      {spesaSection === 'meat_fish' ? (
+        <GroceryMeatFishSection
+          state={effectiveMeatFishState}
+          readOnly={readOnly}
+          onUpdateState={handleUpdateMeatFishState}
+        />
+      ) : (
+      <>
       {/* ==================== SEZIONI DESKTOP ==================== */}
       <section className="space-y-2">
         <div className="flex items-center gap-1.5 px-0.5">
@@ -14559,6 +14676,8 @@ export function GroceryView({
           )}
       </div>
       </section>
+      </>
+      )}
       </div>
 
       {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}

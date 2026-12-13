@@ -694,7 +694,7 @@ function describePathSectionAndTitle(
                     ? 'Macchina'
                     : 'Archivio';
     const title =
-      docId === 'grocery_shopping_list_state'
+      docId === 'grocery_shopping_list_state' || docId === 'spesa_meat_fish_state'
         ? String(hintedTitle || data?.name || docId)
         : String(data?.name || hintedTitle || docId);
     return { section, targetTitle: title };
@@ -853,6 +853,13 @@ function isGroceryShoppingListPath(cleanPath: string): boolean {
   return cleanPath.endsWith('/homeArticles/grocery_shopping_list_state');
 }
 
+function isGroceryJsonStatePath(cleanPath: string): boolean {
+  return (
+    isGroceryShoppingListPath(cleanPath) ||
+    cleanPath.endsWith('/homeArticles/spesa_meat_fish_state')
+  );
+}
+
 function parseJsonObjectStrippingUpdatedAt(raw: unknown): Record<string, unknown> | null {
   if (typeof raw !== 'string') return null;
   try {
@@ -876,7 +883,7 @@ function areSimulatedFieldValuesEqual(
   b: unknown
 ): boolean {
   if (
-    isGroceryShoppingListPath(cleanPath) &&
+    isGroceryJsonStatePath(cleanPath) &&
     (key === 'specs' || key === 'manualExtractText')
   ) {
     const objA = parseJsonObjectStrippingUpdatedAt(a);

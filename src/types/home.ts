@@ -479,6 +479,56 @@ export interface GroceryProduct {
   activeFormatId?: string;
 }
 
+export type MeatOrderGroup = 'bottega' | 'longato';
+
+export interface ButcherOrderItem {
+  id: string;
+  group: MeatOrderGroup;
+  name: string;
+  quantityLabel: string;
+  note?: string;
+  checked?: boolean;
+  selfPrep?: boolean;
+}
+
+export interface FreezerDivisionBag {
+  id: string;
+  label: string;
+  checked?: boolean;
+}
+
+export interface FreezerDivisionItem {
+  id: string;
+  productLabel: string;
+  summary: string;
+  bags?: FreezerDivisionBag[];
+}
+
+export interface FishStoreItem {
+  id: string;
+  name: string;
+  quantityLabel?: string;
+  note?: string;
+  toBuy: boolean;
+  checked?: boolean;
+  priceEur?: number | null;
+}
+
+export interface GroceryMeatFishState {
+  butcherName: string;
+  butcherPhone: string;
+  butcherCadence: string;
+  lastButcherOrderDate?: string;
+  butcherItems: ButcherOrderItem[];
+  divisionItems: FreezerDivisionItem[];
+  fishStoreName: string;
+  fishStoreLocation: string;
+  fishStorePhone?: string;
+  fishStoreNotes?: string;
+  fishItems: FishStoreItem[];
+  updatedAt: number;
+}
+
 export type HomeDocumentCategory =
   | 'Casa & Mutuo'
   | 'Utenze & Connettività'
