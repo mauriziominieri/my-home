@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Norme sulla Privacy — My Home</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      body {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 32px 20px 56px;
+        line-height: 1.65;
+        color: #1e293b;
+        background: #f8fafc;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #e7e5e4;
+          background: #1c1917;
+        }
+        a {
+          color: #38bdf8;
+        }
+        .card {
+          background: #23211e !important;
+          border-color: #3f3a34 !important;
+        }
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 24px;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-top: 0;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin-top: 1.5rem;
+      }
+      p,
+      li {
+        font-size: 0.95rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Norme sulla Privacy — My Home</h1>
+      <p>Ultimo aggiornamento: 13 dicembre 2026</p>
+      <p>
+        <strong>My Home</strong> è un'applicazione personale e familiare dedicata alla gestione
+        domotica, al monitoraggio dei consumi energetici domestici, ai promemoria, ai documenti di
+        casa e alla lista della spesa condivisa.
+      </p>
+
+      <h2>1. Dati raccolti e finalità</h2>
+      <ul>
+        <li>
+          <strong>Autenticazione Google / Firebase:</strong> indirizzo email e identificativo
+          account per consentire l'accesso protetto ai soli utenti autorizzati.
+        </li>
+        <li>
+          <strong>Accesso Gmail (opzionale e solo su consenso esplicito):</strong> lettura mirata
+          delle email relative a consumi e bollette domestiche (es. e-distribuzione, fornitura
+          elettrica, acqua, TARI) e invio dei promemoria configurati dall'utente stesso.
+        </li>
+        <li>
+          <strong>Archivio dati su Cloud Firestore:</strong> impostazioni dell'abitazione, letture
+          energetiche, promemoria, manutenzione auto, documenti allegati dall'utente e lista della
+          spesa.
+        </li>
+      </ul>
+
+      <h2>2. Uso e condivisione dei dati Google</h2>
+      <p>
+        L'utilizzo delle informazioni ricevute tramite le API Google rispetta la
+        <em>Google API Services User Data Policy</em>, inclusi i requisiti di
+        <em>Limited Use</em>. I dati non vengono venduti, ceduti a terzi né utilizzati per
+        pubblicità o profilazione.
+      </p>
+
+      <h2>3. Conservazione e cancellazione</h2>
+      <p>
+        I dati restano salvati nel database privato Firebase Firestore del titolare dell'account e
+        possono essere modificati o eliminati in qualsiasi momento direttamente dall'applicazione o
+        revocando l'accesso dalle impostazioni del proprio account Google.
+      </p>
+
+      <h2>4. Contatti</h2>
+      <p>
+        Per qualsiasi richiesta relativa alla privacy o alla rimozione dei dati, contattare:
+        <a href="mailto:mauminieri@gmail.com">mauminieri@gmail.com</a>.
+      </p>
+    </main>
+  </body>
+</html>

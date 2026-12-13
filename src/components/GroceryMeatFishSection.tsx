@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beef,
-  Calendar,
+  BellRing,
   Check,
+  CheckCircle2,
   Copy,
   Fish,
   MapPin,
@@ -12,7 +13,6 @@ import {
   RotateCcw,
   Scissors,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   ButcherOrderItem,
@@ -22,11 +22,17 @@ import {
   MeatOrderGroup,
 } from '../types/home';
 import {
+  computeButcherCycleStatus,
   createDefaultGroceryMeatFishState,
   formatButcherOrderCopyText,
   formatFishOrderCopyText,
 } from '../utils/carGroceryStore';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  SplitSortControl,
+  SplitSortDirection,
+  SplitSortOption,
+} from './SplitSortControl';
 
 interface GroceryMeatFishSectionProps {
   state: GroceryMeatFishState;
@@ -35,6 +41,94 @@ interface GroceryMeatFishSectionProps {
 }
 
 type MeatFishFocusFilter = 'all' | 'meat' | 'fish';
+type MeatFishSortKey = 'default' | 'name' | 'quantity';
+
+const MEAT_FISH_SORT_OPTIONS: readonly SplitSortOption<MeatFishSortKey>[] = [
+  { key: 'default', label: 'Ordine base', shortLabel: 'Ordine', defaultDir: 'asc' },
+  {
+    key: 'name',
+    label: 'Nome',
+    shortLabel: 'Nome',
+    defaultDir: 'asc',
+    ascLabel: 'A → Z',
+    descLabel: 'Z → A',
+  },
+  {
+    key: 'quantity',
+    label: 'Quantità',
+    shortLabel: 'Q.tà',
+    defaultDir: 'desc',
+    ascLabel: 'Crescente',
+    descLabel: 'Decrescente',
+  },
+];
+
+function formatMeatFishProductName(raw: string): string {
+  const collapsed = raw.trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!collapsed) return '';
+  const allUpper =
+    collapsed.length > 1 &&
+    collapsed === collapsed.toUpperCase() &&
+    /[A-ZÀ-ÖØ-Þ]/.test(collapsed);
+  const normalized = allUpper ? collapsed.toLowerCase() : collapsed;
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
+function normalizeMeatFishCompareKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function parseMeatFishQuantitySortValue(rawQty?: string): number | null {
+  const clean = (rawQty || '').trim().toLowerCase();
+  if (!clean) return null;
+  const m = clean.match(
+    /^(\d+(?:[.,]\d+)?)\s*(kg|chil[io]|g|gr|gramm[io]|l|lt|litr[io]|ml)?\b/i
+  );
+  if (!m) return null;
+  const num = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const unit = (m[2] || '').toLowerCase();
+  if (unit === 'g' || unit === 'gr' || unit === 'grammo' || unit === 'grammi' || unit === 'ml') {
+    return num / 1000;
+  }
+  return num;
+}
+
+function sortMeatFishItems<T extends { name: string; quantityLabel?: string }>(
+  items: readonly T[],
+  sortKey: MeatFishSortKey,
+  sortDir: SplitSortDirection
+): T[] {
+  if (sortKey === 'default') {
+    return sortDir === 'desc' ? [...items].reverse() : [...items];
+  }
+  const factor = sortDir === 'asc' ? 1 : -1;
+  return [...items].sort((a, b) => {
+    if (sortKey === 'quantity') {
+      const qa = parseMeatFishQuantitySortValue(a.quantityLabel);
+      const qb = parseMeatFishQuantitySortValue(b.quantityLabel);
+      if (qa === null && qb !== null) return 1;
+      if (qa !== null && qb === null) return -1;
+      if (qa !== null && qb !== null && Math.abs(qa - qb) >= 0.0001) {
+        return (qa - qb) * factor;
+      }
+      return a.name.localeCompare(b.name, 'it', { sensitivity: 'base' });
+    }
+    const nameDiff = a.name.localeCompare(b.name, 'it', { sensitivity: 'base' });
+    if (nameDiff !== 0) return nameDiff * factor;
+    const qa = parseMeatFishQuantitySortValue(a.quantityLabel);
+    const qb = parseMeatFishQuantitySortValue(b.quantityLabel);
+    if (qa !== null && qb !== null && Math.abs(qa - qb) >= 0.0001) {
+      return qa - qb;
+    }
+    return 0;
+  });
+}
 
 function getTodayIsoDate(): string {
   const now = new Date();
@@ -44,30 +138,15 @@ function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-function formatItalianShortDate(iso?: string): string | null {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
-}
-
-function computeDaysSinceIso(iso?: string): number | null {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const [y, m, d] = iso.split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.round((today.getTime() - dt.getTime()) / 86_400_000);
-  return Number.isFinite(diffDays) && diffDays >= 0 ? diffDays : null;
-}
-
 export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   state,
   readOnly = false,
   onUpdateState,
 }) => {
   const [focusFilter, setFocusFilter] = useState<MeatFishFocusFilter>('all');
+  const [sortKey, setSortKey] = useState<MeatFishSortKey>('default');
+  const [sortDir, setSortDir] = useState<SplitSortDirection>('asc');
   const [copiedTarget, setCopiedTarget] = useState<'butcher' | 'fish' | null>(null);
-  const [includeSelfPrepInCopy, setIncludeSelfPrepInCopy] = useState(false);
 
   // Store metadata editing
   const [editingButcherMeta, setEditingButcherMeta] = useState(false);
@@ -171,12 +250,22 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   };
 
   const bottegaItems = useMemo(
-    () => state.butcherItems.filter((item) => item.group === 'bottega'),
-    [state.butcherItems]
+    () =>
+      sortMeatFishItems(
+        state.butcherItems.filter((item) => item.group === 'bottega'),
+        sortKey,
+        sortDir
+      ),
+    [state.butcherItems, sortKey, sortDir]
   );
   const longatoItems = useMemo(
-    () => state.butcherItems.filter((item) => item.group === 'longato'),
-    [state.butcherItems]
+    () =>
+      sortMeatFishItems(
+        state.butcherItems.filter((item) => item.group === 'longato'),
+        sortKey,
+        sortDir
+      ),
+    [state.butcherItems, sortKey, sortDir]
   );
   const butcherCheckedCount = useMemo(
     () => state.butcherItems.filter((item) => Boolean(item.checked)).length,
@@ -192,17 +281,73 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   );
   const anyButcherChecked = butcherCheckedCount > 0 || divisionBagCheckedCount > 0;
 
-  const fishToBuyItems = useMemo(
-    () => state.fishItems.filter((item) => item.toBuy),
-    [state.fishItems]
+  const fishListItems = useMemo(
+    () => sortMeatFishItems(state.fishItems, sortKey, sortDir),
+    [state.fishItems, sortKey, sortDir]
   );
-  const fishCatalogItems = useMemo(
-    () => state.fishItems.filter((item) => !item.toBuy),
+  const anyFishChecked = useMemo(
+    () => state.fishItems.some((item) => Boolean(item.checked)),
     [state.fishItems]
   );
 
-  const lastOrderDisplay = formatItalianShortDate(state.lastButcherOrderDate);
-  const daysSinceLastOrder = computeDaysSinceIso(state.lastButcherOrderDate);
+  const matchingNewMeatItem = useMemo(() => {
+    const key = normalizeMeatFishCompareKey(newMeatName);
+    if (!key) return null;
+    return state.butcherItems.find((item) => normalizeMeatFishCompareKey(item.name) === key) ?? null;
+  }, [newMeatName, state.butcherItems]);
+
+  const matchingEditMeatConflict = useMemo(() => {
+    if (!editingMeatId) return null;
+    const key = normalizeMeatFishCompareKey(editMeatName);
+    if (!key) return null;
+    return (
+      state.butcherItems.find(
+        (item) => item.id !== editingMeatId && normalizeMeatFishCompareKey(item.name) === key
+      ) ?? null
+    );
+  }, [editMeatName, editingMeatId, state.butcherItems]);
+
+  const matchingNewFishItem = useMemo(() => {
+    const key = normalizeMeatFishCompareKey(newFishName);
+    if (!key) return null;
+    return state.fishItems.find((item) => normalizeMeatFishCompareKey(item.name) === key) ?? null;
+  }, [newFishName, state.fishItems]);
+
+  const matchingEditFishConflict = useMemo(() => {
+    if (!editingFishId) return null;
+    const key = normalizeMeatFishCompareKey(editFishName);
+    if (!key) return null;
+    return (
+      state.fishItems.find(
+        (item) => item.id !== editingFishId && normalizeMeatFishCompareKey(item.name) === key
+      ) ?? null
+    );
+  }, [editFishName, editingFishId, state.fishItems]);
+
+  const matchingNewDivisionItem = useMemo(() => {
+    const key = normalizeMeatFishCompareKey(newDivProduct);
+    if (!key) return null;
+    return (
+      state.divisionItems.find((div) => normalizeMeatFishCompareKey(div.productLabel) === key) ??
+      null
+    );
+  }, [newDivProduct, state.divisionItems]);
+
+  const matchingEditDivisionConflict = useMemo(() => {
+    if (!editingDivisionId) return null;
+    const key = normalizeMeatFishCompareKey(editDivProduct);
+    if (!key) return null;
+    return (
+      state.divisionItems.find(
+        (div) => div.id !== editingDivisionId && normalizeMeatFishCompareKey(div.productLabel) === key
+      ) ?? null
+    );
+  }, [editDivProduct, editingDivisionId, state.divisionItems]);
+
+  const butcherCycle = useMemo(
+    () => computeButcherCycleStatus(state),
+    [state.lastButcherOrderDate, state.butcherCadence]
+  );
   const butcherTelHref = useMemo(() => {
     const clean = state.butcherPhone.replace(/[^+\d]/g, '');
     return clean ? `tel:${clean}` : null;
@@ -286,14 +431,18 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleAddButcherItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !addingButcherGroup) return;
-    const cleanName = newMeatName.trim();
+    const cleanName = formatMeatFishProductName(newMeatName);
     if (!cleanName) return;
+    if (matchingNewMeatItem) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     const newItem: ButcherOrderItem = {
       id: `${addingButcherGroup}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       group: addingButcherGroup,
       quantityLabel: newMeatQty.trim() || '1',
-      name: cleanName.slice(0, 80),
+      name: cleanName,
       ...(newMeatNote.trim() ? { note: newMeatNote.trim().slice(0, 140) } : {}),
       ...(newMeatSelfPrep ? { selfPrep: true } : {}),
     };
@@ -321,8 +470,12 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleSaveEditMeatItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !editingMeatId) return;
-    const cleanName = editMeatName.trim();
+    const cleanName = formatMeatFishProductName(editMeatName);
     if (!cleanName) return;
+    if (matchingEditMeatConflict) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     commitState({
       butcherItems: state.butcherItems.map((item) =>
@@ -331,7 +484,7 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
               ...item,
               group: editMeatGroup,
               quantityLabel: editMeatQty.trim() || '1',
-              name: cleanName.slice(0, 80),
+              name: cleanName,
               note: editMeatNote.trim() ? editMeatNote.trim().slice(0, 140) : undefined,
               selfPrep: editMeatSelfPrep || undefined,
             }
@@ -377,13 +530,17 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleAddDivision = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    const cleanProd = newDivProduct.trim();
+    const cleanProd = formatMeatFishProductName(newDivProduct);
     const cleanSummary = newDivSummary.trim();
     if (!cleanProd || !cleanSummary) return;
+    if (matchingNewDivisionItem) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     const entry: FreezerDivisionItem = {
       id: `div_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      productLabel: cleanProd.slice(0, 80),
+      productLabel: cleanProd,
       summary: cleanSummary.slice(0, 140),
     };
     commitState({
@@ -397,16 +554,20 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleSaveEditDivision = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !editingDivisionId) return;
-    const cleanProd = editDivProduct.trim();
+    const cleanProd = formatMeatFishProductName(editDivProduct);
     const cleanSummary = editDivSummary.trim();
     if (!cleanProd || !cleanSummary) return;
+    if (matchingEditDivisionConflict) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     commitState({
       divisionItems: state.divisionItems.map((div) =>
         div.id === editingDivisionId
           ? {
               ...div,
-              productLabel: cleanProd.slice(0, 80),
+              productLabel: cleanProd,
               summary: cleanSummary.slice(0, 140),
             }
           : div
@@ -467,12 +628,16 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleAddFishItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    const cleanName = newFishName.trim();
+    const cleanName = formatMeatFishProductName(newFishName);
     if (!cleanName) return;
+    if (matchingNewFishItem) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     const newItem: FishStoreItem = {
       id: `fish_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      name: cleanName.slice(0, 80),
+      name: cleanName,
       ...(newFishQty.trim() ? { quantityLabel: newFishQty.trim().slice(0, 32) } : {}),
       ...(newFishNote.trim() ? { note: newFishNote.trim().slice(0, 140) } : {}),
       toBuy: true,
@@ -497,25 +662,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
     });
   };
 
-  const toggleFishToBuy = (id: string) => {
+  const resetFishChecks = () => {
     if (readOnly) return;
     triggerHaptic('light');
     commitState({
-      fishItems: state.fishItems.map((item) =>
-        item.id === id
-          ? { ...item, toBuy: !item.toBuy, checked: false }
-          : item
-      ),
-    });
-  };
-
-  const clearCheckedFishToFavorites = () => {
-    if (readOnly) return;
-    triggerHaptic('success');
-    commitState({
-      fishItems: state.fishItems.map((item) =>
-        item.toBuy && item.checked ? { ...item, toBuy: false, checked: false } : item
-      ),
+      fishItems: state.fishItems.map((item) => ({ ...item, checked: false })),
     });
   };
 
@@ -531,15 +682,19 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
   const handleSaveEditFishItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || !editingFishId) return;
-    const cleanName = editFishName.trim();
+    const cleanName = formatMeatFishProductName(editFishName);
     if (!cleanName) return;
+    if (matchingEditFishConflict) {
+      triggerHaptic('warning');
+      return;
+    }
     triggerHaptic('success');
     commitState({
       fishItems: state.fishItems.map((item) =>
         item.id === editingFishId
           ? {
               ...item,
-              name: cleanName.slice(0, 80),
+              name: cleanName,
               quantityLabel: editFishQty.trim() ? editFishQty.trim().slice(0, 32) : undefined,
               note: editFishNote.trim() ? editFishNote.trim().slice(0, 140) : undefined,
             }
@@ -623,6 +778,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
               <span>Faccio io a mano</span>
             </label>
           </div>
+          {matchingEditMeatConflict && (
+            <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+              {matchingEditMeatConflict.name} è già presente in macelleria.
+            </p>
+          )}
           <div className="flex items-center justify-between gap-2 pt-1">
             <button
               type="button"
@@ -646,7 +806,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
+                disabled={Boolean(matchingEditMeatConflict)}
+                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white"
               >
                 Salva
               </button>
@@ -737,18 +898,18 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
-      {/* Focus filter bar: full width 3-column on smartphone, compact on desktop */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      {/* Focus filter + sort bar: single horizontal row on both mobile and desktop */}
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
         <div
           role="tablist"
           aria-label="Filtra Carne o Pesce"
-          className="grid grid-cols-3 sm:inline-grid p-1 rounded-2xl bg-slate-100/90 dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border gap-1"
+          className="inline-flex sm:inline-grid sm:grid-cols-3 items-center p-1 rounded-2xl bg-slate-100/90 dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border gap-0.5 sm:gap-1 min-w-0"
         >
           {(
             [
               { id: 'all' as const, label: 'Tutto' },
               { id: 'meat' as const, label: `Carne (${state.butcherItems.length})` },
-              { id: 'fish' as const, label: `Pesce (${fishToBuyItems.length})` },
+              { id: 'fish' as const, label: `Pesce (${state.fishItems.length})` },
             ] as const
           ).map((tab) => {
             const active = focusFilter === tab.id;
@@ -762,7 +923,7 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                   triggerHaptic('light');
                   setFocusFilter(tab.id);
                 }}
-                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-xl text-[13px] sm:text-xs font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
+                className={`min-h-[36px] px-2 sm:px-3 rounded-xl text-[12px] sm:text-xs font-bold transition-all whitespace-nowrap tabular-nums active:scale-[0.98] ${
                   active
                     ? 'bg-white dark:bg-spesa-subtle text-slate-900 dark:text-stone-100 shadow-xs'
                     : 'text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-200'
@@ -774,11 +935,29 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
           })}
         </div>
 
-        {butcherCheckedCount > 0 && (
-          <div className="hidden sm:block text-xs font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
-            {butcherCheckedCount}/{state.butcherItems.length} macelleria spuntati
-          </div>
-        )}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {butcherCheckedCount > 0 && (
+            <div className="hidden md:block text-xs font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {butcherCheckedCount}/{state.butcherItems.length} macelleria spuntati
+            </div>
+          )}
+          <SplitSortControl<MeatFishSortKey>
+            value={sortKey}
+            direction={sortDir}
+            options={MEAT_FISH_SORT_OPTIONS}
+            onChangeKey={(nextKey, defaultDir) => {
+              setSortKey(nextKey);
+              setSortDir(defaultDir);
+            }}
+            onToggleDirection={() => {
+              setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+            }}
+            size="sm"
+            warmSurface
+            ariaLabel="Ordina carne e pesce"
+            arrowClassName="text-rose-700 dark:text-rose-300"
+          />
+        </div>
       </div>
 
       <div
@@ -810,15 +989,6 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>Scorta {state.butcherCadence}</span>
-                      {lastOrderDisplay && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            Ordine {lastOrderDisplay}
-                            {daysSinceLastOrder !== null ? ` (${daysSinceLastOrder}g fa)` : ''}
-                          </span>
-                        </>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -843,12 +1013,14 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                 )}
               </div>
 
-              {/* Primary CTA Strip: fits full phone number without ellipsis on 360px+ */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              {/* Primary CTA Strip: Chiama, Copia ordine, Ordine fatto */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 {butcherTelHref && (
                   <a
                     href={butcherTelHref}
-                    className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white dark:text-stone-950 text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all"
+                    className={`${
+                      !readOnly ? 'col-span-2 sm:col-span-1' : 'col-span-1'
+                    } sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white dark:text-stone-950 text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all`}
                   >
                     <Phone className="w-3.5 h-3.5 shrink-0" />
                     <span className="tabular-nums">Chiama {state.butcherPhone}</span>
@@ -858,14 +1030,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    void handleCopyText(
-                      'butcher',
-                      formatButcherOrderCopyText(state, {
-                        includeSelfPrep: includeSelfPrepInCopy,
-                      })
-                    )
+                    void handleCopyText('butcher', formatButcherOrderCopyText(state))
                   }
-                  className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/80 dark:bg-spesa-subtle/65 hover:bg-slate-100 dark:hover:bg-spesa-subtle text-slate-800 dark:text-stone-100 text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all"
+                  className={`${
+                    !butcherTelHref && readOnly ? 'col-span-2 sm:col-span-1' : ''
+                  } sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/80 dark:bg-spesa-subtle/65 hover:bg-slate-100 dark:hover:bg-spesa-subtle text-slate-800 dark:text-stone-100 text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all`}
                 >
                   {copiedTarget === 'butcher' ? (
                     <>
@@ -879,43 +1048,60 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     </>
                   )}
                 </button>
-              </div>
-
-              {/* Compact Utility Row */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border text-xs">
-                <label className="min-h-[36px] inline-flex items-center gap-2 text-slate-600 dark:text-stone-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeSelfPrepInCopy}
-                    onChange={(e) => setIncludeSelfPrepInCopy(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 dark:border-spesa-border-strong text-rose-600 focus:ring-rose-500"
-                  />
-                  <span>Includi &quot;Faccio io&quot;</span>
-                </label>
 
                 {!readOnly && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={markButcherOrderToday}
-                      className="min-h-[38px] px-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle text-slate-700 dark:text-stone-200 font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] transition-all"
-                    >
-                      <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400" />
-                      <span>Segna oggi</span>
-                    </button>
-                    {anyButcherChecked && (
-                      <button
-                        type="button"
-                        onClick={resetButcherChecks}
-                        className="min-h-[38px] px-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle text-slate-700 dark:text-stone-200 font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] transition-all"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400" />
-                        <span>Azzera</span>
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={markButcherOrderToday}
+                    title={`Segna l'ordine come fatto oggi e attiva l'avviso tra ${state.butcherCadence || '1 mese e mezzo'}`}
+                    className={`${
+                      !butcherTelHref ? 'col-span-1' : ''
+                    } sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all ${
+                      butcherCycle?.isOrderedToday
+                        ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/85 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/80'
+                        : 'border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/25 text-rose-800 dark:text-rose-200 hover:bg-rose-100/75 dark:hover:bg-rose-950/45'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{butcherCycle?.isOrderedToday ? 'Ordinato oggi' : 'Ordine fatto'}</span>
+                  </button>
                 )}
               </div>
+
+              {butcherCycle && (
+                butcherCycle.isDue ? (
+                  <div className="rounded-xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/90 dark:bg-rose-950/35 px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs text-rose-900 dark:text-rose-100">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <BellRing className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 leading-snug">
+                        <span className="font-bold">È ora di rifare l’ordine</span>
+                        <span className="text-rose-800 dark:text-rose-200">
+                          {' '}
+                          · Ultimo il {butcherCycle.lastOrderIt} ({butcherCycle.daysElapsed}g fa): probabilmente la scorta in freezer è finita.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`flex items-center gap-1.5 text-[11.5px] leading-snug tabular-nums ${
+                      butcherCycle.isDueSoon
+                        ? 'font-semibold text-amber-700 dark:text-amber-300'
+                        : 'text-slate-500 dark:text-stone-400'
+                    }`}
+                  >
+                    {butcherCycle.isDueSoon ? (
+                      <BellRing className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span>
+                      Ordinato il {butcherCycle.lastOrderIt} · avviso riordino tra{' '}
+                      {butcherCycle.daysRemaining}g ({butcherCycle.nextOrderIt}) in Promemoria
+                    </span>
+                  </div>
+                )
+              )}
 
               {editingButcherMeta && !readOnly && (
                 <form
@@ -1009,21 +1195,33 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                   {state.butcherCadence} ({bottegaItems.length})
                 </h3>
                 {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setAddingButcherGroup((prev) => (prev === 'bottega' ? null : 'bottega'));
-                      setNewMeatQty('');
-                      setNewMeatName('');
-                      setNewMeatNote('');
-                      setNewMeatSelfPrep(false);
-                    }}
-                    className="min-h-[36px] px-2.5 -mr-1 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/35 inline-flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Aggiungi</span>
-                  </button>
+                  <div className="flex items-center gap-1 -mr-1">
+                    {anyButcherChecked && (
+                      <button
+                        type="button"
+                        onClick={resetButcherChecks}
+                        className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-slate-700 dark:text-stone-200 hover:bg-slate-200/60 dark:hover:bg-spesa-subtle inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400" />
+                        <span>Azzera</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setAddingButcherGroup((prev) => (prev === 'bottega' ? null : 'bottega'));
+                        setNewMeatQty('');
+                        setNewMeatName('');
+                        setNewMeatNote('');
+                        setNewMeatSelfPrep(false);
+                      }}
+                      className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/35 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Aggiungi</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1056,6 +1254,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     placeholder="Nota opzionale"
                     className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs text-slate-700 dark:text-stone-200"
                   />
+                  {matchingNewMeatItem && (
+                    <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                      {matchingNewMeatItem.name} è già presente in macelleria.
+                    </p>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <label className="min-h-[36px] inline-flex items-center gap-2 text-xs text-slate-700 dark:text-stone-300 cursor-pointer select-none">
                       <input
@@ -1076,7 +1279,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                       </button>
                       <button
                         type="submit"
-                        className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
+                        disabled={Boolean(matchingNewMeatItem)}
+                        className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white"
                       >
                         Aggiungi
                       </button>
@@ -1137,6 +1341,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                       className="col-span-8 sm:col-span-9 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-sm text-slate-900 dark:text-stone-100"
                     />
                   </div>
+                  {matchingNewMeatItem && (
+                    <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                      {matchingNewMeatItem.name} è già presente in macelleria.
+                    </p>
+                  )}
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
@@ -1147,7 +1356,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
+                      disabled={Boolean(matchingNewMeatItem)}
+                      className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white"
                     >
                       Aggiungi
                     </button>
@@ -1207,6 +1417,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     required
                     className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs text-slate-800 dark:text-stone-200"
                   />
+                  {matchingNewDivisionItem && (
+                    <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                      {matchingNewDivisionItem.productLabel} è già presente nella divisione freezer.
+                    </p>
+                  )}
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
@@ -1217,7 +1432,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-950"
+                      disabled={Boolean(matchingNewDivisionItem)}
+                      className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white disabled:opacity-45 disabled:cursor-not-allowed text-white dark:text-stone-950"
                     >
                       Salva
                     </button>
@@ -1250,6 +1466,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                           required
                           className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs text-slate-800 dark:text-stone-200"
                         />
+                        {matchingEditDivisionConflict && (
+                          <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                            {matchingEditDivisionConflict.productLabel} è già presente nella divisione freezer.
+                          </p>
+                        )}
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
@@ -1273,7 +1494,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                             </button>
                             <button
                               type="submit"
-                              className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950"
+                              disabled={Boolean(matchingEditDivisionConflict)}
+                              className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-slate-900 disabled:opacity-45 disabled:cursor-not-allowed text-white dark:bg-stone-100 dark:text-stone-950"
                             >
                               Salva
                             </button>
@@ -1377,7 +1599,7 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{fishToBuyItems.length} da prendere</span>
+                      <span className="tabular-nums">{state.fishItems.length} da prendere</span>
                     </div>
                     {state.fishStoreNotes && (
                       <p className="text-xs text-slate-500 dark:text-stone-400 mt-0.5">
@@ -1539,14 +1761,21 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                     />
                     <button
                       type="submit"
+                      disabled={Boolean(matchingNewFishItem)}
                       aria-label="Aggiungi pesce in lista"
-                      className="w-11 h-11 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 active:scale-[0.96] transition-all"
+                      className="w-11 h-11 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-45 disabled:cursor-not-allowed text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 active:scale-[0.96] transition-all"
                     >
                       <Plus className="w-5 h-5" />
                     </button>
                   </div>
 
-                  {(showNewFishNoteInput || newFishName.trim().length > 0) && (
+                  {matchingNewFishItem && (
+                    <p className="text-[11.5px] font-medium px-0.5 text-rose-600 dark:text-rose-400">
+                      {matchingNewFishItem.name} è già presente in lista.
+                    </p>
+                  )}
+
+                  {(showNewFishNoteInput || (newFishName.trim().length > 0 && !matchingNewFishItem)) && (
                     <input
                       type="text"
                       value={newFishNote}
@@ -1563,26 +1792,27 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
             <div className="border-t border-slate-100 dark:border-spesa-border">
               <div className="px-3.5 sm:px-4 py-2 bg-slate-50/75 dark:bg-spesa-subtle/35 flex items-center justify-between gap-2">
                 <h3 className="text-[11.5px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 tabular-nums">
-                  Da prendere ({fishToBuyItems.length})
+                  Da prendere ({fishListItems.length})
                 </h3>
-                {!readOnly && fishToBuyItems.some((f) => f.checked) && (
+                {!readOnly && anyFishChecked && (
                   <button
                     type="button"
-                    onClick={clearCheckedFishToFavorites}
-                    className="min-h-[34px] px-2.5 -mr-1 rounded-lg text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
+                    onClick={resetFishChecks}
+                    className="min-h-[34px] px-2.5 -mr-1 rounded-lg text-xs font-bold text-slate-700 dark:text-stone-200 hover:bg-slate-200/60 dark:hover:bg-spesa-subtle inline-flex items-center gap-1"
                   >
-                    Archivia presi
+                    <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400" />
+                    <span>Azzera</span>
                   </button>
                 )}
               </div>
 
-              {fishToBuyItems.length === 0 ? (
+              {fishListItems.length === 0 ? (
                 <div className="px-4 py-5 text-center text-xs text-slate-500 dark:text-stone-400">
                   Nessun prodotto in lista per {state.fishStoreName} ({state.fishStoreLocation}).
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-spesa-border/80">
-                  {fishToBuyItems.map((item) => {
+                  {fishListItems.map((item) => {
                     const isEditing = editingFishId === item.id;
                     const isConfirmDelete = confirmDeleteKey === `fish:${item.id}`;
                     if (isEditing && !readOnly) {
@@ -1615,6 +1845,11 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                             placeholder="Nota opzionale"
                             className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs text-slate-700 dark:text-stone-200"
                           />
+                          {matchingEditFishConflict && (
+                            <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                              {matchingEditFishConflict.name} è già presente in pescheria.
+                            </p>
+                          )}
                           <div className="flex items-center justify-between gap-2 pt-0.5">
                             <button
                               type="button"
@@ -1638,7 +1873,8 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                               </button>
                               <button
                                 type="submit"
-                                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-sky-600 text-white"
+                                disabled={Boolean(matchingEditFishConflict)}
+                                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-sky-600 disabled:opacity-45 disabled:cursor-not-allowed text-white"
                               >
                                 Salva
                               </button>
@@ -1704,25 +1940,14 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                         </button>
 
                         {!readOnly && (
-                          <div className="flex items-center shrink-0 -mr-1.5">
-                            <button
-                              type="button"
-                              onClick={() => toggleFishToBuy(item.id)}
-                              title="Sposta tra i preferiti"
-                              aria-label={`Sposta ${item.name} nei preferiti`}
-                              className="w-11 h-11 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-amber-600 dark:text-stone-400 dark:hover:text-amber-300"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => startEditFishItem(item)}
-                              aria-label={`Modifica ${item.name}`}
-                              className="w-11 h-11 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-100"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => startEditFishItem(item)}
+                            aria-label={`Modifica ${item.name}`}
+                            className="-mr-1.5 w-11 h-11 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-100 shrink-0"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
                     );
@@ -1730,127 +1955,6 @@ export const GroceryMeatFishSection: React.FC<GroceryMeatFishSectionProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Catalogo / Preferiti Pesce */}
-            {fishCatalogItems.length > 0 && (
-              <div className="border-t border-slate-200/80 dark:border-spesa-border-strong/60">
-                <div className="px-3.5 sm:px-4 py-2 bg-slate-50/75 dark:bg-spesa-subtle/35">
-                  <h3 className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400 tabular-nums">
-                    Preferiti salvati ({fishCatalogItems.length})
-                  </h3>
-                </div>
-                <div className="divide-y divide-slate-100 dark:divide-spesa-border/80">
-                  {fishCatalogItems.map((item) => {
-                    const isEditing = editingFishId === item.id;
-                    const isConfirmDelete = confirmDeleteKey === `fish:${item.id}`;
-                    if (isEditing && !readOnly) {
-                      return (
-                        <form
-                          key={item.id}
-                          onSubmit={handleSaveEditFishItem}
-                          className="px-3.5 sm:px-4 py-3 bg-sky-50/45 dark:bg-spesa-subtle/45 space-y-2.5"
-                        >
-                          <div className="grid grid-cols-12 gap-2">
-                            <input
-                              type="text"
-                              value={editFishQty}
-                              onChange={(e) => setEditFishQty(e.target.value)}
-                              placeholder="Q.tà"
-                              className="col-span-4 min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-sm tabular-nums text-slate-900 dark:text-stone-100"
-                            />
-                            <input
-                              type="text"
-                              value={editFishName}
-                              onChange={(e) => setEditFishName(e.target.value)}
-                              required
-                              className="col-span-8 min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-sm text-slate-900 dark:text-stone-100"
-                            />
-                          </div>
-                          <input
-                            type="text"
-                            value={editFishNote}
-                            onChange={(e) => setEditFishNote(e.target.value)}
-                            placeholder="Nota opzionale"
-                            className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs text-slate-700 dark:text-stone-200"
-                          />
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteFishItem(item.id)}
-                              className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 ${
-                                isConfirmDelete
-                                  ? 'bg-rose-600 text-white'
-                                  : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                              }`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>{isConfirmDelete ? 'Conferma elimina' : 'Elimina'}</span>
-                            </button>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditingFishId(null)}
-                                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-stone-300"
-                              >
-                                Annulla
-                              </button>
-                              <button
-                                type="submit"
-                                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold bg-sky-600 text-white"
-                              >
-                                Salva
-                              </button>
-                            </div>
-                          </div>
-                        </form>
-                      );
-                    }
-                    return (
-                      <div
-                        key={item.id}
-                        className="px-3.5 sm:px-4 py-2 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0 flex-1 py-1">
-                          <div className="text-[14px] font-medium text-slate-800 dark:text-stone-200 truncate">
-                            {item.quantityLabel ? (
-                              <span className="font-mono font-bold text-sky-700 dark:text-sky-300 mr-1.5 tabular-nums">
-                                {item.quantityLabel}
-                              </span>
-                            ) : null}
-                            {item.name}
-                          </div>
-                          {item.note && (
-                            <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5">
-                              {item.note}
-                            </p>
-                          )}
-                        </div>
-                        {!readOnly && (
-                          <div className="flex items-center gap-1 shrink-0 -mr-1.5">
-                            <button
-                              type="button"
-                              onClick={() => toggleFishToBuy(item.id)}
-                              className="min-h-[40px] px-3 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-bold inline-flex items-center gap-1 active:scale-[0.97] transition-all"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Lista</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => startEditFishItem(item)}
-                              aria-label={`Modifica ${item.name}`}
-                              className="w-11 h-11 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-100"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </section>
         )}
       </div>

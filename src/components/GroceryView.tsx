@@ -57,6 +57,7 @@ import {
   calculateMealVoucherBreakdown,
   CartGroceryItem,
   compareGroceryCategories,
+  computeButcherCycleStatus,
   createDefaultGroceryMeatFishState,
   createGroceryFormatId,
   createGroceryVariantId,
@@ -862,8 +863,12 @@ export function GroceryView({
     }
   };
   const meatFishToBuyBadgeCount = useMemo(
-    () => effectiveMeatFishState.fishItems.filter((item) => item.toBuy).length,
+    () => effectiveMeatFishState.fishItems.length,
     [effectiveMeatFishState.fishItems]
+  );
+  const butcherCycleDue = useMemo(
+    () => Boolean(computeButcherCycleStatus(effectiveMeatFishState)?.isDue),
+    [effectiveMeatFishState]
   );
 
   const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
@@ -11986,6 +11991,12 @@ export function GroceryView({
                   Carne &amp; Pesce
                   {meatFishToBuyBadgeCount > 0 ? ` (${meatFishToBuyBadgeCount})` : ''}
                 </span>
+                {butcherCycleDue && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0"
+                    title="È ora di rifare l'ordine carne"
+                  />
+                )}
               </>
             )}
           </button>

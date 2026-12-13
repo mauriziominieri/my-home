@@ -5325,7 +5325,7 @@ function sanitizeFishItems(raw: unknown): FishStoreItem[] {
       name,
       ...(quantityLabel ? { quantityLabel } : {}),
       ...(note ? { note } : {}),
-      toBuy: Boolean(obj.toBuy),
+      toBuy: true,
       ...(obj.checked ? { checked: true } : {}),
       ...(priceEur !== undefined ? { priceEur } : {}),
     });
@@ -5445,7 +5445,7 @@ export function buildGroceryMeatFishFirestorePayload(
       updatedAt,
       butcher: clean.butcherItems.length,
       fish: clean.fishItems.length,
-      fishToBuy: clean.fishItems.filter((f) => f.toBuy).length,
+      fishToBuy: clean.fishItems.length,
     }).slice(0, 240),
     manualExtractText: serialized.slice(0, 12_000),
     createdAt,
@@ -5490,8 +5490,7 @@ export function formatButcherOrderCopyText(
 }
 
 export function formatFishOrderCopyText(state: GroceryMeatFishState): string {
-  const toBuy = state.fishItems.filter((i) => i.toBuy);
-  const list = toBuy.length > 0 ? toBuy : state.fishItems;
+  const list = state.fishItems;
   const title = `${state.fishStoreName}${state.fishStoreLocation ? ` (${state.fishStoreLocation})` : ''}`;
   if (list.length === 0) return title;
   const lines = [title];
@@ -5502,6 +5501,134 @@ export function formatFishOrderCopyText(state: GroceryMeatFishState): string {
   }
   return lines.join('\n');
 }
+
+export interface ButcherCycleStatus {
+  lastOrderDateIso: string;
+  nextOrderDateIso: string;
+  lastOrderIt: string;
+  nextOrderIt: string;
+  daysElapsed: number;
+  daysRemaining: number;
+  durationMonths: number;
+  durationDays: number;
+  isOrderedToday: boolean;
+  isDueSoon: boolean;
+  isDue: boolean;
+}
+
+export function parseButcherCadenceDuration(rawCadence?: string): {
+  durationMonths: number;
+  durationDays: number;
+} {
+  const clean = (rawCadence || '').trim().toLowerCase();
+  if (!clean) return { durationMonths: 1, durationDays: 15 };
+
+  if (/\b(?:1|un)\s*mes[ei]?\s+e\s+(?:mezzo|1\/2)\b/.test(clean)) {
+    return { durationMonths: 1, durationDays: 15 };
+  }
+
+  const monthsHalfMatch = clean.match(/(\d+)\s*mes[ei]\s+e\s+(?:mezzo|1\/2)\b/);
+  if (monthsHalfMatch) {
+    const months = Math.max(0, Math.min(24, Number(monthsHalfMatch[1])));
+    if (Number.isFinite(months) && months > 0) {
+      return { durationMonths: months, durationDays: 15 };
+    }
+  }
+
+  const monthsMatch = clean.match(/(\d+(?:[.,]\d+)?)\s*mes[ei]?\b/);
+  if (monthsMatch) {
+    const val = Number(monthsMatch[1].replace(',', '.'));
+    if (Number.isFinite(val) && val > 0) {
+      const whole = Math.min(24, Math.floor(val));
+      const extraDays = Math.round((val - whole) * 30);
+      return { durationMonths: whole, durationDays: extraDays };
+    }
+  }
+
+  if (/\bun\s+mese\b/.test(clean)) {
+    return { durationMonths: 1, durationDays: 0 };
+  }
+
+  const weeksMatch = clean.match(/(\d+)\s*settiman[ae]\b/);
+  if (weeksMatch) {
+    const weeks = Math.max(1, Math.min(52, Number(weeksMatch[1])));
+    if (Number.isFinite(weeks)) {
+      return { durationMonths: 0, durationDays: weeks * 7 };
+    }
+  }
+
+  const daysMatch = clean.match(/(\d+)\s*(?:giorn[oi]|g)\b/);
+  if (daysMatch) {
+    const days = Math.max(1, Math.min(365, Number(daysMatch[1])));
+    if (Number.isFinite(days)) {
+      return { durationMonths: 0, durationDays: days };
+    }
+  }
+
+  return { durationMonths: 1, durationDays: 15 };
+}
+
+function formatItShortDateFromIso(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function getTodayIsoLocal(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+export function computeButcherCycleStatus(
+  state: Pick<GroceryMeatFishState, 'lastButcherOrderDate' | 'butcherCadence'>,
+  todayIso?: string
+): ButcherCycleStatus | null {
+  const lastIso = (state.lastButcherOrderDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastIso)) return null;
+  const [sy, sm, sd] = lastIso.split('-').map(Number);
+  const startDt = new Date(sy, (sm || 1) - 1, sd || 1, 0, 0, 0, 0);
+  if (Number.isNaN(startDt.getTime())) return null;
+
+  const refIso =
+    todayIso && /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : getTodayIsoLocal();
+  const [ty, tm, td] = refIso.split('-').map(Number);
+  const todayDt = new Date(ty, (tm || 1) - 1, td || 1, 0, 0, 0, 0);
+
+  const { durationMonths, durationDays } = parseButcherCadenceDuration(state.butcherCadence);
+  const dueDt = new Date(startDt.getTime());
+  if (durationMonths !== 0) {
+    const origDay = dueDt.getDate();
+    dueDt.setDate(1);
+    dueDt.setMonth(dueDt.getMonth() + durationMonths);
+    const maxDays = new Date(dueDt.getFullYear(), dueDt.getMonth() + 1, 0).getDate();
+    dueDt.setDate(Math.min(origDay, maxDays));
+  }
+  if (durationDays !== 0) {
+    dueDt.setDate(dueDt.getDate() + durationDays);
+  }
+
+  const nextOrderDateIso = `${dueDt.getFullYear()}-${String(dueDt.getMonth() + 1).padStart(2, '0')}-${String(dueDt.getDate()).padStart(2, '0')}`;
+  const utcStart = Date.UTC(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+  const utcToday = Date.UTC(todayDt.getFullYear(), todayDt.getMonth(), todayDt.getDate());
+  const utcDue = Date.UTC(dueDt.getFullYear(), dueDt.getMonth(), dueDt.getDate());
+
+  const daysElapsed = Math.max(0, Math.round((utcToday - utcStart) / 86_400_000));
+  const daysRemaining = Math.round((utcDue - utcToday) / 86_400_000);
+
+  return {
+    lastOrderDateIso: lastIso,
+    nextOrderDateIso,
+    lastOrderIt: formatItShortDateFromIso(lastIso),
+    nextOrderIt: formatItShortDateFromIso(nextOrderDateIso),
+    daysElapsed,
+    daysRemaining,
+    durationMonths,
+    durationDays,
+    isOrderedToday: lastIso === refIso,
+    isDueSoon: daysRemaining > 0 && daysRemaining <= 3,
+    isDue: daysRemaining <= 0,
+  };
+}
+
 
 
 

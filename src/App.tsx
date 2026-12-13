@@ -550,6 +550,7 @@ import {
   carInsuranceToArticlePayload,
   carLogToArticlePayload,
   carProfileToArticlePayload,
+  computeButcherCycleStatus,
   DEFAULT_CONTE_POLICY_OWNER,
   getDocumentsForResearch,
   getSpesaUserPrefsDocId,
@@ -561,6 +562,7 @@ import {
   isCarLinkedDocument,
   isSpesaSystemDocId,
   parseArticleDocumentRef,
+  parseButcherCadenceDuration,
   parseCarDocumentRef,
   parseGroceryMeatFishDoc,
   parseGroceryShoppingListDoc,
@@ -1940,6 +1942,7 @@ export default function App() {
   const gmailSyncInFlightRef = useRef(false);
   const autopilotSyncInFlightRef = useRef(false);
   const lastAutopilotSyncKeyRef = useRef<string | null>(null);
+  const lastSyncedButcherReminderKeyRef = useRef<string | null>(null);
   const rawSnapshotsRef = useRef<{
     uid: string | null;
     spesaOwnerUid: string | null;
@@ -7438,6 +7441,66 @@ export default function App() {
     }
   }
 
+  async function syncButcherOrderReminder(state: GroceryMeatFishState) {
+    if (!user || !canEdit || !dataOwnerUid || isFirestoreWritesDisabled()) return;
+    if (!state.lastButcherOrderDate || !/^\d{4}-\d{2}-\d{2}$/.test(state.lastButcherOrderDate)) {
+      return;
+    }
+    const { durationMonths, durationDays } = parseButcherCadenceDuration(state.butcherCadence);
+    const butcherTitle = `Riordino ${state.butcherName || 'macelleria'}`;
+    const cadenceLabel = state.butcherCadence || '1 mese e mezzo';
+    const notesText = `Scorta di ${cadenceLabel} terminata (${state.butcherName}${
+      state.butcherPhone ? ` · ${state.butcherPhone}` : ''
+    }): probabilmente hai consumato tutto in freezer, verifica i tagli e rifai l'ordine.`;
+
+    const existing = getLatestCarSnapshot().reminders.find(
+      (r) => r.sourceDocId === GROCERY_MEAT_FISH_DOC_ID
+    );
+
+    const alreadyAligned =
+      existing &&
+      !existing.completed &&
+      existing.startDate === state.lastButcherOrderDate &&
+      (existing.durationYears || 0) === 0 &&
+      (existing.durationMonths || 0) === durationMonths &&
+      (existing.durationDays || 0) === durationDays &&
+      existing.title === butcherTitle &&
+      existing.notifyEnabled;
+
+    if (alreadyAligned) return;
+
+    const payload: Omit<HomeReminderRecord, 'id'> = {
+      title: butcherTitle,
+      category: 'altro',
+      startDate: state.lastButcherOrderDate,
+      durationYears: 0,
+      durationMonths,
+      durationDays,
+      notifyEnabled: true,
+      leadMonths: 0,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      completedDate: undefined,
+      lastNotifiedDate:
+        existing && existing.startDate === state.lastButcherOrderDate
+          ? existing.lastNotifiedDate
+          : undefined,
+      lastRenewalDate: state.lastButcherOrderDate,
+      renewalCount:
+        existing && existing.startDate !== state.lastButcherOrderDate
+          ? (existing.renewalCount || 0) + 1
+          : existing?.renewalCount || 0,
+      notes: notesText,
+      sourceDocId: GROCERY_MEAT_FISH_DOC_ID,
+    };
+
+    lastSyncedButcherReminderKeyRef.current = `${state.lastButcherOrderDate}|${cadenceLabel}|${state.butcherName}`;
+    await applyReminderUpserts([{ id: existing?.id, payload }]);
+  }
+
   async function handleSyncGroceryMeatFish(nextState: GroceryMeatFishState) {
     if (!user || !canEditSpesa || !spesaOwnerUid) return;
     const path = `users/${spesaOwnerUid}/homeArticles/${GROCERY_MEAT_FISH_DOC_ID}`;
@@ -7451,7 +7514,7 @@ export default function App() {
       serverTimestamp()
     );
     try {
-      const fishToBuyCount = stampedState.fishItems.filter((item) => item.toBuy).length;
+      const fishToBuyCount = stampedState.fishItems.length;
       const meatSelectedCount = stampedState.butcherItems.filter((item) => item.checked).length;
       setSimulatedOpDetailHint(path, {
         title: `Carne & Pesce (${meatSelectedCount} tagli · ${fishToBuyCount} pesce)`,
@@ -7460,6 +7523,7 @@ export default function App() {
       setMeatFishState(stampedState);
       writeCachedMeatFishState(stampedState);
       await liveSetDoc(doc(db, path), payload);
+      await syncButcherOrderReminder(stampedState);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
       throw error;
@@ -9156,6 +9220,45 @@ export default function App() {
     todayIso,
     handleSendReminderDigestEmail,
   ]);
+
+  useEffect(() => {
+    if (!user || !canEdit || !dataOwnerUid || !homeArticlesLoaded) return;
+    if (isFirestoreWritesDisabled()) return;
+    if (!meatFishState?.lastButcherOrderDate) return;
+    const syncKey = `${meatFishState.lastButcherOrderDate}|${meatFishState.butcherCadence}|${meatFishState.butcherName}`;
+    if (lastSyncedButcherReminderKeyRef.current === syncKey) return;
+    lastSyncedButcherReminderKeyRef.current = syncKey;
+    void syncButcherOrderReminder(meatFishState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    user,
+    canEdit,
+    dataOwnerUid,
+    homeArticlesLoaded,
+    meatFishState?.lastButcherOrderDate,
+    meatFishState?.butcherCadence,
+    meatFishState?.butcherName,
+  ]);
+
+  useEffect(() => {
+    if (!spesaArticlesLoaded || !meatFishState?.lastButcherOrderDate) return;
+    const cycle = computeButcherCycleStatus(meatFishState, todayIso);
+    if (!cycle?.isDue) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const storageKey = 'myhome_butcher_due_notified_v1';
+    const stamp = `${todayIso}:${cycle.lastOrderDateIso}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === stamp) return;
+      window.localStorage.setItem(storageKey, stamp);
+    } catch {
+      return;
+    }
+    void showLocalSpesaNotification(
+      `Riordino ${meatFishState.butcherName || 'macelleria'}`,
+      `È passato ${meatFishState.butcherCadence || '1 mese e mezzo'} dall'ultimo ordine (${cycle.lastOrderIt}): probabilmente hai consumato tutto, è ora di rifare l'ordine!`,
+      'myhome-butcher-reorder'
+    );
+  }, [spesaArticlesLoaded, meatFishState, todayIso]);
 
   const groceryProducts = useMemo(
     () =>

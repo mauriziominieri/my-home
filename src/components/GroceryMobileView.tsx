@@ -36,6 +36,7 @@ import {
   buildVariantSelectionKey,
   CartGroceryItem,
   compareGroceryCategories,
+  computeButcherCycleStatus,
   findProductOptionEntry,
   formatPackWeightLabel,
   getEffectiveCheckoutUnitPrice,
@@ -374,7 +375,11 @@ export function GroceryMobileView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [isClosingSearch, setIsClosingSearch] = useState(false);
   const meatFishToBuyBadgeCount = useMemo(
-    () => (meatFishState ? meatFishState.fishItems.filter((item) => item.toBuy).length : 0),
+    () => (meatFishState ? meatFishState.fishItems.length : 0),
+    [meatFishState]
+  );
+  const butcherCycleDue = useMemo(
+    () => Boolean(meatFishState && computeButcherCycleStatus(meatFishState)?.isDue),
     [meatFishState]
   );
   const [recentListExpanded, setRecentListExpanded] = useState(false);
@@ -4002,6 +4007,7 @@ export function GroceryMobileView({
                     {meatFishState?.butcherName || 'La Bottega della Carne'} ·{' '}
                     {meatFishState?.fishStoreName || 'Sapore di Mare'}
                     {meatFishToBuyBadgeCount > 0 ? ` · ${meatFishToBuyBadgeCount} da prendere` : ''}
+                    {butcherCycleDue ? ' · Riordino carne!' : ''}
                   </div>
                 </div>
               </div>
