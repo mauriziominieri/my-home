@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
+  Camera,
   Check,
   ChevronDown,
   Clock,
@@ -12,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   List,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -34,10 +36,8 @@ import {
   RECIPE_CATEGORIES,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
-import { getDefaultRecipeCover, isUsableOnlinePhotoUrl } from '../utils/recipeDefaultCover';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import { FramedRecipePhoto } from './FramedRecipePhoto';
 import { GroceryProductArt } from './GroceryProductArt';
 import { RecipeDishCoverArt } from './RecipeDishCoverArt';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
@@ -188,7 +188,6 @@ export interface RecipesMobileViewProps {
   quickCount: number;
   photoUrls: Record<string, string>;
   missingPhotoKeys: Record<string, boolean>;
-  onlineCoverUrls?: Record<string, string>;
   search: string;
   onChangeSearch: (value: string) => void;
   filterCat: 'all' | RecipeCategory;
@@ -216,7 +215,13 @@ export interface RecipesMobileViewProps {
   onOpenNewForm: () => void;
   onOpenEditForm: (recipe: RecipeRecord) => void;
   onRequestDelete: (recipe: RecipeRecord) => void;
-  onOpenLightbox: (url: string) => void;
+  changingPhotoRecipeId: string | null;
+  quickPhotoError: string | null;
+  onClearQuickPhotoError: () => void;
+  onQuickChangePhoto: (recipe: RecipeRecord, file: File) => Promise<void>;
+  onRequestEditIngredient: (recipe: RecipeRecord, index: number) => void;
+  isIngredientEditOpen?: boolean;
+  onCloseIngredientEdit?: () => void;
 }
 
 export function RecipesMobileView({
@@ -227,7 +232,6 @@ export function RecipesMobileView({
   quickCount,
   photoUrls,
   missingPhotoKeys,
-  onlineCoverUrls,
   search,
   onChangeSearch,
   filterCat,
@@ -255,14 +259,19 @@ export function RecipesMobileView({
   onOpenNewForm,
   onOpenEditForm,
   onRequestDelete,
-  onOpenLightbox,
+  changingPhotoRecipeId,
+  quickPhotoError,
+  onClearQuickPhotoError,
+  onQuickChangePhoto,
+  onRequestEditIngredient,
+  isIngredientEditOpen = false,
+  onCloseIngredientEdit,
 }: RecipesMobileViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readerRecipeId, setReaderRecipeId] = useState<string | null>(null);
   const [actionRecipeId, setActionRecipeId] = useState<string | null>(null);
-  const [brokenPhotoUrls, setBrokenPhotoUrls] = useState<Record<string, boolean>>({});
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -275,6 +284,7 @@ export function RecipesMobileView({
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const readerPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const idleFormRef = useRef<HTMLFormElement | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -360,6 +370,16 @@ export function RecipesMobileView({
   useEffect(() => {
     if (!overlayOpen || typeof window === 'undefined') return;
     const onPopState = () => {
+      if (isIngredientEditOpen && onCloseIngredientEdit) {
+        onCloseIngredientEdit();
+        try {
+          window.history.pushState({ myhomeRecipesMobileOverlay: true }, '');
+        } catch {
+          // ignore
+        }
+        scheduleResetLockedMobileViewportScroll();
+        return;
+      }
       closedByPopstateRef.current = true;
       if (actionRecipe) {
         setActionRecipeId(null);
@@ -379,7 +399,16 @@ export function RecipesMobileView({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [overlayOpen, actionRecipe, readerRecipe, showFilterSheet, settingsOpen, drawerOpen]);
+  }, [
+    overlayOpen,
+    isIngredientEditOpen,
+    onCloseIngredientEdit,
+    actionRecipe,
+    readerRecipe,
+    showFilterSheet,
+    settingsOpen,
+    drawerOpen,
+  ]);
 
   // Long-press haptics
   const longPressTimerRef = useRef<number | null>(null);
@@ -458,6 +487,7 @@ export function RecipesMobileView({
       },
       onPointerUp: () => clearLongPress(),
       onPointerCancel: () => clearLongPress(),
+      onPointerLeave: () => clearLongPress(),
       onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     };
   }
@@ -1195,7 +1225,11 @@ export function RecipesMobileView({
     <SwipeableSheet
       mobileBreakpoint="md"
       portal
-      onDismiss={() => setReaderRecipeId(null)}
+      disabled={isIngredientEditOpen}
+      onDismiss={() => {
+        onClearQuickPhotoError();
+        setReaderRecipeId(null);
+      }}
       backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
       sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
       ariaLabel={readerRecipe.title}
@@ -1243,7 +1277,10 @@ export function RecipesMobileView({
           )}
           <button
             type="button"
-            onClick={() => setReaderRecipeId(null)}
+            onClick={() => {
+              onClearQuickPhotoError();
+              setReaderRecipeId(null);
+            }}
             aria-label="Chiudi ricetta"
             className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:text-stone-400"
           >
@@ -1257,56 +1294,80 @@ export function RecipesMobileView({
           const customCoverUrl = readerRecipe.photoFileKey
             ? photoUrls[readerRecipe.photoFileKey]
             : undefined;
-          const fallbackCoverUrl =
-            !readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
-              ? [
-                  readerRecipe.defaultPhotoUrl,
-                  onlineCoverUrls?.[readerRecipe.id],
-                  getDefaultRecipeCover(
-                    readerRecipe.category,
-                    readerRecipe.title,
-                    readerRecipe.ingredients
-                  ),
-                ].find(
-                  (u): u is string => Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
-                ) || null
-              : null;
-          const readerCoverUrl = customCoverUrl || fallbackCoverUrl;
-          if (!readerCoverUrl) {
-            if (readerRecipe.photoFileKey && !missingPhotoKeys[readerRecipe.photoFileKey]) {
-              return null;
-            }
-            return (
-              <div className="w-full max-w-[280px] mx-auto aspect-square rounded-2xl overflow-hidden border border-slate-200/80 dark:border-spesa-border">
-                <RecipeDishCoverArt
-                  title={readerRecipe.title}
-                  category={readerRecipe.category}
-                  ingredients={readerRecipe.ingredients}
-                />
-              </div>
-            );
-          }
+          const isPhotoLoading = Boolean(
+            !customCoverUrl &&
+              readerRecipe.photoFileKey &&
+              !missingPhotoKeys[readerRecipe.photoFileKey]
+          );
+          const isChangingThisPhoto = changingPhotoRecipeId === readerRecipe.id;
+
+          const squareContent = customCoverUrl ? (
+            <img
+              src={customCoverUrl}
+              alt={readerRecipe.title}
+              className="w-full h-full object-cover"
+            />
+          ) : isPhotoLoading ? (
+            <div className="w-full h-full flex items-center justify-center text-slate-400 dark:text-stone-500">
+              <Loader2 className="w-5 h-5 animate-spin opacity-70" />
+            </div>
+          ) : (
+            <RecipeDishCoverArt
+              title={readerRecipe.title}
+              category={readerRecipe.category}
+              ingredients={readerRecipe.ingredients}
+            />
+          );
+
           return (
-            <button
-              type="button"
-              onClick={() => onOpenLightbox(readerCoverUrl)}
-              className="block w-full max-w-[280px] mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
-            >
-              <FramedRecipePhoto
-                src={readerCoverUrl}
-                alt={readerRecipe.title}
-                framing={readerRecipe.photoFraming}
-                className="w-full h-full"
-                onError={() => {
-                  if (fallbackCoverUrl && readerCoverUrl === fallbackCoverUrl) {
-                    setBrokenPhotoUrls((prev) => ({
-                      ...prev,
-                      [fallbackCoverUrl]: true,
-                    }));
-                  }
-                }}
-              />
-            </button>
+            <div className="flex flex-col items-center gap-2">
+              {!readOnly && (
+                <input
+                  ref={readerPhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void onQuickChangePhoto(readerRecipe, file);
+                  }}
+                  className="hidden"
+                />
+              )}
+              {readOnly ? (
+                <div className="w-36 h-36 mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border">
+                  {squareContent}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isChangingThisPhoto}
+                  onClick={() => readerPhotoInputRef.current?.click()}
+                  aria-label="Cambia immagine ricetta"
+                  title="Tocca per cambiare immagine"
+                  className="relative block w-36 h-36 mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border active:scale-[0.98] transition-transform disabled:opacity-75"
+                >
+                  {squareContent}
+                  {isChangingThisPhoto ? (
+                    <div className="absolute inset-0 bg-slate-950/45 flex items-center justify-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-white" />
+                    </div>
+                  ) : (
+                    <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-white/92 dark:bg-spesa-card/92 backdrop-blur-xs border border-slate-200/90 dark:border-spesa-border shadow-sm flex items-center justify-center text-slate-700 dark:text-stone-200">
+                      <Camera className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </button>
+              )}
+              {quickPhotoError && (
+                <p
+                  role="alert"
+                  className="text-[11px] font-medium text-rose-600 dark:text-rose-400 text-center"
+                >
+                  {quickPhotoError}
+                </p>
+              )}
+            </div>
           );
         })()}
 
@@ -1345,9 +1406,16 @@ export function RecipesMobileView({
 
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-              Ingredienti ({readerRecipe.ingredients.length})
-            </h4>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+                Ingredienti ({readerRecipe.ingredients.length})
+              </h4>
+              {!readOnly && readerRecipe.ingredients.length > 0 && (
+                <p className="text-[11px] text-slate-400 dark:text-stone-500">
+                  Tieni premuto un ingrediente per modificarlo
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               {Object.values(checkedByRecipe[readerRecipe.id] || {}).some(Boolean) && (
                 <button
@@ -1385,37 +1453,55 @@ export function RecipesMobileView({
               Nessun ingrediente elencato.
             </p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="grid grid-cols-2 gap-2">
               {readerRecipe.ingredients.map((item, idx) => {
                 const checked = Boolean(checkedByRecipe[readerRecipe.id]?.[idx]);
+                const ingKey = `ing_${readerRecipe.id}_${idx}`;
                 return (
-                  <li key={`${readerRecipe.id}-m-ing-${idx}`}>
+                  <li key={`${readerRecipe.id}-m-ing-${idx}`} className="min-w-0">
                     <button
                       type="button"
-                      onClick={() => onToggleIngredientCheck(readerRecipe.id, idx)}
-                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border text-left text-[13px] flex items-center gap-3 transition-colors ${
+                      {...(!readOnly
+                        ? makeLongPressHandlers(ingKey, () =>
+                            onRequestEditIngredient(readerRecipe, idx)
+                          )
+                        : {})}
+                      onClick={() => {
+                        if (consumeLongPressSuppressClick()) return;
+                        onToggleIngredientCheck(readerRecipe.id, idx);
+                      }}
+                      className={`relative overflow-hidden w-full h-full min-h-[78px] p-2.5 rounded-2xl border text-left flex flex-col justify-between gap-2 select-none transition-all ${
                         checked
-                          ? 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 text-slate-400 dark:text-stone-500 line-through'
+                          ? 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 text-slate-400 dark:text-stone-500'
                           : 'border-slate-200/80 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-100'
-                      }`}
+                      } ${getHapticCardClass(ingKey)}`}
                     >
+                      {renderHoldProgressBar(ingKey)}
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="w-8 h-8 rounded-xl bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shrink-0">
+                          <GroceryProductArt
+                            name={extractIngredientArtName(item)}
+                            className="w-6 h-6"
+                            muted={checked}
+                          />
+                        </span>
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            checked
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'border-slate-300 dark:border-stone-600 bg-white dark:bg-spesa-card'
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                        </span>
+                      </div>
                       <span
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                          checked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'border-slate-300 dark:border-stone-600 bg-white dark:bg-spesa-card'
+                        className={`text-[12.5px] font-medium leading-snug break-words line-clamp-3 ${
+                          checked ? 'line-through' : ''
                         }`}
                       >
-                        {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                        {item}
                       </span>
-                      <span className="w-8 h-8 rounded-xl bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shrink-0">
-                        <GroceryProductArt
-                          name={extractIngredientArtName(item)}
-                          className="w-6 h-6"
-                          muted={checked}
-                        />
-                      </span>
-                      <span className="leading-snug flex-1 min-w-0">{item}</span>
                     </button>
                   </li>
                 );
@@ -2028,18 +2114,6 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const fallbackCoverUrl =
-              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? [
-                    recipe.defaultPhotoUrl,
-                    onlineCoverUrls?.[recipe.id],
-                    getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients),
-                  ].find(
-                    (u): u is string =>
-                      Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
-                  ) || null
-                : null;
-            const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -2054,10 +2128,17 @@ export function RecipesMobileView({
                 key={recipe.id}
                 role="button"
                 tabIndex={0}
-                {...makeLongPressHandlers(itemKey, () => setActionRecipeId(recipe.id))}
+                {...makeLongPressHandlers(itemKey, () => {
+                  if (readOnly) {
+                    setActionRecipeId(recipe.id);
+                  } else {
+                    onOpenEditForm(recipe);
+                  }
+                })}
                 onClick={() => {
                   if (consumeLongPressSuppressClick()) return;
                   triggerHaptic('light');
+                  onClearQuickPhotoError();
                   setReaderRecipeId(recipe.id);
                 }}
                 onKeyDown={(e) => {
@@ -2066,26 +2147,18 @@ export function RecipesMobileView({
                     setReaderRecipeId(recipe.id);
                   }
                 }}
-                className={`relative overflow-hidden rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 flex flex-col cursor-pointer active:scale-[0.98] transition-all ${getHapticCardClass(
+                className={`relative overflow-hidden rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 flex flex-col cursor-pointer select-none active:scale-[0.98] transition-all ${getHapticCardClass(
                   itemKey
                 )}`}
               >
                 {renderHoldProgressBar(itemKey)}
 
                 <div className="relative aspect-square bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
-                  {displayCoverUrl ? (
-                    <FramedRecipePhoto
-                      src={displayCoverUrl}
+                  {coverUrl ? (
+                    <img
+                      src={coverUrl}
                       alt={recipe.title}
-                      framing={recipe.photoFraming}
-                      onError={() => {
-                        if (fallbackCoverUrl && displayCoverUrl === fallbackCoverUrl) {
-                          setBrokenPhotoUrls((prev) => ({
-                            ...prev,
-                            [fallbackCoverUrl]: true,
-                          }));
-                        }
-                      }}
+                      className="w-full h-full object-cover"
                     />
                   ) : recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey] ? (
                     <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-stone-500">
@@ -2141,18 +2214,6 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const fallbackCoverUrl =
-              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? [
-                    recipe.defaultPhotoUrl,
-                    onlineCoverUrls?.[recipe.id],
-                    getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients),
-                  ].find(
-                    (u): u is string =>
-                      Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
-                  ) || null
-                : null;
-            const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
             const metaLine = [
               recipe.category,
@@ -2168,10 +2229,17 @@ export function RecipesMobileView({
                 key={recipe.id}
                 role="button"
                 tabIndex={0}
-                {...makeLongPressHandlers(itemKey, () => setActionRecipeId(recipe.id))}
+                {...makeLongPressHandlers(itemKey, () => {
+                  if (readOnly) {
+                    setActionRecipeId(recipe.id);
+                  } else {
+                    onOpenEditForm(recipe);
+                  }
+                })}
                 onClick={() => {
                   if (consumeLongPressSuppressClick()) return;
                   triggerHaptic('light');
+                  onClearQuickPhotoError();
                   setReaderRecipeId(recipe.id);
                 }}
                 onKeyDown={(e) => {
@@ -2180,26 +2248,18 @@ export function RecipesMobileView({
                     setReaderRecipeId(recipe.id);
                   }
                 }}
-                className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
+                className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 select-none active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
                   itemKey
                 )}`}
               >
                 {renderHoldProgressBar(itemKey)}
 
                 <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-spesa-canvas overflow-hidden flex items-center justify-center shrink-0">
-                  {displayCoverUrl ? (
-                    <FramedRecipePhoto
-                      src={displayCoverUrl}
+                  {coverUrl ? (
+                    <img
+                      src={coverUrl}
                       alt={recipe.title}
-                      framing={recipe.photoFraming}
-                      onError={() => {
-                        if (fallbackCoverUrl && displayCoverUrl === fallbackCoverUrl) {
-                          setBrokenPhotoUrls((prev) => ({
-                            ...prev,
-                            [fallbackCoverUrl]: true,
-                          }));
-                        }
-                      }}
+                      className="w-full h-full object-cover"
                     />
                   ) : (
                     <RecipeDishCoverArt

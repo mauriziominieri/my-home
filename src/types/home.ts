@@ -906,12 +906,6 @@ export type RecipeCategory =
 
 export type RecipeAuthor = 'Maurizio' | 'Roberta' | 'Entrambi';
 
-export interface RecipePhotoFraming {
-  x: number;
-  y: number;
-  zoom: number;
-}
-
 export interface RecipeRecord {
   id: string;
   title: string;
@@ -926,8 +920,6 @@ export interface RecipeRecord {
   photoFileKey?: string;
   photoFileName?: string;
   photoFileMime?: string;
-  defaultPhotoUrl?: string;
-  photoFraming?: RecipePhotoFraming;
   favorite?: boolean;
   notes?: string;
   updatedAt?: string;
