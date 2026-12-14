@@ -11,10 +11,7 @@ export const RECIPE_CATEGORIES: readonly RecipeCategory[] = [
   'Primi',
   'Secondi',
   'Contorni',
-  'Antipasti & Salse',
-  'Pane & Lievitati',
   'Dolci',
-  'Altro',
 ] as const;
 
 export const RECIPE_AUTHORS: readonly RecipeAuthor[] = [
@@ -33,12 +30,21 @@ export function resolveDefaultRecipeAuthor(email?: string | null): RecipeAuthor 
   return 'Entrambi';
 }
 
-export function normalizeRecipeCategory(raw?: string | null): RecipeCategory {
+export function normalizeRecipeCategory(
+  raw?: string | null,
+  context?: { title?: string; ingredients?: string[] }
+): RecipeCategory {
   const val = (raw || '').trim();
   if ((RECIPE_CATEGORIES as readonly string[]).includes(val)) {
     return val as RecipeCategory;
   }
-  return 'Altro';
+  if (context?.title) {
+    const inferred = inferRecipeCategory(context.title, context.ingredients || []);
+    if (inferred) return inferred;
+  }
+  if (val === 'Antipasti & Salse') return 'Contorni';
+  if (val === 'Pane & Lievitati') return 'Primi';
+  return 'Primi';
 }
 
 export function normalizeRecipeAuthor(raw?: string | null): RecipeAuthor {
@@ -75,11 +81,15 @@ const RECIPE_TITLE_CATEGORY_RULES: ReadonlyArray<{
       /\b(cheesecake|panna\s+cotta|budin[oi]|mousse(?!\s+(?:salat\w*|di\s+(?:prosciutto|tonno|salmone|mortadella)))|semifredd[oi]|gelat[oi]|sorbett[oi]|granita|cannol[oi](?!\s+salat\w*)|baba|sfogliatell\w*|pastiera|cassata|profiterole?s?|bigne|eclair|millefoglie|cupcake|brownie|cookie|biscott\w*|frollin\w*|cantucci|amaretti|mering\w*|macaron|krapfen|bombolon\w*|frittell\w*(?!\s+di\s+(?:zucchin\w*|fiori|ceci|patate|baccala|verdur\w*))|chiacchiere|castagnole|panettone|pandoro|colomba|maritozz\w*|croissant|pancake|waffle|crumble|clafoutis|sbrisolona|tenerina|crema\s+pasticcera|crema\s+al\s+mascarpone|zabaione|torrone|marron\s+glace|nutella|marmellata|confettura|dolc[ei])\b/,
     category: 'Dolci',
   },
-  // Pane & Lievitati (including savory tarts / quiches / pizza / focaccia / bread)
+  // Savory tarts / quiches -> Secondi; pizza / focaccia / bread -> Primi
+  {
+    pattern: /\b(torta\s+(?:salata|rustica)|quiche|erbazzone|rustic[oi])\b/,
+    category: 'Secondi',
+  },
   {
     pattern:
-      /\b(torta\s+(?:salata|rustica)|quiche|erbazzone|pizz[ae]|pinsa|calzon[ei]|focacci[ae]|schiacciat[ae]|pane(?!\s+(?:grattugiato|grattato))|panin[oi]|pagnott[ae]|filone|baguette|ciabatt[ae]|piadin[ae]|tigell\w*|crescentin[ae]|gnocco\s+fritto|tarall\w*|grissin\w*|cracker|pan\s+brioche|impasto\b|lievitat\w*|lievito\s+madre|biga|poolish|tortilla|naan|pita|rustic[oi])\b/,
-    category: 'Pane & Lievitati',
+      /\b(pizz[ae]|pinsa|calzon[ei]|focacci[ae]|schiacciat[ae]|pane(?!\s+(?:grattugiato|grattato))|panin[oi]|pagnott[ae]|filone|baguette|ciabatt[ae]|piadin[ae]|tigell\w*|crescentin[ae]|gnocco\s+fritto|tarall\w*|grissin\w*|cracker|pan\s+brioche|impasto\b|lievitat\w*|lievito\s+madre|biga|poolish|tortilla|naan|pita|arancin\w*|suppli)\b/,
+    category: 'Primi',
   },
   // Primi (matched before sauces so "Pasta al pesto" / "Spaghetti al ragu" stay Primi)
   {
@@ -87,22 +97,16 @@ const RECIPE_TITLE_CATEGORY_RULES: ReadonlyArray<{
       /\b(carbonara|amatriciana|cacio\s+e\s+pepe|gricia|zozzona|nerano|checca|bolognese|pasta\b|spaghett\w*|penne|rigatoni|fusilli|farfalle|orecchiette|trofie|tagliatell\w*|tagliolin\w*|fettuccin\w*|pappardell\w*|bucatini|linguin\w*|mezze\s+maniche|paccheri|tonnarelli|pizzoccheri|canederli|gnocch\w*|lasagn\w*|cannellon\w*|raviol\w*|tortellin\w*|tortellon\w*|agnolott\w*|cappellett\w*|passatelli|risott\w*|risi\s+e\s+bisi|riso(?!\s+(?:al\s+latte|dolce))|paella|cous\s*cous|couscous|farro|orzo|quinoa|polenta|minestra|minestrone|vellutata|passato\s+di\s+verdur\w*|zuppa|ribollita|pappa\s+al\s+pomodoro|brodo|ramen|noodles|spatzle|insalata\s+di\s+(?:pasta|riso|farro|orzo))\b/,
     category: 'Primi',
   },
-  // Antipasti & Salse
+  // Meat / Fish dishes (including vitello tonnato / carpaccio / tartare) -> Secondi
   {
     pattern:
-      /\b(antipast\w*|bruschett\w*|crostin\w*|croston\w*|tartin\w*|finger\s+food|aperitiv\w*|tagliere|caprese|vitello\s+tonnato|carpaccio|tartare|sformatin\w*|arancin\w*|suppli|olive\s+ascolane|panelle|frittell\w*\s+di\s+\w+|pate|hummus|guacamole|babaganoush|tzatziki|salsa\b|sugo\b|ragu|pesto|maionese|besciamella|citronette|vinaigrette|tapenade|giardiniera|involtini\s+primavera)\b/,
-    category: 'Antipasti & Salse',
-  },
-  // Secondi (checked before Contorni so "Pollo con patate al forno" or "Salsiccia e friarielli" stays Secondi)
-  {
-    pattern:
-      /\b(pollo|cacciatora|tacchino|petto\s+di|cosce\s+di|fesa|anatra|coniglio|manzo|vitello|maiale|arista|lonza|agnello|abbacchio|bistecca|tagliata|costata|fiorentina|filetto|arrosto|spezzatino|brasato|stracotto|ossobuco|scaloppine|cotolett\w*|involtini|polpett\w*|polpettone|hamburger|burger|salsicc\w*|costine|spiedini|braciole|saltimbocca|parmigiana|zucchine\s+ripiene|peperoni\s+ripieni|frittata|omelette|uova\b|shakshuka|pesce|salmone|merluzzo|baccala|branzino|spigola|orata|tonno|pesce\s+spada|calamari|seppie|polpo|gamber\w*|scampi|cozze|vongole|fritto\s+misto|impepata|tofu|seitan|tempeh|falafel|secondo)\b/,
+      /\b(vitello\s+tonnato|carpaccio|tartare|pollo|cacciatora|tacchino|petto\s+di|cosce\s+di|fesa|anatra|coniglio|manzo|vitello|maiale|arista|lonza|agnello|abbacchio|bistecca|tagliata|costata|fiorentina|filetto|arrosto|spezzatino|brasato|stracotto|ossobuco|scaloppine|cotolett\w*|involtini|polpett\w*|polpettone|hamburger|burger|salsicc\w*|costine|spiedini|braciole|saltimbocca|parmigiana|zucchine\s+ripiene|peperoni\s+ripieni|frittata|omelette|uova\b|shakshuka|pesce|salmone|merluzzo|baccala|branzino|spigola|orata|tonno|pesce\s+spada|calamari|seppie|polpo|gamber\w*|scampi|cozze|vongole|fritto\s+misto|impepata|tofu|seitan|tempeh|falafel|secondo)\b/,
     category: 'Secondi',
   },
-  // Contorni
+  // Contorni (vegetables, bruschette, caprese, dips, sauces)
   {
     pattern:
-      /\b(contorn\w*|insalat\w*(?!\s+di\s+(?:pollo|tonno|salmone|mare))|patate\s+(?:al\s+forno|arrosto|fritte|sabbiose|lesse)|pure\b|verdur\w*\s+(?:grigliat\w*|al\s+forno|saltat\w*|in\s+padella)|ratatouille|caponata|peperonata|cianfotta|melanzane\s+(?:a\s+funghetto|grigliat\w*)|zucchine\s+(?:trifolate|grigliat\w*)|funghi\s+trifolati|spinaci|friarielli|cicoria|bietole|asparagi|carciofi|cavolfiore|broccoli|finocchi\s+gratinati|fagiolini|piselli|cipolle\s+caramellate|pomodorini\s+confit|coleslaw)\b/,
+      /\b(contorn\w*|insalat\w*(?!\s+di\s+(?:pollo|tonno|salmone|mare))|patate\s+(?:al\s+forno|arrosto|fritte|sabbiose|lesse)|pure\b|verdur\w*\s+(?:grigliat\w*|al\s+forno|saltat\w*|in\s+padella)|ratatouille|caponata|peperonata|cianfotta|melanzane\s+(?:a\s+funghetto|grigliat\w*)|zucchine\s+(?:trifolate|grigliat\w*)|funghi\s+trifolati|spinaci|friarielli|cicoria|bietole|asparagi|carciofi|cavolfiore|broccoli|finocchi\s+gratinati|fagiolini|piselli|cipolle\s+caramellate|pomodorini\s+confit|coleslaw|antipast\w*|bruschett\w*|crostin\w*|croston\w*|tartin\w*|caprese|olive\s+ascolane|panelle|frittell\w*\s+di\s+\w+|hummus|guacamole|babaganoush|tzatziki|salsa\b|sugo\b|ragu|pesto|maionese|besciamella|giardiniera)\b/,
     category: 'Contorni',
   },
 ];
@@ -151,7 +155,7 @@ export function inferRecipeCategory(
     /\b(lievito\s+di\s+birra|lievito\s+madre)\b/.test(normIng) &&
     !hasSweetSignal
   ) {
-    return 'Pane & Lievitati';
+    return 'Primi';
   }
   if (/\b(pollo|manzo|vitello|maiale|salmone|merluzzo|branzino|orata|carne|pesce)\b/.test(normIng)) {
     return 'Secondi';
@@ -298,27 +302,23 @@ const ITALIAN_RECIPE_SUGGESTIONS: ReadonlyArray<RecipeNameSuggestion> = [
   { title: 'Finocchi gratinati', category: 'Contorni' },
   { title: 'Insalata greca', category: 'Contorni' },
 
-  // Antipasti & Salse
-  { title: 'Bruschette al pomodoro', category: 'Antipasti & Salse' },
-  { title: 'Caprese con mozzarella e pomodoro', category: 'Antipasti & Salse' },
-  { title: 'Vitello tonnato', category: 'Antipasti & Salse' },
-  { title: 'Arancini siciliani', category: 'Antipasti & Salse' },
-  { title: 'Supplì al telefono', category: 'Antipasti & Salse' },
-  { title: 'Pesto alla genovese', category: 'Antipasti & Salse' },
-  { title: 'Ragù alla bolognese', category: 'Antipasti & Salse' },
-  { title: 'Hummus di ceci', category: 'Antipasti & Salse' },
-  { title: 'Guacamole', category: 'Antipasti & Salse' },
-  { title: 'Besciamella', category: 'Antipasti & Salse' },
-
-  // Pane & Lievitati
-  { title: 'Pizza margherita fatta in casa', category: 'Pane & Lievitati' },
-  { title: 'Focaccia al rosmarino', category: 'Pane & Lievitati' },
-  { title: 'Pane fatto in casa', category: 'Pane & Lievitati' },
-  { title: 'Piadina romagnola', category: 'Pane & Lievitati' },
-  { title: 'Torta salata con zucchine e ricotta', category: 'Pane & Lievitati' },
-  { title: 'Quiche lorraine', category: 'Pane & Lievitati' },
-  { title: 'Panzerotti fritti', category: 'Pane & Lievitati' },
-  { title: 'Taralli pugliesi', category: 'Pane & Lievitati' },
+  // Pizze, lievitati e basi
+  { title: 'Pizza margherita fatta in casa', category: 'Primi' },
+  { title: 'Focaccia al rosmarino', category: 'Primi' },
+  { title: 'Piadina romagnola', category: 'Primi' },
+  { title: 'Panzerotti fritti', category: 'Primi' },
+  { title: 'Arancini siciliani', category: 'Primi' },
+  { title: 'Supplì al telefono', category: 'Primi' },
+  { title: 'Torta salata con zucchine e ricotta', category: 'Secondi' },
+  { title: 'Quiche lorraine', category: 'Secondi' },
+  { title: 'Vitello tonnato', category: 'Secondi' },
+  { title: 'Bruschette al pomodoro', category: 'Contorni' },
+  { title: 'Caprese con mozzarella e pomodoro', category: 'Contorni' },
+  { title: 'Hummus di ceci', category: 'Contorni' },
+  { title: 'Guacamole', category: 'Contorni' },
+  { title: 'Pesto alla genovese', category: 'Contorni' },
+  { title: 'Ragù alla bolognese', category: 'Contorni' },
+  { title: 'Besciamella', category: 'Contorni' },
 ];
 
 export function getSmartRecipeNameSuggestions(
@@ -1406,7 +1406,10 @@ export function articleToRecipe(article: HomeArticleRecord): RecipeRecord {
       return {
         id: article.id,
         title,
-        category: normalizeRecipeCategory(parsed.category || article.model),
+        category: normalizeRecipeCategory(parsed.category || article.model, {
+          title,
+          ingredients,
+        }),
         author: normalizeRecipeAuthor(parsed.author || article.brand),
         servings:
           typeof parsed.servings === 'string' && parsed.servings.trim()
@@ -1444,10 +1447,11 @@ export function articleToRecipe(article: HomeArticleRecord): RecipeRecord {
     }
   }
 
+  const fallbackTitle = capitalizeRecipeTitle(article.name || 'Ricetta') || 'Ricetta';
   return {
     id: article.id,
-    title: capitalizeRecipeTitle(article.name || 'Ricetta') || 'Ricetta',
-    category: normalizeRecipeCategory(article.model),
+    title: fallbackTitle,
+    category: normalizeRecipeCategory(article.model, { title: fallbackTitle }),
     author: normalizeRecipeAuthor(article.brand),
     ingredients: [],
     preparation: '',
@@ -1461,7 +1465,10 @@ export function recipeToArticlePayload(
   recipe: Omit<RecipeRecord, 'id'>
 ): Omit<HomeArticleRecord, 'id'> {
   const cleanTitle = capitalizeRecipeTitle(recipe.title || 'Ricetta').slice(0, 140) || 'Ricetta';
-  const cleanCategory = normalizeRecipeCategory(recipe.category);
+  const cleanCategory = normalizeRecipeCategory(recipe.category, {
+    title: cleanTitle,
+    ingredients: recipe.ingredients,
+  });
   const cleanAuthor = normalizeRecipeAuthor(recipe.author);
   const cleanServings = recipe.servings?.trim().slice(0, 40) || undefined;
   const prepMinutes = sanitizeOptionalMinutes(recipe.prepMinutes);

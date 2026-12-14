@@ -10,7 +10,6 @@ import {
   Copy,
   ExternalLink,
   Filter,
-  Image as ImageIcon,
   Layers,
   LayoutGrid,
   List,
@@ -42,7 +41,12 @@ import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { GroceryProductArt } from './GroceryProductArt';
-import { RecipeDishCoverArt } from './RecipeDishCoverArt';
+import {
+  getRecipeInitials,
+  RECIPE_CATEGORY_BACKDROP,
+  RECIPE_CATEGORY_INITIALS_INK,
+  RecipeDishCoverArt,
+} from './RecipeDishCoverArt';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -222,6 +226,8 @@ export interface RecipesMobileViewProps {
   onRequestEditIngredient: (recipe: RecipeRecord, index: number) => void;
   isIngredientEditOpen?: boolean;
   onCloseIngredientEdit?: () => void;
+  groupByCategory: boolean;
+  onToggleGroupByCategory: () => void;
 }
 
 export function RecipesMobileView({
@@ -263,6 +269,8 @@ export function RecipesMobileView({
   onRequestEditIngredient,
   isIngredientEditOpen = false,
   onCloseIngredientEdit,
+  groupByCategory,
+  onToggleGroupByCategory,
 }: RecipesMobileViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
@@ -717,6 +725,28 @@ export function RecipesMobileView({
     [categoryCounts]
   );
 
+  const isGroupedActive = groupByCategory && filterCat === 'all';
+
+  const groupedFilteredRecipes = useMemo(() => {
+    if (!isGroupedActive) return [];
+    const byCat = new Map<RecipeCategory, RecipeRecord[]>();
+    for (const cat of RECIPE_CATEGORIES) {
+      byCat.set(cat, []);
+    }
+    for (const r of filteredRecipes) {
+      const bucket = byCat.get(r.category);
+      if (bucket) {
+        bucket.push(r);
+      } else {
+        byCat.get('Primi')?.push(r);
+      }
+    }
+    return RECIPE_CATEGORIES.map((cat) => ({
+      category: cat,
+      items: byCat.get(cat) || [],
+    })).filter((g) => g.items.length > 0);
+  }, [isGroupedActive, filteredRecipes]);
+
   const heroKpiCards = useMemo(
     () => [
       {
@@ -1059,6 +1089,35 @@ export function RecipesMobileView({
             </button>
           </div>
         </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isGroupedActive}
+          onClick={onToggleGroupByCategory}
+          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+              Raggruppa per tipologia
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400">
+              Primi, Secondi, Contorni e Dolci
+            </div>
+          </div>
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+              isGroupedActive ? 'bg-amber-500' : 'bg-slate-300 dark:bg-spesa-strong'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                isGroupedActive ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </span>
+        </button>
 
         <button
           type="button"
@@ -2139,20 +2198,38 @@ export function RecipesMobileView({
         })}
       </div>
 
-      {/* Inline Context & Split Sort Row */}
+      {/* Inline Context, Group Toggle & Split Sort Row */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
           {filteredRecipes.length} {filteredRecipes.length === 1 ? 'ricetta' : 'ricette'}
         </span>
-        <SplitSortControl
-          value={sortField}
-          direction={sortDirection}
-          options={sortOptions}
-          onChangeKey={onChangeSortKey}
-          onToggleDirection={onToggleSortDirection}
-          ariaLabel="Ordina ricette"
-          arrowClassName="text-amber-700 dark:text-amber-300"
-        />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-pressed={isGroupedActive}
+            onClick={() => {
+              triggerHaptic('selection');
+              onToggleGroupByCategory();
+            }}
+            className={`min-h-[34px] px-2.5 py-1 rounded-xl border inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              isGroupedActive
+                ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
+                : 'bg-white dark:bg-spesa-card border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Raggruppa</span>
+          </button>
+          <SplitSortControl
+            value={sortField}
+            direction={sortDirection}
+            options={sortOptions}
+            onChangeKey={onChangeSortKey}
+            onToggleDirection={onToggleSortDirection}
+            ariaLabel="Ordina ricette"
+            arrowClassName="text-amber-700 dark:text-amber-300"
+          />
+        </div>
       </div>
 
       {/* Recipes Feed */}
@@ -2183,222 +2260,307 @@ export function RecipesMobileView({
             )
           )}
         </div>
-      ) : layoutMode === 'grid' ? (
-        <div className="grid grid-cols-2 gap-2">
-          {filteredRecipes.map((recipe) => {
-            const itemKey = `rec_${recipe.id}`;
-            const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const totalMin = getRecipeTotalMinutes(recipe);
-            const ingCount = countRecipeIngredients(recipe.ingredients);
-            const metaLine = [
-              recipe.category,
-              totalMin ? formatMinutesLabel(totalMin) : '',
-              ingCount > 0 ? `${ingCount} ingr.` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
+      ) : (() => {
+        const renderMobileGridCard = (recipe: RecipeRecord) => {
+          const itemKey = `rec_${recipe.id}`;
+          const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
+          const isPhotoLoading = Boolean(
+            !coverUrl && recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey]
+          );
+          const hasPhotoCover = Boolean(coverUrl);
+          const totalMin = getRecipeTotalMinutes(recipe);
+          const ingCount = countRecipeIngredients(recipe.ingredients);
+          const metaLine = [
+            isGroupedActive ? '' : recipe.category,
+            totalMin ? formatMinutesLabel(totalMin) : '',
+            ingCount > 0 ? `${ingCount} ingr.` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          const initials = getRecipeInitials(recipe.title);
+          const catBackdrop =
+            RECIPE_CATEGORY_BACKDROP[recipe.category] || RECIPE_CATEGORY_BACKDROP.Primi;
+          const catInk =
+            RECIPE_CATEGORY_INITIALS_INK[recipe.category] || RECIPE_CATEGORY_INITIALS_INK.Primi;
 
-            return (
-              <article
-                key={recipe.id}
-                role="button"
-                tabIndex={0}
-                {...makeLongPressHandlers(itemKey, () => {
-                  if (readOnly) {
-                    setActionRecipeId(recipe.id);
-                  } else {
-                    onOpenEditForm(recipe);
-                  }
-                })}
-                onClick={() => {
-                  if (consumeLongPressSuppressClick()) return;
-                  triggerHaptic('light');
-                  onClearQuickPhotoError();
+          return (
+            <article
+              key={recipe.id}
+              role="button"
+              tabIndex={0}
+              {...makeLongPressHandlers(itemKey, () => {
+                if (readOnly) {
+                  setActionRecipeId(recipe.id);
+                } else {
+                  onOpenEditForm(recipe);
+                }
+              })}
+              onClick={() => {
+                if (consumeLongPressSuppressClick()) return;
+                triggerHaptic('light');
+                onClearQuickPhotoError();
+                setReaderRecipeId(recipe.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
                   setReaderRecipeId(recipe.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setReaderRecipeId(recipe.id);
+                }
+              }}
+              className={`relative aspect-square overflow-hidden rounded-2xl border ${
+                hasPhotoCover
+                  ? 'border-slate-200/80 dark:border-white/[0.12] bg-stone-900'
+                  : isPhotoLoading
+                    ? 'border-slate-200 dark:border-spesa-border-strong bg-slate-100 dark:bg-spesa-canvas'
+                    : `border-slate-200/90 dark:border-spesa-border-strong ${catBackdrop}`
+              } flex flex-col cursor-pointer select-none active:scale-[0.98] transition-all ${getHapticCardClass(
+                itemKey
+              )}`}
+            >
+              {renderHoldProgressBar(itemKey)}
+
+              {hasPhotoCover ? (
+                <img
+                  src={coverUrl}
+                  alt={recipe.title}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              ) : !isPhotoLoading ? (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(255,255,255,0.55),transparent_70%)] dark:bg-[radial-gradient(circle_at_50%_35%,rgba(255,255,255,0.05),transparent_70%)] pointer-events-none"
+                />
+              ) : null}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  data-no-longpress="true"
+                  disabled={togglingFavId === recipe.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void onToggleFavorite(recipe, e);
+                  }}
+                  aria-label={
+                    recipe.favorite ? 'Rimuovi dalle preferite' : 'Segna come preferita'
                   }
-                }}
-                className={`relative overflow-hidden rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 flex flex-col cursor-pointer select-none active:scale-[0.98] transition-all ${getHapticCardClass(
-                  itemKey
-                )}`}
-              >
-                {renderHoldProgressBar(itemKey)}
+                  className={`absolute top-2 right-2 z-20 w-8 h-8 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xs transition-transform active:scale-95 ${
+                    hasPhotoCover
+                      ? 'bg-black/35 border-white/25'
+                      : 'bg-white/80 dark:bg-spesa-card/80 border-slate-200/80 dark:border-white/[0.14]'
+                  }`}
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      recipe.favorite
+                        ? 'fill-amber-400 text-amber-400'
+                        : hasPhotoCover
+                          ? 'text-white/90'
+                          : 'text-slate-400 dark:text-stone-400'
+                    }`}
+                  />
+                </button>
+              )}
 
-                <div className="relative aspect-[4/3] bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
-                  {coverUrl ? (
-                    <img
-                      src={coverUrl}
-                      alt={recipe.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : recipe.photoFileKey && !missingPhotoKeys[recipe.photoFileKey] ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-stone-500">
-                      <ImageIcon className="w-6 h-6 opacity-60 animate-pulse" />
-                    </div>
-                  ) : (
-                    <RecipeDishCoverArt
-                      title={recipe.title}
-                      category={recipe.category}
-                      ingredients={recipe.ingredients}
-                    />
-                  )}
-
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      data-no-longpress="true"
-                      disabled={togglingFavId === recipe.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void onToggleFavorite(recipe, e);
-                      }}
-                      aria-label={
-                        recipe.favorite ? 'Rimuovi dalle preferite' : 'Segna come preferita'
-                      }
-                      className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-white/90 dark:bg-spesa-card/90 backdrop-blur-xs border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shadow-xs"
-                    >
-                      <Star
-                        className={`w-3.5 h-3.5 ${
-                          recipe.favorite
-                            ? 'fill-amber-500 text-amber-500'
-                            : 'text-slate-400 dark:text-stone-400'
-                        }`}
-                      />
-                    </button>
-                  )}
-                </div>
-
-                <div className="px-2.5 py-2 flex-1 flex flex-col justify-between gap-1">
-                  <h2 className="text-[13px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
+              {hasPhotoCover ? (
+                <div className="mt-auto relative z-10 bg-gradient-to-t from-black/82 via-black/48 to-transparent pt-10 px-2.5 pb-2.5 text-left pointer-events-none">
+                  <h2 className="text-[13.5px] font-bold text-white leading-snug line-clamp-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
                     {recipe.title}
                   </h2>
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
-                    {metaLine}
-                  </p>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="bg-white dark:bg-spesa-card/95 border border-slate-200 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
-          {filteredRecipes.map((recipe) => {
-            const itemKey = `rec_${recipe.id}`;
-            const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const totalMin = getRecipeTotalMinutes(recipe);
-            const ingCount = countRecipeIngredients(recipe.ingredients);
-            const metaLine = [
-              recipe.category,
-              recipe.servings,
-              totalMin ? formatMinutesLabel(totalMin) : '',
-              ingCount > 0 ? `${ingCount} ingr.` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
-
-            return (
-              <article
-                key={recipe.id}
-                role="button"
-                tabIndex={0}
-                {...makeLongPressHandlers(itemKey, () => {
-                  if (readOnly) {
-                    setActionRecipeId(recipe.id);
-                  } else {
-                    onOpenEditForm(recipe);
-                  }
-                })}
-                onClick={() => {
-                  if (consumeLongPressSuppressClick()) return;
-                  triggerHaptic('light');
-                  onClearQuickPhotoError();
-                  setReaderRecipeId(recipe.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setReaderRecipeId(recipe.id);
-                  }
-                }}
-                className={`relative overflow-hidden px-3 py-2.5 flex items-center gap-2.5 select-none active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
-                  itemKey
-                )}`}
-              >
-                {renderHoldProgressBar(itemKey)}
-
-                <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-spesa-canvas overflow-hidden flex items-center justify-center shrink-0">
-                  {coverUrl ? (
-                    <img
-                      src={coverUrl}
-                      alt={recipe.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <RecipeDishCoverArt
-                      title={recipe.title}
-                      category={recipe.category}
-                      ingredients={recipe.ingredients}
-                      compact
-                    />
+                  {metaLine && (
+                    <p className="mt-0.5 text-[10.5px] font-medium text-white/80 truncate tabular-nums">
+                      {metaLine}
+                    </p>
                   )}
                 </div>
-
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
-                    {recipe.title}
+              ) : (
+                <>
+                  <div className="relative z-10 flex-1 flex items-center justify-center pt-3 px-3 pointer-events-none">
+                    {isPhotoLoading ? (
+                      <Loader2 className="w-6 h-6 text-slate-400 dark:text-stone-500 animate-spin opacity-70" />
+                    ) : (
+                      initials && (
+                        <span
+                          aria-hidden="true"
+                          className={`text-[38px] font-extrabold tracking-tight leading-none ${catInk}`}
+                        >
+                          {initials}
+                        </span>
+                      )
+                    )}
                   </div>
+                  <div className="relative z-10 px-2.5 pb-2.5 pt-1 text-left shrink-0 pointer-events-none">
+                    <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-stone-50 leading-snug line-clamp-2">
+                      {recipe.title}
+                    </h2>
+                    {metaLine && (
+                      <p className="mt-0.5 text-[10.5px] font-medium text-slate-600/90 dark:text-stone-300/80 truncate tabular-nums">
+                        {metaLine}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+            </article>
+          );
+        };
+
+        const renderMobileListRow = (recipe: RecipeRecord) => {
+          const itemKey = `rec_${recipe.id}`;
+          const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
+          const totalMin = getRecipeTotalMinutes(recipe);
+          const ingCount = countRecipeIngredients(recipe.ingredients);
+          const metaLine = [
+            isGroupedActive ? '' : recipe.category,
+            recipe.servings,
+            totalMin ? formatMinutesLabel(totalMin) : '',
+            ingCount > 0 ? `${ingCount} ingr.` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+          return (
+            <article
+              key={recipe.id}
+              role="button"
+              tabIndex={0}
+              {...makeLongPressHandlers(itemKey, () => {
+                if (readOnly) {
+                  setActionRecipeId(recipe.id);
+                } else {
+                  onOpenEditForm(recipe);
+                }
+              })}
+              onClick={() => {
+                if (consumeLongPressSuppressClick()) return;
+                triggerHaptic('light');
+                onClearQuickPhotoError();
+                setReaderRecipeId(recipe.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setReaderRecipeId(recipe.id);
+                }
+              }}
+              className={`relative overflow-hidden px-3 py-2.5 flex items-center gap-2.5 select-none active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
+                itemKey
+              )}`}
+            >
+              {renderHoldProgressBar(itemKey)}
+
+              <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-spesa-canvas overflow-hidden flex items-center justify-center shrink-0">
+                {coverUrl ? (
+                  <img
+                    src={coverUrl}
+                    alt={recipe.title}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <RecipeDishCoverArt
+                    title={recipe.title}
+                    category={recipe.category}
+                    compact
+                  />
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
+                  {recipe.title}
+                </div>
+                {metaLine && (
                   <div className="text-[11.5px] text-slate-500 dark:text-stone-400 truncate tabular-nums">
                     {metaLine}
                   </div>
-                </div>
+                )}
+              </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      data-no-longpress="true"
-                      disabled={togglingFavId === recipe.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void onToggleFavorite(recipe, e);
-                      }}
-                      aria-label={
-                        recipe.favorite ? 'Rimuovi dalle preferite' : 'Segna come preferita'
-                      }
-                      className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-xl"
-                    >
-                      <Star
-                        className={`w-4 h-4 ${
-                          recipe.favorite
-                            ? 'fill-amber-500 text-amber-500'
-                            : 'text-slate-300 dark:text-stone-600'
-                        }`}
-                      />
-                    </button>
-                  )}
+              <div className="flex items-center gap-0.5 shrink-0">
+                {!readOnly && (
                   <button
                     type="button"
                     data-no-longpress="true"
+                    disabled={togglingFavId === recipe.id}
                     onClick={(e) => {
                       e.stopPropagation();
-                      triggerHaptic('light');
-                      setActionRecipeId(recipe.id);
+                      void onToggleFavorite(recipe, e);
                     }}
-                    aria-label={`Azioni per ${recipe.title}`}
-                    className="min-w-[40px] min-h-[44px] -mr-2 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl"
+                    aria-label={
+                      recipe.favorite ? 'Rimuovi dalle preferite' : 'Segna come preferita'
+                    }
+                    className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-xl"
                   >
-                    <MoreHorizontal className="w-4.5 h-4.5" />
+                    <Star
+                      className={`w-4 h-4 ${
+                        recipe.favorite
+                          ? 'fill-amber-500 text-amber-500'
+                          : 'text-slate-300 dark:text-stone-600'
+                      }`}
+                    />
                   </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                )}
+                <button
+                  type="button"
+                  data-no-longpress="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('light');
+                    setActionRecipeId(recipe.id);
+                  }}
+                  aria-label={`Azioni per ${recipe.title}`}
+                  className="min-w-[40px] min-h-[44px] -mr-2 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl"
+                >
+                  <MoreHorizontal className="w-4.5 h-4.5" />
+                </button>
+              </div>
+            </article>
+          );
+        };
+
+        const renderGroupHeading = (cat: RecipeCategory, count: number) => (
+          <div className="flex items-center gap-2.5 pt-1 pb-0.5 px-0.5">
+            <h2 className="text-xs font-bold tracking-tight text-slate-800 dark:text-stone-100 whitespace-nowrap">
+              {cat}
+            </h2>
+            <span className="h-px flex-1 bg-slate-200/80 dark:bg-spesa-border" aria-hidden="true" />
+            <span className="text-[11px] font-semibold text-slate-400 dark:text-stone-400 tabular-nums shrink-0">
+              {count}
+            </span>
+          </div>
+        );
+
+        if (isGroupedActive) {
+          return (
+            <div className="space-y-4">
+              {groupedFilteredRecipes.map((group) => (
+                <section key={`m-grp-${group.category}`} className="space-y-2">
+                  {renderGroupHeading(group.category, group.items.length)}
+                  {layoutMode === 'grid' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      {group.items.map(renderMobileGridCard)}
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-spesa-card/95 border border-slate-200 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
+                      {group.items.map(renderMobileListRow)}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </div>
+          );
+        }
+
+        if (layoutMode === 'grid') {
+          return <div className="grid grid-cols-2 gap-2">{filteredRecipes.map(renderMobileGridCard)}</div>;
+        }
+
+        return (
+          <div className="bg-white dark:bg-spesa-card/95 border border-slate-200 dark:border-spesa-border-strong rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
+            {filteredRecipes.map(renderMobileListRow)}
+          </div>
+        );
+      })()}
 
       {filterSheetNode}
       {settingsSheetNode}

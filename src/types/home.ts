@@ -899,10 +899,7 @@ export type RecipeCategory =
   | 'Primi'
   | 'Secondi'
   | 'Contorni'
-  | 'Antipasti & Salse'
-  | 'Pane & Lievitati'
-  | 'Dolci'
-  | 'Altro';
+  | 'Dolci';
 
 export type RecipeAuthor = 'Maurizio' | 'Roberta' | 'Entrambi';
 
