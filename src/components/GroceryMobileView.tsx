@@ -39,6 +39,7 @@ import {
   computeButcherCycleStatus,
   findProductOptionEntry,
   formatPackWeightLabel,
+  getCatalogCartStatus,
   getEffectiveCheckoutUnitPrice,
   getGroceryIncompleteStores,
   getGroceryPlacePrices,
@@ -54,6 +55,7 @@ import {
   isItemLiquid,
   isLiquidGroceryProduct,
   isNonFoodGroceryItem,
+  isQuickNameInCart,
   isUnknownGroceryFormatLabel,
   isWeighableLooseItem,
   listProductValidOptionEntries,
@@ -80,6 +82,11 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import {
+  CartFlightSourceRect,
+  getElementRectSnapshot,
+  useCartFlight,
+} from './CartFlightOverlay';
 import {
   BestSupermarketInfo,
   GroceryPriceFilterMode,
@@ -496,20 +503,39 @@ export function GroceryMobileView({
   const getProductOptionBadgeLabel = (
     product: GroceryProduct,
     selectedCount: number,
-    compact = false
+    compact = false,
+    inCartCount = 0
   ): string | null => {
     const totalOpts = getProductTotalOptionCount(product);
     if (totalOpts < 2) return null;
     const variants = product.variants ?? [];
     const vLen = variants.length;
     if (vLen >= 2) {
+      if (inCartCount >= vLen) {
+        return 'Nel carrello';
+      }
+      if (selectedCount > 0 && inCartCount > 0) {
+        return `${selectedCount}/${vLen} in lista · ${inCartCount} carrello`;
+      }
       if (selectedCount > 0) {
         return `${selectedCount}/${vLen} in lista`;
       }
+      if (inCartCount > 0) {
+        return `${inCartCount}/${vLen} nel carrello`;
+      }
       return `${vLen} varianti`;
+    }
+    if (inCartCount >= totalOpts) {
+      return 'Nel carrello';
+    }
+    if (selectedCount > 0 && inCartCount > 0) {
+      return `${selectedCount}/${totalOpts} in lista · ${inCartCount} carrello`;
     }
     if (selectedCount > 0) {
       return `${selectedCount}/${totalOpts} in lista`;
+    }
+    if (inCartCount > 0) {
+      return `${inCartCount}/${totalOpts} nel carrello`;
     }
     if (vLen === 1) {
       const fLen = getVariantFormats(product, variants[0]).length;
@@ -624,6 +650,62 @@ export function GroceryMobileView({
   const pointerInSheetRef = useRef<boolean>(false);
   const blurCloseTimerRef = useRef<number | null>(null);
   const toBuySectionRef = useRef<HTMLElement | null>(null);
+  const voucherCardRef = useRef<HTMLDivElement | null>(null);
+  const cartHeaderBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [cartLandingPulse, setCartLandingPulse] = useState(false);
+  const cartLandingPulseTimerRef = useRef<number | null>(null);
+  const { launchCartFlight, flightPortal } = useCartFlight();
+  useEffect(() => {
+    return () => {
+      if (cartLandingPulseTimerRef.current !== null) {
+        window.clearTimeout(cartLandingPulseTimerRef.current);
+      }
+    };
+  }, []);
+  const triggerCartLandingPulse = () => {
+    if (cartLandingPulseTimerRef.current !== null) {
+      window.clearTimeout(cartLandingPulseTimerRef.current);
+    }
+    setCartLandingPulse(false);
+    window.requestAnimationFrame(() => {
+      setCartLandingPulse(true);
+      cartLandingPulseTimerRef.current = window.setTimeout(() => {
+        setCartLandingPulse(false);
+        cartLandingPulseTimerRef.current = null;
+      }, 480);
+    });
+  };
+  const getMobileCartDestRect = (): DOMRect | null => {
+    const btn = cartHeaderBtnRef.current;
+    if (btn) return btn.getBoundingClientRect();
+    const card = voucherCardRef.current;
+    if (card) {
+      const r = card.getBoundingClientRect();
+      return new DOMRect(r.left, Math.max(48, r.bottom - 38), r.width, 36);
+    }
+    const sec = toBuySectionRef.current;
+    return sec ? sec.getBoundingClientRect() : null;
+  };
+  const triggerMobileCartFlight = (opts: {
+    name: string;
+    category: string;
+    notes?: string;
+    photoDataUrl?: string;
+    tempDashed?: boolean;
+    sourceRect: CartFlightSourceRect | null;
+  }) => {
+    if (!opts.sourceRect) return;
+    launchCartFlight({
+      name: opts.name,
+      category: opts.category,
+      notes: opts.notes,
+      photoDataUrl: opts.photoDataUrl,
+      tempDashed: opts.tempDashed,
+      sourceRect: opts.sourceRect,
+      getDestRect: getMobileCartDestRect,
+      onLand: triggerCartLandingPulse,
+    });
+  };
   const searchSheetRef = useRef<HTMLDivElement | null>(null);
   const pendingBgScrollRef = useRef<{ key: string; nameKey: string } | null>(null);
   const recentBgTimerRef = useRef<number | null>(null);
@@ -1477,8 +1559,9 @@ export function GroceryMobileView({
     }
     const itemsWithTs: Array<{ product: GroceryProduct; ts: number }> = [];
     for (const product of filteredProducts) {
-      if (product.inShoppingList) continue;
       const sepOrigin = separateOriginById?.get(product.id);
+      const cartStatus = getCatalogCartStatus(product, cartItems, sepOrigin);
+      if (product.inShoppingList || cartStatus.isFullyInCart) continue;
       const baseId = sepOrigin ? sepOrigin.baseProduct.id : product.id;
       const exactRemovedTs = sepOrigin
         ? (recentRemovedAtByTokenKey.get(`${baseId}::${sepOrigin.entry.token}`) ?? 0)
@@ -1498,7 +1581,7 @@ export function GroceryMobileView({
       return a.product.name.localeCompare(b.product.name, 'it', { sensitivity: 'base' });
     });
     return itemsWithTs.slice(0, 15).map((entry) => entry.product);
-  }, [filteredProducts, separateOriginById, lastTouchedAt, lastBoughtAt, recentRemoved]);
+  }, [filteredProducts, separateOriginById, cartItems, lastTouchedAt, lastBoughtAt, recentRemoved]);
 
   // Smart search results inside the floating keyboard sheet
   const smartSearch = useMemo(() => {
@@ -2303,14 +2386,24 @@ export function GroceryMobileView({
                           const selectedOptionCount = !sepOrigin
                             ? getSelectedOptionCountForProduct(product)
                             : 0;
+                          const cartStatus = getCatalogCartStatus(product, cartItems, sepOrigin);
                           const optionBadgeLabel = !sepOrigin
-                            ? getProductOptionBadgeLabel(product, selectedOptionCount, true)
+                            ? getProductOptionBadgeLabel(
+                                product,
+                                selectedOptionCount,
+                                true,
+                                cartStatus.inCartCount
+                              )
                             : null;
                           const artNotes = sepOrigin
                             ? (sepOrigin.artNotes ?? product.notes)
                             : getProductArtOptionNotes(product, searchVariantId);
                           const isSearchAlreadyInList = product.inShoppingList && !hasMultiOptions;
-                          const isSearchClickable = !readOnly && !isSearchAlreadyInList;
+                          const isSearchBlockedByCart = cartStatus.isFullyInCart;
+                          const isSearchBlocked = isSearchAlreadyInList || isSearchBlockedByCart;
+                          const isSearchHighlighted =
+                            product.inShoppingList || isSearchBlockedByCart;
+                          const isSearchClickable = !readOnly && !isSearchBlocked;
                           const handleSearchGridTap = () => {
                             if (!isSearchClickable) return;
                             triggerHaptic('light');
@@ -2345,15 +2438,17 @@ export function GroceryMobileView({
                             <div
                               key={entry.key}
                               className={`relative overflow-hidden min-h-[116px] rounded-2xl border transition-all ${
-                                product.inShoppingList
-                                  ? 'bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 border-emerald-400/80 dark:border-emerald-500/45 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.16),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(167,243,208,0.14)]'
-                                  : 'bg-white dark:bg-spesa-subtle/85 border-slate-200/95 dark:border-spesa-border-strong/90 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]'
+                                isSearchBlockedByCart
+                                  ? 'bg-emerald-50/40 dark:bg-emerald-950/25 border-dashed border-emerald-500/60 dark:border-emerald-400/45 shadow-none opacity-[0.76]'
+                                  : product.inShoppingList
+                                    ? 'bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 border-emerald-400/80 dark:border-emerald-500/45 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.16),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(167,243,208,0.14)]'
+                                    : 'bg-white dark:bg-spesa-subtle/85 border-slate-200/95 dark:border-spesa-border-strong/90 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]'
                               } ${getHapticCardClass(searchKey)}`}
                             >
                               {renderHoldProgressBar(searchKey)}
                               {renderGridStoreCornerTag(
                                 displayProduct,
-                                product.inShoppingList,
+                                isSearchHighlighted,
                                 Boolean(product.photoDataUrl)
                               )}
                               {product.photoDataUrl && (
@@ -2380,7 +2475,7 @@ export function GroceryMobileView({
                               <div
                                 role={isSearchClickable ? 'button' : undefined}
                                 tabIndex={isSearchClickable ? 0 : -1}
-                                aria-disabled={isSearchAlreadyInList ? true : undefined}
+                                aria-disabled={isSearchBlocked ? true : undefined}
                                 onMouseDown={preventSearchBlurOnPointer}
                                 {...makeLongPressHandlers(searchKey, () => {
                                   closeMobileSearch({ immediate: true });
@@ -2429,7 +2524,7 @@ export function GroceryMobileView({
                                   category={product.category}
                                   notes={artNotes}
                                   className="w-12 h-12 shrink-0"
-                                  muted={!product.inShoppingList}
+                                  muted={!product.inShoppingList && !isSearchBlockedByCart}
                                 />
                                 <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
                                   {matchKind === 'smart' && (
@@ -2440,7 +2535,12 @@ export function GroceryMobileView({
                                   )}
                                   {searchDisplayTitle}
                                 </div>
-                                {perUnitPriceLabel ? (
+                                {isSearchBlockedByCart && !hasMultiOptions ? (
+                                  <span className="max-w-full inline-flex items-center justify-center gap-1 truncate text-[11px] font-semibold leading-snug text-emerald-700 dark:text-emerald-300">
+                                    <ShoppingCart className="w-3 h-3 shrink-0" />
+                                    <span>Nel carrello</span>
+                                  </span>
+                                ) : perUnitPriceLabel ? (
                                   <span
                                     className={`max-w-full inline-flex items-center justify-center gap-0.5 truncate text-[11.5px] font-bold tabular-nums leading-snug ${
                                       product.inShoppingList
@@ -2467,7 +2567,7 @@ export function GroceryMobileView({
                                 {optionBadgeLabel && (
                                   <span
                                     className={`max-w-full truncate text-[10.5px] font-semibold leading-tight ${
-                                      selectedOptionCount > 0
+                                      selectedOptionCount > 0 || cartStatus.isAnyInCart
                                         ? 'text-emerald-700 dark:text-emerald-300'
                                         : 'text-sky-700 dark:text-sky-300'
                                     }`}
@@ -2482,11 +2582,17 @@ export function GroceryMobileView({
 
                         const { suggestion: sug } = entry;
                         const sugKey = `search-sug-${sug.name}`;
+                        const isSugInCart =
+                          isQuickNameInCart(sug.name, cartItems) ||
+                          (cartItems ?? []).some(
+                            (c) =>
+                              c.kind === 'quick' && areGroceryNamesEquivalent(c.name, sug.name)
+                          );
                         return (
                           <button
                             key={entry.key}
                             type="button"
-                            disabled={readOnly}
+                            disabled={readOnly || isSugInCart}
                             onMouseDown={preventSearchBlurOnPointer}
                             {...makeLongPressHandlers(sugKey, () => {
                               closeMobileSearch({ immediate: true });
@@ -2494,7 +2600,7 @@ export function GroceryMobileView({
                               onOpenNewFormWithPrefill(sug.name);
                             })}
                             onClick={() => {
-                              if (consumeLongPressSuppressClick()) return;
+                              if (isSugInCart || consumeLongPressSuppressClick()) return;
                               pendingBgScrollRef.current = {
                                 key: `name-${normalizeGroceryText(sug.name)}`,
                                 nameKey: `name-${normalizeGroceryText(sug.name)}`,
@@ -2512,7 +2618,11 @@ export function GroceryMobileView({
                               }
                               keepSearchKeyboardFocus();
                             }}
-                            className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-subtle/80 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(sugKey)}`}
+                            className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                              isSugInCart
+                                ? 'border-dashed border-emerald-500/60 dark:border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/25 opacity-[0.76] cursor-default'
+                                : 'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-subtle/80 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.96]'
+                            } ${getHapticCardClass(sugKey)}`}
                           >
                             {renderHoldProgressBar(sugKey)}
                             <Sparkles
@@ -2527,18 +2637,34 @@ export function GroceryMobileView({
                             <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
                               {sug.name}
                             </div>
-                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
-                              <Plus className="w-3 h-3" />
-                              <span>Lista</span>
-                            </span>
+                            {isSugInCart ? (
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 leading-snug">
+                                <ShoppingCart className="w-3 h-3 shrink-0" />
+                                <span>Nel carrello</span>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
+                                <Plus className="w-3 h-3" />
+                                <span>Lista</span>
+                              </span>
+                            )}
                           </button>
                         );
                       })}
 
-                      {smartSearch.customNewName && (
+                      {smartSearch.customNewName && (() => {
+                        const isCustomInCart =
+                          isQuickNameInCart(smartSearch.customNewName, cartItems) ||
+                          (cartItems ?? []).some(
+                            (c) =>
+                              c.kind === 'quick' &&
+                              areGroceryNamesEquivalent(c.name, smartSearch.customNewName)
+                          );
+                        return (
                         <button
                           key="search-new-item-tile"
                           type="button"
+                          disabled={readOnly || isCustomInCart}
                           onMouseDown={preventSearchBlurOnPointer}
                           {...makeLongPressHandlers('search-new-item', () => {
                             const formatted = smartSearch.customNewName;
@@ -2548,7 +2674,7 @@ export function GroceryMobileView({
                             onOpenNewFormWithPrefill(formatted);
                           })}
                           onClick={() => {
-                            if (consumeLongPressSuppressClick()) return;
+                            if (isCustomInCart || consumeLongPressSuppressClick()) return;
                             const formatted = smartSearch.customNewName;
                             if (!formatted) return;
                             const normKey = `name-${normalizeGroceryText(formatted)}`;
@@ -2569,7 +2695,11 @@ export function GroceryMobileView({
                             }
                             keepSearchKeyboardFocus();
                           }}
-                          className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass('search-new-item')}`}
+                          className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border-[1.5px] border-dashed flex flex-col items-center justify-center gap-1.5 text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                            isCustomInCart
+                              ? 'border-emerald-500/60 dark:border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/25 opacity-[0.76] cursor-default'
+                              : 'border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/70 dark:bg-emerald-950/30 active:scale-[0.96]'
+                          } ${getHapticCardClass('search-new-item')}`}
                         >
                           {renderHoldProgressBar('search-new-item')}
                           <GroceryProductArt
@@ -2580,12 +2710,20 @@ export function GroceryMobileView({
                           <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
                             {smartSearch.customNewName}
                           </div>
-                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
-                            <Plus className="w-3 h-3" />
-                            <span>Lista</span>
-                          </span>
+                          {isCustomInCart ? (
+                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 leading-snug">
+                              <ShoppingCart className="w-3 h-3 shrink-0" />
+                              <span>Nel carrello</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
+                              <Plus className="w-3 h-3" />
+                              <span>Lista</span>
+                            </span>
+                          )}
                         </button>
-                      )}
+                        );
+                      })()}
                     </div>
                   ) : null
                 ) : (
@@ -2673,8 +2811,14 @@ export function GroceryMobileView({
                   const selectedOptionCount = !sepOrigin
                     ? getSelectedOptionCountForProduct(product)
                     : 0;
+                  const cartStatus = getCatalogCartStatus(product, cartItems, sepOrigin);
                   const optionSummaryText = !sepOrigin
-                    ? getProductOptionBadgeLabel(product, selectedOptionCount, false)
+                    ? getProductOptionBadgeLabel(
+                        product,
+                        selectedOptionCount,
+                        false,
+                        cartStatus.inCartCount
+                      )
                     : null;
                   const artNotes = sepOrigin
                     ? (sepOrigin.artNotes ?? product.notes)
@@ -2693,7 +2837,11 @@ export function GroceryMobileView({
                       ? `${formatPriceEur(best.minPrice)}${unitSuffix}${placePriceExtra}`
                       : namedBuyPlace;
                   const isSearchAlreadyInList = product.inShoppingList && !hasMultiOptions;
-                  const isSearchClickable = !readOnly && !isSearchAlreadyInList;
+                  const isSearchBlockedByCart = cartStatus.isFullyInCart;
+                  const isSearchBlocked = isSearchAlreadyInList || isSearchBlockedByCart;
+                  const isSearchHighlighted =
+                    product.inShoppingList || isSearchBlockedByCart;
+                  const isSearchClickable = !readOnly && !isSearchBlocked;
                   const handlePrimarySearchListTap = () => {
                     if (!isSearchClickable) return;
                     triggerHaptic('light');
@@ -2731,17 +2879,19 @@ export function GroceryMobileView({
                             : 'pt-7 pb-2'
                           : 'py-2'
                       } rounded-2xl border flex items-center gap-2.5 transition-all ${
-                        product.inShoppingList
-                          ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
-                          : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
+                        isSearchBlockedByCart
+                          ? 'bg-emerald-50/40 dark:bg-emerald-950/25 border-dashed border-emerald-500/60 dark:border-emerald-400/45 shadow-none opacity-[0.76]'
+                          : product.inShoppingList
+                            ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
+                            : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
                       } ${getHapticCardClass(searchKey)}`}
                     >
                       {renderHoldProgressBar(searchKey)}
-                      {renderGridStoreCornerTag(displayProduct, product.inShoppingList)}
+                      {renderGridStoreCornerTag(displayProduct, isSearchHighlighted)}
                       <div
                         role={isSearchClickable ? 'button' : undefined}
                         tabIndex={isSearchClickable ? 0 : -1}
-                        aria-disabled={isSearchAlreadyInList ? true : undefined}
+                        aria-disabled={isSearchBlocked ? true : undefined}
                         onMouseDown={preventSearchBlurOnPointer}
                         {...makeLongPressHandlers(searchKey, () => {
                           closeMobileSearch({ immediate: true });
@@ -2786,7 +2936,7 @@ export function GroceryMobileView({
                               category={product.category}
                               notes={artNotes}
                               className="w-9 h-9"
-                              muted={!product.inShoppingList}
+                              muted={!product.inShoppingList && !isSearchBlockedByCart}
                             />
                             <div className="min-w-0 flex-1">
                               <div className="text-[15px] font-bold leading-snug text-slate-900 dark:text-stone-100 flex items-start gap-1.5">
@@ -2808,19 +2958,24 @@ export function GroceryMobileView({
                           </div>
 
                           <span
-                            className={`text-[13px] font-semibold shrink-0 ${
-                              product.inShoppingList
+                            className={`text-[13px] font-semibold shrink-0 inline-flex items-center gap-1 ${
+                              isSearchBlockedByCart || product.inShoppingList
                                 ? 'text-emerald-700 dark:text-emerald-300'
                                 : 'text-sky-700 dark:text-sky-300'
                             }`}
                           >
-                            {hasMultiOptions
-                              ? selectedOptionCount > 0
-                                ? 'In lista'
-                                : 'Aggiungi'
-                              : product.inShoppingList
-                                ? 'In lista'
-                                : 'Aggiungi'}
+                            {isSearchBlockedByCart ? (
+                              <>
+                                <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                <span>Nel carrello</span>
+                              </>
+                            ) : hasMultiOptions ? (
+                              selectedOptionCount > 0 ? 'In lista' : 'Aggiungi'
+                            ) : product.inShoppingList ? (
+                              'In lista'
+                            ) : (
+                              'Aggiungi'
+                            )}
                           </span>
                         </div>
                         {product.photoDataUrl && (
@@ -2853,15 +3008,25 @@ export function GroceryMobileView({
                       </div>
                       {smartSearch.suggestions.map((sug) => {
                         const sugKey = `search-sug-${sug.name}`;
+                        const isSugInCart =
+                          isQuickNameInCart(sug.name, cartItems) ||
+                          (cartItems ?? []).some(
+                            (c) =>
+                              c.kind === 'quick' && areGroceryNamesEquivalent(c.name, sug.name)
+                          );
                         return (
                           <div
                             key={sug.name}
-                            className={`relative overflow-hidden min-h-[56px] px-3.5 py-2 rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-white dark:bg-spesa-card/75 flex items-center gap-2.5 transition-all ${getHapticCardClass(sugKey)}`}
+                            className={`relative overflow-hidden min-h-[56px] px-3.5 py-2 rounded-2xl border flex items-center gap-2.5 transition-all ${
+                              isSugInCart
+                                ? 'border-dashed border-emerald-500/60 dark:border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/25 opacity-[0.76]'
+                                : 'border-slate-200/90 dark:border-spesa-border bg-white dark:bg-spesa-card/75'
+                            } ${getHapticCardClass(sugKey)}`}
                           >
                             {renderHoldProgressBar(sugKey)}
                             <button
                               type="button"
-                              disabled={readOnly}
+                              disabled={readOnly || isSugInCart}
                               onMouseDown={preventSearchBlurOnPointer}
                               {...makeLongPressHandlers(sugKey, () => {
                                 closeMobileSearch({ immediate: true });
@@ -2869,7 +3034,7 @@ export function GroceryMobileView({
                                 onOpenNewFormWithPrefill(sug.name);
                               })}
                               onClick={() => {
-                                if (consumeLongPressSuppressClick()) return;
+                                if (isSugInCart || consumeLongPressSuppressClick()) return;
                                 pendingBgScrollRef.current = {
                                   key: `name-${normalizeGroceryText(sug.name)}`,
                                   nameKey: `name-${normalizeGroceryText(sug.name)}`,
@@ -2887,7 +3052,9 @@ export function GroceryMobileView({
                                 }
                                 keepSearchKeyboardFocus();
                               }}
-                              className="flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left active:scale-[0.98] select-none [-webkit-touch-callout:none]"
+                              className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left select-none [-webkit-touch-callout:none] ${
+                                isSugInCart ? 'cursor-default' : 'active:scale-[0.98]'
+                              }`}
                             >
                               <div className="flex items-center gap-3 min-w-0 flex-1">
                                 <GroceryProductArt
@@ -2907,10 +3074,17 @@ export function GroceryMobileView({
                                   </div>
                                 </div>
                               </div>
-                              <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
-                                <Plus className="w-4 h-4" />
-                                <span>Aggiungi</span>
-                              </span>
+                              {isSugInCart ? (
+                                <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                                  <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Nel carrello</span>
+                                </span>
+                              ) : (
+                                <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                                  <Plus className="w-4 h-4" />
+                                  <span>Aggiungi</span>
+                                </span>
+                              )}
                             </button>
                           </div>
                         );
@@ -2965,8 +3139,14 @@ export function GroceryMobileView({
                         const selectedOptionCount = !sepOrigin
                           ? getSelectedOptionCountForProduct(product)
                           : 0;
+                        const cartStatus = getCatalogCartStatus(product, cartItems, sepOrigin);
                         const optionSummaryText = !sepOrigin
-                          ? getProductOptionBadgeLabel(product, selectedOptionCount, false)
+                          ? getProductOptionBadgeLabel(
+                              product,
+                              selectedOptionCount,
+                              false,
+                              cartStatus.inCartCount
+                            )
                           : null;
                         const artNotes = sepOrigin
                           ? (sepOrigin.artNotes ?? product.notes)
@@ -2976,7 +3156,11 @@ export function GroceryMobileView({
                             ? `${formatPriceEur(best.minPrice)}${unitSuffix}`
                             : namedBuyPlace;
                         const isSearchAlreadyInList = product.inShoppingList && !hasMultiOptions;
-                        const isSearchClickable = !readOnly && !isSearchAlreadyInList;
+                        const isSearchBlockedByCart = cartStatus.isFullyInCart;
+                        const isSearchBlocked = isSearchAlreadyInList || isSearchBlockedByCart;
+                        const isSearchHighlighted =
+                          product.inShoppingList || isSearchBlockedByCart;
+                        const isSearchClickable = !readOnly && !isSearchBlocked;
                         const handleRelatedSearchListTap = () => {
                           if (!isSearchClickable) return;
                           triggerHaptic('light');
@@ -3017,17 +3201,19 @@ export function GroceryMobileView({
                                   : 'pt-7 pb-2'
                                 : 'py-2'
                             } rounded-2xl border flex items-center gap-2.5 transition-all ${
-                              product.inShoppingList
-                                ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
-                                : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
+                              isSearchBlockedByCart
+                                ? 'bg-emerald-50/40 dark:bg-emerald-950/25 border-dashed border-emerald-500/60 dark:border-emerald-400/45 shadow-none opacity-[0.76]'
+                                : product.inShoppingList
+                                  ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
+                                  : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
                             } ${getHapticCardClass(searchKey)}`}
                           >
                             {renderHoldProgressBar(searchKey)}
-                            {renderGridStoreCornerTag(displayProduct, product.inShoppingList)}
+                            {renderGridStoreCornerTag(displayProduct, isSearchHighlighted)}
                             <div
                               role={isSearchClickable ? 'button' : undefined}
                               tabIndex={isSearchClickable ? 0 : -1}
-                              aria-disabled={isSearchAlreadyInList ? true : undefined}
+                              aria-disabled={isSearchBlocked ? true : undefined}
                               onMouseDown={preventSearchBlurOnPointer}
                               {...makeLongPressHandlers(searchKey, () => {
                                 closeMobileSearch({ immediate: true });
@@ -3075,7 +3261,7 @@ export function GroceryMobileView({
                                   category={product.category}
                                   notes={artNotes}
                                   className="w-9 h-9"
-                                  muted={!product.inShoppingList}
+                                  muted={!product.inShoppingList && !isSearchBlockedByCart}
                                 />
                                 <div className="min-w-0 flex-1">
                                   <div className="text-[15px] font-bold leading-snug text-slate-900 dark:text-stone-100 flex items-start gap-1.5">
@@ -3094,19 +3280,24 @@ export function GroceryMobileView({
                                 </div>
                               </div>
                               <span
-                                className={`text-[13px] font-semibold shrink-0 ${
-                                  product.inShoppingList
+                                className={`text-[13px] font-semibold shrink-0 inline-flex items-center gap-1 ${
+                                  isSearchBlockedByCart || product.inShoppingList
                                     ? 'text-emerald-700 dark:text-emerald-300'
                                     : 'text-sky-700 dark:text-sky-300'
                                 }`}
                               >
-                                {hasMultiOptions
-                                  ? selectedOptionCount > 0
-                                    ? 'In lista'
-                                    : 'Aggiungi'
-                                  : product.inShoppingList
-                                    ? 'In lista'
-                                    : 'Aggiungi'}
+                                {isSearchBlockedByCart ? (
+                                  <>
+                                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Nel carrello</span>
+                                  </>
+                                ) : hasMultiOptions ? (
+                                  selectedOptionCount > 0 ? 'In lista' : 'Aggiungi'
+                                ) : product.inShoppingList ? (
+                                  'In lista'
+                                ) : (
+                                  'Aggiungi'
+                                )}
                               </span>
                             </div>
                           </div>
@@ -3118,10 +3309,19 @@ export function GroceryMobileView({
                 )}
 
                   {/* In list mode, add typed custom item as a matching row */}
-                  {layoutMode === 'list' && smartSearch.customNewName && (
+                  {layoutMode === 'list' && smartSearch.customNewName && (() => {
+                    const isCustomInCart =
+                      isQuickNameInCart(smartSearch.customNewName, cartItems) ||
+                      (cartItems ?? []).some(
+                        (c) =>
+                          c.kind === 'quick' &&
+                          areGroceryNamesEquivalent(c.name, smartSearch.customNewName)
+                      );
+                    return (
                     <div className="pt-1">
                       <button
                         type="button"
+                        disabled={readOnly || isCustomInCart}
                         onMouseDown={preventSearchBlurOnPointer}
                         {...makeLongPressHandlers('search-new-item', () => {
                           const formatted = smartSearch.customNewName;
@@ -3131,7 +3331,7 @@ export function GroceryMobileView({
                           onOpenNewFormWithPrefill(formatted);
                         })}
                         onClick={() => {
-                          if (consumeLongPressSuppressClick()) return;
+                          if (isCustomInCart || consumeLongPressSuppressClick()) return;
                           const formatted = smartSearch.customNewName;
                           if (!formatted) return;
                           const normKey = `name-${normalizeGroceryText(formatted)}`;
@@ -3152,7 +3352,11 @@ export function GroceryMobileView({
                           }
                           keepSearchKeyboardFocus();
                         }}
-                        className={`relative overflow-hidden w-full min-h-[56px] px-3.5 py-2 rounded-2xl border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/75 dark:bg-emerald-950/30 text-left flex items-center justify-between gap-2.5 active:scale-[0.98] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass('search-new-item')}`}
+                        className={`relative overflow-hidden w-full min-h-[56px] px-3.5 py-2 rounded-2xl border-[1.5px] border-dashed text-left flex items-center justify-between gap-2.5 transition-transform select-none [-webkit-touch-callout:none] ${
+                          isCustomInCart
+                            ? 'border-emerald-500/60 dark:border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/25 opacity-[0.76] cursor-default'
+                            : 'border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/75 dark:bg-emerald-950/30 active:scale-[0.98]'
+                        } ${getHapticCardClass('search-new-item')}`}
                       >
                         {renderHoldProgressBar('search-new-item')}
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -3173,13 +3377,21 @@ export function GroceryMobileView({
                             </div>
                           </div>
                         </div>
-                        <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
-                          <Plus className="w-4 h-4" />
-                          <span>Aggiungi</span>
-                        </span>
+                        {isCustomInCart ? (
+                          <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                            <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                            <span>Nel carrello</span>
+                          </span>
+                        ) : (
+                          <span className="text-[13px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                            <Plus className="w-4 h-4" />
+                            <span>Aggiungi</span>
+                          </span>
+                        )}
                       </button>
                     </div>
-                  )}
+                    );
+                  })()}
 
                 {smartSearch.catalogMatches.length === 0 &&
                   smartSearch.quickMatches.length === 0 &&
@@ -4056,20 +4268,34 @@ export function GroceryMobileView({
   ) => {
     const sepOrigin = !variantContext ? separateOriginById?.get(item.id) : undefined;
     const isToBuyHighlighted = sectionContext === 'toBuy' && isHighlighted;
-    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
-    const isVisualHighlighted = isHighlighted || isCatalogAlreadyInList;
     const hasMultiOptions =
       variantDisplayMode !== 'separate' &&
       !variantContext &&
       !sepOrigin &&
       hasMultiProductOptions(item);
+    const cartStatus =
+      !variantContext && sectionContext !== 'toBuy'
+        ? getCatalogCartStatus(item, cartItems, sepOrigin)
+        : null;
+    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
+    const isCatalogBlockedByCart = Boolean(
+      sectionContext !== 'toBuy' && cartStatus && cartStatus.isFullyInCart
+    );
+    const isCatalogGhost = isCatalogAlreadyInList || isCatalogBlockedByCart;
+    const isVisualHighlighted = isHighlighted || isCatalogGhost;
     const selectedOptionCount =
       !variantContext && !sepOrigin ? getSelectedOptionCountForProduct(item) : 0;
     const gridOptionBadge =
       !variantContext && !sepOrigin
-        ? getProductOptionBadgeLabel(item, selectedOptionCount, true)
+        ? getProductOptionBadgeLabel(
+            item,
+            selectedOptionCount,
+            true,
+            cartStatus?.inCartCount ?? 0
+          )
         : null;
-    const isInteractiveToggle = !readOnly && (!isCatalogAlreadyInList || hasMultiOptions);
+    const isInteractiveToggle =
+      !readOnly && !isCatalogBlockedByCart && (!isCatalogAlreadyInList || hasMultiOptions);
     const itemKey = variantContext
       ? buildVariantSelectionKey(variantContext.baseProduct.id, variantContext.variantId)
       : sepOrigin
@@ -4114,11 +4340,18 @@ export function GroceryMobileView({
       : sepOrigin
         ? (variantQuantities?.[itemKey] ?? 1)
         : (quantities?.[item.id] ?? 1);
-    const itemPieceCount =
-      variantContext || sepOrigin ? undefined : pieceCounts?.[item.id];
+    const singleLooseBaseId =
+      variantContext && (variantContext.baseProduct.variants?.length ?? 0) <= 1
+        ? variantContext.baseProduct.id
+        : sepOrigin && (sepOrigin.baseProduct.variants?.length ?? 0) <= 1
+          ? sepOrigin.baseProduct.id
+          : !variantContext && !sepOrigin
+            ? item.id
+            : null;
+    const itemPieceCount = singleLooseBaseId ? pieceCounts?.[singleLooseBaseId] : undefined;
     const weighedPrice =
-      !variantContext && !sepOrigin && isToBuyHighlighted && isLooseWeighable
-        ? weighedPrices?.[item.id]
+      singleLooseBaseId && isToBuyHighlighted && isLooseWeighable
+        ? weighedPrices?.[singleLooseBaseId]
         : undefined;
 
     const artNotes = variantContext
@@ -4144,9 +4377,7 @@ export function GroceryMobileView({
         ? weighedPrice !== undefined
           ? formatPriceEur(weighedPrice)
           : itemPieceCount !== undefined
-            ? itemPieceCount !== 1
-              ? `×${String(itemPieceCount)}`
-              : null
+            ? `×${String(itemPieceCount)}`
             : hasExplicitQty
               ? itemQty < 1
                 ? `${Math.round(itemQty * 1000)} ${gridLiquid ? 'ml' : 'g'}`
@@ -4186,11 +4417,20 @@ export function GroceryMobileView({
       });
     };
 
-    const handleCardTap = () => {
+    const handleCardTap = (sourceRect: CartFlightSourceRect | null = null) => {
       if (hasMultiOptions) {
         triggerHaptic('light');
         openFlavorPicker(item, false);
         return;
+      }
+      if (isToBuyHighlighted) {
+        triggerMobileCartFlight({
+          name: item.name,
+          category: item.category,
+          notes: artNotes,
+          photoDataUrl: item.photoDataUrl,
+          sourceRect,
+        });
       }
       if (variantContext && onToggleVariantShoppingList) {
         triggerHaptic('light');
@@ -4217,19 +4457,19 @@ export function GroceryMobileView({
         data-tobuy-name={isToBuyHighlighted ? toBuyNameKey : undefined}
         role={isInteractiveToggle ? 'button' : undefined}
         tabIndex={isInteractiveToggle ? 0 : -1}
-        aria-disabled={!isInteractiveToggle && isCatalogAlreadyInList ? true : undefined}
+        aria-disabled={!isInteractiveToggle && isCatalogGhost ? true : undefined}
         {...makeLongPressHandlers(cardKey, openCardEdit)}
-        onClick={() => {
+        onClick={(e) => {
           if (!isInteractiveToggle) return;
           if (consumeLongPressSuppressClick()) return;
           if (!readOnly) {
-            handleCardTap();
+            handleCardTap(getElementRectSnapshot(e.currentTarget));
           }
         }}
         onKeyDown={(e) => {
           if (isInteractiveToggle && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
-            handleCardTap();
+            handleCardTap(getElementRectSnapshot(e.currentTarget));
           }
         }}
         className={`relative overflow-hidden ${
@@ -4240,7 +4480,7 @@ export function GroceryMobileView({
           displayItem,
           isVisualHighlighted,
           isRecentBgAdded,
-          isCatalogAlreadyInList
+          isCatalogGhost
         )} px-2 ${hasMultiCornerTag ? 'pt-9' : 'pt-7'} pb-2.5 flex flex-col items-center justify-start text-center transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] ${
           isInteractiveToggle ? 'active:scale-[0.96] cursor-pointer' : 'cursor-default'
         } ${isRecentBgAdded ? 'animate-haptic-pop' : ''} ${getHapticCardClass(cardKey)}`}
@@ -4262,7 +4502,7 @@ export function GroceryMobileView({
             className={`group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l active:scale-90 transition-colors touch-manipulation ${
               isHighlighted
                 ? 'border-emerald-300/60 dark:border-emerald-500/30 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/75 dark:text-emerald-300/80 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70'
-                : isCatalogAlreadyInList
+                : isCatalogGhost
                   ? 'border-dashed border-emerald-300/55 dark:border-emerald-500/30 bg-white/55 dark:bg-spesa-card/50 text-emerald-700/65 dark:text-emerald-300/65 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-spesa-card'
                   : 'border-slate-200/75 dark:border-spesa-border-strong/65 bg-slate-50/85 dark:bg-spesa-card/75 text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-white dark:hover:bg-spesa-card'
             }`}
@@ -4313,7 +4553,7 @@ export function GroceryMobileView({
           className={`-mt-1 w-full text-[13.5px] leading-[1.2] line-clamp-2 break-words ${
             isHighlighted
               ? 'font-bold text-slate-900 dark:text-stone-50'
-              : isCatalogAlreadyInList
+              : isCatalogGhost
                 ? 'font-semibold text-slate-700 dark:text-stone-200'
                 : 'font-semibold text-slate-800 dark:text-stone-100'
           }`}
@@ -4331,7 +4571,7 @@ export function GroceryMobileView({
                     ? 'text-slate-600 dark:text-stone-300'
                     : isHighlighted
                       ? 'text-emerald-900 dark:text-emerald-100'
-                      : isCatalogAlreadyInList
+                      : isCatalogGhost
                         ? 'text-emerald-800/80 dark:text-emerald-200/80'
                         : 'text-slate-700 dark:text-stone-200'
               }`}
@@ -4348,17 +4588,22 @@ export function GroceryMobileView({
           </div>
         ) : null}
 
-        {gridOptionBadge && (
+        {gridOptionBadge ? (
           <div
             className={`mt-0.5 text-[10.5px] font-semibold leading-tight truncate max-w-full ${
-              selectedOptionCount > 0
+              selectedOptionCount > 0 || (cartStatus?.isAnyInCart ?? false)
                 ? 'text-emerald-700 dark:text-emerald-300'
                 : 'text-sky-700 dark:text-sky-300'
             }`}
           >
             {gridOptionBadge}
           </div>
-        )}
+        ) : isCatalogBlockedByCart ? (
+          <div className="mt-0.5 inline-flex items-center justify-center gap-1 text-[10.5px] font-semibold leading-tight text-emerald-700 dark:text-emerald-300 max-w-full truncate">
+            <ShoppingCart className="w-3 h-3 shrink-0" />
+            <span>Nel carrello</span>
+          </div>
+        ) : null}
 
         {(miniQtyLabel ||
           (isToBuyHighlighted &&
@@ -4437,19 +4682,34 @@ export function GroceryMobileView({
     variantContext?: ToBuyVariantContext
   ) => {
     const sepOrigin = !variantContext ? separateOriginById?.get(item.id) : undefined;
-    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
+    const isToBuyHighlighted = sectionContext === 'toBuy' && isHighlighted;
     const hasMultiOptions =
       variantDisplayMode !== 'separate' &&
       !variantContext &&
       !sepOrigin &&
       hasMultiProductOptions(item);
+    const cartStatus =
+      !variantContext && sectionContext !== 'toBuy'
+        ? getCatalogCartStatus(item, cartItems, sepOrigin)
+        : null;
+    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
+    const isCatalogBlockedByCart = Boolean(
+      sectionContext !== 'toBuy' && cartStatus && cartStatus.isFullyInCart
+    );
+    const isCatalogGhost = isCatalogAlreadyInList || isCatalogBlockedByCart;
     const selectedOptionCount =
       !variantContext && !sepOrigin ? getSelectedOptionCountForProduct(item) : 0;
     const listOptionBadge =
       !variantContext && !sepOrigin
-        ? getProductOptionBadgeLabel(item, selectedOptionCount, false)
+        ? getProductOptionBadgeLabel(
+            item,
+            selectedOptionCount,
+            false,
+            cartStatus?.inCartCount ?? 0
+          )
         : null;
-    const isInteractiveRowToggle = !readOnly && (!isCatalogAlreadyInList || hasMultiOptions);
+    const isInteractiveRowToggle =
+      !readOnly && !isCatalogBlockedByCart && (!isCatalogAlreadyInList || hasMultiOptions);
     const itemKey = variantContext
       ? buildVariantSelectionKey(variantContext.baseProduct.id, variantContext.variantId)
       : sepOrigin
@@ -4494,10 +4754,18 @@ export function GroceryMobileView({
     const itemQty = variantContext || sepOrigin
       ? (variantQuantities?.[itemKey] ?? 1)
       : (quantities?.[item.id] ?? 1);
-    const itemPieceCount = variantContext || sepOrigin ? undefined : pieceCounts?.[item.id];
+    const singleLooseListBaseId =
+      variantContext && (variantContext.baseProduct.variants?.length ?? 0) <= 1
+        ? variantContext.baseProduct.id
+        : sepOrigin && (sepOrigin.baseProduct.variants?.length ?? 0) <= 1
+          ? sepOrigin.baseProduct.id
+          : !variantContext && !sepOrigin
+            ? item.id
+            : null;
+    const itemPieceCount = singleLooseListBaseId ? pieceCounts?.[singleLooseListBaseId] : undefined;
     const weighedPrice =
-      !variantContext && !sepOrigin && sectionContext === 'toBuy' && isHighlighted && isLooseWeighable
-        ? weighedPrices?.[item.id]
+      singleLooseListBaseId && sectionContext === 'toBuy' && isHighlighted && isLooseWeighable
+        ? weighedPrices?.[singleLooseListBaseId]
         : undefined;
     const minQty = isBulkKgItem ? 0.5 : 1;
     const decrementStep = isBulkKgItem && itemQty <= 1 ? 0.5 : 1;
@@ -4658,11 +4926,20 @@ export function GroceryMobileView({
       });
     };
 
-    const handleRowTap = () => {
+    const handleRowTap = (sourceRect: CartFlightSourceRect | null = null) => {
       if (hasMultiOptions) {
         triggerHaptic('light');
         openFlavorPicker(item, false);
         return;
+      }
+      if (isToBuyHighlighted) {
+        triggerMobileCartFlight({
+          name: item.name,
+          category: item.category,
+          notes: artNotes,
+          photoDataUrl: item.photoDataUrl,
+          sourceRect,
+        });
       }
       if (variantContext && onToggleVariantShoppingList) {
         triggerHaptic('light');
@@ -4693,9 +4970,9 @@ export function GroceryMobileView({
             : 'min-h-[62px] [content-visibility:auto] [contain-intrinsic-size:1px_64px]'
         } rounded-2xl ${getCardStoreVisualClass(
           displayItem,
-          isHighlighted || isCatalogAlreadyInList,
+          isHighlighted || isCatalogGhost,
           isRecentBgAdded,
-          isCatalogAlreadyInList
+          isCatalogGhost
         )} px-3.5 py-2.5 flex flex-col gap-2 transition-all duration-300 ${
           isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(rowKey)}`}
@@ -4736,17 +5013,19 @@ export function GroceryMobileView({
           <div
             role={isInteractiveRowToggle ? 'button' : undefined}
             tabIndex={isInteractiveRowToggle ? 0 : -1}
-            aria-disabled={!isInteractiveRowToggle && isCatalogAlreadyInList ? true : undefined}
+            aria-disabled={!isInteractiveRowToggle && isCatalogGhost ? true : undefined}
             {...makeLongPressHandlers(rowKey, openRowEdit)}
-            onClick={() => {
+            onClick={(e) => {
               if (consumeLongPressSuppressClick()) return;
               if (!isInteractiveRowToggle) return;
-              handleRowTap();
+              const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
+              handleRowTap(getElementRectSnapshot(rowEl));
             }}
             onKeyDown={(e) => {
               if (isInteractiveRowToggle && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                handleRowTap();
+                const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
+                handleRowTap(getElementRectSnapshot(rowEl));
               }
             }}
             className={`flex-1 min-w-0 min-h-[44px] flex flex-col justify-center gap-0.5 text-left touch-manipulation select-none [-webkit-touch-callout:none] ${
@@ -4758,7 +5037,7 @@ export function GroceryMobileView({
                 className={`min-w-0 flex-1 text-[15px] leading-snug line-clamp-2 ${
                   isHighlighted
                     ? 'font-bold text-slate-900 dark:text-stone-50'
-                    : isCatalogAlreadyInList
+                    : isCatalogGhost
                       ? 'font-semibold text-slate-700 dark:text-stone-200'
                       : 'font-medium text-slate-600 dark:text-stone-300'
                 }`}
@@ -4768,9 +5047,15 @@ export function GroceryMobileView({
 
               {!qtyControlsNode && (
                 <div className="flex items-center gap-1.5 text-right shrink-0">
+                  {isCatalogBlockedByCart && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-50/90 dark:bg-emerald-950/40 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <ShoppingCart className="w-3 h-3 shrink-0" />
+                      <span>Nel carrello</span>
+                    </span>
+                  )}
                   {renderTileBestMeta(
                     displayItem,
-                    isHighlighted || isCatalogAlreadyInList,
+                    isHighlighted || isCatalogGhost,
                     'list',
                     sectionContext === 'toBuy' && isHighlighted
                   )}
@@ -4781,7 +5066,7 @@ export function GroceryMobileView({
             {listSubtitle && (
               <div
                 className={`w-full text-xs leading-snug break-words ${
-                  isHighlighted || isCatalogAlreadyInList
+                  isHighlighted || isCatalogGhost
                     ? 'text-slate-600 dark:text-stone-300'
                     : 'text-slate-400 dark:text-stone-500'
                 }`}
@@ -4820,7 +5105,7 @@ export function GroceryMobileView({
               onClick={openRowEdit}
               aria-label={`Modifica ${item.name}`}
               className={`min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl shrink-0 ${
-                isHighlighted || isCatalogAlreadyInList
+                isHighlighted || isCatalogGhost
                   ? 'text-slate-500 dark:text-stone-300 hover:text-sky-600 dark:hover:text-sky-300'
                   : 'text-slate-400 dark:text-stone-500 hover:text-sky-600 dark:hover:text-sky-300'
               }`}
@@ -4992,6 +5277,7 @@ export function GroceryMobileView({
 
           {(toBuyTotalCount > 0 || (cartItems?.length ?? 0) > 0) && activeVoucherBreakdown && (
             <div
+              ref={voucherCardRef}
               className={`rounded-2xl border bg-white dark:bg-spesa-card shadow-xs overflow-hidden transition-colors ${
                 activeVoucherBreakdown.efficiency === 'suboptimal'
                   ? 'border-rose-300/80 dark:border-rose-500/35'
@@ -5191,9 +5477,14 @@ export function GroceryMobileView({
               })()}
 
               {(cartItems?.length ?? 0) > 0 && (
-                <div className="border-t border-slate-200/75 dark:border-spesa-border/75 bg-slate-50/70 dark:bg-spesa-subtle/35 px-3 py-1.5 space-y-1.5">
+                <div
+                  className={`border-t border-slate-200/75 dark:border-spesa-border/75 bg-slate-50/70 dark:bg-spesa-subtle/35 px-3 py-1.5 space-y-1.5 transition-colors ${
+                    cartLandingPulse ? 'animate-cart-catch-row bg-emerald-50/90 dark:bg-emerald-950/55' : ''
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <button
+                      ref={cartHeaderBtnRef}
                       type="button"
                       aria-expanded={cartListOpen}
                       onClick={() => {
@@ -5202,7 +5493,11 @@ export function GroceryMobileView({
                       }}
                       className="flex-1 min-w-0 min-h-[38px] py-0.5 flex items-center gap-2 text-left"
                     >
-                      <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      <ShoppingCart
+                        className={`w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300 ${
+                          cartLandingPulse ? 'animate-cart-catch-icon' : ''
+                        }`}
+                      />
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200 truncate">
                         Nel carrello ({cartItems!.length})
                       </span>
@@ -5669,16 +5964,28 @@ export function GroceryMobileView({
                         {...makeLongPressHandlers(cardKey, () =>
                           onOpenNewFormWithPrefill(qItem.name, qItem.id)
                         )}
-                        onClick={() => {
+                        onClick={(e) => {
                           if (consumeLongPressSuppressClick()) return;
                           if (!readOnly) {
                             triggerHaptic('light');
+                            triggerMobileCartFlight({
+                              name: qItem.name,
+                              category: qItem.category,
+                              tempDashed: true,
+                              sourceRect: getElementRectSnapshot(e.currentTarget),
+                            });
                             onRemoveQuickItem(qItem.id);
                           }
                         }}
                         onKeyDown={(e) => {
                           if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
+                            triggerMobileCartFlight({
+                              name: qItem.name,
+                              category: qItem.category,
+                              tempDashed: true,
+                              sourceRect: getElementRectSnapshot(e.currentTarget),
+                            });
                             onRemoveQuickItem(qItem.id);
                           }
                         }}
@@ -5763,10 +6070,17 @@ export function GroceryMobileView({
                           {...makeLongPressHandlers(rowKey, () =>
                             onOpenNewFormWithPrefill(qItem.name, qItem.id)
                           )}
-                          onClick={() => {
+                          onClick={(e) => {
                             if (consumeLongPressSuppressClick()) return;
                             if (!readOnly) {
                               triggerHaptic('light');
+                              const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
+                              triggerMobileCartFlight({
+                                name: qItem.name,
+                                category: qItem.category,
+                                tempDashed: true,
+                                sourceRect: getElementRectSnapshot(rowEl),
+                              });
                               onRemoveQuickItem(qItem.id);
                             }
                           }}
@@ -6336,22 +6650,26 @@ export function GroceryMobileView({
                       },
                     });
                   };
+                  const isRowLockedByCart = row.isInCart && !row.isSelected;
                   return (
                     <div
                       key={row.key}
+                      data-flavor-row="true"
                       {...(!readOnly ? makeLongPressHandlers(flavorRowKey, openOptionEdit) : {})}
                       className={`relative overflow-hidden w-full min-h-[60px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-all select-none [-webkit-touch-callout:none] touch-manipulation ${
                         row.isSelected
                           ? 'border-emerald-500/85 dark:border-emerald-400/75 bg-gradient-to-b from-emerald-50 to-emerald-100/80 dark:from-[#124533] dark:to-[#082118] text-slate-900 dark:text-stone-50 shadow-xs'
-                          : 'border-slate-200/85 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/60 text-slate-800 dark:text-stone-200'
+                          : isRowLockedByCart
+                            ? 'border-dashed border-emerald-500/60 dark:border-emerald-400/45 bg-emerald-50/40 dark:bg-emerald-950/25 text-slate-700 dark:text-stone-200 opacity-[0.78]'
+                            : 'border-slate-200/85 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/60 text-slate-800 dark:text-stone-200'
                       } ${getHapticCardClass(flavorRowKey)}`}
                     >
                       {!readOnly && renderHoldProgressBar(flavorRowKey)}
                       <button
                         type="button"
-                        disabled={readOnly}
+                        disabled={readOnly || isRowLockedByCart}
                         onClick={() => {
-                          if (consumeLongPressSuppressClick()) return;
+                          if (isRowLockedByCart || consumeLongPressSuppressClick()) return;
                           triggerHaptic('light');
                           if (row.formatId) {
                             onSelectCatalogFormat?.(flavorPickerProduct.id, row.formatId);
@@ -6368,7 +6686,9 @@ export function GroceryMobileView({
                             });
                           }
                         }}
-                        className="flex-1 min-w-0 flex items-center justify-between gap-2.5 text-left active:scale-[0.985] transition-transform select-none [-webkit-touch-callout:none]"
+                        className={`flex-1 min-w-0 flex items-center justify-between gap-2.5 text-left transition-transform select-none [-webkit-touch-callout:none] ${
+                          isRowLockedByCart ? 'cursor-default' : 'active:scale-[0.985]'
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <GroceryProductArt
@@ -6397,13 +6717,20 @@ export function GroceryMobileView({
                           className={`h-8 rounded-xl inline-flex items-center justify-center shrink-0 border transition-all ${
                             row.isSelected
                               ? 'px-2.5 gap-1 bg-emerald-600 text-white border-emerald-500 text-[11.5px] font-semibold'
-                              : 'w-8 bg-white dark:bg-spesa-card text-slate-400 dark:text-stone-400 border-slate-200 dark:border-spesa-border-strong'
+                              : isRowLockedByCart
+                                ? 'px-2.5 gap-1 border-dashed bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-400/75 dark:border-emerald-500/45 text-[11px] font-semibold'
+                                : 'w-8 bg-white dark:bg-spesa-card text-slate-400 dark:text-stone-400 border-slate-200 dark:border-spesa-border-strong'
                           }`}
                         >
                           {row.isSelected ? (
                             <>
                               <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
                               <span>In lista</span>
+                            </>
+                          ) : isRowLockedByCart ? (
+                            <>
+                              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                              <span>Nel carrello</span>
                             </>
                           ) : (
                             <Plus className="w-4 h-4" />
@@ -6423,6 +6750,16 @@ export function GroceryMobileView({
                                 onToggleVariantCart?.(flavorPickerProduct, tok);
                               }
                             } else {
+                              const rowEl =
+                                (e.currentTarget.closest('[data-flavor-row]') as HTMLElement | null) ??
+                                e.currentTarget;
+                              triggerMobileCartFlight({
+                                name: `${flavorPickerProduct.name} ${row.title}`.trim(),
+                                category: flavorPickerProduct.category,
+                                notes: row.artNotes,
+                                photoDataUrl: flavorPickerProduct.photoDataUrl,
+                                sourceRect: getElementRectSnapshot(rowEl),
+                              });
                               onToggleVariantCart?.(flavorPickerProduct, row.addToken);
                             }
                           }}
@@ -6503,6 +6840,7 @@ export function GroceryMobileView({
             ? createPortal(flavorPickerSheet, document.body)
             : flavorPickerSheet;
         })()}
+      {flightPortal}
     </div>
   );
 }

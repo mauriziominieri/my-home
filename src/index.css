@@ -377,3 +377,55 @@
     padding-top: max(1rem, calc(env(safe-area-inset-top) + 0.625rem));
   }
 }
+
+@keyframes cart-catch-icon {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.26) rotate(-10deg);
+  }
+  62% {
+    transform: scale(0.92) rotate(5deg);
+  }
+  84% {
+    transform: scale(1.06) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cart-catch-row {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+  35% {
+    transform: scale(1.018);
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.24);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+.animate-cart-catch-icon {
+  animation: cart-catch-icon 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.animate-cart-catch-row {
+  animation: cart-catch-row 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cart-catch-icon,
+  .animate-cart-catch-row {
+    animation-duration: 180ms;
+    animation-name: sheet-backdrop-in;
+  }
+}
+

@@ -3978,6 +3978,154 @@ export function buildExpandedDisplayCatalog(
   return { items, originById };
 }
 
+export interface CatalogCartStatus {
+  inCartCount: number;
+  totalOptionCount: number;
+  isAnyInCart: boolean;
+  isFullyInCart: boolean;
+}
+
+function normalizeCartQuickNameKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function isQuickNameInCart(
+  rawName: string,
+  cartItems?: CartGroceryItem[] | null
+): boolean {
+  if (!cartItems || cartItems.length === 0) return false;
+  const target = normalizeCartQuickNameKey(rawName);
+  if (!target) return false;
+  return cartItems.some(
+    (c) => c.kind === 'quick' && normalizeCartQuickNameKey(c.name) === target
+  );
+}
+
+export function isOptionTokenInCart(
+  product: GroceryProduct,
+  optionToken: string,
+  cartItems?: CartGroceryItem[] | null
+): boolean {
+  if (!cartItems || cartItems.length === 0) return false;
+  const cleanTok = optionToken.trim();
+  if (!cleanTok) return false;
+  const targetEntry = findProductOptionEntry(product, cleanTok);
+  const canonicalTok = targetEntry?.token ?? cleanTok;
+  const targetParsed = parseOptionSelectionToken(canonicalTok);
+  const allEntries = listProductValidOptionEntries(product);
+  const defaultToken = allEntries[0]?.token;
+
+  return cartItems.some((c) => {
+    if (c.kind !== 'catalog' || c.productId !== product.id) return false;
+    if (!c.variantId) {
+      return (
+        allEntries.length === 0 ||
+        (defaultToken !== undefined && canonicalTok === defaultToken)
+      );
+    }
+    const matched = findProductOptionEntry(product, c.variantId);
+    const cartTok = matched?.token ?? c.variantId.trim();
+    if (cartTok === canonicalTok || cartTok === cleanTok) return true;
+    const cartParsed = parseOptionSelectionToken(cartTok);
+    if (
+      targetParsed.variantId &&
+      !targetParsed.formatId &&
+      cartParsed.variantId === targetParsed.variantId
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
+export function getCatalogCartStatus(
+  product: GroceryProduct,
+  cartItems?: CartGroceryItem[] | null,
+  sepOrigin?: SeparateProductOrigin
+): CatalogCartStatus {
+  const list = cartItems ?? [];
+  if (sepOrigin) {
+    const base = sepOrigin.baseProduct;
+    const targetVariantId = sepOrigin.entry.variantId;
+    const inCart = list.some((c) => {
+      if (c.kind !== 'catalog' || c.productId !== base.id) return false;
+      if (!c.variantId) return sepOrigin.isDefaultEntry;
+      const parsed = parseOptionSelectionToken(c.variantId);
+      const matched = findProductOptionEntry(base, c.variantId);
+      return (
+        parsed.variantId === targetVariantId ||
+        matched?.variantId === targetVariantId
+      );
+    });
+    return {
+      inCartCount: inCart ? 1 : 0,
+      totalOptionCount: 1,
+      isAnyInCart: inCart,
+      isFullyInCart: inCart,
+    };
+  }
+
+  const variants = product.variants ?? [];
+  if (variants.length > 0) {
+    const matchedVariants = new Set<string>();
+    for (const c of list) {
+      if (c.kind !== 'catalog' || c.productId !== product.id) continue;
+      if (!c.variantId) {
+        matchedVariants.add(variants[0].id);
+        continue;
+      }
+      const parsed = parseOptionSelectionToken(c.variantId);
+      const matched = findProductOptionEntry(product, c.variantId);
+      const vid = matched?.variantId ?? parsed.variantId;
+      if (vid && variants.some((v) => v.id === vid)) {
+        matchedVariants.add(vid);
+      }
+    }
+    const inCartCount = matchedVariants.size;
+    return {
+      inCartCount,
+      totalOptionCount: variants.length,
+      isAnyInCart: inCartCount > 0,
+      isFullyInCart: inCartCount >= variants.length,
+    };
+  }
+
+  const validEntries = listProductValidOptionEntries(product);
+  if (validEntries.length > 0) {
+    const matchedTokens = new Set<string>();
+    for (const c of list) {
+      if (c.kind !== 'catalog' || c.productId !== product.id) continue;
+      if (!c.variantId) {
+        matchedTokens.add(validEntries[0].token);
+        continue;
+      }
+      const matched = findProductOptionEntry(product, c.variantId);
+      if (matched) {
+        matchedTokens.add(matched.token);
+      }
+    }
+    const inCartCount = matchedTokens.size;
+    return {
+      inCartCount,
+      totalOptionCount: validEntries.length,
+      isAnyInCart: inCartCount > 0,
+      isFullyInCart: inCartCount >= validEntries.length,
+    };
+  }
+
+  const inCart = list.some((c) => c.kind === 'catalog' && c.productId === product.id);
+  return {
+    inCartCount: inCart ? 1 : 0,
+    totalOptionCount: 1,
+    isAnyInCart: inCart,
+    isFullyInCart: inCart,
+  };
+}
+
 const SEPARATE_GROUP_AMBIGUOUS_SINGLE_BASES = new Set([
   'di',
   'da',
