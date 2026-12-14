@@ -94,6 +94,11 @@ import {
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
 import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -867,10 +872,27 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   const [detailAddAttachOpen, setDetailAddAttachOpen] = useState(false);
   const [detailPaidDraft, setDetailPaidDraft] = useState('');
   const [detailPaidDirty, setDetailPaidDirty] = useState(false);
-  const [layoutMode, setLayoutMode] = useState<MobileResearchLayoutMode>(readStoredLayout);
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(RESEARCHES_MOBILE_SHOW_KPI_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileResearchLayoutMode>(
+    () => getAppSettings().researchesMobileLayout
   );
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().researchesMobileShowKpis
+  );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.researchesMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.researchesMobileLayout);
+      }
+      if (next.researchesMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.researchesMobileShowKpis);
+      }
+    });
+  }, []);
 
   const toggleLayoutMode = (mode: MobileResearchLayoutMode) => {
     triggerHaptic('selection');
@@ -880,6 +902,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     } catch {
       // ignore storage errors
     }
+    updateAppSettings({ researchesMobileLayout: mode });
   };
 
   const toggleShowKpis = () => {
@@ -891,6 +914,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       } catch {
         // ignore storage errors
       }
+      updateAppSettings({ researchesMobileShowKpis: next });
       return next;
     });
   };

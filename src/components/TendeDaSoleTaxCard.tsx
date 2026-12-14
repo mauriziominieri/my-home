@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -9,6 +9,11 @@ import {
   Landmark,
   ReceiptText,
 } from 'lucide-react';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 
 const ENEA_CPID = '496426-2026E-TOJVHWDJJRRICMHZ';
 const CHECKLIST_STORAGE_KEY = 'myhome:tende-sole-ecobonus-todo:v1';
@@ -78,15 +83,29 @@ export const TendeDaSoleTaxCard: React.FC<TendeDaSoleTaxCardProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(variant === 'sheet');
   const [copiedCpid, setCopiedCpid] = useState(false);
-  const [todoDone, setTodoDone] = useState<Record<string, boolean>>(() => readTodoState());
+  const [todoDone, setTodoDone] = useState<Record<string, boolean>>(
+    () => getAppSettings().tendeSoleTodoDone
+  );
+  const todoDoneRef = useRef(todoDone);
+  todoDoneRef.current = todoDone;
 
   useEffect(() => {
     const syncFromStorage = () => {
       setTodoDone(readTodoState());
     };
+    const unsubscribe = subscribeAppSettings((next) => {
+      const prevMap = todoDoneRef.current;
+      const nextMap = next.tendeSoleTodoDone;
+      const prevKeys = Object.keys(prevMap).filter((k) => prevMap[k]);
+      const nextKeys = Object.keys(nextMap).filter((k) => nextMap[k]);
+      if (prevKeys.length !== nextKeys.length || nextKeys.some((k) => !prevMap[k])) {
+        setTodoDone(nextMap);
+      }
+    });
     window.addEventListener('storage', syncFromStorage);
     window.addEventListener('tende-sole-todo-sync', syncFromStorage);
     return () => {
+      unsubscribe();
       window.removeEventListener('storage', syncFromStorage);
       window.removeEventListener('tende-sole-todo-sync', syncFromStorage);
     };
@@ -98,12 +117,16 @@ export const TendeDaSoleTaxCard: React.FC<TendeDaSoleTaxCardProps> = ({
   const toggleTodo = (id: string) => {
     setTodoDone((prev) => {
       const next = { ...prev, [id]: !prev[id] };
+      if (!next[id]) {
+        delete next[id];
+      }
       try {
         window.localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(next));
         window.dispatchEvent(new Event('tende-sole-todo-sync'));
       } catch {
         // Ignore storage quota errors
       }
+      updateAppSettings({ tendeSoleTodoDone: next });
       return next;
     });
   };

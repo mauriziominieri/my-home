@@ -58,6 +58,7 @@ import {
   formatWaterBillDisplay,
   normalizeCleanPeriodLabel,
 } from '../utils/billNaming';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { ReorderableDragState } from '../hooks/useReorderableSections';
@@ -97,29 +98,6 @@ type GseSortKey = 'date' | 'amount';
 
 type MobileBillsLayoutMode = 'grid' | 'list';
 type BillsArtKind = 'net' | 'gse' | 'luce' | 'acqua' | 'tari' | 'kwh' | 'mc' | 'status';
-
-const BILLS_MOBILE_LAYOUT_KEY = 'myhome_bills_mobile_layout_v1';
-const BILLS_MOBILE_GUIDES_KEY = 'myhome_bills_mobile_show_guides_v1';
-
-function readStoredLayout(): MobileBillsLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(BILLS_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredBool(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const val = window.localStorage.getItem(key);
-    if (val === null) return defaultValue;
-    return val !== 'false';
-  } catch {
-    return defaultValue;
-  }
-}
 
 const CARD_SURFACE_NEUTRAL =
   'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)]';
@@ -552,10 +530,28 @@ export function BillsMobileView({
   const [activeSheet, setActiveSheet] = useState<'filter' | 'add' | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [layoutMode, setLayoutMode] = useState<MobileBillsLayoutMode>(readStoredLayout);
-  const [showGuides, setShowGuides] = useState<boolean>(() =>
-    readStoredBool(BILLS_MOBILE_GUIDES_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileBillsLayoutMode>(
+    () => getAppSettings().billsMobileLayout
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [showGuides, setShowGuides] = useState<boolean>(
+    () => getAppSettings().billsMobileShowGuides
+  );
+  const showGuidesRef = useRef(showGuides);
+  showGuidesRef.current = showGuides;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.billsMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.billsMobileLayout);
+      }
+      if (nextSettings.billsMobileShowGuides !== showGuidesRef.current) {
+        setShowGuides(nextSettings.billsMobileShowGuides);
+      }
+    });
+  }, []);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -580,24 +576,18 @@ export function BillsMobileView({
   function changeLayoutMode(next: MobileBillsLayoutMode) {
     triggerHaptic('selection');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(BILLS_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore storage errors
+    if (getAppSettings().billsMobileLayout !== next) {
+      updateAppSettings({ billsMobileLayout: next });
     }
   }
 
   function toggleShowGuides() {
     triggerHaptic('selection');
-    setShowGuides((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(BILLS_MOBILE_GUIDES_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = !showGuidesRef.current;
+    setShowGuides(next);
+    if (getAppSettings().billsMobileShowGuides !== next) {
+      updateAppSettings({ billsMobileShowGuides: next });
+    }
   }
 
   function clearLongPress() {

@@ -64,6 +64,11 @@ import {
   OfficialCareerDocKind,
 } from '../utils/recurringDocuments';
 import { resolveDocumentDisplayFileName } from '../utils/documentVault';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -538,10 +543,16 @@ export function WorkCareerMobileView({
   const [activeSheet, setActiveSheet] = useState<ActiveWorkSheet>(null);
   const [actionPayslip, setActionPayslip] = useState<WorkPayslipEntry | null>(null);
   const [actionOfficialDoc, setActionOfficialDoc] = useState<HomeDocumentRecord | null>(null);
-  const [layoutMode, setLayoutMode] = useState<MobileWorkLayoutMode>(readStoredLayout);
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(WORK_MOBILE_SHOW_KPI_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileWorkLayoutMode>(
+    () => getAppSettings().workMobileLayout
   );
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().workMobileShowKpis
+  );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -555,12 +566,26 @@ export function WorkCareerMobileView({
   const touchStartTimeRef = useRef(0);
   const dragAllowedRef = useRef(false);
 
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.workMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.workMobileLayout);
+      }
+      if (next.workMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.workMobileShowKpis);
+      }
+    });
+  }, []);
+
   // Persist layout & KPI visibility
   useEffect(() => {
     try {
       window.localStorage.setItem(WORK_MOBILE_LAYOUT_KEY, layoutMode);
     } catch {
       // ignore storage errors
+    }
+    if (getAppSettings().workMobileLayout !== layoutMode) {
+      updateAppSettings({ workMobileLayout: layoutMode });
     }
   }, [layoutMode]);
 
@@ -569,6 +594,9 @@ export function WorkCareerMobileView({
       window.localStorage.setItem(WORK_MOBILE_SHOW_KPI_KEY, String(showKpis));
     } catch {
       // ignore storage errors
+    }
+    if (getAppSettings().workMobileShowKpis !== showKpis) {
+      updateAppSettings({ workMobileShowKpis: showKpis });
     }
   }, [showKpis]);
 

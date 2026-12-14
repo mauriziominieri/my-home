@@ -54,6 +54,7 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import {
   DomoticsMobileSortKey,
   DomoticsMobileView,
@@ -301,10 +302,39 @@ export function DomoticsView({
   }, [readings]);
 
   type DomoticsSortKey = 'date' | 'mode' | 'time' | 'targetTemp' | 'rooms' | 'totalKwh';
-  const [domoticsSort, setDomoticsSort] = useState<SortState<DomoticsSortKey>>({
-    key: 'date',
-    dir: 'desc',
+  const [domoticsSort, setDomoticsSort] = useState<SortState<DomoticsSortKey>>(() => {
+    const appS = getAppSettings();
+    return { key: appS.domoticsSortKey, dir: appS.domoticsSortDir };
   });
+  const domoticsSortRef = React.useRef(domoticsSort);
+  domoticsSortRef.current = domoticsSort;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (
+        nextSettings.domoticsSortKey !== domoticsSortRef.current.key ||
+        nextSettings.domoticsSortDir !== domoticsSortRef.current.dir
+      ) {
+        setDomoticsSort({
+          key: nextSettings.domoticsSortKey,
+          dir: nextSettings.domoticsSortDir,
+        });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const appS = getAppSettings();
+    if (
+      appS.domoticsSortKey !== domoticsSort.key ||
+      appS.domoticsSortDir !== domoticsSort.dir
+    ) {
+      updateAppSettings({
+        domoticsSortKey: domoticsSort.key,
+        domoticsSortDir: domoticsSort.dir,
+      });
+    }
+  }, [domoticsSort]);
 
   const filteredAndSortedLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

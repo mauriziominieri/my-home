@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -28,6 +28,11 @@ import {
   VintedCsvParseResult,
   vintedSaleDedupeKey,
 } from '../utils/vintedStore';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
@@ -112,8 +117,41 @@ export function VintedView({
   const [filterCat, setFilterCat] = useState<'all' | VintedItemCategory>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | VintedSaleStatus>('all');
   const [filterYear, setFilterYear] = useState<string>('all');
-  const [sortField, setSortField] = useState<SortField>('date');
-  const [sortDirection, setSortDirection] = useState<SplitSortDirection>('desc');
+  const [sortField, setSortField] = useState<SortField>(
+    () => getAppSettings().vintedSortField
+  );
+  const [sortDirection, setSortDirection] = useState<SplitSortDirection>(
+    () => getAppSettings().vintedSortDir
+  );
+  const sortFieldRef = useRef(sortField);
+  sortFieldRef.current = sortField;
+  const sortDirectionRef = useRef(sortDirection);
+  sortDirectionRef.current = sortDirection;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.vintedSortField !== sortFieldRef.current) {
+        setSortField(next.vintedSortField);
+      }
+      if (next.vintedSortDir !== sortDirectionRef.current) {
+        setSortDirection(next.vintedSortDir);
+      }
+    });
+  }, []);
+
+  const handleChangeSortKey = (key: SortField, defaultDir: SplitSortDirection) => {
+    setSortField(key);
+    setSortDirection(defaultDir);
+    updateAppSettings({ vintedSortField: key, vintedSortDir: defaultDir });
+  };
+
+  const handleToggleSortDirection = () => {
+    setSortDirection((prev) => {
+      const nextDir = prev === 'asc' ? 'desc' : 'asc';
+      updateAppSettings({ vintedSortDir: nextDir });
+      return nextDir;
+    });
+  };
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -465,11 +503,8 @@ export function VintedView({
         sortField={sortField}
         sortDirection={sortDirection}
         sortOptions={VINTED_SORT_OPTIONS}
-        onChangeSortKey={(key, defaultDir) => {
-          setSortField(key);
-          setSortDirection(defaultDir);
-        }}
-        onToggleSortDirection={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+        onChangeSortKey={handleChangeSortKey}
+        onToggleSortDirection={handleToggleSortDirection}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={resetFilters}
         readOnly={readOnly}
@@ -750,11 +785,8 @@ export function VintedView({
             value={sortField}
             direction={sortDirection}
             options={VINTED_SORT_OPTIONS}
-            onChangeKey={(key, defaultDir) => {
-              setSortField(key);
-              setSortDirection(defaultDir);
-            }}
-            onToggleDirection={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+            onChangeKey={handleChangeSortKey}
+            onToggleDirection={handleToggleSortDirection}
             ariaLabel="Ordina vendite"
             arrowClassName="text-teal-700 dark:text-teal-300"
             className={years.length === 0 ? 'col-span-1' : 'col-span-2 sm:col-span-1'}

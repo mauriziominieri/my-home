@@ -14,7 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { NavSection } from '../types/home';
-import { DefaultStartSection } from '../utils/appSettings';
+import {
+  DefaultStartSection,
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { SwipeableSheet } from './SwipeableSheet';
@@ -22,10 +27,6 @@ import { SwipeableSheet } from './SwipeableSheet';
 type MobileHomeLayoutMode = 'grid' | 'list';
 type MobileHomeSortMode = 'alpha_asc' | 'alpha_desc' | 'menu';
 type HomeSectionGroupId = 'casa' | 'organizzazione' | 'sistema';
-
-const HOME_MOBILE_LAYOUT_KEY = 'myhome_homebase_mobile_layout_v1';
-const HOME_MOBILE_GROUPED_KEY = 'myhome_homebase_mobile_grouped_v1';
-const HOME_MOBILE_SORT_KEY = 'myhome_homebase_mobile_sort_v1';
 
 export interface HomeBaseMobileViewProps {
   onNavigate: (section: NavSection) => void;
@@ -194,35 +195,6 @@ const GROUP_LABELS: Record<HomeSectionGroupId, string> = {
 };
 
 const GROUP_ORDER: HomeSectionGroupId[] = ['casa', 'organizzazione', 'sistema'];
-
-function readStoredHomeLayout(): MobileHomeLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(HOME_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredHomeGrouped(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(HOME_MOBILE_GROUPED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function readStoredHomeSort(): MobileHomeSortMode {
-  if (typeof window === 'undefined') return 'alpha_asc';
-  try {
-    const raw = window.localStorage.getItem(HOME_MOBILE_SORT_KEY);
-    if (raw === 'alpha_desc' || raw === 'menu') return raw;
-    return 'alpha_asc';
-  } catch {
-    return 'alpha_asc';
-  }
-}
 
 function normalizeSearchStr(text: string): string {
   return text
@@ -462,9 +434,38 @@ export function HomeBaseMobileView({
   dueRemindersCount,
   startSection,
 }: HomeBaseMobileViewProps) {
-  const [layoutMode, setLayoutMode] = useState<MobileHomeLayoutMode>(() => readStoredHomeLayout());
-  const [groupByScope, setGroupByScope] = useState<boolean>(() => readStoredHomeGrouped());
-  const [sortMode, setSortMode] = useState<MobileHomeSortMode>(() => readStoredHomeSort());
+  const [layoutMode, setLayoutMode] = useState<MobileHomeLayoutMode>(
+    () => getAppSettings().homeMobileLayout
+  );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [groupByScope, setGroupByScope] = useState<boolean>(
+    () => getAppSettings().homeMobileGrouped
+  );
+  const groupByScopeRef = useRef(groupByScope);
+  groupByScopeRef.current = groupByScope;
+
+  const [sortMode, setSortMode] = useState<MobileHomeSortMode>(
+    () => getAppSettings().homeMobileSort
+  );
+  const sortModeRef = useRef(sortMode);
+  sortModeRef.current = sortMode;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.homeMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.homeMobileLayout);
+      }
+      if (nextSettings.homeMobileGrouped !== groupByScopeRef.current) {
+        setGroupByScope(nextSettings.homeMobileGrouped);
+      }
+      if (nextSettings.homeMobileSort !== sortModeRef.current) {
+        setSortMode(nextSettings.homeMobileSort);
+      }
+    });
+  }, []);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Portaled Floating Liquid Glass Search State (matching GroceryMobileView)
@@ -511,33 +512,25 @@ export function HomeBaseMobileView({
   const changeLayoutMode = (next: MobileHomeLayoutMode) => {
     triggerHaptic('light');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(HOME_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore
+    if (getAppSettings().homeMobileLayout !== next) {
+      updateAppSettings({ homeMobileLayout: next });
     }
   };
 
   const toggleGroupByScope = () => {
     triggerHaptic('light');
-    setGroupByScope((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(HOME_MOBILE_GROUPED_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !groupByScopeRef.current;
+    setGroupByScope(next);
+    if (getAppSettings().homeMobileGrouped !== next) {
+      updateAppSettings({ homeMobileGrouped: next });
+    }
   };
 
   const changeSortMode = (next: MobileHomeSortMode) => {
     triggerHaptic('light');
     setSortMode(next);
-    try {
-      window.localStorage.setItem(HOME_MOBILE_SORT_KEY, next);
-    } catch {
-      // ignore
+    if (getAppSettings().homeMobileSort !== next) {
+      updateAppSettings({ homeMobileSort: next });
     }
   };
 
@@ -1461,8 +1454,10 @@ export function HomeBaseMobileView({
     </div>
   );
 
-  const groceryMeta = ALL_HOME_SECTIONS[0];
-  const remindersMeta = ALL_HOME_SECTIONS[1];
+  const groceryMeta =
+    ALL_HOME_SECTIONS.find((s) => s.id === 'spesa') ?? ALL_HOME_SECTIONS[0];
+  const remindersMeta =
+    ALL_HOME_SECTIONS.find((s) => s.id === 'promemoria') ?? ALL_HOME_SECTIONS[2];
 
   return (
     <div

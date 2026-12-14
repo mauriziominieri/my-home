@@ -30,6 +30,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { SwipeableSheet } from './SwipeableSheet';
@@ -286,12 +291,27 @@ export function InfoGuideMobileView() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickCopyOpen, setQuickCopyOpen] = useState(false);
 
-  const [layoutMode, setLayoutMode] = useState<InfoMobileLayoutMode>(() =>
-    readStoredLayout(INFO_MOBILE_LAYOUT_KEY)
+  const [layoutMode, setLayoutMode] = useState<InfoMobileLayoutMode>(
+    () => getAppSettings().infoMobileLayout
   );
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(INFO_MOBILE_SHOW_KPI_KEY, true)
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().infoMobileShowKpis
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.infoMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.infoMobileLayout);
+      }
+      if (next.infoMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.infoMobileShowKpis);
+      }
+    });
+  }, []);
 
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({
     nea_home: true,
@@ -329,6 +349,7 @@ export function InfoGuideMobileView() {
     } catch {
       // ignore storage quota errors
     }
+    updateAppSettings({ infoMobileLayout: next });
   };
 
   const toggleShowKpis = () => {
@@ -340,6 +361,7 @@ export function InfoGuideMobileView() {
       } catch {
         // ignore
       }
+      updateAppSettings({ infoMobileShowKpis: next });
       return next;
     });
   };

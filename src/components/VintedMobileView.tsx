@@ -30,6 +30,11 @@ import {
   VintedSaleStatus,
 } from '../types/home';
 import { VINTED_CATEGORIES, VINTED_STATUS_META } from '../utils/vintedStore';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -279,12 +284,27 @@ export function VintedMobileView({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [layoutMode, setLayoutMode] = useState<VintedMobileLayoutMode>(() =>
-    readStoredLayout(VINTED_MOBILE_LAYOUT_KEY)
+  const [layoutMode, setLayoutMode] = useState<VintedMobileLayoutMode>(
+    () => getAppSettings().vintedMobileLayout
   );
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(VINTED_MOBILE_SHOW_KPI_KEY, true)
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().vintedMobileShowKpis
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.vintedMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.vintedMobileLayout);
+      }
+      if (next.vintedMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.vintedMobileShowKpis);
+      }
+    });
+  }, []);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -304,6 +324,7 @@ export function VintedMobileView({
     } catch {
       // ignore storage quota errors
     }
+    updateAppSettings({ vintedMobileLayout: next });
   };
 
   const toggleShowKpis = () => {
@@ -315,6 +336,7 @@ export function VintedMobileView({
       } catch {
         // ignore
       }
+      updateAppSettings({ vintedMobileShowKpis: next });
       return next;
     });
   };

@@ -23,6 +23,11 @@ import {
   capitalizePasticcioTitle,
   PASTICCI_CATEGORIES,
 } from '../utils/pasticciStore';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PasticciMobileView, PasticcioSortField } from './PasticciMobileView';
@@ -93,8 +98,41 @@ export function PasticciView({
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState<'all' | PasticcioCategory>('all');
   const [onlyIconic, setOnlyIconic] = useState(false);
-  const [sortField, setSortField] = useState<PasticcioSortField>('order');
-  const [sortDirection, setSortDirection] = useState<SplitSortDirection>('desc');
+  const [sortField, setSortField] = useState<PasticcioSortField>(
+    () => getAppSettings().pasticciSortField
+  );
+  const [sortDirection, setSortDirection] = useState<SplitSortDirection>(
+    () => getAppSettings().pasticciSortDir
+  );
+  const sortFieldRef = useRef(sortField);
+  sortFieldRef.current = sortField;
+  const sortDirectionRef = useRef(sortDirection);
+  sortDirectionRef.current = sortDirection;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.pasticciSortField !== sortFieldRef.current) {
+        setSortField(next.pasticciSortField);
+      }
+      if (next.pasticciSortDir !== sortDirectionRef.current) {
+        setSortDirection(next.pasticciSortDir);
+      }
+    });
+  }, []);
+
+  const handleChangeSortKey = (key: PasticcioSortField, defaultDir: SplitSortDirection) => {
+    setSortField(key);
+    setSortDirection(defaultDir);
+    updateAppSettings({ pasticciSortField: key, pasticciSortDir: defaultDir });
+  };
+
+  const handleToggleSortDirection = () => {
+    setSortDirection((prev) => {
+      const nextDir = prev === 'asc' ? 'desc' : 'asc';
+      updateAppSettings({ pasticciSortDir: nextDir });
+      return nextDir;
+    });
+  };
 
   // Vault photo ObjectURL cache
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
@@ -479,13 +517,8 @@ export function PasticciView({
         sortField={sortField}
         sortDirection={sortDirection}
         sortOptions={PASTICCI_SORT_OPTIONS}
-        onChangeSortKey={(key, defaultDir) => {
-          setSortField(key);
-          setSortDirection(defaultDir);
-        }}
-        onToggleSortDirection={() =>
-          setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-        }
+        onChangeSortKey={handleChangeSortKey}
+        onToggleSortDirection={handleToggleSortDirection}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={resetAllFilters}
         readOnly={readOnly}
@@ -629,13 +662,8 @@ export function PasticciView({
               options={PASTICCI_SORT_OPTIONS}
               value={sortField}
               direction={sortDirection}
-              onChangeKey={(key, defaultDir) => {
-                setSortField(key);
-                setSortDirection(defaultDir);
-              }}
-              onToggleDirection={() =>
-                setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-              }
+              onChangeKey={handleChangeSortKey}
+              onToggleDirection={handleToggleSortDirection}
             />
           </div>
         </div>

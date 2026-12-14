@@ -58,7 +58,10 @@ import {
   DEFAULT_DARK_BG_COLOR,
   DEFAULT_LIGHT_BG_COLOR,
   DefaultStartSection,
+  getAppSettings,
   LIGHT_BG_PRESETS,
+  subscribeAppSettings,
+  updateAppSettings,
 } from '../utils/appSettings';
 import {
   CleanupCandidateCategory,
@@ -513,12 +516,27 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
   const [highlightStartPage, setHighlightStartPage] = useState(false);
   const startPageSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const [layoutMode, setLayoutMode] = useState<SettingsMobileLayoutMode>(() =>
-    readStoredLayout(SETTINGS_MOBILE_LAYOUT_KEY)
+  const [layoutMode, setLayoutMode] = useState<SettingsMobileLayoutMode>(
+    () => getAppSettings().settingsMobileLayout
   );
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(SETTINGS_MOBILE_SHOW_KPI_KEY, true)
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().settingsMobileShowKpis
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.settingsMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.settingsMobileLayout);
+      }
+      if (next.settingsMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.settingsMobileShowKpis);
+      }
+    });
+  }, []);
 
   const [showQueueSheet, setShowQueueSheet] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
@@ -533,6 +551,7 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
     } catch {
       // ignore storage quota errors
     }
+    updateAppSettings({ settingsMobileLayout: next });
   };
 
   const toggleShowKpis = () => {
@@ -544,6 +563,7 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
       } catch {
         // ignore
       }
+      updateAppSettings({ settingsMobileShowKpis: next });
       return next;
     });
   };

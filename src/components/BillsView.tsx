@@ -97,6 +97,7 @@ import {
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { doc } from 'firebase/firestore';
 import { auth, db, trackedGetDoc as getDoc } from '../firebase';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 
 export type AllBillsSortKey =
   | 'date_desc'
@@ -298,65 +299,84 @@ export function BillsView({
   const [repairingTariNotices, setRepairingTariNotices] = useState(false);
   const [utilityTab, setUtilityTab] = useState<UtilityTab>('tutte');
   const [searchQuery, setSearchQuery] = useState('');
-  const [groupAllBills, setGroupAllBills] = useState(true);
-  const [allBillsSort, setAllBillsSort] = useState<AllBillsSortKey>('date_desc');
+  const [groupAllBills, setGroupAllBills] = useState<boolean>(
+    () => getAppSettings().billsGroupAll
+  );
+  const groupAllBillsRef = useRef(groupAllBills);
+  groupAllBillsRef.current = groupAllBills;
+
+  const [allBillsSort, setAllBillsSort] = useState<AllBillsSortKey>(
+    () => getAppSettings().billsAllSort
+  );
+  const allBillsSortRef = useRef(allBillsSort);
+  allBillsSortRef.current = allBillsSort;
+
   const [allBillsYear, setAllBillsYear] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
-    try {
-      const saved = window.localStorage.getItem('myhome_bills_view_mode_v1');
-      if (saved === 'list' || saved === 'grid') return saved;
-    } catch {
-      // ignore storage issues
-    }
-    return 'list';
-  });
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(
+    () => getAppSettings().billsViewMode
+  );
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
 
   const [collapsedUtilitySections, setCollapsedUtilitySections] = useState<
     Record<'luce' | 'acqua' | 'tari' | 'gse', boolean>
-  >(() => {
-    const base = { luce: false, acqua: false, tari: false, gse: false };
-    try {
-      const raw = window.localStorage.getItem('myhome_bills_collapsed_sections_v1');
-      if (!raw) return base;
-      const parsed = JSON.parse(raw) as Partial<Record<'luce' | 'acqua' | 'tari' | 'gse', boolean>>;
-      return {
-        luce: Boolean(parsed.luce),
-        acqua: Boolean(parsed.acqua),
-        tari: Boolean(parsed.tari),
-        gse: Boolean(parsed.gse),
-      };
-    } catch {
-      return base;
+  >(() => getAppSettings().billsCollapsedSections);
+  const collapsedUtilitySectionsRef = useRef(collapsedUtilitySections);
+  collapsedUtilitySectionsRef.current = collapsedUtilitySections;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.billsGroupAll !== groupAllBillsRef.current) {
+        setGroupAllBills(nextSettings.billsGroupAll);
+      }
+      if (nextSettings.billsAllSort !== allBillsSortRef.current) {
+        setAllBillsSort(nextSettings.billsAllSort);
+      }
+      if (nextSettings.billsViewMode !== viewModeRef.current) {
+        setViewMode(nextSettings.billsViewMode);
+      }
+      const nextCollapsed = nextSettings.billsCollapsedSections;
+      const curCollapsed = collapsedUtilitySectionsRef.current;
+      if (
+        nextCollapsed.luce !== curCollapsed.luce ||
+        nextCollapsed.acqua !== curCollapsed.acqua ||
+        nextCollapsed.tari !== curCollapsed.tari ||
+        nextCollapsed.gse !== curCollapsed.gse
+      ) {
+        setCollapsedUtilitySections(nextCollapsed);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const cur = getAppSettings();
+    if (
+      cur.billsGroupAll !== groupAllBills ||
+      cur.billsAllSort !== allBillsSort ||
+      cur.billsViewMode !== viewMode
+    ) {
+      updateAppSettings({
+        billsGroupAll: groupAllBills,
+        billsAllSort: allBillsSort,
+        billsViewMode: viewMode,
+      });
     }
-  });
+  }, [groupAllBills, allBillsSort, viewMode]);
 
   const setUtilitySectionCollapsed = (
     kind: 'luce' | 'acqua' | 'tari' | 'gse',
     collapsed: boolean
   ) => {
-    setCollapsedUtilitySections((prev) => {
-      if (prev[kind] === collapsed) return prev;
-      const next = { ...prev, [kind]: collapsed };
-      try {
-        window.localStorage.setItem('myhome_bills_collapsed_sections_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const prev = collapsedUtilitySectionsRef.current;
+    if (prev[kind] === collapsed) return;
+    const next = { ...prev, [kind]: collapsed };
+    setCollapsedUtilitySections(next);
+    updateAppSettings({ billsCollapsedSections: next });
   };
 
   const toggleUtilitySection = (kind: 'luce' | 'acqua' | 'tari' | 'gse') => {
-    setUtilitySectionCollapsed(kind, !collapsedUtilitySections[kind]);
+    setUtilitySectionCollapsed(kind, !collapsedUtilitySectionsRef.current[kind]);
   };
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('myhome_bills_view_mode_v1', viewMode);
-    } catch {
-      // ignore storage issues
-    }
-  }, [viewMode]);
 
   const [vaultMeta, setVaultMeta] = useState<Record<string, VaultFileMeta>>({});
   const [vaultMetaLoaded, setVaultMetaLoaded] = useState(false);

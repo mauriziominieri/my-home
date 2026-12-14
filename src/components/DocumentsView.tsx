@@ -74,7 +74,12 @@ import {
   subscribeFirestoreQuotaExceeded,
 } from '../firebase';
 import { resolveApiUrl } from '../utils/apiBase';
-import { useAppSettings } from '../utils/appSettings';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+  useAppSettings,
+} from '../utils/appSettings';
 import {
   buildDocumentSharePayload,
   buildElectricityBillSharePayload,
@@ -309,13 +314,6 @@ export function partsToBillSortOption(
   return dir === 'asc' ? 'date_asc' : 'date_desc';
 }
 
-const VIEW_MODE_STORAGE_KEY = 'myhome_documents_view_mode_v1';
-const GROUP_BY_PRODUCT_STORAGE_KEY = 'myhome_documents_group_by_product_v1';
-const GROUP_BILLS_BY_TYPE_STORAGE_KEY = 'myhome_documents_group_bills_by_type_v1';
-const BILL_SORT_BY_STORAGE_KEY = 'myhome_documents_bill_sort_v1';
-const SORT_BY_STORAGE_KEY = 'myhome_documents_sort_by_v1';
-const SORT_DIR_STORAGE_KEY = 'myhome_documents_sort_dir_v1';
-const COLLAPSED_SECTIONS_STORAGE_KEY = 'myhome_documents_collapsed_sections_v1';
 const SECTION_ORDER_STORAGE_KEY = 'myhome_documents_section_order_v1';
 const DEFAULT_SECTION_ORDER: DomainSectionId[] = ['periodici', 'casa', 'prodotti', 'auto', 'bollette'];
 const EXPIRY_SOON_DAYS = 60;
@@ -567,139 +565,41 @@ export const CATEGORY_ICON_STYLE: Record<
   },
 };
 
-function readInitialViewMode(): ViewMode {
-  try {
-    const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    if (saved === 'grid' || saved === 'list') return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'list';
-}
-
-function readInitialGroupByProduct(): boolean {
-  try {
-    const saved = localStorage.getItem(GROUP_BY_PRODUCT_STORAGE_KEY);
-    if (saved === 'false') return false;
-    if (saved === 'true') return true;
-  } catch {
-    // ignore storage errors
-  }
-  return true;
-}
-
-function readInitialSortBy(): DocumentSortBy {
-  try {
-    const saved = localStorage.getItem(SORT_BY_STORAGE_KEY);
-    if (saved === 'size_desc') return 'date_desc';
-    if (
-      saved === 'pinned_name' ||
-      saved === 'name_asc' ||
-      saved === 'product_origin' ||
-      saved === 'date_desc'
-    ) {
-      return saved;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'pinned_name';
-}
-
 function getDefaultSortDirection(sort: DocumentSortBy): SortDirection {
   return sort === 'date_desc' ? 'desc' : 'asc';
 }
 
-function readInitialSortDirection(initialSort: DocumentSortBy): SortDirection {
-  try {
-    const saved = localStorage.getItem(SORT_DIR_STORAGE_KEY);
-    if (saved === 'asc' || saved === 'desc') return saved;
-  } catch {
-    // ignore storage errors
+function sanitizeDomainSectionOrder(raw?: unknown): DomainSectionId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SECTION_ORDER];
+  const validSet = new Set<DomainSectionId>(DEFAULT_SECTION_ORDER);
+  const ordered: DomainSectionId[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      validSet.has(item as DomainSectionId) &&
+      !ordered.includes(item as DomainSectionId)
+    ) {
+      ordered.push(item as DomainSectionId);
+    }
   }
-  return getDefaultSortDirection(initialSort);
+  for (const def of DEFAULT_SECTION_ORDER) {
+    if (!ordered.includes(def)) {
+      if (def === 'periodici') {
+        ordered.unshift(def);
+      } else {
+        ordered.push(def);
+      }
+    }
+  }
+  return ordered;
 }
 
-function readInitialGroupBillsByType(): boolean {
-  try {
-    const saved = localStorage.getItem(GROUP_BILLS_BY_TYPE_STORAGE_KEY);
-    if (saved === 'false') return false;
-    if (saved === 'true') return true;
-  } catch {
-    // ignore storage errors
+function areDomainOrdersEqual(a: DomainSectionId[], b: DomainSectionId[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
   }
   return true;
-}
-
-function readInitialBillSortBy(): BillSortOption {
-  try {
-    const saved = localStorage.getItem(BILL_SORT_BY_STORAGE_KEY);
-    if (
-      saved === 'date_desc' ||
-      saved === 'date_asc' ||
-      saved === 'amount_desc' ||
-      saved === 'amount_asc' ||
-      saved === 'name_asc' ||
-      saved === 'name_desc'
-    ) {
-      return saved;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'date_desc';
-}
-
-function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
-  const defaults: Record<DomainSectionId, boolean> = {
-    periodici: false,
-    casa: false,
-    prodotti: false,
-    auto: false,
-    bollette: false,
-  };
-  try {
-    const saved = localStorage.getItem(COLLAPSED_SECTIONS_STORAGE_KEY);
-    if (!saved) return defaults;
-    const parsed = JSON.parse(saved) as Partial<Record<DomainSectionId, unknown>>;
-    return {
-      periodici: Boolean(parsed.periodici),
-      casa: Boolean(parsed.casa),
-      prodotti: Boolean(parsed.prodotti),
-      auto: Boolean(parsed.auto),
-      bollette: Boolean(parsed.bollette),
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-function readInitialSectionOrder(): DomainSectionId[] {
-  try {
-    const saved = localStorage.getItem(SECTION_ORDER_STORAGE_KEY);
-    if (!saved) return [...DEFAULT_SECTION_ORDER];
-    const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return [...DEFAULT_SECTION_ORDER];
-    const validSet = new Set<DomainSectionId>(DEFAULT_SECTION_ORDER);
-    const ordered: DomainSectionId[] = [];
-    for (const item of parsed) {
-      if (typeof item === 'string' && validSet.has(item as DomainSectionId) && !ordered.includes(item as DomainSectionId)) {
-        ordered.push(item as DomainSectionId);
-      }
-    }
-    for (const def of DEFAULT_SECTION_ORDER) {
-      if (!ordered.includes(def)) {
-        if (def === 'periodici') {
-          ordered.unshift(def);
-        } else {
-          ordered.push(def);
-        }
-      }
-    }
-    return ordered;
-  } catch {
-    return [...DEFAULT_SECTION_ORDER];
-  }
 }
 
 function swapVisibleSectionsInOrder(
@@ -927,19 +827,52 @@ export function DocumentsView({
   const [selectedItemKeys, setSelectedItemKeys] = useState<Set<string>>(() => new Set());
   const [batchDownloading, setBatchDownloading] = useState<boolean>(false);
   const [repairingWaterPeriods, setRepairingWaterPeriods] = useState<boolean>(false);
-  const [groupByProduct, setGroupByProduct] = useState<boolean>(readInitialGroupByProduct);
+  const [groupByProduct, setGroupByProduct] = useState<boolean>(
+    () => getAppSettings().docsGroupByProduct
+  );
+  const groupByProductRef = useRef(groupByProduct);
+  groupByProductRef.current = groupByProduct;
+
   const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
-  const [groupBillsByType, setGroupBillsByType] = useState<boolean>(readInitialGroupBillsByType);
-  const [billSortBy, setBillSortBy] = useState<BillSortOption>(readInitialBillSortBy);
-  const [viewMode, setViewMode] = useState<ViewMode>(readInitialViewMode);
-  const [sortBy, setSortBy] = useState<DocumentSortBy>(readInitialSortBy);
-  const [sortDirection, setSortDirection] = useState<SortDirection>(() =>
-    readInitialSortDirection(readInitialSortBy())
+  const [groupBillsByType, setGroupBillsByType] = useState<boolean>(
+    () => getAppSettings().docsGroupBillsByType
   );
+  const groupBillsByTypeRef = useRef(groupBillsByType);
+  groupBillsByTypeRef.current = groupBillsByType;
+
+  const [billSortBy, setBillSortBy] = useState<BillSortOption>(
+    () => getAppSettings().docsBillSortBy
+  );
+  const billSortByRef = useRef(billSortBy);
+  billSortByRef.current = billSortBy;
+
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    () => getAppSettings().docsViewMode
+  );
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+
+  const [sortBy, setSortBy] = useState<DocumentSortBy>(
+    () => getAppSettings().docsSortBy
+  );
+  const sortByRef = useRef(sortBy);
+  sortByRef.current = sortBy;
+
+  const [sortDirection, setSortDirection] = useState<SortDirection>(
+    () => getAppSettings().docsSortDir
+  );
+  const sortDirectionRef = useRef(sortDirection);
+  sortDirectionRef.current = sortDirection;
+
   const [collapsedSections, setCollapsedSections] = useState<Record<DomainSectionId, boolean>>(
-    readInitialCollapsedSections
+    () => getAppSettings().docsCollapsedSections
   );
-  const [sectionOrder, setSectionOrder] = useState<DomainSectionId[]>(readInitialSectionOrder);
+  const collapsedSectionsRef = useRef(collapsedSections);
+  collapsedSectionsRef.current = collapsedSections;
+
+  const [sectionOrder, setSectionOrder] = useState<DomainSectionId[]>(() =>
+    sanitizeDomainSectionOrder(getAppSettings().sectionOrders[SECTION_ORDER_STORAGE_KEY])
+  );
   const [sectionDragState, setSectionDragState] = useState<{
     sectionId: DomainSectionId;
     startY: number;
@@ -1189,45 +1122,74 @@ export function DocumentsView({
     return () => window.removeEventListener(VAULT_UPDATED_EVENT, onVaultChange);
   }, [documents.length, electricityBills.length, waterBills.length, tariBills.length, gsePayments.length]);
 
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.docsViewMode !== viewModeRef.current) {
+        setViewMode(nextSettings.docsViewMode);
+      }
+      if (nextSettings.docsGroupByProduct !== groupByProductRef.current) {
+        setGroupByProduct(nextSettings.docsGroupByProduct);
+      }
+      if (nextSettings.docsSortBy !== sortByRef.current) {
+        setSortBy(nextSettings.docsSortBy);
+      }
+      if (nextSettings.docsSortDir !== sortDirectionRef.current) {
+        setSortDirection(nextSettings.docsSortDir);
+      }
+      if (nextSettings.docsGroupBillsByType !== groupBillsByTypeRef.current) {
+        setGroupBillsByType(nextSettings.docsGroupBillsByType);
+      }
+      if (nextSettings.docsBillSortBy !== billSortByRef.current) {
+        setBillSortBy(nextSettings.docsBillSortBy);
+      }
+      const nextCollapsed = nextSettings.docsCollapsedSections;
+      const curCollapsed = collapsedSectionsRef.current;
+      if (
+        nextCollapsed.periodici !== curCollapsed.periodici ||
+        nextCollapsed.casa !== curCollapsed.casa ||
+        nextCollapsed.prodotti !== curCollapsed.prodotti ||
+        nextCollapsed.auto !== curCollapsed.auto ||
+        nextCollapsed.bollette !== curCollapsed.bollette
+      ) {
+        setCollapsedSections(nextCollapsed);
+      }
+      const nextOrder = sanitizeDomainSectionOrder(
+        nextSettings.sectionOrders[SECTION_ORDER_STORAGE_KEY]
+      );
+      if (!areDomainOrdersEqual(nextOrder, sectionOrderRef.current)) {
+        sectionOrderRef.current = nextOrder;
+        setSectionOrder(nextOrder);
+      }
+    });
+  }, []);
+
   function handleChangeViewMode(nextMode: ViewMode) {
     setViewMode(nextMode);
-    try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
-    } catch {
-      // ignore storage errors
+    if (getAppSettings().docsViewMode !== nextMode) {
+      updateAppSettings({ docsViewMode: nextMode });
     }
   }
 
   function handleToggleGroupByProduct() {
-    setGroupByProduct((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(GROUP_BY_PRODUCT_STORAGE_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = !groupByProductRef.current;
+    setGroupByProduct(next);
+    if (getAppSettings().docsGroupByProduct !== next) {
+      updateAppSettings({ docsGroupByProduct: next });
+    }
   }
 
   function handleToggleGroupBillsByType() {
-    setGroupBillsByType((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(GROUP_BILLS_BY_TYPE_STORAGE_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = !groupBillsByTypeRef.current;
+    setGroupBillsByType(next);
+    if (getAppSettings().docsGroupBillsByType !== next) {
+      updateAppSettings({ docsGroupBillsByType: next });
+    }
   }
 
   function handleChangeBillSortBy(nextSort: BillSortOption) {
     setBillSortBy(nextSort);
-    try {
-      localStorage.setItem(BILL_SORT_BY_STORAGE_KEY, nextSort);
-    } catch {
-      // ignore storage errors
+    if (getAppSettings().docsBillSortBy !== nextSort) {
+      updateAppSettings({ docsBillSortBy: nextSort });
     }
   }
 
@@ -1235,49 +1197,33 @@ export function DocumentsView({
     const defaultDir = getDefaultSortDirection(nextSort);
     setSortBy(nextSort);
     setSortDirection(defaultDir);
-    try {
-      localStorage.setItem(SORT_BY_STORAGE_KEY, nextSort);
-      localStorage.setItem(SORT_DIR_STORAGE_KEY, defaultDir);
-    } catch {
-      // ignore storage errors
+    const cur = getAppSettings();
+    if (cur.docsSortBy !== nextSort || cur.docsSortDir !== defaultDir) {
+      updateAppSettings({ docsSortBy: nextSort, docsSortDir: defaultDir });
     }
   }
 
   function handleToggleSortDirection() {
-    setSortDirection((prev) => {
-      const next: SortDirection = prev === 'asc' ? 'desc' : 'asc';
-      try {
-        localStorage.setItem(SORT_DIR_STORAGE_KEY, next);
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next: SortDirection = sortDirectionRef.current === 'asc' ? 'desc' : 'asc';
+    setSortDirection(next);
+    if (getAppSettings().docsSortDir !== next) {
+      updateAppSettings({ docsSortDir: next });
+    }
   }
 
   function toggleDomainSection(sectionId: DomainSectionId) {
-    setCollapsedSections((prev) => {
-      const next = { ...prev, [sectionId]: !prev[sectionId] };
-      try {
-        localStorage.setItem(COLLAPSED_SECTIONS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const prev = collapsedSectionsRef.current;
+    const next = { ...prev, [sectionId]: !prev[sectionId] };
+    setCollapsedSections(next);
+    updateAppSettings({ docsCollapsedSections: next });
   }
 
   function setDomainSectionCollapsed(sectionId: DomainSectionId, collapsed: boolean) {
-    setCollapsedSections((prev) => {
-      if (prev[sectionId] === collapsed) return prev;
-      const next = { ...prev, [sectionId]: collapsed };
-      try {
-        localStorage.setItem(COLLAPSED_SECTIONS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const prev = collapsedSectionsRef.current;
+    if (prev[sectionId] === collapsed) return;
+    const next = { ...prev, [sectionId]: collapsed };
+    setCollapsedSections(next);
+    updateAppSettings({ docsCollapsedSections: next });
   }
 
   function clearPendingLongPress() {
@@ -1440,11 +1386,14 @@ export function DocumentsView({
     };
 
     const finishDrag = () => {
-      try {
-        localStorage.setItem(SECTION_ORDER_STORAGE_KEY, JSON.stringify(sectionOrderRef.current));
-      } catch {
-        // ignore storage errors
-      }
+      const nextOrder = [...sectionOrderRef.current];
+      const curApp = getAppSettings();
+      updateAppSettings({
+        sectionOrders: {
+          ...curApp.sectionOrders,
+          [SECTION_ORDER_STORAGE_KEY]: nextOrder,
+        },
+      });
       setSectionDragState(null);
       window.setTimeout(() => {
         suppressSectionClickRef.current = false;

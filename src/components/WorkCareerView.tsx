@@ -94,6 +94,11 @@ import {
   PAYSLIP_GLOSSARY_ENTRIES,
   PayslipGlossaryCategory,
 } from '../utils/payslipGlossary';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PayslipInteractiveModal, PayslipInteractiveTarget } from './PayslipInteractiveModal';
@@ -236,7 +241,12 @@ export function WorkCareerView({
   const [payslipSort, setPayslipSort] = useState<{
     key: WorkPayslipSortKey;
     dir: 'asc' | 'desc';
-  }>({ key: 'period', dir: 'desc' });
+  }>(() => {
+    const s = getAppSettings();
+    return { key: s.workPayslipSortKey, dir: s.workPayslipSortDir };
+  });
+  const payslipSortRef = useRef(payslipSort);
+  payslipSortRef.current = payslipSort;
   const [dataTab, setDataTab] = useState<'cedolini' | 'cu_docs' | 'ral'>('cedolini');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'warn'; text: string } | null>(
     null
@@ -325,24 +335,61 @@ export function WorkCareerView({
   }, [activeHolder]);
 
   // Collapsible & reorderable section state
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const raw = window.localStorage.getItem(COLLAPSED_SECTIONS_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-    } catch {
-      return {};
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(
+    () => getAppSettings().workCollapsedSections
+  );
+  const collapsedSectionsRef = useRef(collapsedSections);
+  collapsedSectionsRef.current = collapsedSections;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (
+        next.workPayslipSortKey !== payslipSortRef.current.key ||
+        next.workPayslipSortDir !== payslipSortRef.current.dir
+      ) {
+        setPayslipSort({
+          key: next.workPayslipSortKey,
+          dir: next.workPayslipSortDir,
+        });
+      }
+      const prevCollapsed = collapsedSectionsRef.current;
+      const nextCollapsed = next.workCollapsedSections;
+      const prevKeys = Object.keys(prevCollapsed).filter((k) => prevCollapsed[k]);
+      const nextKeys = Object.keys(nextCollapsed).filter((k) => nextCollapsed[k]);
+      if (
+        prevKeys.length !== nextKeys.length ||
+        nextKeys.some((k) => !prevCollapsed[k])
+      ) {
+        setCollapsedSections(nextCollapsed);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const s = getAppSettings();
+    if (
+      s.workPayslipSortKey !== payslipSort.key ||
+      s.workPayslipSortDir !== payslipSort.dir
+    ) {
+      updateAppSettings({
+        workPayslipSortKey: payslipSort.key,
+        workPayslipSortDir: payslipSort.dir,
+      });
     }
-  });
+  }, [payslipSort]);
 
   const toggleSectionCollapse = (id: WorkSectionId) => {
     setCollapsedSections((prev) => {
       const next = { ...prev, [id]: !prev[id] };
+      if (!next[id]) {
+        delete next[id];
+      }
       try {
         window.localStorage.setItem(COLLAPSED_SECTIONS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // ignore storage quota
       }
+      updateAppSettings({ workCollapsedSections: next });
       return next;
     });
   };

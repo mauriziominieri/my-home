@@ -41,6 +41,7 @@ import {
   isAllDaySlots,
   isVmcMaxForDate,
 } from '../utils/climateTime';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -52,29 +53,6 @@ export type DomoticsMobileTabId = 'autopilot' | 'ariston' | 'neasmart' | 'consum
 export type DomoticsMobileFilterId = 'tutte' | 'riscaldamento' | 'raffrescamento' | 'vmc';
 export type DomoticsMobileSortKey = 'date' | 'totalKwh' | 'targetTemp';
 type MobileDomoticsLayoutMode = 'grid' | 'list';
-
-const DOMOTICS_MOBILE_LAYOUT_KEY = 'myhome_domotics_mobile_layout_v1';
-const DOMOTICS_MOBILE_AUTOPILOT_KEY = 'myhome_domotics_mobile_show_autopilot_v1';
-
-function readStoredLayout(): MobileDomoticsLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(DOMOTICS_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredBool(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const val = window.localStorage.getItem(key);
-    if (val === null) return defaultValue;
-    return val !== 'false';
-  } catch {
-    return defaultValue;
-  }
-}
 
 const ARISTON_MODES: { value: AristonMode; label: string; icon: typeof Flame }[] = [
   { value: 'riscaldamento', label: 'Riscaldamento', icon: Flame },
@@ -433,10 +411,29 @@ export function DomoticsMobileView({
   onRequestDeleteSession,
 }: DomoticsMobileViewProps) {
   const [activeTab, setActiveTab] = useState<DomoticsMobileTabId>('autopilot');
-  const [layoutMode, setLayoutMode] = useState<MobileDomoticsLayoutMode>(readStoredLayout);
-  const [showAutopilot, setShowAutopilot] = useState<boolean>(() =>
-    readStoredBool(DOMOTICS_MOBILE_AUTOPILOT_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileDomoticsLayoutMode>(
+    () => getAppSettings().domoticsMobileLayout
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [showAutopilot, setShowAutopilot] = useState<boolean>(
+    () => getAppSettings().domoticsMobileShowAutopilot
+  );
+  const showAutopilotRef = useRef(showAutopilot);
+  showAutopilotRef.current = showAutopilot;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.domoticsMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.domoticsMobileLayout);
+      }
+      if (nextSettings.domoticsMobileShowAutopilot !== showAutopilotRef.current) {
+        setShowAutopilot(nextSettings.domoticsMobileShowAutopilot);
+      }
+    });
+  }, []);
+
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [actionSession, setActionSession] = useState<ClimateSession | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -456,24 +453,18 @@ export function DomoticsMobileView({
   function changeLayoutMode(next: MobileDomoticsLayoutMode) {
     triggerHaptic('selection');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(DOMOTICS_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore storage errors
+    if (getAppSettings().domoticsMobileLayout !== next) {
+      updateAppSettings({ domoticsMobileLayout: next });
     }
   }
 
   function toggleShowAutopilot() {
     triggerHaptic('light');
-    setShowAutopilot((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(DOMOTICS_MOBILE_AUTOPILOT_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = !showAutopilotRef.current;
+    setShowAutopilot(next);
+    if (getAppSettings().domoticsMobileShowAutopilot !== next) {
+      updateAppSettings({ domoticsMobileShowAutopilot: next });
+    }
   }
 
   useEffect(() => {

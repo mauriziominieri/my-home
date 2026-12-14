@@ -54,7 +54,12 @@ import {
   subscribeFirestoreQuotaExceeded,
   subscribeSimulatedFirestoreOps,
 } from '../firebase';
-import { useAppSettings } from '../utils/appSettings';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+  useAppSettings,
+} from '../utils/appSettings';
 import {
   buildResearchDocumentRef,
   getDocumentsForResearch,
@@ -1385,21 +1390,26 @@ export function ResearchesView({
   const [brandFilter, setBrandFilter] = useState<string>('all');
   const [storeFilter, setStoreFilter] = useState<string>('all');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [sortField, setSortField] = useState<ResearchSortField>('title');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  const [viewMode, setViewMode] = useState<ResearchViewMode>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-      if (saved === 'list' || saved === 'grid') return saved;
-    }
-    return 'list';
-  });
-  const [groupByRoom, setGroupByRoom] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return window.localStorage.getItem(GROUP_BY_ROOM_STORAGE_KEY) === 'true';
-    }
-    return false;
-  });
+  const [sortField, setSortField] = useState<ResearchSortField>(
+    () => getAppSettings().researchesSortField
+  );
+  const [sortDirection, setSortDirection] = useState<SortDirection>(
+    () => getAppSettings().researchesSortDir
+  );
+  const [viewMode, setViewMode] = useState<ResearchViewMode>(
+    () => getAppSettings().researchesViewMode
+  );
+  const [groupByRoom, setGroupByRoom] = useState<boolean>(
+    () => getAppSettings().researchesGroupByRoom
+  );
+  const sortFieldRef = useRef(sortField);
+  sortFieldRef.current = sortField;
+  const sortDirectionRef = useRef(sortDirection);
+  sortDirectionRef.current = sortDirection;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const groupByRoomRef = useRef(groupByRoom);
+  groupByRoomRef.current = groupByRoom;
 
   // Card editing / refresh / attachments / delete / share / copy / move feedback
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1483,24 +1493,51 @@ export function ResearchesView({
   const [expandedSpecsIds, setExpandedSpecsIds] = useState<Record<string, boolean>>({});
   const [expandedColorsIds, setExpandedColorsIds] = useState<Record<string, boolean>>({});
   const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
-  const [collapsedRooms, setCollapsedRooms] = useState<Record<string, boolean>>(() => {
-    try {
-      const raw = window.localStorage.getItem('myhome_researches_collapsed_rooms_v1');
-      if (!raw) return {};
-      const parsed = JSON.parse(raw) as Record<string, boolean>;
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
-    }
-  });
+  const [collapsedRooms, setCollapsedRooms] = useState<Record<string, boolean>>(
+    () => getAppSettings().researchesCollapsedRooms
+  );
+  const collapsedRoomsRef = useRef(collapsedRooms);
+  collapsedRoomsRef.current = collapsedRooms;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.researchesViewMode !== viewModeRef.current) {
+        setViewMode(next.researchesViewMode);
+      }
+      if (next.researchesGroupByRoom !== groupByRoomRef.current) {
+        setGroupByRoom(next.researchesGroupByRoom);
+      }
+      if (next.researchesSortField !== sortFieldRef.current) {
+        setSortField(next.researchesSortField);
+      }
+      if (next.researchesSortDir !== sortDirectionRef.current) {
+        setSortDirection(next.researchesSortDir);
+      }
+      const prevCollapsed = collapsedRoomsRef.current;
+      const nextCollapsed = next.researchesCollapsedRooms;
+      const prevKeys = Object.keys(prevCollapsed).filter((k) => prevCollapsed[k]);
+      const nextKeys = Object.keys(nextCollapsed).filter((k) => nextCollapsed[k]);
+      if (
+        prevKeys.length !== nextKeys.length ||
+        nextKeys.some((k) => !prevCollapsed[k])
+      ) {
+        setCollapsedRooms(nextCollapsed);
+      }
+    });
+  }, []);
+
   const toggleRoomCollapsed = (roomKey: ResearchRoomOrderKey) => {
     setCollapsedRooms((prev) => {
       const next = { ...prev, [roomKey]: !prev[roomKey] };
+      if (!next[roomKey]) {
+        delete next[roomKey];
+      }
       try {
         window.localStorage.setItem('myhome_researches_collapsed_rooms_v1', JSON.stringify(next));
       } catch {
         // ignore storage errors
       }
+      updateAppSettings({ researchesCollapsedRooms: next });
       return next;
     });
   };
@@ -4718,6 +4755,7 @@ export function ResearchesView({
     } catch {
       // ignore storage errors
     }
+    updateAppSettings({ researchesViewMode: mode });
   }
 
   function handleToggleGroupByRoom() {
@@ -4728,6 +4766,7 @@ export function ResearchesView({
       } catch {
         // ignore storage errors
       }
+      updateAppSettings({ researchesGroupByRoom: next });
       return next;
     });
   }
@@ -7600,9 +7639,17 @@ export function ResearchesView({
                     onChangeKey={(key, defaultDir) => {
                       setSortField(key);
                       setSortDirection(defaultDir);
+                      updateAppSettings({
+                        researchesSortField: key,
+                        researchesSortDir: defaultDir,
+                      });
                     }}
                     onToggleDirection={() =>
-                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                      setSortDirection((prev) => {
+                        const nextDir = prev === 'asc' ? 'desc' : 'asc';
+                        updateAppSettings({ researchesSortDir: nextDir });
+                        return nextDir;
+                      })
                     }
                     ariaLabel="Ordina articoli per"
                     size="sm"

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -28,31 +28,11 @@ import {
 } from 'recharts';
 import { EnergyReading, HomeSystemConfig, NavSection } from '../types/home';
 import { MONTHS_IT, MONTHS_SHORT_IT, summarizeReadings } from '../utils/edistribuzioneCsv';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { SwipeableSheet } from './SwipeableSheet';
 
 type MobileOverviewLayoutMode = 'grid' | 'list';
-
-const OVERVIEW_MOBILE_LAYOUT_KEY = 'myhome_overview_mobile_layout_v1';
-const OVERVIEW_MOBILE_SHOW_CLIMATE_KEY = 'myhome_overview_mobile_show_climate_v1';
-
-function readStoredOverviewLayout(): MobileOverviewLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(OVERVIEW_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredShowClimate(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    return window.localStorage.getItem(OVERVIEW_MOBILE_SHOW_CLIMATE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
 
 const MODE_LABELS: Record<HomeSystemConfig['aristonMode'], string> = {
   riscaldamento: 'Riscaldamento',
@@ -201,35 +181,46 @@ export function OverviewMobileView({
   loading,
   onNavigate,
 }: OverviewMobileViewProps) {
-  const [layoutMode, setLayoutMode] = useState<MobileOverviewLayoutMode>(() =>
-    readStoredOverviewLayout()
+  const [layoutMode, setLayoutMode] = useState<MobileOverviewLayoutMode>(
+    () => getAppSettings().overviewMobileLayout
   );
-  const [showClimateCard, setShowClimateCard] = useState<boolean>(() =>
-    readStoredShowClimate()
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [showClimateCard, setShowClimateCard] = useState<boolean>(
+    () => getAppSettings().overviewMobileShowClimate
   );
+  const showClimateCardRef = useRef(showClimateCard);
+  showClimateCardRef.current = showClimateCard;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.overviewMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.overviewMobileLayout);
+      }
+      if (nextSettings.overviewMobileShowClimate !== showClimateCardRef.current) {
+        setShowClimateCard(nextSettings.overviewMobileShowClimate);
+      }
+    });
+  }, []);
+
   const [activeSheet, setActiveSheet] = useState<'year' | 'settings' | null>(null);
 
   const changeLayoutMode = (next: MobileOverviewLayoutMode) => {
     triggerHaptic('light');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(OVERVIEW_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore
+    if (getAppSettings().overviewMobileLayout !== next) {
+      updateAppSettings({ overviewMobileLayout: next });
     }
   };
 
   const toggleShowClimateCard = () => {
     triggerHaptic('light');
-    setShowClimateCard((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(OVERVIEW_MOBILE_SHOW_CLIMATE_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !showClimateCardRef.current;
+    setShowClimateCard(next);
+    if (getAppSettings().overviewMobileShowClimate !== next) {
+      updateAppSettings({ overviewMobileShowClimate: next });
+    }
   };
 
   const yearPrefix = `${selectedYear}-`;

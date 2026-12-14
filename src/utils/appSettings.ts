@@ -5,11 +5,44 @@ import { NavSection } from '../types/home';
 export type AppThemeMode = 'dark' | 'light';
 export type AppAccentPalette = 'sky' | 'amber' | 'emerald' | 'teal' | 'indigo';
 export type DefaultStartSection = NavSection | 'remember_last';
+export type AppLayoutMode = 'grid' | 'list';
 export type AppSpesaVariantDisplayMode = 'grouped' | 'separate';
-export type AppSpesaMobileLayoutMode = 'grid' | 'list';
+export type AppSpesaMobileLayoutMode = AppLayoutMode;
 export type AppSpesaSortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
-export type AppRemindersLayoutMode = 'grid' | 'list';
+export type AppRemindersLayoutMode = AppLayoutMode;
 export type AppRemindersSortKey = 'urgency' | 'due_date' | 'progress' | 'title';
+export type AppRecipesLayoutMode = AppLayoutMode;
+export type AppRecipesSortKey = 'title' | 'time';
+export type AppHomeMobileSortMode = 'alpha_asc' | 'alpha_desc' | 'menu';
+export type AppDomoticsSortKey = 'date' | 'mode' | 'time' | 'targetTemp' | 'rooms' | 'totalKwh';
+export type AppEnergySectionKey =
+  | 'mappa'
+  | 'classifica'
+  | 'accensioni'
+  | 'dettaglioMensile'
+  | 'bollette';
+export type AppBillsAllSortKey =
+  | 'date_desc'
+  | 'date_asc'
+  | 'amount_desc'
+  | 'amount_asc'
+  | 'name_asc'
+  | 'name_desc';
+export type AppBillsUtilitySectionKey = 'luce' | 'acqua' | 'tari' | 'gse';
+export type AppDocsSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'date_desc';
+export type AppDocsDomainSectionKey = 'periodici' | 'casa' | 'prodotti' | 'auto' | 'bollette';
+export type AppResearchesSortField =
+  | 'title'
+  | 'price'
+  | 'brand'
+  | 'store'
+  | 'room'
+  | 'status'
+  | 'recent';
+export type AppCarLogSortKey = 'date' | 'cost' | 'km';
+export type AppVintedSortField = 'date' | 'profit' | 'price';
+export type AppWorkPayslipSortKey = 'period' | 'net_pay';
+export type AppPasticciSortField = 'order' | 'recent' | 'title';
 
 export const DEFAULT_DARK_BG_COLOR = '#23211e';
 export const DEFAULT_LIGHT_BG_COLOR = '#f5f5f4';
@@ -52,12 +85,75 @@ export interface AppSettings {
   spesaMobileLayout: AppSpesaMobileLayoutMode;
   spesaMobileGroupByCategory: boolean;
   spesaHideCartAndVouchers: boolean;
+  spesaExcludeNonFoodInList: boolean;
   spesaSortKey: AppSpesaSortKey;
   spesaSortDir: 'asc' | 'desc';
   remindersLayoutMode: AppRemindersLayoutMode;
   remindersGroupByUrgency: boolean;
   remindersSortKey: AppRemindersSortKey;
   remindersSortDir: 'asc' | 'desc';
+  recipesMobileLayout: AppRecipesLayoutMode;
+  recipesGroupByCategory: boolean;
+  recipesMobileShowKpis: boolean;
+  recipesSortKey: AppRecipesSortKey;
+  recipesSortDir: 'asc' | 'desc';
+  homeMobileLayout: AppLayoutMode;
+  homeMobileGrouped: boolean;
+  homeMobileSort: AppHomeMobileSortMode;
+  overviewMobileLayout: AppLayoutMode;
+  overviewMobileShowClimate: boolean;
+  domoticsMobileLayout: AppLayoutMode;
+  domoticsMobileShowAutopilot: boolean;
+  domoticsSortKey: AppDomoticsSortKey;
+  domoticsSortDir: 'asc' | 'desc';
+  energyMobileLayout: AppLayoutMode;
+  energyMobileShowAutopilot: boolean;
+  energyMobileShowLegend: boolean;
+  energyOpenSections: Record<AppEnergySectionKey, boolean>;
+  billsViewMode: AppLayoutMode;
+  billsMobileLayout: AppLayoutMode;
+  billsMobileShowGuides: boolean;
+  billsGroupAll: boolean;
+  billsAllSort: AppBillsAllSortKey;
+  billsCollapsedSections: Record<AppBillsUtilitySectionKey, boolean>;
+  docsViewMode: AppLayoutMode;
+  docsGroupByProduct: boolean;
+  docsSortBy: AppDocsSortBy;
+  docsSortDir: 'asc' | 'desc';
+  docsGroupBillsByType: boolean;
+  docsBillSortBy: AppBillsAllSortKey;
+  docsCollapsedSections: Record<AppDocsDomainSectionKey, boolean>;
+  docsMobileLayout: AppLayoutMode;
+  docsMobileShowKpis: boolean;
+  researchesViewMode: AppLayoutMode;
+  researchesGroupByRoom: boolean;
+  researchesSortField: AppResearchesSortField;
+  researchesSortDir: 'asc' | 'desc';
+  researchesCollapsedRooms: Record<string, boolean>;
+  researchesMobileLayout: AppLayoutMode;
+  researchesMobileShowKpis: boolean;
+  tendeSoleTodoDone: Record<string, boolean>;
+  carMobileLayout: AppLayoutMode;
+  carMobileShowKpis: boolean;
+  carLogSortKey: AppCarLogSortKey;
+  carLogSortDir: 'asc' | 'desc';
+  vintedMobileLayout: AppLayoutMode;
+  vintedMobileShowKpis: boolean;
+  vintedSortField: AppVintedSortField;
+  vintedSortDir: 'asc' | 'desc';
+  workMobileLayout: AppLayoutMode;
+  workMobileShowKpis: boolean;
+  workCollapsedSections: Record<string, boolean>;
+  workPayslipSortKey: AppWorkPayslipSortKey;
+  workPayslipSortDir: 'asc' | 'desc';
+  pasticciMobileLayout: AppLayoutMode;
+  pasticciMobileShowKpis: boolean;
+  pasticciSortField: AppPasticciSortField;
+  pasticciSortDir: 'asc' | 'desc';
+  infoMobileLayout: AppLayoutMode;
+  infoMobileShowKpis: boolean;
+  settingsMobileLayout: AppLayoutMode;
+  settingsMobileShowKpis: boolean;
   sectionOrders: Record<string, string[]>;
 }
 
@@ -74,6 +170,51 @@ const LEGACY_REMINDERS_VIEW_MODE_KEY = 'myhome_reminders_view_mode_v1';
 const LEGACY_REMINDERS_MOBILE_LAYOUT_KEY = 'myhome_reminders_mobile_layout_v1';
 const LEGACY_REMINDERS_MOBILE_GROUPED_KEY = 'myhome_reminders_mobile_grouped_v1';
 const LEGACY_REMINDERS_SORT_KEY = 'myhome_reminders_sort_v1';
+const LEGACY_RECIPES_MOBILE_LAYOUT_KEY = 'myhome_recipes_mobile_layout_v1';
+const LEGACY_RECIPES_GROUPED_KEY = 'myhome_recipes_group_by_category_v1';
+const LEGACY_RECIPES_SHOW_KPI_KEY = 'myhome_recipes_mobile_show_kpi_v1';
+const LEGACY_HOME_MOBILE_LAYOUT_KEY = 'myhome_homebase_mobile_layout_v1';
+const LEGACY_HOME_MOBILE_GROUPED_KEY = 'myhome_homebase_mobile_grouped_v1';
+const LEGACY_HOME_MOBILE_SORT_KEY = 'myhome_homebase_mobile_sort_v1';
+const LEGACY_OVERVIEW_MOBILE_LAYOUT_KEY = 'myhome_overview_mobile_layout_v1';
+const LEGACY_OVERVIEW_SHOW_CLIMATE_KEY = 'myhome_overview_mobile_show_climate_v1';
+const LEGACY_DOMOTICS_MOBILE_LAYOUT_KEY = 'myhome_domotics_mobile_layout_v1';
+const LEGACY_DOMOTICS_SHOW_AUTOPILOT_KEY = 'myhome_domotics_mobile_show_autopilot_v1';
+const LEGACY_ENERGY_MOBILE_LAYOUT_KEY = 'myhome_energy_mobile_layout_v1';
+const LEGACY_ENERGY_SHOW_AUTOPILOT_KEY = 'myhome_energy_mobile_show_autopilot_v1';
+const LEGACY_ENERGY_SHOW_LEGEND_KEY = 'myhome_energy_mobile_show_legend_v1';
+const LEGACY_BILLS_VIEW_MODE_KEY = 'myhome_bills_view_mode_v1';
+const LEGACY_BILLS_COLLAPSED_SECTIONS_KEY = 'myhome_bills_collapsed_sections_v1';
+const LEGACY_BILLS_MOBILE_LAYOUT_KEY = 'myhome_bills_mobile_layout_v1';
+const LEGACY_BILLS_MOBILE_GUIDES_KEY = 'myhome_bills_mobile_show_guides_v1';
+const LEGACY_DOCS_VIEW_MODE_KEY = 'myhome_documents_view_mode_v1';
+const LEGACY_DOCS_GROUP_BY_PRODUCT_KEY = 'myhome_documents_group_by_product_v1';
+const LEGACY_DOCS_SORT_BY_KEY = 'myhome_documents_sort_by_v1';
+const LEGACY_DOCS_SORT_DIR_KEY = 'myhome_documents_sort_dir_v1';
+const LEGACY_DOCS_GROUP_BILLS_BY_TYPE_KEY = 'myhome_documents_group_bills_by_type_v1';
+const LEGACY_DOCS_BILL_SORT_BY_KEY = 'myhome_documents_bill_sort_v1';
+const LEGACY_DOCS_COLLAPSED_SECTIONS_KEY = 'myhome_documents_collapsed_sections_v1';
+const LEGACY_DOCS_MOBILE_LAYOUT_KEY = 'myhome_docs_mobile_layout_v1';
+const LEGACY_DOCS_MOBILE_SHOW_KPI_KEY = 'myhome_docs_mobile_show_kpi_v1';
+const LEGACY_RESEARCHES_VIEW_MODE_KEY = 'myhome_researches_view_mode';
+const LEGACY_RESEARCHES_GROUP_BY_ROOM_KEY = 'myhome_researches_group_by_room';
+const LEGACY_RESEARCHES_COLLAPSED_ROOMS_KEY = 'myhome_researches_collapsed_rooms_v1';
+const LEGACY_RESEARCHES_MOBILE_LAYOUT_KEY = 'myhome_researches_mobile_layout_v1';
+const LEGACY_RESEARCHES_MOBILE_SHOW_KPI_KEY = 'myhome_researches_mobile_show_kpi_v1';
+const LEGACY_TENDE_SOLE_TODO_KEY = 'myhome:tende-sole-ecobonus-todo:v1';
+const LEGACY_CAR_MOBILE_LAYOUT_KEY = 'myhome_car_mobile_layout_v1';
+const LEGACY_CAR_MOBILE_SHOW_KPI_KEY = 'myhome_car_mobile_show_kpi_v1';
+const LEGACY_VINTED_MOBILE_LAYOUT_KEY = 'myhome_vinted_mobile_layout_v1';
+const LEGACY_VINTED_MOBILE_SHOW_KPI_KEY = 'myhome_vinted_mobile_show_kpi_v1';
+const LEGACY_WORK_COLLAPSED_SECTIONS_KEY = 'myhome_lavoro_collapsed_sections_v1';
+const LEGACY_WORK_MOBILE_LAYOUT_KEY = 'myhome_work_mobile_layout_v1';
+const LEGACY_WORK_MOBILE_SHOW_KPI_KEY = 'myhome_work_mobile_show_kpi_v1';
+const LEGACY_PASTICCI_MOBILE_LAYOUT_KEY = 'myhome_pasticci_mobile_layout_v1';
+const LEGACY_PASTICCI_MOBILE_SHOW_KPI_KEY = 'myhome_pasticci_mobile_show_kpi_v1';
+const LEGACY_INFO_MOBILE_LAYOUT_KEY = 'myhome_info_mobile_layout_v1';
+const LEGACY_INFO_MOBILE_SHOW_KPI_KEY = 'myhome_info_mobile_show_kpi_v1';
+const LEGACY_SETTINGS_MOBILE_LAYOUT_KEY = 'myhome_settings_mobile_layout_v1';
+const LEGACY_SETTINGS_MOBILE_SHOW_KPI_KEY = 'myhome_settings_mobile_show_kpi_v1';
 const SETTINGS_META_SCHEMA_VERSION = 3;
 
 interface AppSettingsSyncMeta {
@@ -82,6 +223,29 @@ interface AppSettingsSyncMeta {
   accountUid?: string | null;
   schemaVer?: number;
 }
+
+export const DEFAULT_ENERGY_OPEN_SECTIONS: Record<AppEnergySectionKey, boolean> = {
+  mappa: true,
+  classifica: true,
+  accensioni: false,
+  dettaglioMensile: false,
+  bollette: false,
+};
+
+export const DEFAULT_BILLS_COLLAPSED_SECTIONS: Record<AppBillsUtilitySectionKey, boolean> = {
+  luce: false,
+  acqua: false,
+  tari: false,
+  gse: false,
+};
+
+export const DEFAULT_DOCS_COLLAPSED_SECTIONS: Record<AppDocsDomainSectionKey, boolean> = {
+  periodici: false,
+  casa: false,
+  prodotti: false,
+  auto: false,
+  bollette: false,
+};
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -98,12 +262,75 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   spesaMobileLayout: 'grid',
   spesaMobileGroupByCategory: true,
   spesaHideCartAndVouchers: false,
+  spesaExcludeNonFoodInList: false,
   spesaSortKey: 'name',
   spesaSortDir: 'asc',
   remindersLayoutMode: 'grid',
   remindersGroupByUrgency: true,
   remindersSortKey: 'urgency',
   remindersSortDir: 'asc',
+  recipesMobileLayout: 'grid',
+  recipesGroupByCategory: true,
+  recipesMobileShowKpis: true,
+  recipesSortKey: 'title',
+  recipesSortDir: 'asc',
+  homeMobileLayout: 'grid',
+  homeMobileGrouped: false,
+  homeMobileSort: 'alpha_asc',
+  overviewMobileLayout: 'grid',
+  overviewMobileShowClimate: true,
+  domoticsMobileLayout: 'grid',
+  domoticsMobileShowAutopilot: true,
+  domoticsSortKey: 'date',
+  domoticsSortDir: 'desc',
+  energyMobileLayout: 'grid',
+  energyMobileShowAutopilot: true,
+  energyMobileShowLegend: true,
+  energyOpenSections: { ...DEFAULT_ENERGY_OPEN_SECTIONS },
+  billsViewMode: 'list',
+  billsMobileLayout: 'grid',
+  billsMobileShowGuides: true,
+  billsGroupAll: true,
+  billsAllSort: 'date_desc',
+  billsCollapsedSections: { ...DEFAULT_BILLS_COLLAPSED_SECTIONS },
+  docsViewMode: 'list',
+  docsGroupByProduct: true,
+  docsSortBy: 'pinned_name',
+  docsSortDir: 'asc',
+  docsGroupBillsByType: true,
+  docsBillSortBy: 'date_desc',
+  docsCollapsedSections: { ...DEFAULT_DOCS_COLLAPSED_SECTIONS },
+  docsMobileLayout: 'grid',
+  docsMobileShowKpis: true,
+  researchesViewMode: 'list',
+  researchesGroupByRoom: false,
+  researchesSortField: 'title',
+  researchesSortDir: 'asc',
+  researchesCollapsedRooms: {},
+  researchesMobileLayout: 'grid',
+  researchesMobileShowKpis: true,
+  tendeSoleTodoDone: {},
+  carMobileLayout: 'grid',
+  carMobileShowKpis: true,
+  carLogSortKey: 'date',
+  carLogSortDir: 'desc',
+  vintedMobileLayout: 'grid',
+  vintedMobileShowKpis: true,
+  vintedSortField: 'date',
+  vintedSortDir: 'desc',
+  workMobileLayout: 'grid',
+  workMobileShowKpis: true,
+  workCollapsedSections: {},
+  workPayslipSortKey: 'period',
+  workPayslipSortDir: 'desc',
+  pasticciMobileLayout: 'list',
+  pasticciMobileShowKpis: true,
+  pasticciSortField: 'order',
+  pasticciSortDir: 'desc',
+  infoMobileLayout: 'grid',
+  infoMobileShowKpis: true,
+  settingsMobileLayout: 'grid',
+  settingsMobileShowKpis: true,
   sectionOrders: {},
 };
 
@@ -150,6 +377,54 @@ const VALID_REMINDERS_SORT_KEYS: readonly AppRemindersSortKey[] = [
   'progress',
   'title',
 ];
+
+const VALID_RECIPES_SORT_KEYS: readonly AppRecipesSortKey[] = ['title', 'time'];
+
+const VALID_HOME_MOBILE_SORT_MODES: readonly AppHomeMobileSortMode[] = [
+  'alpha_asc',
+  'alpha_desc',
+  'menu',
+];
+
+const VALID_DOMOTICS_SORT_KEYS: readonly AppDomoticsSortKey[] = [
+  'date',
+  'mode',
+  'time',
+  'targetTemp',
+  'rooms',
+  'totalKwh',
+];
+
+const VALID_BILLS_ALL_SORTS: readonly AppBillsAllSortKey[] = [
+  'date_desc',
+  'date_asc',
+  'amount_desc',
+  'amount_asc',
+  'name_asc',
+  'name_desc',
+];
+
+const VALID_DOCS_SORT_BY: readonly AppDocsSortBy[] = [
+  'pinned_name',
+  'name_asc',
+  'product_origin',
+  'date_desc',
+];
+
+const VALID_RESEARCHES_SORT_FIELDS: readonly AppResearchesSortField[] = [
+  'title',
+  'price',
+  'brand',
+  'store',
+  'room',
+  'status',
+  'recent',
+];
+
+const VALID_CAR_LOG_SORT_KEYS: readonly AppCarLogSortKey[] = ['date', 'cost', 'km'];
+const VALID_VINTED_SORT_FIELDS: readonly AppVintedSortField[] = ['date', 'profit', 'price'];
+const VALID_WORK_PAYSLIP_SORT_KEYS: readonly AppWorkPayslipSortKey[] = ['period', 'net_pay'];
+const VALID_PASTICCI_SORT_FIELDS: readonly AppPasticciSortField[] = ['order', 'recent', 'title'];
 
 export function sanitizeBackendApiUrl(raw?: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -239,27 +514,98 @@ function areSectionOrdersEqual(
   return true;
 }
 
+function sanitizeFixedBooleanRecord<K extends string>(
+  raw: unknown,
+  defaults: Record<K, boolean>
+): Record<K, boolean> {
+  const out = { ...defaults };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const src = raw as Record<string, unknown>;
+  for (const key of Object.keys(defaults) as K[]) {
+    if (typeof src[key] === 'boolean') {
+      out[key] = src[key] as boolean;
+    }
+  }
+  return out;
+}
+
+function sanitizeBooleanMap(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 64)) {
+    const cleanKey = k.trim().slice(0, 80);
+    if (cleanKey && v === true) {
+      out[cleanKey] = true;
+    }
+  }
+  return out;
+}
+
+function areBooleanRecordsEqual(
+  a: Record<string, boolean>,
+  b: Record<string, boolean>
+): boolean {
+  const keysA = Object.keys(a).sort();
+  const keysB = Object.keys(b).sort();
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const k = keysA[i];
+    if (k !== keysB[i] || Boolean(a[k]) !== Boolean(b[k])) return false;
+  }
+  return true;
+}
+
+function sanitizeLayoutMode(raw: unknown, fallback: AppLayoutMode): AppLayoutMode {
+  if (raw === 'grid' || raw === 'list') return raw;
+  return fallback;
+}
+
+function sanitizeBool(raw: unknown, fallback: boolean): boolean {
+  return typeof raw === 'boolean' ? raw : fallback;
+}
+
+function sanitizeEnum<T extends string>(raw: unknown, valid: readonly T[], fallback: T): T {
+  return valid.includes(raw as T) ? (raw as T) : fallback;
+}
+
+function sanitizeDir(raw: unknown, fallback: 'asc' | 'desc'): 'asc' | 'desc' {
+  if (raw === 'asc' || raw === 'desc') return raw;
+  return fallback;
+}
+
+function createDefaultAppSettingsCopy(): AppSettings {
+  return {
+    ...DEFAULT_APP_SETTINGS,
+    energyOpenSections: { ...DEFAULT_ENERGY_OPEN_SECTIONS },
+    billsCollapsedSections: { ...DEFAULT_BILLS_COLLAPSED_SECTIONS },
+    docsCollapsedSections: { ...DEFAULT_DOCS_COLLAPSED_SECTIONS },
+    researchesCollapsedRooms: {},
+    tendeSoleTodoDone: {},
+    workCollapsedSections: {},
+    sectionOrders: {},
+  };
+}
+
 function sanitizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_APP_SETTINGS, sectionOrders: {} };
+    return createDefaultAppSettingsCopy();
   }
   const obj = raw as Record<string, unknown>;
   const theme: AppThemeMode = obj.theme === 'light' ? 'light' : 'dark';
-  const accentPalette: AppAccentPalette = VALID_ACCENT_PALETTES.includes(
-    obj.accentPalette as AppAccentPalette
-  )
-    ? (obj.accentPalette as AppAccentPalette)
-    : DEFAULT_APP_SETTINGS.accentPalette;
+  const accentPalette = sanitizeEnum(
+    obj.accentPalette,
+    VALID_ACCENT_PALETTES,
+    DEFAULT_APP_SETTINGS.accentPalette
+  );
 
   const darkBgColor = normalizeHexColor(obj.darkBgColor, DEFAULT_APP_SETTINGS.darkBgColor);
   const lightBgColor = normalizeHexColor(obj.lightBgColor, DEFAULT_APP_SETTINGS.lightBgColor);
 
-  const rawStart = obj.defaultStartSection ?? obj.start;
-  const defaultStartSection: DefaultStartSection = VALID_START_SECTIONS.includes(
-    rawStart as DefaultStartSection
-  )
-    ? (rawStart as DefaultStartSection)
-    : DEFAULT_APP_SETTINGS.defaultStartSection;
+  const defaultStartSection = sanitizeEnum(
+    obj.defaultStartSection ?? obj.start,
+    VALID_START_SECTIONS,
+    DEFAULT_APP_SETTINGS.defaultStartSection
+  );
 
   const rawWritesDisabled =
     typeof obj.firestoreWritesDisabled === 'boolean'
@@ -272,73 +618,280 @@ function sanitizeSettings(raw: unknown): AppSettings {
   const spesaVariantDisplayMode: AppSpesaVariantDisplayMode =
     rawSpesaMode === 'grouped' ? 'grouped' : 'separate';
 
-  const spesaMobileLayout: AppSpesaMobileLayoutMode =
-    obj.spesaMobileLayout === 'list' ? 'list' : 'grid';
-
-  const spesaMobileGroupByCategory =
-    typeof obj.spesaMobileGroupByCategory === 'boolean'
-      ? obj.spesaMobileGroupByCategory
-      : DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory;
-
-  const spesaHideCartAndVouchers =
-    typeof obj.spesaHideCartAndVouchers === 'boolean'
-      ? obj.spesaHideCartAndVouchers
-      : DEFAULT_APP_SETTINGS.spesaHideCartAndVouchers;
-
-  const spesaSortKey: AppSpesaSortKey = VALID_SPESA_SORT_KEYS.includes(
-    obj.spesaSortKey as AppSpesaSortKey
-  )
-    ? (obj.spesaSortKey as AppSpesaSortKey)
-    : DEFAULT_APP_SETTINGS.spesaSortKey;
-
-  const spesaSortDir: 'asc' | 'desc' = obj.spesaSortDir === 'desc' ? 'desc' : 'asc';
-
-  const remindersLayoutMode: AppRemindersLayoutMode =
-    obj.remindersLayoutMode === 'list' ? 'list' : 'grid';
-
-  const remindersGroupByUrgency =
-    typeof obj.remindersGroupByUrgency === 'boolean'
-      ? obj.remindersGroupByUrgency
-      : DEFAULT_APP_SETTINGS.remindersGroupByUrgency;
-
-  const remindersSortKey: AppRemindersSortKey = VALID_REMINDERS_SORT_KEYS.includes(
-    obj.remindersSortKey as AppRemindersSortKey
-  )
-    ? (obj.remindersSortKey as AppRemindersSortKey)
-    : DEFAULT_APP_SETTINGS.remindersSortKey;
-
-  const remindersSortDir: 'asc' | 'desc' = obj.remindersSortDir === 'desc' ? 'desc' : 'asc';
-
   return {
     theme,
     accentPalette,
     darkBgColor,
     lightBgColor,
     firestoreWritesDisabled: rawWritesDisabled,
-    sidebarAlwaysExpanded:
-      typeof obj.sidebarAlwaysExpanded === 'boolean'
-        ? obj.sidebarAlwaysExpanded
-        : DEFAULT_APP_SETTINGS.sidebarAlwaysExpanded,
-    compactDensity:
-      typeof obj.compactDensity === 'boolean'
-        ? obj.compactDensity
-        : DEFAULT_APP_SETTINGS.compactDensity,
+    sidebarAlwaysExpanded: sanitizeBool(
+      obj.sidebarAlwaysExpanded,
+      DEFAULT_APP_SETTINGS.sidebarAlwaysExpanded
+    ),
+    compactDensity: sanitizeBool(obj.compactDensity, DEFAULT_APP_SETTINGS.compactDensity),
     defaultStartSection,
-    showInlineTooltips:
-      typeof obj.showInlineTooltips === 'boolean'
-        ? obj.showInlineTooltips
-        : DEFAULT_APP_SETTINGS.showInlineTooltips,
+    showInlineTooltips: sanitizeBool(
+      obj.showInlineTooltips,
+      DEFAULT_APP_SETTINGS.showInlineTooltips
+    ),
     backendApiUrl: sanitizeBackendApiUrl(obj.backendApiUrl),
     spesaVariantDisplayMode,
-    spesaMobileLayout,
-    spesaMobileGroupByCategory,
-    spesaHideCartAndVouchers,
-    spesaSortKey,
-    spesaSortDir,
-    remindersLayoutMode,
-    remindersGroupByUrgency,
-    remindersSortKey,
-    remindersSortDir,
+    spesaMobileLayout: sanitizeLayoutMode(
+      obj.spesaMobileLayout,
+      DEFAULT_APP_SETTINGS.spesaMobileLayout
+    ),
+    spesaMobileGroupByCategory: sanitizeBool(
+      obj.spesaMobileGroupByCategory,
+      DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory
+    ),
+    spesaHideCartAndVouchers: sanitizeBool(
+      obj.spesaHideCartAndVouchers,
+      DEFAULT_APP_SETTINGS.spesaHideCartAndVouchers
+    ),
+    spesaExcludeNonFoodInList: sanitizeBool(
+      obj.spesaExcludeNonFoodInList,
+      DEFAULT_APP_SETTINGS.spesaExcludeNonFoodInList
+    ),
+    spesaSortKey: sanitizeEnum(
+      obj.spesaSortKey,
+      VALID_SPESA_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.spesaSortKey
+    ),
+    spesaSortDir: sanitizeDir(obj.spesaSortDir, DEFAULT_APP_SETTINGS.spesaSortDir),
+    remindersLayoutMode: sanitizeLayoutMode(
+      obj.remindersLayoutMode,
+      DEFAULT_APP_SETTINGS.remindersLayoutMode
+    ),
+    remindersGroupByUrgency: sanitizeBool(
+      obj.remindersGroupByUrgency,
+      DEFAULT_APP_SETTINGS.remindersGroupByUrgency
+    ),
+    remindersSortKey: sanitizeEnum(
+      obj.remindersSortKey,
+      VALID_REMINDERS_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.remindersSortKey
+    ),
+    remindersSortDir: sanitizeDir(obj.remindersSortDir, DEFAULT_APP_SETTINGS.remindersSortDir),
+    recipesMobileLayout: sanitizeLayoutMode(
+      obj.recipesMobileLayout,
+      DEFAULT_APP_SETTINGS.recipesMobileLayout
+    ),
+    recipesGroupByCategory: sanitizeBool(
+      obj.recipesGroupByCategory,
+      DEFAULT_APP_SETTINGS.recipesGroupByCategory
+    ),
+    recipesMobileShowKpis: sanitizeBool(
+      obj.recipesMobileShowKpis,
+      DEFAULT_APP_SETTINGS.recipesMobileShowKpis
+    ),
+    recipesSortKey: sanitizeEnum(
+      obj.recipesSortKey,
+      VALID_RECIPES_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.recipesSortKey
+    ),
+    recipesSortDir:
+      typeof obj.recipesSortKey === 'string' &&
+      (VALID_RECIPES_SORT_KEYS as readonly string[]).includes(obj.recipesSortKey)
+        ? sanitizeDir(obj.recipesSortDir, DEFAULT_APP_SETTINGS.recipesSortDir)
+        : DEFAULT_APP_SETTINGS.recipesSortDir,
+    homeMobileLayout: sanitizeLayoutMode(
+      obj.homeMobileLayout,
+      DEFAULT_APP_SETTINGS.homeMobileLayout
+    ),
+    homeMobileGrouped: sanitizeBool(
+      obj.homeMobileGrouped,
+      DEFAULT_APP_SETTINGS.homeMobileGrouped
+    ),
+    homeMobileSort: sanitizeEnum(
+      obj.homeMobileSort,
+      VALID_HOME_MOBILE_SORT_MODES,
+      DEFAULT_APP_SETTINGS.homeMobileSort
+    ),
+    overviewMobileLayout: sanitizeLayoutMode(
+      obj.overviewMobileLayout,
+      DEFAULT_APP_SETTINGS.overviewMobileLayout
+    ),
+    overviewMobileShowClimate: sanitizeBool(
+      obj.overviewMobileShowClimate,
+      DEFAULT_APP_SETTINGS.overviewMobileShowClimate
+    ),
+    domoticsMobileLayout: sanitizeLayoutMode(
+      obj.domoticsMobileLayout,
+      DEFAULT_APP_SETTINGS.domoticsMobileLayout
+    ),
+    domoticsMobileShowAutopilot: sanitizeBool(
+      obj.domoticsMobileShowAutopilot,
+      DEFAULT_APP_SETTINGS.domoticsMobileShowAutopilot
+    ),
+    domoticsSortKey: sanitizeEnum(
+      obj.domoticsSortKey,
+      VALID_DOMOTICS_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.domoticsSortKey
+    ),
+    domoticsSortDir: sanitizeDir(obj.domoticsSortDir, DEFAULT_APP_SETTINGS.domoticsSortDir),
+    energyMobileLayout: sanitizeLayoutMode(
+      obj.energyMobileLayout,
+      DEFAULT_APP_SETTINGS.energyMobileLayout
+    ),
+    energyMobileShowAutopilot: sanitizeBool(
+      obj.energyMobileShowAutopilot,
+      DEFAULT_APP_SETTINGS.energyMobileShowAutopilot
+    ),
+    energyMobileShowLegend: sanitizeBool(
+      obj.energyMobileShowLegend,
+      DEFAULT_APP_SETTINGS.energyMobileShowLegend
+    ),
+    energyOpenSections: sanitizeFixedBooleanRecord(
+      obj.energyOpenSections,
+      DEFAULT_ENERGY_OPEN_SECTIONS
+    ),
+    billsViewMode: sanitizeLayoutMode(obj.billsViewMode, DEFAULT_APP_SETTINGS.billsViewMode),
+    billsMobileLayout: sanitizeLayoutMode(
+      obj.billsMobileLayout,
+      DEFAULT_APP_SETTINGS.billsMobileLayout
+    ),
+    billsMobileShowGuides: sanitizeBool(
+      obj.billsMobileShowGuides,
+      DEFAULT_APP_SETTINGS.billsMobileShowGuides
+    ),
+    billsGroupAll: sanitizeBool(obj.billsGroupAll, DEFAULT_APP_SETTINGS.billsGroupAll),
+    billsAllSort: sanitizeEnum(
+      obj.billsAllSort,
+      VALID_BILLS_ALL_SORTS,
+      DEFAULT_APP_SETTINGS.billsAllSort
+    ),
+    billsCollapsedSections: sanitizeFixedBooleanRecord(
+      obj.billsCollapsedSections,
+      DEFAULT_BILLS_COLLAPSED_SECTIONS
+    ),
+    docsViewMode: sanitizeLayoutMode(obj.docsViewMode, DEFAULT_APP_SETTINGS.docsViewMode),
+    docsGroupByProduct: sanitizeBool(
+      obj.docsGroupByProduct,
+      DEFAULT_APP_SETTINGS.docsGroupByProduct
+    ),
+    docsSortBy: sanitizeEnum(obj.docsSortBy, VALID_DOCS_SORT_BY, DEFAULT_APP_SETTINGS.docsSortBy),
+    docsSortDir: sanitizeDir(obj.docsSortDir, DEFAULT_APP_SETTINGS.docsSortDir),
+    docsGroupBillsByType: sanitizeBool(
+      obj.docsGroupBillsByType,
+      DEFAULT_APP_SETTINGS.docsGroupBillsByType
+    ),
+    docsBillSortBy: sanitizeEnum(
+      obj.docsBillSortBy,
+      VALID_BILLS_ALL_SORTS,
+      DEFAULT_APP_SETTINGS.docsBillSortBy
+    ),
+    docsCollapsedSections: sanitizeFixedBooleanRecord(
+      obj.docsCollapsedSections,
+      DEFAULT_DOCS_COLLAPSED_SECTIONS
+    ),
+    docsMobileLayout: sanitizeLayoutMode(
+      obj.docsMobileLayout,
+      DEFAULT_APP_SETTINGS.docsMobileLayout
+    ),
+    docsMobileShowKpis: sanitizeBool(
+      obj.docsMobileShowKpis,
+      DEFAULT_APP_SETTINGS.docsMobileShowKpis
+    ),
+    researchesViewMode: sanitizeLayoutMode(
+      obj.researchesViewMode,
+      DEFAULT_APP_SETTINGS.researchesViewMode
+    ),
+    researchesGroupByRoom: sanitizeBool(
+      obj.researchesGroupByRoom,
+      DEFAULT_APP_SETTINGS.researchesGroupByRoom
+    ),
+    researchesSortField: sanitizeEnum(
+      obj.researchesSortField,
+      VALID_RESEARCHES_SORT_FIELDS,
+      DEFAULT_APP_SETTINGS.researchesSortField
+    ),
+    researchesSortDir: sanitizeDir(obj.researchesSortDir, DEFAULT_APP_SETTINGS.researchesSortDir),
+    researchesCollapsedRooms: sanitizeBooleanMap(obj.researchesCollapsedRooms),
+    researchesMobileLayout: sanitizeLayoutMode(
+      obj.researchesMobileLayout,
+      DEFAULT_APP_SETTINGS.researchesMobileLayout
+    ),
+    researchesMobileShowKpis: sanitizeBool(
+      obj.researchesMobileShowKpis,
+      DEFAULT_APP_SETTINGS.researchesMobileShowKpis
+    ),
+    tendeSoleTodoDone: sanitizeBooleanMap(obj.tendeSoleTodoDone),
+    carMobileLayout: sanitizeLayoutMode(
+      obj.carMobileLayout,
+      DEFAULT_APP_SETTINGS.carMobileLayout
+    ),
+    carMobileShowKpis: sanitizeBool(
+      obj.carMobileShowKpis,
+      DEFAULT_APP_SETTINGS.carMobileShowKpis
+    ),
+    carLogSortKey: sanitizeEnum(
+      obj.carLogSortKey,
+      VALID_CAR_LOG_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.carLogSortKey
+    ),
+    carLogSortDir: sanitizeDir(obj.carLogSortDir, DEFAULT_APP_SETTINGS.carLogSortDir),
+    vintedMobileLayout: sanitizeLayoutMode(
+      obj.vintedMobileLayout,
+      DEFAULT_APP_SETTINGS.vintedMobileLayout
+    ),
+    vintedMobileShowKpis: sanitizeBool(
+      obj.vintedMobileShowKpis,
+      DEFAULT_APP_SETTINGS.vintedMobileShowKpis
+    ),
+    vintedSortField: sanitizeEnum(
+      obj.vintedSortField,
+      VALID_VINTED_SORT_FIELDS,
+      DEFAULT_APP_SETTINGS.vintedSortField
+    ),
+    vintedSortDir: sanitizeDir(obj.vintedSortDir, DEFAULT_APP_SETTINGS.vintedSortDir),
+    workMobileLayout: sanitizeLayoutMode(
+      obj.workMobileLayout,
+      DEFAULT_APP_SETTINGS.workMobileLayout
+    ),
+    workMobileShowKpis: sanitizeBool(
+      obj.workMobileShowKpis,
+      DEFAULT_APP_SETTINGS.workMobileShowKpis
+    ),
+    workCollapsedSections: sanitizeBooleanMap(obj.workCollapsedSections),
+    workPayslipSortKey: sanitizeEnum(
+      obj.workPayslipSortKey,
+      VALID_WORK_PAYSLIP_SORT_KEYS,
+      DEFAULT_APP_SETTINGS.workPayslipSortKey
+    ),
+    workPayslipSortDir: sanitizeDir(
+      obj.workPayslipSortDir,
+      DEFAULT_APP_SETTINGS.workPayslipSortDir
+    ),
+    pasticciMobileLayout: sanitizeLayoutMode(
+      obj.pasticciMobileLayout,
+      DEFAULT_APP_SETTINGS.pasticciMobileLayout
+    ),
+    pasticciMobileShowKpis: sanitizeBool(
+      obj.pasticciMobileShowKpis,
+      DEFAULT_APP_SETTINGS.pasticciMobileShowKpis
+    ),
+    pasticciSortField: sanitizeEnum(
+      obj.pasticciSortField,
+      VALID_PASTICCI_SORT_FIELDS,
+      DEFAULT_APP_SETTINGS.pasticciSortField
+    ),
+    pasticciSortDir: sanitizeDir(obj.pasticciSortDir, DEFAULT_APP_SETTINGS.pasticciSortDir),
+    infoMobileLayout: sanitizeLayoutMode(
+      obj.infoMobileLayout,
+      DEFAULT_APP_SETTINGS.infoMobileLayout
+    ),
+    infoMobileShowKpis: sanitizeBool(
+      obj.infoMobileShowKpis,
+      DEFAULT_APP_SETTINGS.infoMobileShowKpis
+    ),
+    settingsMobileLayout: sanitizeLayoutMode(
+      obj.settingsMobileLayout,
+      DEFAULT_APP_SETTINGS.settingsMobileLayout
+    ),
+    settingsMobileShowKpis: sanitizeBool(
+      obj.settingsMobileShowKpis,
+      DEFAULT_APP_SETTINGS.settingsMobileShowKpis
+    ),
     sectionOrders: sanitizeSectionOrders(obj.sectionOrders),
   };
 }
@@ -359,12 +912,75 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.spesaMobileLayout === b.spesaMobileLayout &&
     a.spesaMobileGroupByCategory === b.spesaMobileGroupByCategory &&
     a.spesaHideCartAndVouchers === b.spesaHideCartAndVouchers &&
+    a.spesaExcludeNonFoodInList === b.spesaExcludeNonFoodInList &&
     a.spesaSortKey === b.spesaSortKey &&
     a.spesaSortDir === b.spesaSortDir &&
     a.remindersLayoutMode === b.remindersLayoutMode &&
     a.remindersGroupByUrgency === b.remindersGroupByUrgency &&
     a.remindersSortKey === b.remindersSortKey &&
     a.remindersSortDir === b.remindersSortDir &&
+    a.recipesMobileLayout === b.recipesMobileLayout &&
+    a.recipesGroupByCategory === b.recipesGroupByCategory &&
+    a.recipesMobileShowKpis === b.recipesMobileShowKpis &&
+    a.recipesSortKey === b.recipesSortKey &&
+    a.recipesSortDir === b.recipesSortDir &&
+    a.homeMobileLayout === b.homeMobileLayout &&
+    a.homeMobileGrouped === b.homeMobileGrouped &&
+    a.homeMobileSort === b.homeMobileSort &&
+    a.overviewMobileLayout === b.overviewMobileLayout &&
+    a.overviewMobileShowClimate === b.overviewMobileShowClimate &&
+    a.domoticsMobileLayout === b.domoticsMobileLayout &&
+    a.domoticsMobileShowAutopilot === b.domoticsMobileShowAutopilot &&
+    a.domoticsSortKey === b.domoticsSortKey &&
+    a.domoticsSortDir === b.domoticsSortDir &&
+    a.energyMobileLayout === b.energyMobileLayout &&
+    a.energyMobileShowAutopilot === b.energyMobileShowAutopilot &&
+    a.energyMobileShowLegend === b.energyMobileShowLegend &&
+    areBooleanRecordsEqual(a.energyOpenSections, b.energyOpenSections) &&
+    a.billsViewMode === b.billsViewMode &&
+    a.billsMobileLayout === b.billsMobileLayout &&
+    a.billsMobileShowGuides === b.billsMobileShowGuides &&
+    a.billsGroupAll === b.billsGroupAll &&
+    a.billsAllSort === b.billsAllSort &&
+    areBooleanRecordsEqual(a.billsCollapsedSections, b.billsCollapsedSections) &&
+    a.docsViewMode === b.docsViewMode &&
+    a.docsGroupByProduct === b.docsGroupByProduct &&
+    a.docsSortBy === b.docsSortBy &&
+    a.docsSortDir === b.docsSortDir &&
+    a.docsGroupBillsByType === b.docsGroupBillsByType &&
+    a.docsBillSortBy === b.docsBillSortBy &&
+    areBooleanRecordsEqual(a.docsCollapsedSections, b.docsCollapsedSections) &&
+    a.docsMobileLayout === b.docsMobileLayout &&
+    a.docsMobileShowKpis === b.docsMobileShowKpis &&
+    a.researchesViewMode === b.researchesViewMode &&
+    a.researchesGroupByRoom === b.researchesGroupByRoom &&
+    a.researchesSortField === b.researchesSortField &&
+    a.researchesSortDir === b.researchesSortDir &&
+    areBooleanRecordsEqual(a.researchesCollapsedRooms, b.researchesCollapsedRooms) &&
+    a.researchesMobileLayout === b.researchesMobileLayout &&
+    a.researchesMobileShowKpis === b.researchesMobileShowKpis &&
+    areBooleanRecordsEqual(a.tendeSoleTodoDone, b.tendeSoleTodoDone) &&
+    a.carMobileLayout === b.carMobileLayout &&
+    a.carMobileShowKpis === b.carMobileShowKpis &&
+    a.carLogSortKey === b.carLogSortKey &&
+    a.carLogSortDir === b.carLogSortDir &&
+    a.vintedMobileLayout === b.vintedMobileLayout &&
+    a.vintedMobileShowKpis === b.vintedMobileShowKpis &&
+    a.vintedSortField === b.vintedSortField &&
+    a.vintedSortDir === b.vintedSortDir &&
+    a.workMobileLayout === b.workMobileLayout &&
+    a.workMobileShowKpis === b.workMobileShowKpis &&
+    areBooleanRecordsEqual(a.workCollapsedSections, b.workCollapsedSections) &&
+    a.workPayslipSortKey === b.workPayslipSortKey &&
+    a.workPayslipSortDir === b.workPayslipSortDir &&
+    a.pasticciMobileLayout === b.pasticciMobileLayout &&
+    a.pasticciMobileShowKpis === b.pasticciMobileShowKpis &&
+    a.pasticciSortField === b.pasticciSortField &&
+    a.pasticciSortDir === b.pasticciSortDir &&
+    a.infoMobileLayout === b.infoMobileLayout &&
+    a.infoMobileShowKpis === b.infoMobileShowKpis &&
+    a.settingsMobileLayout === b.settingsMobileLayout &&
+    a.settingsMobileShowKpis === b.settingsMobileShowKpis &&
     areSectionOrdersEqual(a.sectionOrders, b.sectionOrders)
   );
 }
@@ -384,6 +1000,294 @@ function loadLegacyStartSection(): DefaultStartSection {
     // ignore storage read error
   }
   return DEFAULT_APP_SETTINGS.defaultStartSection;
+}
+
+function readLegacyBool(key: string): boolean | undefined {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return undefined;
+}
+
+function readLegacyLayout(key: string): AppLayoutMode | undefined {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'list' || raw === 'grid') return raw;
+  } catch {
+    // ignore
+  }
+  return undefined;
+}
+
+function readLegacyJsonObject(key: string): unknown {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return undefined;
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (target.defaultStartSection === undefined) {
+      const legacyStart = loadLegacyStartSection();
+      if (legacyStart !== DEFAULT_APP_SETTINGS.defaultStartSection) {
+        target.defaultStartSection = legacyStart;
+      }
+    }
+    if (target.spesaMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_MOBILE_LAYOUT_KEY);
+      if (v) target.spesaMobileLayout = v;
+    }
+    if (target.spesaMobileGroupByCategory === undefined) {
+      const v = readLegacyBool(LEGACY_MOBILE_GROUPED_KEY);
+      if (v !== undefined) target.spesaMobileGroupByCategory = v;
+    }
+    if (target.spesaSortKey === undefined) {
+      const parsedSort = readLegacyJsonObject(LEGACY_GROCERY_SORT_KEY) as
+        | { key?: string; dir?: string }
+        | undefined;
+      if (parsedSort?.key && VALID_SPESA_SORT_KEYS.includes(parsedSort.key as AppSpesaSortKey)) {
+        target.spesaSortKey = parsedSort.key;
+      }
+      if (parsedSort?.dir === 'asc' || parsedSort?.dir === 'desc') {
+        target.spesaSortDir = parsedSort.dir;
+      }
+    }
+    if (target.remindersLayoutMode === undefined) {
+      const v =
+        readLegacyLayout(LEGACY_REMINDERS_MOBILE_LAYOUT_KEY) ??
+        readLegacyLayout(LEGACY_REMINDERS_VIEW_MODE_KEY);
+      if (v) target.remindersLayoutMode = v;
+    }
+    if (target.remindersGroupByUrgency === undefined) {
+      const v = readLegacyBool(LEGACY_REMINDERS_MOBILE_GROUPED_KEY);
+      if (v !== undefined) target.remindersGroupByUrgency = v;
+    }
+    if (target.remindersSortKey === undefined) {
+      const parsedRemSort = readLegacyJsonObject(LEGACY_REMINDERS_SORT_KEY) as
+        | { key?: string; dir?: string }
+        | undefined;
+      if (
+        parsedRemSort?.key &&
+        VALID_REMINDERS_SORT_KEYS.includes(parsedRemSort.key as AppRemindersSortKey)
+      ) {
+        target.remindersSortKey = parsedRemSort.key;
+      }
+      if (parsedRemSort?.dir === 'asc' || parsedRemSort?.dir === 'desc') {
+        target.remindersSortDir = parsedRemSort.dir;
+      }
+    }
+    if (target.recipesMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_RECIPES_MOBILE_LAYOUT_KEY);
+      if (v) target.recipesMobileLayout = v;
+    }
+    if (target.recipesGroupByCategory === undefined) {
+      const v = readLegacyBool(LEGACY_RECIPES_GROUPED_KEY);
+      if (v !== undefined) target.recipesGroupByCategory = v;
+    }
+    if (target.recipesMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_RECIPES_SHOW_KPI_KEY);
+      if (v !== undefined) target.recipesMobileShowKpis = v;
+    }
+
+    if (target.homeMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_HOME_MOBILE_LAYOUT_KEY);
+      if (v) target.homeMobileLayout = v;
+    }
+    if (target.homeMobileGrouped === undefined) {
+      const v = readLegacyBool(LEGACY_HOME_MOBILE_GROUPED_KEY);
+      if (v !== undefined) target.homeMobileGrouped = v;
+    }
+    if (target.homeMobileSort === undefined) {
+      const raw = window.localStorage.getItem(LEGACY_HOME_MOBILE_SORT_KEY);
+      if (raw && VALID_HOME_MOBILE_SORT_MODES.includes(raw as AppHomeMobileSortMode)) {
+        target.homeMobileSort = raw;
+      }
+    }
+
+    if (target.overviewMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_OVERVIEW_MOBILE_LAYOUT_KEY);
+      if (v) target.overviewMobileLayout = v;
+    }
+    if (target.overviewMobileShowClimate === undefined) {
+      const v = readLegacyBool(LEGACY_OVERVIEW_SHOW_CLIMATE_KEY);
+      if (v !== undefined) target.overviewMobileShowClimate = v;
+    }
+
+    if (target.domoticsMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_DOMOTICS_MOBILE_LAYOUT_KEY);
+      if (v) target.domoticsMobileLayout = v;
+    }
+    if (target.domoticsMobileShowAutopilot === undefined) {
+      const v = readLegacyBool(LEGACY_DOMOTICS_SHOW_AUTOPILOT_KEY);
+      if (v !== undefined) target.domoticsMobileShowAutopilot = v;
+    }
+
+    if (target.energyMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_ENERGY_MOBILE_LAYOUT_KEY);
+      if (v) target.energyMobileLayout = v;
+    }
+    if (target.energyMobileShowAutopilot === undefined) {
+      const v = readLegacyBool(LEGACY_ENERGY_SHOW_AUTOPILOT_KEY);
+      if (v !== undefined) target.energyMobileShowAutopilot = v;
+    }
+    if (target.energyMobileShowLegend === undefined) {
+      const v = readLegacyBool(LEGACY_ENERGY_SHOW_LEGEND_KEY);
+      if (v !== undefined) target.energyMobileShowLegend = v;
+    }
+
+    if (target.billsViewMode === undefined) {
+      const v = readLegacyLayout(LEGACY_BILLS_VIEW_MODE_KEY);
+      if (v) target.billsViewMode = v;
+    }
+    if (target.billsCollapsedSections === undefined) {
+      const v = readLegacyJsonObject(LEGACY_BILLS_COLLAPSED_SECTIONS_KEY);
+      if (v) target.billsCollapsedSections = v;
+    }
+    if (target.billsMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_BILLS_MOBILE_LAYOUT_KEY);
+      if (v) target.billsMobileLayout = v;
+    }
+    if (target.billsMobileShowGuides === undefined) {
+      const v = readLegacyBool(LEGACY_BILLS_MOBILE_GUIDES_KEY);
+      if (v !== undefined) target.billsMobileShowGuides = v;
+    }
+
+    if (target.docsViewMode === undefined) {
+      const v = readLegacyLayout(LEGACY_DOCS_VIEW_MODE_KEY);
+      if (v) target.docsViewMode = v;
+    }
+    if (target.docsGroupByProduct === undefined) {
+      const v = readLegacyBool(LEGACY_DOCS_GROUP_BY_PRODUCT_KEY);
+      if (v !== undefined) target.docsGroupByProduct = v;
+    }
+    if (target.docsSortBy === undefined) {
+      const raw = window.localStorage.getItem(LEGACY_DOCS_SORT_BY_KEY);
+      const mapped = raw === 'size_desc' ? 'date_desc' : raw;
+      if (mapped && VALID_DOCS_SORT_BY.includes(mapped as AppDocsSortBy)) {
+        target.docsSortBy = mapped;
+      }
+    }
+    if (target.docsSortDir === undefined) {
+      const raw = window.localStorage.getItem(LEGACY_DOCS_SORT_DIR_KEY);
+      if (raw === 'asc' || raw === 'desc') target.docsSortDir = raw;
+    }
+    if (target.docsGroupBillsByType === undefined) {
+      const v = readLegacyBool(LEGACY_DOCS_GROUP_BILLS_BY_TYPE_KEY);
+      if (v !== undefined) target.docsGroupBillsByType = v;
+    }
+    if (target.docsBillSortBy === undefined) {
+      const raw = window.localStorage.getItem(LEGACY_DOCS_BILL_SORT_BY_KEY);
+      if (raw && VALID_BILLS_ALL_SORTS.includes(raw as AppBillsAllSortKey)) {
+        target.docsBillSortBy = raw;
+      }
+    }
+    if (target.docsCollapsedSections === undefined) {
+      const v = readLegacyJsonObject(LEGACY_DOCS_COLLAPSED_SECTIONS_KEY);
+      if (v) target.docsCollapsedSections = v;
+    }
+    if (target.docsMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_DOCS_MOBILE_LAYOUT_KEY);
+      if (v) target.docsMobileLayout = v;
+    }
+    if (target.docsMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_DOCS_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.docsMobileShowKpis = v;
+    }
+
+    if (target.researchesViewMode === undefined) {
+      const v = readLegacyLayout(LEGACY_RESEARCHES_VIEW_MODE_KEY);
+      if (v) target.researchesViewMode = v;
+    }
+    if (target.researchesGroupByRoom === undefined) {
+      const v = readLegacyBool(LEGACY_RESEARCHES_GROUP_BY_ROOM_KEY);
+      if (v !== undefined) target.researchesGroupByRoom = v;
+    }
+    if (target.researchesCollapsedRooms === undefined) {
+      const v = readLegacyJsonObject(LEGACY_RESEARCHES_COLLAPSED_ROOMS_KEY);
+      if (v) target.researchesCollapsedRooms = v;
+    }
+    if (target.researchesMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_RESEARCHES_MOBILE_LAYOUT_KEY);
+      if (v) target.researchesMobileLayout = v;
+    }
+    if (target.researchesMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_RESEARCHES_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.researchesMobileShowKpis = v;
+    }
+    if (target.tendeSoleTodoDone === undefined) {
+      const v = readLegacyJsonObject(LEGACY_TENDE_SOLE_TODO_KEY);
+      if (v) target.tendeSoleTodoDone = v;
+    }
+
+    if (target.carMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_CAR_MOBILE_LAYOUT_KEY);
+      if (v) target.carMobileLayout = v;
+    }
+    if (target.carMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_CAR_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.carMobileShowKpis = v;
+    }
+
+    if (target.vintedMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_VINTED_MOBILE_LAYOUT_KEY);
+      if (v) target.vintedMobileLayout = v;
+    }
+    if (target.vintedMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_VINTED_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.vintedMobileShowKpis = v;
+    }
+
+    if (target.workCollapsedSections === undefined) {
+      const v = readLegacyJsonObject(LEGACY_WORK_COLLAPSED_SECTIONS_KEY);
+      if (v) target.workCollapsedSections = v;
+    }
+    if (target.workMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_WORK_MOBILE_LAYOUT_KEY);
+      if (v) target.workMobileLayout = v;
+    }
+    if (target.workMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_WORK_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.workMobileShowKpis = v;
+    }
+
+    if (target.pasticciMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_PASTICCI_MOBILE_LAYOUT_KEY);
+      if (v) target.pasticciMobileLayout = v;
+    }
+    if (target.pasticciMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_PASTICCI_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.pasticciMobileShowKpis = v;
+    }
+
+    if (target.infoMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_INFO_MOBILE_LAYOUT_KEY);
+      if (v) target.infoMobileLayout = v;
+    }
+    if (target.infoMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_INFO_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.infoMobileShowKpis = v;
+    }
+
+    if (target.settingsMobileLayout === undefined) {
+      const v = readLegacyLayout(LEGACY_SETTINGS_MOBILE_LAYOUT_KEY);
+      if (v) target.settingsMobileLayout = v;
+    }
+    if (target.settingsMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_SETTINGS_MOBILE_SHOW_KPI_KEY);
+      if (v !== undefined) target.settingsMobileShowKpis = v;
+    }
+  } catch {
+    // ignore storage read error
+  }
 }
 
 function syncLegacyStorageMirrors(settings: AppSettings): void {
@@ -409,6 +1313,140 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
       LEGACY_REMINDERS_SORT_KEY,
       JSON.stringify({ key: settings.remindersSortKey, dir: settings.remindersSortDir })
     );
+    window.localStorage.setItem(LEGACY_RECIPES_MOBILE_LAYOUT_KEY, settings.recipesMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_RECIPES_GROUPED_KEY,
+      settings.recipesGroupByCategory ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_RECIPES_SHOW_KPI_KEY,
+      settings.recipesMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_HOME_MOBILE_LAYOUT_KEY, settings.homeMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_HOME_MOBILE_GROUPED_KEY,
+      settings.homeMobileGrouped ? 'true' : 'false'
+    );
+    window.localStorage.setItem(LEGACY_HOME_MOBILE_SORT_KEY, settings.homeMobileSort);
+
+    window.localStorage.setItem(LEGACY_OVERVIEW_MOBILE_LAYOUT_KEY, settings.overviewMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_OVERVIEW_SHOW_CLIMATE_KEY,
+      settings.overviewMobileShowClimate ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_DOMOTICS_MOBILE_LAYOUT_KEY, settings.domoticsMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_DOMOTICS_SHOW_AUTOPILOT_KEY,
+      settings.domoticsMobileShowAutopilot ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_ENERGY_MOBILE_LAYOUT_KEY, settings.energyMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_ENERGY_SHOW_AUTOPILOT_KEY,
+      settings.energyMobileShowAutopilot ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_ENERGY_SHOW_LEGEND_KEY,
+      settings.energyMobileShowLegend ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_BILLS_VIEW_MODE_KEY, settings.billsViewMode);
+    window.localStorage.setItem(
+      LEGACY_BILLS_COLLAPSED_SECTIONS_KEY,
+      JSON.stringify(settings.billsCollapsedSections)
+    );
+    window.localStorage.setItem(LEGACY_BILLS_MOBILE_LAYOUT_KEY, settings.billsMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_BILLS_MOBILE_GUIDES_KEY,
+      settings.billsMobileShowGuides ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_DOCS_VIEW_MODE_KEY, settings.docsViewMode);
+    window.localStorage.setItem(
+      LEGACY_DOCS_GROUP_BY_PRODUCT_KEY,
+      settings.docsGroupByProduct ? 'true' : 'false'
+    );
+    window.localStorage.setItem(LEGACY_DOCS_SORT_BY_KEY, settings.docsSortBy);
+    window.localStorage.setItem(LEGACY_DOCS_SORT_DIR_KEY, settings.docsSortDir);
+    window.localStorage.setItem(
+      LEGACY_DOCS_GROUP_BILLS_BY_TYPE_KEY,
+      settings.docsGroupBillsByType ? 'true' : 'false'
+    );
+    window.localStorage.setItem(LEGACY_DOCS_BILL_SORT_BY_KEY, settings.docsBillSortBy);
+    window.localStorage.setItem(
+      LEGACY_DOCS_COLLAPSED_SECTIONS_KEY,
+      JSON.stringify(settings.docsCollapsedSections)
+    );
+    window.localStorage.setItem(LEGACY_DOCS_MOBILE_LAYOUT_KEY, settings.docsMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_DOCS_MOBILE_SHOW_KPI_KEY,
+      settings.docsMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_RESEARCHES_VIEW_MODE_KEY, settings.researchesViewMode);
+    window.localStorage.setItem(
+      LEGACY_RESEARCHES_GROUP_BY_ROOM_KEY,
+      settings.researchesGroupByRoom ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_RESEARCHES_COLLAPSED_ROOMS_KEY,
+      JSON.stringify(settings.researchesCollapsedRooms)
+    );
+    window.localStorage.setItem(
+      LEGACY_RESEARCHES_MOBILE_LAYOUT_KEY,
+      settings.researchesMobileLayout
+    );
+    window.localStorage.setItem(
+      LEGACY_RESEARCHES_MOBILE_SHOW_KPI_KEY,
+      settings.researchesMobileShowKpis ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_TENDE_SOLE_TODO_KEY,
+      JSON.stringify(settings.tendeSoleTodoDone)
+    );
+
+    window.localStorage.setItem(LEGACY_CAR_MOBILE_LAYOUT_KEY, settings.carMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_CAR_MOBILE_SHOW_KPI_KEY,
+      settings.carMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_VINTED_MOBILE_LAYOUT_KEY, settings.vintedMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_VINTED_MOBILE_SHOW_KPI_KEY,
+      settings.vintedMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(
+      LEGACY_WORK_COLLAPSED_SECTIONS_KEY,
+      JSON.stringify(settings.workCollapsedSections)
+    );
+    window.localStorage.setItem(LEGACY_WORK_MOBILE_LAYOUT_KEY, settings.workMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_WORK_MOBILE_SHOW_KPI_KEY,
+      settings.workMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_PASTICCI_MOBILE_LAYOUT_KEY, settings.pasticciMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_PASTICCI_MOBILE_SHOW_KPI_KEY,
+      settings.pasticciMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_INFO_MOBILE_LAYOUT_KEY, settings.infoMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_INFO_MOBILE_SHOW_KPI_KEY,
+      settings.infoMobileShowKpis ? 'true' : 'false'
+    );
+
+    window.localStorage.setItem(LEGACY_SETTINGS_MOBILE_LAYOUT_KEY, settings.settingsMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_SETTINGS_MOBILE_SHOW_KPI_KEY,
+      settings.settingsMobileShowKpis ? 'true' : 'false'
+    );
+
     for (const [storageKey, order] of Object.entries(settings.sectionOrders)) {
       if (storageKey && Array.isArray(order) && order.length > 0) {
         window.localStorage.setItem(storageKey, JSON.stringify(order));
@@ -421,103 +1459,19 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
 
 export function loadAppSettings(): AppSettings {
   if (typeof window === 'undefined') {
-    return { ...DEFAULT_APP_SETTINGS, sectionOrders: {} };
+    return createDefaultAppSettingsCopy();
   }
-  const legacyStart = loadLegacyStartSection();
-  let legacyLayout: AppSpesaMobileLayoutMode = DEFAULT_APP_SETTINGS.spesaMobileLayout;
-  let legacyGrouped = DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory;
-  let legacySortKey: AppSpesaSortKey = DEFAULT_APP_SETTINGS.spesaSortKey;
-  let legacySortDir: 'asc' | 'desc' = DEFAULT_APP_SETTINGS.spesaSortDir;
-  let legacyRemindersGrouped = DEFAULT_APP_SETTINGS.remindersGroupByUrgency;
-  let legacyRemindersSortKey: AppRemindersSortKey = DEFAULT_APP_SETTINGS.remindersSortKey;
-  let legacyRemindersSortDir: 'asc' | 'desc' = DEFAULT_APP_SETTINGS.remindersSortDir;
-
-  try {
-    const rawLayout = window.localStorage.getItem(LEGACY_MOBILE_LAYOUT_KEY);
-    if (rawLayout === 'list' || rawLayout === 'grid') legacyLayout = rawLayout;
-    const rawGrouped = window.localStorage.getItem(LEGACY_MOBILE_GROUPED_KEY);
-    if (rawGrouped === 'false') legacyGrouped = false;
-    const rawSort = window.localStorage.getItem(LEGACY_GROCERY_SORT_KEY);
-    if (rawSort) {
-      const parsedSort = JSON.parse(rawSort) as { key?: string; dir?: string };
-      if (parsedSort.key && VALID_SPESA_SORT_KEYS.includes(parsedSort.key as AppSpesaSortKey)) {
-        legacySortKey = parsedSort.key as AppSpesaSortKey;
-      }
-      if (parsedSort.dir === 'asc' || parsedSort.dir === 'desc') {
-        legacySortDir = parsedSort.dir;
-      }
-    }
-    const rawRemGrouped = window.localStorage.getItem(LEGACY_REMINDERS_MOBILE_GROUPED_KEY);
-    if (rawRemGrouped === 'false') legacyRemindersGrouped = false;
-    const rawRemSort = window.localStorage.getItem(LEGACY_REMINDERS_SORT_KEY);
-    if (rawRemSort) {
-      const parsedRemSort = JSON.parse(rawRemSort) as { key?: string; dir?: string };
-      if (
-        parsedRemSort.key &&
-        VALID_REMINDERS_SORT_KEYS.includes(parsedRemSort.key as AppRemindersSortKey)
-      ) {
-        legacyRemindersSortKey = parsedRemSort.key as AppRemindersSortKey;
-      }
-      if (parsedRemSort.dir === 'asc' || parsedRemSort.dir === 'desc') {
-        legacyRemindersSortDir = parsedRemSort.dir;
-      }
-    }
-  } catch {
-    // ignore storage read error
-  }
-
   try {
     const raw = window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
-    if (!raw) {
-      return {
-        ...DEFAULT_APP_SETTINGS,
-        defaultStartSection: legacyStart,
-        spesaMobileLayout: legacyLayout,
-        spesaMobileGroupByCategory: legacyGrouped,
-        spesaSortKey: legacySortKey,
-        spesaSortDir: legacySortDir,
-        remindersGroupByUrgency: legacyRemindersGrouped,
-        remindersSortKey: legacyRemindersSortKey,
-        remindersSortDir: legacyRemindersSortDir,
-        sectionOrders: {},
-      };
-    }
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const hydrated: Record<string, unknown> = { ...parsed };
-    if (hydrated.defaultStartSection === undefined && legacyStart !== DEFAULT_APP_SETTINGS.defaultStartSection) {
-      hydrated.defaultStartSection = legacyStart;
-    }
-    if (hydrated.spesaMobileLayout === undefined) {
-      hydrated.spesaMobileLayout = legacyLayout;
-    }
-    if (hydrated.spesaMobileGroupByCategory === undefined) {
-      hydrated.spesaMobileGroupByCategory = legacyGrouped;
-    }
-    if (hydrated.spesaSortKey === undefined) {
-      hydrated.spesaSortKey = legacySortKey;
-      hydrated.spesaSortDir = legacySortDir;
-    }
-    if (hydrated.remindersGroupByUrgency === undefined) {
-      hydrated.remindersGroupByUrgency = legacyRemindersGrouped;
-    }
-    if (hydrated.remindersSortKey === undefined) {
-      hydrated.remindersSortKey = legacyRemindersSortKey;
-      hydrated.remindersSortDir = legacyRemindersSortDir;
-    }
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const hydrated: Record<string, unknown> =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
+    hydrateLegacyPageSettings(hydrated);
     return sanitizeSettings(hydrated);
   } catch {
-    return {
-      ...DEFAULT_APP_SETTINGS,
-      defaultStartSection: legacyStart,
-      spesaMobileLayout: legacyLayout,
-      spesaMobileGroupByCategory: legacyGrouped,
-      spesaSortKey: legacySortKey,
-      spesaSortDir: legacySortDir,
-      remindersGroupByUrgency: legacyRemindersGrouped,
-      remindersSortKey: legacyRemindersSortKey,
-      remindersSortDir: legacyRemindersSortDir,
-      sectionOrders: {},
-    };
+    const hydrated: Record<string, unknown> = {};
+    hydrateLegacyPageSettings(hydrated);
+    return sanitizeSettings(hydrated);
   }
 }
 
@@ -928,10 +1882,7 @@ export function buildAppSettingsFirestorePayload(
 }
 
 export function resetAppSettings(): AppSettings {
-  return updateAppSettings({
-    ...DEFAULT_APP_SETTINGS,
-    sectionOrders: {},
-  });
+  return updateAppSettings(createDefaultAppSettingsCopy());
 }
 
 export function subscribeAppSettings(listener: (settings: AppSettings) => void): () => void {

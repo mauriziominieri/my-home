@@ -73,6 +73,7 @@ import {
   MONTHS_SHORT_IT,
   summarizeReadings,
 } from '../utils/edistribuzioneCsv';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 
@@ -87,30 +88,6 @@ const ROOM_LABELS: Record<RoomId, string> = {
 
 type MobileEnergySection = 'principali' | 'mappa' | 'classifica' | 'accensioni' | 'mese';
 type MobileEnergyLayoutMode = 'grid' | 'list';
-
-const ENERGY_MOBILE_LAYOUT_KEY = 'myhome_energy_mobile_layout_v1';
-const ENERGY_MOBILE_AUTOPILOT_KEY = 'myhome_energy_mobile_show_autopilot_v1';
-const ENERGY_MOBILE_LEGEND_KEY = 'myhome_energy_mobile_show_legend_v1';
-
-function readStoredLayout(): MobileEnergyLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(ENERGY_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredBool(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const val = window.localStorage.getItem(key);
-    if (val === null) return defaultValue;
-    return val !== 'false';
-  } catch {
-    return defaultValue;
-  }
-}
 
 function getDefaultModeForIso(iso: string): ClimateMode {
   const month = Number(iso.split('-')[1]);
@@ -303,13 +280,37 @@ export function EnergyDatabaseMobileView({
   const [rankingFilter, setRankingFilter] = useState<'all' | ClimateMode>('all');
   const [highlightedComboKeys, setHighlightedComboKeys] = useState<string[]>([]);
 
-  const [layoutMode, setLayoutMode] = useState<MobileEnergyLayoutMode>(() => readStoredLayout());
-  const [showAutopilot, setShowAutopilot] = useState<boolean>(() =>
-    readStoredBool(ENERGY_MOBILE_AUTOPILOT_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileEnergyLayoutMode>(
+    () => getAppSettings().energyMobileLayout
   );
-  const [showMapLegend, setShowMapLegend] = useState<boolean>(() =>
-    readStoredBool(ENERGY_MOBILE_LEGEND_KEY, true)
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [showAutopilot, setShowAutopilot] = useState<boolean>(
+    () => getAppSettings().energyMobileShowAutopilot
   );
+  const showAutopilotRef = useRef(showAutopilot);
+  showAutopilotRef.current = showAutopilot;
+
+  const [showMapLegend, setShowMapLegend] = useState<boolean>(
+    () => getAppSettings().energyMobileShowLegend
+  );
+  const showMapLegendRef = useRef(showMapLegend);
+  showMapLegendRef.current = showMapLegend;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.energyMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.energyMobileLayout);
+      }
+      if (nextSettings.energyMobileShowAutopilot !== showAutopilotRef.current) {
+        setShowAutopilot(nextSettings.energyMobileShowAutopilot);
+      }
+      if (nextSettings.energyMobileShowLegend !== showMapLegendRef.current) {
+        setShowMapLegend(nextSettings.energyMobileShowLegend);
+      }
+    });
+  }, []);
 
   const [activeSheet, setActiveSheet] = useState<'year' | 'settings' | null>(null);
   const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
@@ -392,37 +393,27 @@ export function EnergyDatabaseMobileView({
   const changeLayoutMode = (next: MobileEnergyLayoutMode) => {
     triggerHaptic('light');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(ENERGY_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore
+    if (getAppSettings().energyMobileLayout !== next) {
+      updateAppSettings({ energyMobileLayout: next });
     }
   };
 
   const toggleShowAutopilot = () => {
     triggerHaptic('light');
-    setShowAutopilot((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(ENERGY_MOBILE_AUTOPILOT_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !showAutopilotRef.current;
+    setShowAutopilot(next);
+    if (getAppSettings().energyMobileShowAutopilot !== next) {
+      updateAppSettings({ energyMobileShowAutopilot: next });
+    }
   };
 
   const toggleShowMapLegend = () => {
     triggerHaptic('light');
-    setShowMapLegend((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(ENERGY_MOBILE_LEGEND_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !showMapLegendRef.current;
+    setShowMapLegend(next);
+    if (getAppSettings().energyMobileShowLegend !== next) {
+      updateAppSettings({ energyMobileShowLegend: next });
+    }
   };
 
   const liveStatus = useMemo(

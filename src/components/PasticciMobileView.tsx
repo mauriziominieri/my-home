@@ -22,6 +22,11 @@ import {
 } from 'lucide-react';
 import { PasticcioCategory, PasticcioRecord } from '../types/home';
 import { PASTICCI_CATEGORIES } from '../utils/pasticciStore';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -231,12 +236,27 @@ export function PasticciMobileView({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [layoutMode, setLayoutMode] = useState<PasticciMobileLayoutMode>(() =>
-    readStoredLayout(PASTICCI_MOBILE_LAYOUT_KEY)
+  const [layoutMode, setLayoutMode] = useState<PasticciMobileLayoutMode>(
+    () => getAppSettings().pasticciMobileLayout
   );
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(PASTICCI_MOBILE_SHOW_KPI_KEY, true)
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().pasticciMobileShowKpis
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.pasticciMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.pasticciMobileLayout);
+      }
+      if (next.pasticciMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.pasticciMobileShowKpis);
+      }
+    });
+  }, []);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -270,6 +290,7 @@ export function PasticciMobileView({
     } catch {
       // ignore
     }
+    updateAppSettings({ pasticciMobileLayout: next });
   };
 
   const toggleShowKpis = () => {
@@ -281,6 +302,7 @@ export function PasticciMobileView({
       } catch {
         // ignore
       }
+      updateAppSettings({ pasticciMobileShowKpis: next });
       return next;
     });
   };

@@ -66,6 +66,7 @@ import {
   RecurringDocumentsConfig,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -103,54 +104,32 @@ const DEFAULT_MOBILE_SECTION_ORDER: MobileSectionKey[] = [
 ];
 
 const MOBILE_SECTION_ORDER_STORAGE_KEY = 'myhome_docs_mobile_section_order_v1';
-const DOCS_MOBILE_LAYOUT_KEY = 'myhome_docs_mobile_layout_v1';
-const DOCS_MOBILE_SHOW_KPI_KEY = 'myhome_docs_mobile_show_kpi_v1';
 
-function readStoredLayout(): MobileDocsLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(DOCS_MOBILE_LAYOUT_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
+function sanitizeMobileSectionOrder(raw?: unknown): MobileSectionKey[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_MOBILE_SECTION_ORDER];
+  const valid = new Set<MobileSectionKey>(DEFAULT_MOBILE_SECTION_ORDER);
+  const clean: MobileSectionKey[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      valid.has(item as MobileSectionKey) &&
+      !clean.includes(item as MobileSectionKey)
+    ) {
+      clean.push(item as MobileSectionKey);
+    }
   }
+  for (const def of DEFAULT_MOBILE_SECTION_ORDER) {
+    if (!clean.includes(def)) clean.push(def);
+  }
+  return clean;
 }
 
-function readStoredBool(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const val = window.localStorage.getItem(key);
-    if (val === null) return defaultValue;
-    return val !== 'false';
-  } catch {
-    return defaultValue;
+function areMobileSectionOrdersEqual(a: MobileSectionKey[], b: MobileSectionKey[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
   }
-}
-
-function loadStoredMobileSectionOrder(): MobileSectionKey[] {
-  try {
-    if (typeof window === 'undefined') return DEFAULT_MOBILE_SECTION_ORDER;
-    const raw = window.localStorage.getItem(MOBILE_SECTION_ORDER_STORAGE_KEY);
-    if (!raw) return DEFAULT_MOBILE_SECTION_ORDER;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_MOBILE_SECTION_ORDER;
-    const valid = new Set<MobileSectionKey>(DEFAULT_MOBILE_SECTION_ORDER);
-    const clean: MobileSectionKey[] = [];
-    for (const item of parsed) {
-      if (
-        typeof item === 'string' &&
-        valid.has(item as MobileSectionKey) &&
-        !clean.includes(item as MobileSectionKey)
-      ) {
-        clean.push(item as MobileSectionKey);
-      }
-    }
-    for (const def of DEFAULT_MOBILE_SECTION_ORDER) {
-      if (!clean.includes(def)) clean.push(def);
-    }
-    return clean;
-  } catch {
-    return DEFAULT_MOBILE_SECTION_ORDER;
-  }
+  return true;
 }
 
 const CARD_SURFACE_NEUTRAL =
@@ -695,10 +674,18 @@ export function DocumentsMobileView({
 }: DocumentsMobileViewProps) {
   const [activePicker, setActivePicker] = useState<ActiveDocsSheet>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [layoutMode, setLayoutMode] = useState<MobileDocsLayoutMode>(readStoredLayout);
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(DOCS_MOBILE_SHOW_KPI_KEY, true)
+  const [layoutMode, setLayoutMode] = useState<MobileDocsLayoutMode>(
+    () => getAppSettings().docsMobileLayout
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().docsMobileShowKpis
+  );
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
   const [periodiciExpanded, setPeriodiciExpanded] = useState(
     () => originFilter === 'periodici' || recurringDueCount > 0
   );
@@ -709,26 +696,45 @@ export function DocumentsMobileView({
     bollette: true,
   });
 
-  const [sectionOrder, setSectionOrder] = useState<MobileSectionKey[]>(
-    loadStoredMobileSectionOrder
+  const [sectionOrder, setSectionOrder] = useState<MobileSectionKey[]>(() =>
+    sanitizeMobileSectionOrder(getAppSettings().sectionOrders[MOBILE_SECTION_ORDER_STORAGE_KEY])
   );
   const [draggingSection, setDraggingSection] = useState<MobileSectionKey | null>(null);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(DOCS_MOBILE_LAYOUT_KEY, layoutMode);
-    } catch {
-      // ignore storage errors
-    }
-  }, [layoutMode]);
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.docsMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.docsMobileLayout);
+      }
+      if (nextSettings.docsMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(nextSettings.docsMobileShowKpis);
+      }
+      const nextOrder = sanitizeMobileSectionOrder(
+        nextSettings.sectionOrders[MOBILE_SECTION_ORDER_STORAGE_KEY]
+      );
+      if (!areMobileSectionOrdersEqual(nextOrder, sectionOrderRef.current)) {
+        sectionOrderRef.current = nextOrder;
+        setSectionOrder(nextOrder);
+      }
+    });
+  }, []);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(DOCS_MOBILE_SHOW_KPI_KEY, String(showKpis));
-    } catch {
-      // ignore storage errors
+  function changeLayoutMode(next: MobileDocsLayoutMode) {
+    triggerHaptic('selection');
+    setLayoutMode(next);
+    if (getAppSettings().docsMobileLayout !== next) {
+      updateAppSettings({ docsMobileLayout: next });
     }
-  }, [showKpis]);
+  }
+
+  function toggleShowKpis() {
+    triggerHaptic('selection');
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    if (getAppSettings().docsMobileShowKpis !== next) {
+      updateAppSettings({ docsMobileShowKpis: next });
+    }
+  }
 
   function toggleSection(key: 'auto' | 'casa' | 'prodotti' | 'bollette') {
     if (draggingSectionRef.current || Date.now() - sectionHoldSuppressClickAtRef.current < 600) {
@@ -834,13 +840,7 @@ export function DocumentsMobileView({
     setHoldingKey(null);
   }
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(MOBILE_SECTION_ORDER_STORAGE_KEY, JSON.stringify(sectionOrder));
-    } catch {
-      // ignore storage errors
-    }
-  }, [sectionOrder]);
+  // sectionOrder persistence is synced via AppSettings when drag finishes.
 
   function clearSectionHoldPending() {
     if (sectionHoldTimerRef.current !== null) {
@@ -1320,6 +1320,14 @@ export function DocumentsMobileView({
       const droppedKey = draggingSectionRef.current;
       draggingSectionRef.current = null;
       sectionHoldSuppressClickAtRef.current = Date.now();
+      const nextOrder = [...sectionOrderRef.current];
+      const curApp = getAppSettings();
+      updateAppSettings({
+        sectionOrders: {
+          ...curApp.sectionOrders,
+          [MOBILE_SECTION_ORDER_STORAGE_KEY]: nextOrder,
+        },
+      });
       const hadSpacer =
         Boolean(sectionListRef.current?.style.paddingTop) &&
         parseFloat(sectionListRef.current?.style.paddingTop || '0') > 4;
@@ -2425,10 +2433,7 @@ export function DocumentsMobileView({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setLayoutMode('grid');
-                  }}
+                  onClick={() => changeLayoutMode('grid')}
                   className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
                     layoutMode === 'grid'
                       ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
@@ -2440,10 +2445,7 @@ export function DocumentsMobileView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setLayoutMode('list');
-                  }}
+                  onClick={() => changeLayoutMode('list')}
                   className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
                     layoutMode === 'list'
                       ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
@@ -2461,10 +2463,7 @@ export function DocumentsMobileView({
               type="button"
               role="switch"
               aria-checked={showKpis}
-              onClick={() => {
-                triggerHaptic('selection');
-                setShowKpis((prev) => !prev);
-              }}
+              onClick={toggleShowKpis}
               className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
             >
               <div className="min-w-0">

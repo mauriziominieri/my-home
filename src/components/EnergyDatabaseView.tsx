@@ -51,6 +51,7 @@ import {
   ClimateAutopilotInput,
 } from './ClimateAutopilotCard';
 import { getLocalTodayIso } from '../utils/climateAutopilot';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import {
   formatReadingDate,
   getDaysInMonth,
@@ -254,13 +255,40 @@ export function EnergyDatabaseView({
   );
 
   // Schede richiudibili: di default solo Mappa Annuale e Classifica aperte
-  const [openSections, setOpenSections] = useState({
-    mappa: true,
-    classifica: true,
-    accensioni: false,
-    dettaglioMensile: false,
-    bollette: false,
-  });
+  const [openSections, setOpenSections] = useState(
+    () => getAppSettings().energyOpenSections
+  );
+  const openSectionsRef = useRef(openSections);
+  openSectionsRef.current = openSections;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      const target = nextSettings.energyOpenSections;
+      const cur = openSectionsRef.current;
+      if (
+        target.mappa !== cur.mappa ||
+        target.classifica !== cur.classifica ||
+        target.accensioni !== cur.accensioni ||
+        target.dettaglioMensile !== cur.dettaglioMensile ||
+        target.bollette !== cur.bollette
+      ) {
+        setOpenSections(target);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const cur = getAppSettings().energyOpenSections;
+    if (
+      openSections.mappa !== cur.mappa ||
+      openSections.classifica !== cur.classifica ||
+      openSections.accensioni !== cur.accensioni ||
+      openSections.dettaglioMensile !== cur.dettaglioMensile ||
+      openSections.bollette !== cur.bollette
+    ) {
+      updateAppSettings({ energyOpenSections: openSections });
+    }
+  }, [openSections]);
 
   function toggleSection(key: keyof typeof openSections) {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));

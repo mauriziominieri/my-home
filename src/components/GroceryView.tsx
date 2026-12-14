@@ -956,7 +956,11 @@ export function GroceryView({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyShoppingList, setOnlyShoppingList] = useState(false);
-  const [excludeNonFoodInList, setExcludeNonFoodInList] = useState(false);
+  const [excludeNonFoodInList, setExcludeNonFoodInList] = useState(
+    () => getAppSettings().spesaExcludeNonFoodInList
+  );
+  const excludeNonFoodInListRef = useRef(excludeNonFoodInList);
+  excludeNonFoodInListRef.current = excludeNonFoodInList;
   const [bestStoreFilter, setBestStoreFilter] = useState<'all' | SupermarketId>('all');
   const [priceFilter, setPriceFilter] = useState<GroceryPriceFilterMode>('all');
   const [formFocusTarget, setFormFocusTarget] = useState<'none' | 'notes' | 'price' | 'place'>('none');
@@ -1033,6 +1037,9 @@ export function GroceryView({
       if (nextSettings.spesaHideCartAndVouchers !== hideCartAndVouchersRef.current) {
         setHideCartAndVouchers(nextSettings.spesaHideCartAndVouchers);
       }
+      if (nextSettings.spesaExcludeNonFoodInList !== excludeNonFoodInListRef.current) {
+        setExcludeNonFoodInList(nextSettings.spesaExcludeNonFoodInList);
+      }
       if (
         nextSettings.spesaSortKey !== sortRef.current.key ||
         nextSettings.spesaSortDir !== sortRef.current.dir
@@ -1044,6 +1051,12 @@ export function GroceryView({
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (getAppSettings().spesaExcludeNonFoodInList !== excludeNonFoodInList) {
+      updateAppSettings({ spesaExcludeNonFoodInList: excludeNonFoodInList });
+    }
+  }, [excludeNonFoodInList]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

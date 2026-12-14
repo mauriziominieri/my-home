@@ -10,8 +10,10 @@ import {
   Copy,
   ExternalLink,
   Filter,
+  Flame,
   Layers,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   MoreHorizontal,
@@ -38,6 +40,11 @@ import {
   RECIPE_CATEGORIES,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { GroceryProductArt } from './GroceryProductArt';
@@ -50,33 +57,9 @@ import {
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
-export type RecipeSortField = 'recent' | 'title' | 'time';
+export type RecipeSortField = 'title' | 'time';
 type RecipesMobileLayoutMode = 'grid' | 'list';
 type RecipeArtKind = 'book' | 'favorites' | 'quick' | 'latest';
-
-const RECIPES_MOBILE_LAYOUT_KEY = 'myhome_recipes_mobile_layout_v1';
-const RECIPES_MOBILE_SHOW_KPI_KEY = 'myhome_recipes_mobile_show_kpi_v1';
-
-function readStoredLayout(key: string): RecipesMobileLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    return window.localStorage.getItem(key) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredBool(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return defaultValue;
-  } catch {
-    return defaultValue;
-  }
-}
 
 function parsePreparationSteps(raw: string): string[] {
   return raw
@@ -280,12 +263,27 @@ export function RecipesMobileView({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [layoutMode, setLayoutMode] = useState<RecipesMobileLayoutMode>(() =>
-    readStoredLayout(RECIPES_MOBILE_LAYOUT_KEY)
+  const [layoutMode, setLayoutMode] = useState<RecipesMobileLayoutMode>(
+    () => getAppSettings().recipesMobileLayout
   );
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(RECIPES_MOBILE_SHOW_KPI_KEY, true)
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().recipesMobileShowKpis
   );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.recipesMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.recipesMobileLayout);
+      }
+      if (nextSettings.recipesMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(nextSettings.recipesMobileShowKpis);
+      }
+    });
+  }, []);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -321,24 +319,14 @@ export function RecipesMobileView({
   const toggleLayoutMode = (next: RecipesMobileLayoutMode) => {
     triggerHaptic('selection');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(RECIPES_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore
-    }
+    updateAppSettings({ recipesMobileLayout: next });
   };
 
   const toggleShowKpis = () => {
     triggerHaptic('selection');
-    setShowKpis((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(RECIPES_MOBILE_SHOW_KPI_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    updateAppSettings({ recipesMobileShowKpis: next });
   };
 
   // Android back gesture closes open bottom sheets / search drawer
@@ -991,7 +979,7 @@ export function RecipesMobileView({
                     if (active) {
                       onToggleSortDirection();
                     } else {
-                      onChangeSortKey(opt.key, opt.defaultDir || 'desc');
+                      onChangeSortKey(opt.key, opt.defaultDir || 'asc');
                     }
                   }}
                   className={`w-full min-h-[46px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold transition-colors ${
@@ -1043,21 +1031,40 @@ export function RecipesMobileView({
       ariaLabel="Vista e impostazioni Ricette"
     >
       <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
-      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-spesa-border">
-        <h3 className="text-base font-bold text-slate-900 dark:text-stone-50">
-          Vista &amp; Impostazioni
-        </h3>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(false)}
-          aria-label="Chiudi impostazioni"
-          className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
-        >
-          <X className="w-5 h-5" />
-        </button>
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Settings className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+          <h3 className="text-base font-bold text-slate-900 dark:text-stone-50 truncate">
+            Impostazioni Ricette
+          </h3>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {(hasActiveFilters || !groupByCategory) && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onResetFilters();
+                if (!groupByCategory) {
+                  updateAppSettings({ recipesGroupByCategory: true });
+                }
+              }}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
+            >
+              Azzera
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(false)}
+            className="min-h-[44px] px-3.5 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white"
+          >
+            Chiudi
+          </button>
+        </div>
       </div>
 
-      <div className="space-y-4 overflow-y-auto overscroll-contain" data-no-sheet-swipe="true">
+      <div className="space-y-4 overflow-y-auto overscroll-contain py-3" data-no-sheet-swipe="true">
         <div className="space-y-1.5">
           <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
             Visualizzazione ricette
@@ -1090,63 +1097,86 @@ export function RecipesMobileView({
           </div>
         </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isGroupedActive}
-          onClick={onToggleGroupByCategory}
-          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
-        >
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-              Raggruppa per tipologia
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-stone-400">
-              Primi, Secondi, Contorni e Dolci
-            </div>
-          </div>
-          <span
-            aria-hidden="true"
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-              isGroupedActive ? 'bg-amber-500' : 'bg-slate-300 dark:bg-spesa-strong'
-            }`}
+        <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isGroupedActive}
+            disabled={filterCat !== 'all'}
+            onClick={() => {
+              triggerHaptic('light');
+              onToggleGroupByCategory();
+            }}
+            className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors disabled:opacity-50"
           >
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  isGroupedActive
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                    : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                }`}
+              >
+                <Layers className="w-[18px] h-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                  Raggruppa per tipologia
+                </div>
+                <div className="text-xs text-slate-500 dark:text-stone-400">
+                  {filterCat !== 'all'
+                    ? 'Disponibile con tutte le categorie'
+                    : 'Primi, Secondi, Contorni e Dolci'}
+                </div>
+              </div>
+            </div>
             <span
-              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                isGroupedActive ? 'translate-x-5' : 'translate-x-0'
+              aria-hidden="true"
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                isGroupedActive
+                  ? 'bg-amber-500 dark:bg-amber-400'
+                  : 'bg-slate-300 dark:bg-spesa-control'
               }`}
-            />
-          </span>
-        </button>
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                  isGroupedActive ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showKpis}
-          onClick={toggleShowKpis}
-          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
-        >
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-              Mostra schede riepilogo
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-stone-400">
-              Ricettario, preferite, veloci e più recente
-            </div>
-          </div>
-          <span
-            aria-hidden="true"
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-              showKpis ? 'bg-amber-500' : 'bg-slate-300 dark:bg-spesa-strong'
-            }`}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showKpis}
+            onClick={toggleShowKpis}
+            className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
           >
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                Mostra schede riepilogo
+              </div>
+              <div className="text-xs text-slate-500 dark:text-stone-400">
+                Ricettario, preferite, veloci e più recente
+              </div>
+            </div>
             <span
-              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                showKpis ? 'translate-x-5' : 'translate-x-0'
+              aria-hidden="true"
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                showKpis
+                  ? 'bg-amber-500 dark:bg-amber-400'
+                  : 'bg-slate-300 dark:bg-spesa-control'
               }`}
-            />
-          </span>
-        </button>
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                  showKpis ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
 
         {hasActiveFilters && (
           <div className="pt-1 border-t border-slate-100 dark:border-spesa-border">
@@ -1353,13 +1383,52 @@ export function RecipesMobileView({
           );
           const isChangingThisPhoto = changingPhotoRecipeId === readerRecipe.id;
           const totalMin = getRecipeTotalMinutes(readerRecipe);
-          const hasRightInfo = Boolean(
-            readerRecipe.servings ||
-              readerRecipe.prepMinutes ||
-              readerRecipe.cookMinutes ||
-              totalMin ||
-              readerRecipe.linkUrl
-          );
+          const metricCells: Array<{
+            key: string;
+            label: string;
+            value: string;
+            icon: 'users' | 'prep' | 'cook' | 'total';
+          }> = [];
+          if (readerRecipe.servings) {
+            metricCells.push({
+              key: 'servings',
+              label: 'Porzioni',
+              value: readerRecipe.servings,
+              icon: 'users',
+            });
+          }
+          if (readerRecipe.prepMinutes) {
+            metricCells.push({
+              key: 'prep',
+              label: 'Preparazione',
+              value: formatMinutesLabel(readerRecipe.prepMinutes),
+              icon: 'prep',
+            });
+          }
+          if (readerRecipe.cookMinutes) {
+            metricCells.push({
+              key: 'cook',
+              label: 'Cottura',
+              value: formatMinutesLabel(readerRecipe.cookMinutes),
+              icon: 'cook',
+            });
+          }
+          if (!readerRecipe.prepMinutes && !readerRecipe.cookMinutes && totalMin) {
+            metricCells.push({
+              key: 'total',
+              label: 'Tempo',
+              value: formatMinutesLabel(totalMin),
+              icon: 'total',
+            });
+          }
+
+          const hasMetaStrip = metricCells.length > 0 || Boolean(readerRecipe.linkUrl);
+          const metricColsClass =
+            metricCells.length === 1
+              ? 'grid-cols-1'
+              : metricCells.length === 2
+                ? 'grid-cols-2'
+                : 'grid-cols-3';
 
           const thumbContent = customCoverUrl ? (
             <img
@@ -1380,7 +1449,7 @@ export function RecipesMobileView({
           );
 
           return (
-            <div className="space-y-1.5 pb-3 border-b border-slate-100 dark:border-spesa-border">
+            <div className="space-y-3">
               {!readOnly && (
                 <input
                   ref={readerPhotoInputRef}
@@ -1394,13 +1463,10 @@ export function RecipesMobileView({
                   className="hidden"
                 />
               )}
-              <div
-                className={`flex items-center gap-3.5 ${
-                  hasRightInfo ? 'justify-between' : 'justify-center'
-                }`}
-              >
+
+              <div className="flex flex-col items-center gap-2">
                 {readOnly ? (
-                  <div className="w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border shrink-0">
+                  <div className="w-32 h-32 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border shadow-xs shrink-0">
                     {thumbContent}
                   </div>
                 ) : (
@@ -1410,7 +1476,7 @@ export function RecipesMobileView({
                     onClick={() => readerPhotoInputRef.current?.click()}
                     aria-label="Cambia immagine ricetta"
                     title="Tocca per cambiare immagine"
-                    className="relative block w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border active:scale-[0.98] transition-transform disabled:opacity-75 shrink-0"
+                    className="relative block w-32 h-32 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border shadow-xs active:scale-[0.98] transition-transform disabled:opacity-75 shrink-0"
                   >
                     {thumbContent}
                     {isChangingThisPhoto ? (
@@ -1418,73 +1484,74 @@ export function RecipesMobileView({
                         <Loader2 className="w-5 h-5 animate-spin text-white" />
                       </div>
                     ) : (
-                      <span className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-white/92 dark:bg-spesa-card/92 backdrop-blur-xs border border-slate-200/90 dark:border-spesa-border shadow-sm flex items-center justify-center text-slate-700 dark:text-stone-200">
-                        <Camera className="w-3 h-3" />
+                      <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-white/92 dark:bg-spesa-card/92 backdrop-blur-xs border border-slate-200/90 dark:border-spesa-border shadow-sm flex items-center justify-center text-slate-700 dark:text-stone-200">
+                        <Camera className="w-3.5 h-3.5" />
                       </span>
                     )}
                   </button>
                 )}
 
-                {hasRightInfo && (
-                  <div className="flex-1 min-w-0 space-y-2">
-                    {(readerRecipe.servings ||
-                      readerRecipe.prepMinutes ||
-                      readerRecipe.cookMinutes ||
-                      totalMin) && (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-stone-300 tabular-nums">
-                        {readerRecipe.servings && (
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>{readerRecipe.servings}</span>
-                          </span>
-                        )}
-                        {(readerRecipe.prepMinutes || readerRecipe.cookMinutes) ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>
-                              {[
-                                readerRecipe.prepMinutes
-                                  ? `Prep ${formatMinutesLabel(readerRecipe.prepMinutes)}`
-                                  : '',
-                                readerRecipe.cookMinutes
-                                  ? `Cottura ${formatMinutesLabel(readerRecipe.cookMinutes)}`
-                                  : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </span>
-                          </span>
-                        ) : totalMin ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>{formatMinutesLabel(totalMin)}</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-
-                    {readerRecipe.linkUrl && (
-                      <a
-                        href={readerRecipe.linkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 max-w-full"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{formatRecipeLinkHost(readerRecipe.linkUrl)}</span>
-                      </a>
-                    )}
-                  </div>
+                {quickPhotoError && (
+                  <p
+                    role="alert"
+                    className="text-[11px] font-medium text-rose-600 dark:text-rose-400 text-center"
+                  >
+                    {quickPhotoError}
+                  </p>
                 )}
               </div>
 
-              {quickPhotoError && (
-                <p
-                  role="alert"
-                  className="text-[11px] font-medium text-rose-600 dark:text-rose-400 text-center"
-                >
-                  {quickPhotoError}
-                </p>
+              {hasMetaStrip && (
+                <div className="rounded-2xl border border-slate-200/85 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/65 divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+                  {metricCells.length > 0 && (
+                    <div
+                      className={`grid ${metricColsClass} divide-x divide-slate-200/80 dark:divide-spesa-border`}
+                    >
+                      {metricCells.map((cell) => (
+                        <div
+                          key={cell.key}
+                          className="px-2.5 py-2 flex flex-col items-center justify-center text-center gap-0.5 min-w-0"
+                        >
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap">
+                            {cell.icon === 'users' && (
+                              <Users className="w-3 h-3 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            {cell.icon === 'prep' && (
+                              <Clock className="w-3 h-3 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            {cell.icon === 'cook' && (
+                              <Flame className="w-3 h-3 text-amber-500 dark:text-amber-400 shrink-0" />
+                            )}
+                            {cell.icon === 'total' && (
+                              <Clock className="w-3 h-3 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            <span>{cell.label}</span>
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 dark:text-stone-100 tabular-nums truncate max-w-full">
+                            {cell.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {readerRecipe.linkUrl && (
+                    <a
+                      href={readerRecipe.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-sky-700 dark:text-sky-300 hover:bg-sky-50/70 dark:hover:bg-sky-500/10 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold">
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          Apri ricetta · {formatRecipeLinkHost(readerRecipe.linkUrl)}
+                        </span>
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    </a>
+                  )}
+                </div>
               )}
             </div>
           );
@@ -2158,78 +2225,20 @@ export function RecipesMobileView({
         </div>
       )}
 
-      {/* Thumb-Swipeable Category Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            onChangeFilterCat('all');
-          }}
-          className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-            filterCat === 'all'
-              ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-              : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-          }`}
-        >
-          Tutte ({recipes.length})
-        </button>
-        {RECIPE_CATEGORIES.map((cat) => {
-          const count = categoryCounts[cat] || 0;
-          const active = filterCat === cat;
-          return (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onChangeFilterCat(active ? 'all' : cat);
-              }}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                active
-                  ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                  : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-              }`}
-            >
-              {cat}
-              {count > 0 ? ` (${count})` : ''}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Inline Context, Group Toggle & Split Sort Row */}
+      {/* Inline Context & Split Sort Row */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
           {filteredRecipes.length} {filteredRecipes.length === 1 ? 'ricetta' : 'ricette'}
         </span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            aria-pressed={isGroupedActive}
-            onClick={() => {
-              triggerHaptic('selection');
-              onToggleGroupByCategory();
-            }}
-            className={`min-h-[34px] px-2.5 py-1 rounded-xl border inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              isGroupedActive
-                ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
-                : 'bg-white dark:bg-spesa-card border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>Raggruppa</span>
-          </button>
-          <SplitSortControl
-            value={sortField}
-            direction={sortDirection}
-            options={sortOptions}
-            onChangeKey={onChangeSortKey}
-            onToggleDirection={onToggleSortDirection}
-            ariaLabel="Ordina ricette"
-            arrowClassName="text-amber-700 dark:text-amber-300"
-          />
-        </div>
+        <SplitSortControl
+          value={sortField}
+          direction={sortDirection}
+          options={sortOptions}
+          onChangeKey={onChangeSortKey}
+          onToggleDirection={onToggleSortDirection}
+          ariaLabel="Ordina ricette"
+          arrowClassName="text-amber-700 dark:text-amber-300"
+        />
       </div>
 
       {/* Recipes Feed */}

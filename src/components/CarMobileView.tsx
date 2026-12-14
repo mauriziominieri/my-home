@@ -67,6 +67,11 @@ import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { SwipeableSheet } from './SwipeableSheet';
 import { Panda3DViewerSafe } from './Panda3DViewerSafe';
 
@@ -373,13 +378,45 @@ export function CarMobileView({
   const [activeTab, setActiveTab] = useState<CarMobileTabId>('panoramica');
   const [show3DModel, setShow3DModel] = useState(true);
   const [filterType, setFilterType] = useState<'all' | CarEntryType>('all');
-  const [logSortKey, setLogSortKey] = useState<LogSortKey>('date');
-  const [logSortDir, setLogSortDir] = useState<SplitSortDirection>('desc');
-
-  const [layoutMode, setLayoutMode] = useState<MobileCarLayoutMode>(readStoredLayout);
-  const [showKpis, setShowKpis] = useState<boolean>(() =>
-    readStoredBool(CAR_MOBILE_SHOW_KPI_KEY, true)
+  const [logSortKey, setLogSortKey] = useState<LogSortKey>(
+    () => getAppSettings().carLogSortKey
   );
+  const [logSortDir, setLogSortDir] = useState<SplitSortDirection>(
+    () => getAppSettings().carLogSortDir
+  );
+
+  const [layoutMode, setLayoutMode] = useState<MobileCarLayoutMode>(
+    () => getAppSettings().carMobileLayout
+  );
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().carMobileShowKpis
+  );
+
+  const logSortKeyRef = useRef(logSortKey);
+  logSortKeyRef.current = logSortKey;
+  const logSortDirRef = useRef(logSortDir);
+  logSortDirRef.current = logSortDir;
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
+  useEffect(() => {
+    return subscribeAppSettings((next) => {
+      if (next.carLogSortKey !== logSortKeyRef.current) {
+        setLogSortKey(next.carLogSortKey);
+      }
+      if (next.carLogSortDir !== logSortDirRef.current) {
+        setLogSortDir(next.carLogSortDir);
+      }
+      if (next.carMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(next.carMobileLayout);
+      }
+      if (next.carMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(next.carMobileShowKpis);
+      }
+    });
+  }, []);
 
   const [openTechGroups, setOpenTechGroups] = useState<Record<TechGroupId, boolean>>({
     gpl: true,
@@ -2365,9 +2402,14 @@ export function CarMobileView({
               onChangeKey={(key, defDir) => {
                 setLogSortKey(key);
                 setLogSortDir(defDir);
+                updateAppSettings({ carLogSortKey: key, carLogSortDir: defDir });
               }}
               onToggleDirection={() =>
-                setLogSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                setLogSortDir((prev) => {
+                  const nextDir = prev === 'asc' ? 'desc' : 'asc';
+                  updateAppSettings({ carLogSortDir: nextDir });
+                  return nextDir;
+                })
               }
               size="sm"
               ariaLabel="Ordina interventi veicolo"
@@ -3162,6 +3204,7 @@ export function CarMobileView({
                     onClick={() => {
                       triggerHaptic('selection');
                       setLayoutMode('grid');
+                      updateAppSettings({ carMobileLayout: 'grid' });
                     }}
                     className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
                       layoutMode === 'grid'
@@ -3177,6 +3220,7 @@ export function CarMobileView({
                     onClick={() => {
                       triggerHaptic('selection');
                       setLayoutMode('list');
+                      updateAppSettings({ carMobileLayout: 'list' });
                     }}
                     className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
                       layoutMode === 'list'
@@ -3197,7 +3241,11 @@ export function CarMobileView({
                 aria-checked={showKpis}
                 onClick={() => {
                   triggerHaptic('selection');
-                  setShowKpis((prev) => !prev);
+                  setShowKpis((prev) => {
+                    const next = !prev;
+                    updateAppSettings({ carMobileShowKpis: next });
+                    return next;
+                  });
                 }}
                 className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
               >

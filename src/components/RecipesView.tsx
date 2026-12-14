@@ -6,6 +6,7 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   ExternalLink,
@@ -14,9 +15,11 @@ import {
   Layers,
   Link2,
   Loader2,
+  Minus,
   Pencil,
   Plus,
   RotateCcw,
+  Scale,
   Search,
   ShoppingBasket,
   Star,
@@ -60,6 +63,11 @@ import {
   sanitizeRecipeLinkUrl,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { GroceryProductArt } from './GroceryProductArt';
 import { RecipeDishCoverArt } from './RecipeDishCoverArt';
@@ -79,14 +87,6 @@ interface RecipesViewProps {
 }
 
 const RECIPE_SORT_OPTIONS: readonly SplitSortOption<RecipeSortField>[] = [
-  {
-    key: 'recent',
-    label: 'Più recenti',
-    shortLabel: 'Recenti',
-    defaultDir: 'desc',
-    ascLabel: 'Meno recenti',
-    descLabel: 'Più recenti',
-  },
   {
     key: 'title',
     label: 'Nome ricetta',
@@ -121,6 +121,84 @@ function normalizeSearch(text: string): string {
     .trim();
 }
 
+const INGREDIENT_GROUP_PRESETS = [
+  'Besciamella',
+  'Ragù',
+  'Crema',
+  'Ripieno',
+  'Impasto',
+  'Salsa',
+] as const;
+
+function stepIngredientQuantityDraft(
+  currentQtyDraft: string,
+  delta: 1 | -1,
+  ingredientTitle: string
+): string {
+  const resolution = resolveSmartIngredientQuantity(currentQtyDraft, ingredientTitle);
+  const trimmed = currentQtyDraft.replace(/\s+/g, ' ').trim();
+
+  if (!trimmed) {
+    if (delta < 0) return '';
+    const leadUnit = resolution.suggestedUnits[0] || 'g';
+    if (leadUnit === 'pz') return '×1';
+    if (leadUnit === 'g' || leadUnit === 'ml') return `100 ${leadUnit}`;
+    if (leadUnit === 'L') return '1 L';
+    if (leadUnit === 'cucchiai') return '1 cucchiaio';
+    if (leadUnit === 'cucchiaini') return '1 cucchiaino';
+    return '1';
+  }
+
+  if (/^(?:q\.?\s*b\.?|quanto\s+basta|a\s+piacere)\.?$/i.test(trimmed)) {
+    if (delta < 0) return '';
+    const leadUnit = resolution.suggestedUnits.find((u) => u !== 'q.b.') || 'g';
+    if (leadUnit === 'pz') return '×1';
+    if (leadUnit === 'g' || leadUnit === 'ml') return `100 ${leadUnit}`;
+    if (leadUnit === 'L') return '1 L';
+    if (leadUnit === 'cucchiai') return '1 cucchiaio';
+    if (leadUnit === 'cucchiaini') return '1 cucchiaino';
+    return '1';
+  }
+
+  const baseText = resolution.inferred && resolution.quantity ? resolution.quantity : trimmed;
+  const approx = /^~/.test(baseText) ? '~' : '';
+  const withoutApprox = baseText.replace(/^~\s*/, '');
+
+  const countMatch = withoutApprox.match(/^[×x]\s*(\d+(?:[.,]\d+)?)$/i);
+  if (countMatch) {
+    const cur = Number(countMatch[1].replace(',', '.'));
+    if (!Number.isFinite(cur)) return currentQtyDraft;
+    const next = Math.round((cur + delta) * 100) / 100;
+    return next <= 0 ? '' : `${approx}×${next}`;
+  }
+
+  const unitMatch = withoutApprox.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!unitMatch) return currentQtyDraft;
+  const cur = Number(unitMatch[1].replace(',', '.'));
+  const rawUnit = unitMatch[2].trim();
+  if (!Number.isFinite(cur)) return currentQtyDraft;
+
+  const lowerUnit = rawUnit.toLowerCase();
+  let step = 1;
+  if (lowerUnit === 'g' || lowerUnit === 'gr' || lowerUnit === 'ml') {
+    step = cur > 100 || (cur === 100 && delta > 0) ? 50 : cur > 20 || (cur === 20 && delta > 0) ? 10 : 5;
+  } else if (lowerUnit === 'kg' || lowerUnit === 'l' || lowerUnit === 'lt' || lowerUnit === 'litro' || lowerUnit === 'litri') {
+    step = cur > 1 || (cur === 1 && delta > 0) ? 0.5 : 0.25;
+  }
+
+  const next = Math.round((cur + delta * step) * 100) / 100;
+  if (next <= 0) return '';
+
+  let nextUnit = rawUnit;
+  if (/^cucchiai[o]?$/i.test(rawUnit)) {
+    nextUnit = next === 1 ? 'cucchiaio' : 'cucchiai';
+  } else if (/^cucchiain[oi]$/i.test(rawUnit)) {
+    nextUnit = next === 1 ? 'cucchiaino' : 'cucchiaini';
+  }
+
+  return `${approx}${next}${nextUnit ? ` ${nextUnit}` : ''}`;
+}
+
 export function RecipesView({
   recipes,
   ownerUid,
@@ -135,16 +213,35 @@ export function RecipesView({
   const [filterCat, setFilterCat] = useState<'all' | RecipeCategory>('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [onlyQuick, setOnlyQuick] = useState(false);
-  const [sortField, setSortField] = useState<RecipeSortField>('recent');
-  const [sortDirection, setSortDirection] = useState<SplitSortDirection>('desc');
-  const [groupByCategory, setGroupByCategory] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('myhome_recipes_group_by_category_v1') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [sortField, setSortField] = useState<RecipeSortField>(
+    () => getAppSettings().recipesSortKey
+  );
+  const [sortDirection, setSortDirection] = useState<SplitSortDirection>(
+    () => getAppSettings().recipesSortDir
+  );
+  const [groupByCategory, setGroupByCategory] = useState<boolean>(
+    () => getAppSettings().recipesGroupByCategory
+  );
+  const sortFieldRef = useRef(sortField);
+  sortFieldRef.current = sortField;
+  const sortDirectionRef = useRef(sortDirection);
+  sortDirectionRef.current = sortDirection;
+  const groupByCategoryRef = useRef(groupByCategory);
+  groupByCategoryRef.current = groupByCategory;
+
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.recipesSortKey !== sortFieldRef.current) {
+        setSortField(nextSettings.recipesSortKey);
+      }
+      if (nextSettings.recipesSortDir !== sortDirectionRef.current) {
+        setSortDirection(nextSettings.recipesSortDir);
+      }
+      if (nextSettings.recipesGroupByCategory !== groupByCategoryRef.current) {
+        setGroupByCategory(nextSettings.recipesGroupByCategory);
+      }
+    });
+  }, []);
 
   // Photo ObjectURL cache keyed by `photoFileKey`
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
@@ -212,6 +309,7 @@ export function RecipesView({
   const [newEditGroupDraft, setNewEditGroupDraft] = useState('');
   const [savingIngredient, setSavingIngredient] = useState(false);
   const [ingredientEditError, setIngredientEditError] = useState<string | null>(null);
+  const ingredientDraftInputRef = useRef<HTMLInputElement | null>(null);
   const ingredientEditTitleInputRef = useRef<HTMLInputElement | null>(null);
   const ingredientEditQtyInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -333,20 +431,13 @@ export function RecipesView({
 
     const dir = sortDirection === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
-      if (sortField === 'title') {
-        return a.title.localeCompare(b.title, 'it', { sensitivity: 'base' }) * dir;
-      }
       if (sortField === 'time') {
         const ta = getRecipeTotalMinutes(a) ?? (dir === 1 ? 99999 : -1);
         const tb = getRecipeTotalMinutes(b) ?? (dir === 1 ? 99999 : -1);
         if (ta !== tb) return (ta - tb) * dir;
         return a.title.localeCompare(b.title, 'it', { sensitivity: 'base' });
       }
-      // recent
-      const da = a.updatedAt || '';
-      const db = b.updatedAt || '';
-      if (da !== db) return da.localeCompare(db) * dir;
-      return b.id.localeCompare(a.id) * dir;
+      return a.title.localeCompare(b.title, 'it', { sensitivity: 'base' }) * dir;
     });
   }, [recipes, search, filterCat, onlyFavorites, onlyQuick, sortField, sortDirection]);
 
@@ -365,22 +456,12 @@ export function RecipesView({
     if (filterCat !== 'all') {
       setFilterCat('all');
       setGroupByCategory(true);
-      try {
-        window.localStorage.setItem('myhome_recipes_group_by_category_v1', 'true');
-      } catch {
-        // ignore
-      }
+      updateAppSettings({ recipesGroupByCategory: true });
       return;
     }
-    setGroupByCategory((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('myhome_recipes_group_by_category_v1', String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !groupByCategoryRef.current;
+    setGroupByCategory(next);
+    updateAppSettings({ recipesGroupByCategory: next });
   }
 
   const isGroupedActive = groupByCategory && filterCat === 'all';
@@ -1261,10 +1342,13 @@ export function RecipesView({
         onChangeSortKey={(key, defaultDir) => {
           setSortField(key);
           setSortDirection(defaultDir);
+          updateAppSettings({ recipesSortKey: key, recipesSortDir: defaultDir });
         }}
-        onToggleSortDirection={() =>
-          setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-        }
+        onToggleSortDirection={() => {
+          const nextDir = sortDirectionRef.current === 'asc' ? 'desc' : 'asc';
+          setSortDirection(nextDir);
+          updateAppSettings({ recipesSortDir: nextDir });
+        }}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={resetAllFilters}
         readOnly={readOnly}
@@ -1420,10 +1504,13 @@ export function RecipesView({
               onChangeKey={(key, defaultDir) => {
                 setSortField(key);
                 setSortDirection(defaultDir);
+                updateAppSettings({ recipesSortKey: key, recipesSortDir: defaultDir });
               }}
-              onToggleDirection={() =>
-                setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-              }
+              onToggleDirection={() => {
+                const nextDir = sortDirectionRef.current === 'asc' ? 'desc' : 'asc';
+                setSortDirection(nextDir);
+                updateAppSettings({ recipesSortDir: nextDir });
+              }}
             />
           </div>
         </div>
@@ -1848,41 +1935,111 @@ export function RecipesView({
             })()}
 
             {/* Quick metadata + external link */}
-            {(selectedRecipe.linkUrl ||
-              selectedRecipe.servings ||
-              getRecipeTotalMinutes(selectedRecipe)) && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-stone-100 dark:border-white/[0.06] text-xs">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-600 dark:text-stone-300 tabular-nums">
-                  {selectedRecipe.servings && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{selectedRecipe.servings}</span>
-                    </span>
+            {(() => {
+              const totalMin = getRecipeTotalMinutes(selectedRecipe);
+              const metricCells: Array<{
+                key: string;
+                label: string;
+                value: string;
+                icon: 'users' | 'prep' | 'cook' | 'total';
+              }> = [];
+              if (selectedRecipe.servings) {
+                metricCells.push({
+                  key: 'servings',
+                  label: 'Porzioni',
+                  value: selectedRecipe.servings,
+                  icon: 'users',
+                });
+              }
+              if (selectedRecipe.prepMinutes) {
+                metricCells.push({
+                  key: 'prep',
+                  label: 'Preparazione',
+                  value: formatMinutesLabel(selectedRecipe.prepMinutes),
+                  icon: 'prep',
+                });
+              }
+              if (selectedRecipe.cookMinutes) {
+                metricCells.push({
+                  key: 'cook',
+                  label: 'Cottura',
+                  value: formatMinutesLabel(selectedRecipe.cookMinutes),
+                  icon: 'cook',
+                });
+              }
+              if (!selectedRecipe.prepMinutes && !selectedRecipe.cookMinutes && totalMin) {
+                metricCells.push({
+                  key: 'total',
+                  label: 'Tempo',
+                  value: formatMinutesLabel(totalMin),
+                  icon: 'total',
+                });
+              }
+
+              if (metricCells.length === 0 && !selectedRecipe.linkUrl) {
+                return null;
+              }
+
+              const metricColsClass =
+                metricCells.length === 1
+                  ? 'grid-cols-1'
+                  : metricCells.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-3';
+
+              return (
+                <div className="rounded-2xl border border-stone-200/85 dark:border-white/[0.08] bg-stone-50/75 dark:bg-white/[0.03] divide-y divide-stone-200/80 dark:divide-white/[0.07] overflow-hidden">
+                  {metricCells.length > 0 && (
+                    <div
+                      className={`grid ${metricColsClass} divide-x divide-stone-200/80 dark:divide-white/[0.07]`}
+                    >
+                      {metricCells.map((cell) => (
+                        <div
+                          key={cell.key}
+                          className="px-3 py-2.5 flex flex-col items-center justify-center text-center gap-0.5 min-w-0"
+                        >
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap">
+                            {cell.icon === 'users' && (
+                              <Users className="w-3.5 h-3.5 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            {cell.icon === 'prep' && (
+                              <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            {cell.icon === 'cook' && (
+                              <Flame className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+                            )}
+                            {cell.icon === 'total' && (
+                              <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-stone-400 shrink-0" />
+                            )}
+                            <span>{cell.label}</span>
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 dark:text-stone-100 tabular-nums truncate max-w-full">
+                            {cell.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                  {getRecipeTotalMinutes(selectedRecipe) && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>
-                        Totale {formatMinutesLabel(getRecipeTotalMinutes(selectedRecipe))}
+
+                  {selectedRecipe.linkUrl && (
+                    <a
+                      href={selectedRecipe.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50/70 dark:hover:bg-sky-500/[0.08] transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          Apri ricetta · {formatRecipeLinkHost(selectedRecipe.linkUrl)}
+                        </span>
                       </span>
-                    </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    </a>
                   )}
                 </div>
-
-                {selectedRecipe.linkUrl && (
-                  <a
-                    href={selectedRecipe.linkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 transition-colors"
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                    <span>Apri link ({formatRecipeLinkHost(selectedRecipe.linkUrl)})</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {/* Ingredienti */}
             {(() => {
@@ -2384,7 +2541,7 @@ export function RecipesView({
             {/* Card 1: Dettagli Ricetta (stile iOS grouped di Spesa) */}
             <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
               {/* Row 1: Categoria + Foto */}
-              <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] divide-x divide-slate-200/80 dark:divide-spesa-border">
+              <div className="grid grid-cols-2 divide-x divide-slate-200/80 dark:divide-spesa-border">
                 <label
                   title={
                     !editingRecipe && !categoryManuallySet && autoInferredCategory
@@ -2418,7 +2575,7 @@ export function RecipesView({
                 </label>
 
                 {activeFormPhotoPreview ? (
-                  <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1 min-w-0 transition-colors">
+                  <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1.5 min-w-0 transition-colors">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
@@ -2427,8 +2584,7 @@ export function RecipesView({
                     >
                       <Camera className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                       <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                        <span className="sm:hidden">Cambia</span>
-                        <span className="hidden sm:inline">Cambia foto</span>
+                        Cambia foto
                       </span>
                     </button>
                     <button
@@ -2443,13 +2599,13 @@ export function RecipesView({
                       }}
                       aria-label="Rimuovi foto"
                       title="Rimuovi foto"
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ) : removeExistingPhoto && editingRecipe?.photoFileKey ? (
-                  <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1 min-w-0 transition-colors">
+                  <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1.5 min-w-0 transition-colors">
                     <button
                       type="button"
                       onClick={() => setRemoveExistingPhoto(false)}
@@ -2464,7 +2620,7 @@ export function RecipesView({
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Carica nuova foto"
                       title="Carica nuova foto"
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] shrink-0 transition-colors"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] shrink-0 transition-colors"
                     >
                       <Camera className="w-3.5 h-3.5" />
                     </button>
@@ -2487,79 +2643,83 @@ export function RecipesView({
                 )}
               </div>
 
-              {/* Row 2: Porzioni | Prep | Cottura */}
-              <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-spesa-border">
-                <label className="col-span-2 sm:col-span-1 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 min-w-0 transition-colors cursor-text">
-                  <Users className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+              {/* Row 2: Porzioni */}
+              <label className="w-full min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 min-w-0 transition-colors cursor-text">
+                <Users className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                  Porzioni
+                </span>
+                <span
+                  className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={servings}
+                  onChange={(e) => setServings(e.target.value)}
+                  placeholder="Es. 4 persone"
+                  aria-label="Porzioni"
+                  className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
+                />
+              </label>
+
+              {/* Row 3: Preparazione | Cottura */}
+              <div className="grid grid-cols-2 divide-x divide-slate-200/80 dark:divide-spesa-border">
+                <label className="min-h-[44px] px-2.5 sm:px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-1.5 sm:gap-2 min-w-0 transition-colors cursor-text">
+                  <Clock className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                   <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                    Porzioni
+                    <span className="sm:hidden">Prep</span>
+                    <span className="hidden sm:inline">Preparazione</span>
                   </span>
                   <span
-                    className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                    className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
                     aria-hidden="true"
                   />
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={servings}
-                    onChange={(e) => setServings(e.target.value)}
-                    placeholder="Es. 4 persone"
-                    aria-label="Porzioni"
-                    className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
-                  />
+                  <div className="flex-1 min-w-0 flex items-center justify-end gap-1 sm:gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={1440}
+                      inputMode="numeric"
+                      value={prepMinutes}
+                      onChange={(e) => setPrepMinutes(e.target.value)}
+                      placeholder="0"
+                      aria-label="Minuti preparazione"
+                      className="w-12 sm:w-14 h-7 px-1.5 sm:px-2 rounded-lg border border-slate-200/90 dark:border-spesa-border bg-white dark:bg-spesa-card text-right text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:text-slate-400/80 dark:placeholder:text-stone-500 focus:outline-none focus:border-brand-500 dark:focus:border-brand-400 transition-colors"
+                    />
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-stone-400 shrink-0">
+                      min
+                    </span>
+                  </div>
                 </label>
 
-                <div className="col-span-2 sm:col-span-2 grid grid-cols-2 divide-x divide-slate-200/80 dark:divide-spesa-border">
-                  <label className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center justify-between gap-1.5 min-w-0 transition-colors cursor-text">
-                    <span className="flex items-center gap-2 min-w-0 shrink-0">
-                      <Clock className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
-                      <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-                        Prep
-                      </span>
+                <label className="min-h-[44px] px-2.5 sm:px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-1.5 sm:gap-2 min-w-0 transition-colors cursor-text">
+                  <Flame className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                    Cottura
+                  </span>
+                  <span
+                    className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div className="flex-1 min-w-0 flex items-center justify-end gap-1 sm:gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={1440}
+                      inputMode="numeric"
+                      value={cookMinutes}
+                      onChange={(e) => setCookMinutes(e.target.value)}
+                      placeholder="0"
+                      aria-label="Minuti cottura"
+                      className="w-12 sm:w-14 h-7 px-1.5 sm:px-2 rounded-lg border border-slate-200/90 dark:border-spesa-border bg-white dark:bg-spesa-card text-right text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:text-slate-400/80 dark:placeholder:text-stone-500 focus:outline-none focus:border-brand-500 dark:focus:border-brand-400 transition-colors"
+                    />
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-stone-400 shrink-0">
+                      min
                     </span>
-                    <span className="flex items-center gap-1 min-w-0">
-                      <input
-                        type="number"
-                        min={0}
-                        max={1440}
-                        inputMode="numeric"
-                        value={prepMinutes}
-                        onChange={(e) => setPrepMinutes(e.target.value)}
-                        placeholder="0"
-                        aria-label="Minuti preparazione"
-                        className="w-12 bg-transparent text-right text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:text-slate-400/80 dark:placeholder:text-stone-500 focus:outline-none"
-                      />
-                      <span className="text-[11px] font-medium text-slate-400 dark:text-stone-400 shrink-0">
-                        min
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center justify-between gap-1.5 min-w-0 transition-colors cursor-text">
-                    <span className="flex items-center gap-2 min-w-0 shrink-0">
-                      <Flame className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
-                      <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-                        Cottura
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-1 min-w-0">
-                      <input
-                        type="number"
-                        min={0}
-                        max={1440}
-                        inputMode="numeric"
-                        value={cookMinutes}
-                        onChange={(e) => setCookMinutes(e.target.value)}
-                        placeholder="0"
-                        aria-label="Minuti cottura"
-                        className="w-12 bg-transparent text-right text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:text-slate-400/80 dark:placeholder:text-stone-500 focus:outline-none"
-                      />
-                      <span className="text-[11px] font-medium text-slate-400 dark:text-stone-400 shrink-0">
-                        min
-                      </span>
-                    </span>
-                  </label>
-                </div>
+                  </div>
+                </label>
               </div>
 
               {/* Row 3: Link ricetta */}
@@ -2654,185 +2814,166 @@ export function RecipesView({
               </button>
             </div>
 
-            {/* Card 2: Ingredienti (stile card unificata Spesa con gruppi segmentati + aggiunta rapida) */}
+            {/* Card 2: Ingredienti (stile Spesa pulito e lineare) */}
             <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
               {/* Header Bar */}
               <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 border-b border-slate-200/80 dark:border-spesa-border">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
                   <ShoppingBasket className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>Ingredienti</span>
-                  <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
-                    · {parsedIngredientsCount}
-                    {formIngredientGroups.length > 0 &&
-                      ` · ${formIngredientGroups.length} ${
-                        formIngredientGroups.length === 1 ? 'gruppo' : 'gruppi'
-                      }`}
-                  </span>
+                  {parsedIngredientsCount > 0 && (
+                    <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
+                      · {parsedIngredientsCount}
+                      {formIngredientGroups.length > 0 &&
+                        ` · ${formIngredientGroups.length} ${
+                          formIngredientGroups.length === 1 ? 'gruppo' : 'gruppi'
+                        }`}
+                    </span>
+                  )}
                 </span>
 
-                <div className="flex items-center gap-1 -mr-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setIngredientsBulkMode((prev) => !prev);
-                    }}
-                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold transition-all active:scale-95 ${
-                      ingredientsBulkMode
-                        ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                        : 'text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <FileText className="w-3 h-3 shrink-0" />
-                    <span>{ingredientsBulkMode ? 'Lista' : 'Testo'}</span>
-                  </button>
-
-                  {!creatingGroupOpen ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setCreatingGroupOpen(true);
-                      }}
-                      className="h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                      <span>Gruppo</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCreatingGroupOpen(false);
-                        setNewGroupDraft('');
-                      }}
-                      aria-label="Chiudi aggiunta gruppo"
-                      className="w-7 h-7 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!ingredientsBulkMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setCreatingGroupOpen((prev) => {
+                            if (prev) setNewGroupDraft('');
+                            return !prev;
+                          });
+                        }}
+                        aria-expanded={creatingGroupOpen}
+                        className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                          creatingGroupOpen
+                            ? 'bg-slate-200/80 dark:bg-white/[0.1] text-slate-900 dark:text-stone-100'
+                            : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {creatingGroupOpen ? (
+                          <>
+                            <X className="w-3 h-3 shrink-0" />
+                            <span>Chiudi</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span>Gruppo</span>
+                          </>
+                        )}
+                      </button>
+                      <span
+                        className="h-3.5 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                        aria-hidden="true"
+                      />
+                    </>
                   )}
+
+                  <div
+                    role="group"
+                    aria-label="Modalità modifica ingredienti"
+                    className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-black/30 p-0.5 shrink-0"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!ingredientsBulkMode}
+                      onClick={() => {
+                        if (!ingredientsBulkMode) return;
+                        triggerHaptic('selection');
+                        setIngredientsBulkMode(false);
+                      }}
+                      className={`h-6 px-2 rounded-[6px] text-[11px] font-semibold transition-all whitespace-nowrap ${
+                        !ingredientsBulkMode
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-2xs'
+                          : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      Lista
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={ingredientsBulkMode}
+                      onClick={() => {
+                        if (ingredientsBulkMode) return;
+                        triggerHaptic('selection');
+                        setCreatingGroupOpen(false);
+                        setIngredientsBulkMode(true);
+                      }}
+                      className={`h-6 px-2 rounded-[6px] text-[11px] font-semibold transition-all whitespace-nowrap ${
+                        ingredientsBulkMode
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-2xs'
+                          : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      Testo
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              {/* Segmented Group Selector (like Spesa Varianti) */}
-              {(formIngredientGroups.length > 0 || creatingGroupOpen) && (
-                <div className="p-2 space-y-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/40 dark:bg-transparent">
-                  {formIngredientGroups.length > 0 && (
-                    <div
-                      role="tablist"
-                      aria-label="Gruppi ingredienti"
-                      className="flex flex-wrap gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1"
+              {/* Group Creator Drawer */}
+              {!ingredientsBulkMode && creatingGroupOpen && (
+                <div className="px-3 py-2.5 border-b border-slate-200/80 dark:border-spesa-border bg-white/75 dark:bg-spesa-card/45 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={50}
+                      value={newGroupDraft}
+                      onChange={(e) => setNewGroupDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreateIngredientGroup();
+                        }
+                      }}
+                      placeholder="Nome nuovo gruppo (es. Besciamella, Ragù)..."
+                      aria-label="Nome nuovo gruppo"
+                      className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/85 dark:bg-spesa-canvas/75 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-amber-500 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newGroupDraft.trim()}
+                      onClick={() => handleCreateIngredientGroup()}
+                      className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-35 text-white text-xs font-semibold shrink-0 transition-colors whitespace-nowrap"
                     >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeIngredientGroup === null}
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setActiveIngredientGroup(null);
-                        }}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-[10px] text-[11.5px] whitespace-nowrap transition-all ${
-                          activeIngredientGroup === null
-                            ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
-                            : 'text-slate-600 dark:text-stone-400 font-medium hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
-                        }`}
-                      >
-                        Resto della ricetta
-                      </button>
-                      {formIngredientGroups.map((gName) => {
-                        const isSelected =
-                          activeIngredientGroup?.toLowerCase() === gName.toLowerCase();
-                        return (
-                          <div
-                            key={`form-grp-${gName}`}
-                            className={`inline-flex items-center rounded-[10px] transition-all ${
-                              isSelected
-                                ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
-                                : 'text-slate-600 dark:text-stone-400 hover:bg-white/55 dark:hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={isSelected}
-                              onClick={() => {
-                                triggerHaptic('selection');
-                                setActiveIngredientGroup(gName);
-                              }}
-                              className={`min-h-[34px] inline-flex items-center gap-1 py-1 text-[11.5px] whitespace-nowrap ${
-                                isSelected ? 'pl-2.5 pr-1 font-semibold' : 'px-2.5 font-medium'
-                              }`}
-                            >
-                              <ChefHat className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
-                              <span>{gName}</span>
-                            </button>
-                            {isSelected && (
-                              <button
-                                type="button"
-                                onClick={() => handleDissolveIngredientGroup(gName)}
-                                aria-label={`Sciogli gruppo ${gName}`}
-                                title="Rimuovi gruppo (sposta gli ingredienti nel resto)"
-                                className="w-5 h-5 mr-1 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                      Crea
+                    </button>
+                  </div>
 
-                  {creatingGroupOpen && (
-                    <div className="space-y-2 pt-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          maxLength={50}
-                          value={newGroupDraft}
-                          onChange={(e) => setNewGroupDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleCreateIngredientGroup();
-                            }
-                          }}
-                          placeholder="Nome gruppo (es. Besciamella, Ragù)..."
-                          className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-amber-500 transition-colors"
-                        />
-                        <button
-                          type="button"
-                          disabled={!newGroupDraft.trim()}
-                          onClick={() => handleCreateIngredientGroup()}
-                          className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
-                        >
-                          Crea
-                        </button>
-                      </div>
+                  {(() => {
+                    const availablePresets = INGREDIENT_GROUP_PRESETS.filter(
+                      (preset) =>
+                        !formIngredientGroups.some(
+                          (g) => g.toLowerCase() === preset.toLowerCase()
+                        )
+                    );
+                    if (availablePresets.length === 0) return null;
+                    return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {['Besciamella', 'Ragù', 'Crema', 'Ripieno', 'Impasto', 'Salsa'].map(
-                          (preset) => (
-                            <button
-                              key={`preset-${preset}`}
-                              type="button"
-                              onClick={() => handleCreateIngredientGroup(preset)}
-                              className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-300 transition-colors"
-                            >
-                              + {preset}
-                            </button>
-                          )
-                        )}
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 mr-0.5">
+                          Rapidi:
+                        </span>
+                        {availablePresets.map((preset) => (
+                          <button
+                            key={`preset-${preset}`}
+                            type="button"
+                            onClick={() => handleCreateIngredientGroup(preset)}
+                            className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-300 transition-colors whitespace-nowrap"
+                          >
+                            + {preset}
+                          </button>
+                        ))}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
 
-              {/* Quick-Add Ingredient Input Bar */}
+              {/* Quick-Add Composer + Clear Target Group Strip */}
               {!ingredientsBulkMode && (
-                <div className="px-3 py-2 bg-white/55 dark:bg-spesa-card/35 border-b border-slate-200/80 dark:border-spesa-border space-y-1">
-                  <div className="flex items-center gap-2">
+                <div className="border-b border-slate-200/80 dark:border-spesa-border bg-white/60 dark:bg-spesa-card/35">
+                  <div className="px-3 py-2 flex items-center gap-2">
                     <span className="w-7 h-7 flex items-center justify-center shrink-0">
                       {ingredientDraft.trim() ? (
                         <GroceryProductArt
@@ -2844,6 +2985,7 @@ export function RecipesView({
                       )}
                     </span>
                     <input
+                      ref={ingredientDraftInputRef}
                       type="text"
                       maxLength={140}
                       value={ingredientDraft}
@@ -2856,8 +2998,8 @@ export function RecipesView({
                       }}
                       placeholder={
                         activeIngredientGroup
-                          ? `Aggiungi a "${activeIngredientGroup}" (es. 1 latte)...`
-                          : 'Aggiungi (es. 600 pasta, 1 latte, 80 g farina)...'
+                          ? `Aggiungi a ${activeIngredientGroup}...`
+                          : 'Es. 400 g pasta, 1 latte, sale q.b.'
                       }
                       aria-label="Nuovo ingrediente"
                       className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
@@ -2866,16 +3008,76 @@ export function RecipesView({
                       type="button"
                       onClick={handleAddIngredientDraft}
                       disabled={!ingredientDraft.trim()}
-                      className="min-h-[34px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-35 disabled:hover:bg-amber-500 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-all ${
+                        ingredientDraft.trim()
+                          ? 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 active:scale-95'
+                          : 'bg-slate-200/75 dark:bg-white/[0.06] text-slate-400 dark:text-stone-500 cursor-not-allowed'
+                      }`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
                       <span>Aggiungi</span>
                     </button>
                   </div>
+
                   {smartDraftPreview.smartApplied && (
-                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 pl-9">
-                      Capito come <span className="font-bold">{smartDraftPreview.raw}</span>
+                    <p className="px-3 pb-2 pl-12 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Verrà aggiunto come{' '}
+                      <span className="font-bold">{smartDraftPreview.raw}</span>
                     </p>
+                  )}
+
+                  {formIngredientGroups.length > 0 && (
+                    <div className="px-3 py-2 border-t border-slate-200/65 dark:border-white/[0.06] bg-slate-50/75 dark:bg-black/15 flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 shrink-0 whitespace-nowrap">
+                        Aggiungi in
+                      </span>
+                      <div
+                        role="tablist"
+                        aria-label="Gruppo di destinazione"
+                        className="flex-1 min-w-0 flex flex-wrap items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-black/30 p-1"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeIngredientGroup === null}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setActiveIngredientGroup(null);
+                          }}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-[9px] text-[11px] whitespace-nowrap transition-all ${
+                            activeIngredientGroup === null
+                              ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-semibold shadow-2xs'
+                              : 'text-slate-600 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                          }`}
+                        >
+                          Resto della ricetta
+                        </button>
+                        {formIngredientGroups.map((gName) => {
+                          const isSelected =
+                            activeIngredientGroup?.toLowerCase() === gName.toLowerCase();
+                          return (
+                            <button
+                              key={`form-grp-${gName}`}
+                              type="button"
+                              role="tab"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setActiveIngredientGroup(gName);
+                              }}
+                              className={`min-h-[30px] px-2.5 py-1 rounded-[9px] text-[11px] inline-flex items-center gap-1 whitespace-nowrap transition-all ${
+                                isSelected
+                                  ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 font-semibold shadow-2xs'
+                                  : 'text-slate-600 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                              }`}
+                            >
+                              <ChefHat className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <span>{gName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -2896,10 +3098,13 @@ export function RecipesView({
                 </div>
               ) : parsedIngredientSections.length === 0 ? (
                 <div className="px-3 py-5 text-center text-xs text-slate-400 dark:text-stone-500">
-                  Nessun ingrediente ancora — scrivine uno qui sopra o usa{' '}
+                  Nessun ingrediente ancora — aggiungine uno qui sopra o passa a{' '}
                   <button
                     type="button"
-                    onClick={() => setIngredientsBulkMode(true)}
+                    onClick={() => {
+                      setCreatingGroupOpen(false);
+                      setIngredientsBulkMode(true);
+                    }}
                     className="font-semibold text-amber-700 dark:text-amber-300 hover:underline"
                   >
                     Testo
@@ -2911,13 +3116,23 @@ export function RecipesView({
                   {parsedIngredientSections.map((section, sIdx) => {
                     const isNamed = section.groupName !== null;
                     const showSectionChrome = isNamed || formIngredientGroups.length > 0;
+                    const isTargeted =
+                      section.groupName === null
+                        ? activeIngredientGroup === null
+                        : activeIngredientGroup?.toLowerCase() === section.groupName.toLowerCase();
 
                     return (
                       <div key={`form-sec-${section.groupName || 'general'}-${sIdx}`}>
                         {showSectionChrome && (
-                          <div className="px-3 py-1.5 bg-slate-100/75 dark:bg-white/[0.03] border-b border-slate-200/65 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                          <div
+                            className={`px-3 py-1.5 border-b border-slate-200/65 dark:border-white/[0.06] flex items-center justify-between gap-2 ${
+                              isNamed
+                                ? 'bg-amber-50/55 dark:bg-amber-500/[0.06]'
+                                : 'bg-slate-100/65 dark:bg-white/[0.03]'
+                            }`}
+                          >
                             <span
-                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold ${
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold min-w-0 ${
                                 isNamed
                                   ? 'text-amber-800 dark:text-amber-300'
                                   : 'text-slate-600 dark:text-stone-300'
@@ -2928,17 +3143,62 @@ export function RecipesView({
                               ) : (
                                 <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
                               )}
-                              <span>{section.groupName || 'Resto della ricetta'}</span>
+                              <span className="truncate">
+                                {section.groupName || 'Resto della ricetta'}
+                              </span>
+                              <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums shrink-0">
+                                · {section.items.length}
+                              </span>
                             </span>
-                            <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 tabular-nums">
-                              {section.items.length}
-                            </span>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setActiveIngredientGroup(section.groupName);
+                                  ingredientDraftInputRef.current?.focus({ preventScroll: true });
+                                }}
+                                aria-label={`Aggiungi ingrediente a ${section.groupName || 'Resto della ricetta'}`}
+                                title={`Aggiungi a ${section.groupName || 'Resto della ricetta'}`}
+                                className={`h-6 px-2 rounded-md inline-flex items-center gap-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                                  isTargeted
+                                    ? 'bg-white/90 dark:bg-spesa-card text-amber-700 dark:text-amber-300 shadow-2xs'
+                                    : 'text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <Plus className="w-3 h-3 shrink-0" />
+                                <span>Aggiungi</span>
+                              </button>
+                              {isNamed && section.groupName && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDissolveIngredientGroup(section.groupName!)}
+                                  aria-label={`Sciogli gruppo ${section.groupName}`}
+                                  title="Sciogli gruppo (sposta gli ingredienti nel resto)"
+                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         )}
 
                         {section.items.length === 0 ? (
-                          <p className="px-3 py-2.5 text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                            Seleziona &ldquo;{section.groupName}&rdquo; qui sopra e aggiungi gli ingredienti.
+                          <p className="px-3 py-2.5 text-[11px] text-slate-500 dark:text-stone-400">
+                            Nessun ingrediente in &ldquo;{section.groupName}&rdquo; — premi{' '}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveIngredientGroup(section.groupName);
+                                ingredientDraftInputRef.current?.focus({ preventScroll: true });
+                              }}
+                              className="font-semibold text-amber-700 dark:text-amber-300 hover:underline"
+                            >
+                              Aggiungi
+                            </button>{' '}
+                            per inserirne uno.
                           </p>
                         ) : (
                           <ul className="divide-y divide-slate-200/65 dark:divide-white/[0.06]">
@@ -2947,13 +3207,13 @@ export function RecipesView({
                               return (
                                 <li
                                   key={`preview-ing-${index}-${raw}`}
-                                  className="min-h-[44px] pl-3 pr-1.5 py-1 flex items-center gap-1.5 hover:bg-white/75 dark:hover:bg-white/[0.04] transition-colors"
+                                  className="min-h-[44px] pl-3 pr-1.5 py-1 flex items-center gap-1 hover:bg-white/75 dark:hover:bg-white/[0.04] transition-colors"
                                 >
                                   <button
                                     type="button"
                                     onClick={() => openEditDraftIngredientDialog(index)}
                                     title="Tocca per modificare titolo, quantità o gruppo"
-                                    className="flex-1 min-w-0 min-h-[38px] flex items-center gap-2.5 text-left"
+                                    className="flex-1 min-w-0 min-h-[38px] flex items-center gap-2.5 text-left active:scale-[0.995] transition-transform"
                                   >
                                     <GroceryProductArt
                                       name={parsed.artName}
@@ -2967,6 +3227,7 @@ export function RecipesView({
                                         {parsed.quantity}
                                       </span>
                                     )}
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-stone-600 shrink-0" />
                                   </button>
                                   <button
                                     type="button"
@@ -3118,7 +3379,7 @@ export function RecipesView({
         </div>
       )}
 
-      {/* Edit Single Ingredient Modal (Spesa Smartphone Aesthetic) */}
+      {/* Edit Single Ingredient Modal (Unified Spesa Hero + Grouped Cards Aesthetic) */}
       {editingIngredient &&
         editingIngredientResolution &&
         (editingIngredient.mode === 'draft' || editingIngredientRecipe) && (
@@ -3136,10 +3397,10 @@ export function RecipesView({
               }
             }}
             backdropClassName="fixed inset-0 z-[96] bg-slate-900/30 dark:bg-stone-950/45 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
-            sheetClassName="w-full sm:max-w-md max-h-[min(92dvh,100%)] flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-xl border-x border-t border-b-0 sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            sheetClassName="w-full sm:max-w-lg max-h-[min(92dvh,100%)] flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-xl border-x border-t border-b-0 sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel="Modifica ingrediente"
           >
-            {/* Hero Preview Header */}
+            {/* Hero Sheet Header (identical structure to Spesa & Modifica ricetta) */}
             <div data-sheet-drag-handle="true" className="relative select-none shrink-0">
               <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2" />
 
@@ -3157,48 +3418,40 @@ export function RecipesView({
               </button>
 
               {(() => {
-                const previewTitle =
-                  capitalizeRecipeTitle(editingIngredient.titleValue.trim()) ||
-                  'Nome ingrediente';
-                const previewArtName =
-                  extractIngredientArtName(previewTitle) || previewTitle;
-                const previewQty = editingIngredientResolution.quantity;
-                const previewFriendly = editingIngredientResolution.friendlyLabel;
+                const rawTrimmed = editingIngredient.titleValue.trim();
+                const previewTitle = capitalizeRecipeTitle(rawTrimmed) || 'Nuovo ingrediente';
+                const previewArtName = extractIngredientArtName(previewTitle) || previewTitle;
+                const previewQtyDisplay =
+                  editingIngredientResolution.friendlyLabel || editingIngredientResolution.quantity;
+                const parentRecipeName =
+                  editingIngredientRecipe?.title || capitalizeRecipeTitle(title.trim());
+                const subtitleParts = [
+                  previewQtyDisplay || 'Senza quantità',
+                  editingIngredient.groupName || null,
+                  parentRecipeName || null,
+                ].filter(Boolean);
 
                 return (
-                  <div className="pl-4 pr-[54px] pt-2.5 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3 flex items-center gap-3.5">
-                    <div className="w-13 h-13 rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0">
-                      <GroceryProductArt name={previewArtName} className="w-9 h-9" />
+                  <div className="pl-4 pr-[54px] pt-2 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3 flex flex-row items-center gap-3.5 sm:flex-col sm:gap-2.5">
+                    <div className="w-14 h-14 sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0">
+                      <GroceryProductArt
+                        name={previewArtName}
+                        className="w-10 h-10 sm:w-[56px] sm:h-[56px]"
+                      />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <h3
-                          className={`text-base font-bold tracking-tight leading-snug break-words ${
-                            editingIngredient.titleValue.trim()
-                              ? 'text-slate-900 dark:text-stone-50'
-                              : 'text-slate-400 dark:text-stone-500 italic'
-                          }`}
-                        >
-                          {previewTitle}
-                        </h3>
-                        {previewQty && (
-                          <span className="text-xs font-mono tabular-nums font-bold text-amber-700 dark:text-amber-300">
-                            {previewQty}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate mt-0.5">
-                        {editingIngredientRecipe?.title ||
-                          capitalizeRecipeTitle(title) ||
-                          'Modifica ingrediente'}
-                        {editingIngredientResolution.inferred &&
-                          previewFriendly &&
-                          previewFriendly !== previewQty && (
-                            <span className="text-amber-700 dark:text-amber-300">
-                              {' '}
-                              · {previewFriendly}
-                            </span>
-                          )}
+
+                    <div className="flex-1 min-w-0 sm:w-full sm:max-w-md select-text">
+                      <h3
+                        className={`px-1 sm:px-3 font-bold tracking-tight text-left sm:text-center text-[17px] sm:text-xl truncate ${
+                          rawTrimmed
+                            ? 'text-slate-900 dark:text-stone-50'
+                            : 'text-slate-400 dark:text-stone-500 italic'
+                        }`}
+                      >
+                        {editingIngredientComposed || previewTitle}
+                      </h3>
+                      <p className="px-1 sm:px-3 text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate text-left sm:text-center mt-0.5">
+                        {subtitleParts.join(' · ')}
                       </p>
                     </div>
                   </div>
@@ -3206,20 +3459,21 @@ export function RecipesView({
               })()}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pt-1 sm:px-4 sm:pt-1.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-2.5 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pt-1.5 sm:px-4 sm:pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-2.5 text-xs">
               {ingredientEditError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+                  className="px-3.5 py-2.5 rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-xs text-rose-800 dark:text-rose-200 font-medium"
                 >
                   {ingredientEditError}
                 </div>
               )}
 
-              {/* Grouped Inputs Card (Spesa style) */}
+              {/* Card 1: Dettagli Ingrediente (iOS / Spesa Grouped Card) */}
               <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
-                {/* Row 1: Ingrediente */}
-                <div className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 transition-colors">
+                {/* Row 1: Nome Ingrediente */}
+                <label className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 transition-colors cursor-text">
+                  <ShoppingBasket className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                   <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
                     Ingrediente
                   </span>
@@ -3248,129 +3502,173 @@ export function RecipesView({
                     <button
                       type="button"
                       aria-label="Pulisci nome ingrediente"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.preventDefault();
                         setIngredientEditError(null);
                         setEditingIngredient((prev) =>
                           prev ? { ...prev, titleValue: '' } : prev
                         );
                         ingredientEditTitleInputRef.current?.focus();
                       }}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 shrink-0"
+                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 shrink-0 transition-colors"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}
-                </div>
+                </label>
 
-                {/* Row 2: Quantità */}
-                <div className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 transition-colors">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                    Quantità
-                  </span>
-                  <span
-                    className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={ingredientEditQtyInputRef}
-                    type="text"
-                    inputMode="text"
-                    maxLength={40}
-                    disabled={savingIngredient}
-                    value={editingIngredient.quantityValue}
-                    onChange={(e) => {
-                      const nextQty = e.target.value;
-                      setIngredientEditError(null);
-                      setEditingIngredient((prev) =>
-                        prev ? { ...prev, quantityValue: nextQty } : prev
-                      );
-                    }}
-                    placeholder="Es. 1, 500, 600, q.b."
-                    aria-label="Quantità"
-                    className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
-                  />
-                  {editingIngredientResolution.inferred &&
-                    editingIngredientResolution.quantity && (
-                      <span className="pointer-events-none px-2 py-0.5 rounded-lg bg-amber-500/15 dark:bg-amber-400/20 text-amber-800 dark:text-amber-200 text-[11px] font-mono font-bold shrink-0">
-                        → {editingIngredientResolution.quantity}
-                      </span>
-                    )}
-                  {editingIngredient.quantityValue && !savingIngredient && (
-                    <button
-                      type="button"
-                      aria-label="Pulisci quantità"
-                      onClick={() => {
+                {/* Row 2: Quantità con Stepper tattile stile Spesa */}
+                <div className="min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center justify-between gap-2 transition-colors">
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                    <Scale className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                      Quantità
+                    </span>
+                    <span
+                      className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                      aria-hidden="true"
+                    />
+                    <input
+                      ref={ingredientEditQtyInputRef}
+                      type="text"
+                      inputMode="text"
+                      maxLength={40}
+                      disabled={savingIngredient}
+                      value={editingIngredient.quantityValue}
+                      onChange={(e) => {
+                        const nextQty = e.target.value;
                         setIngredientEditError(null);
                         setEditingIngredient((prev) =>
-                          prev ? { ...prev, quantityValue: '' } : prev
+                          prev ? { ...prev, quantityValue: nextQty } : prev
                         );
-                        ingredientEditQtyInputRef.current?.focus();
                       }}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 shrink-0"
+                      placeholder="Nessuna (es. 250 g, q.b.)"
+                      aria-label="Quantità"
+                      className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-stone-100 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="inline-flex items-center rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xs p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={savingIngredient || !editingIngredient.quantityValue.trim()}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setIngredientEditError(null);
+                        setEditingIngredient((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                quantityValue: stepIngredientQuantityDraft(
+                                  prev.quantityValue,
+                                  -1,
+                                  prev.titleValue
+                                ),
+                              }
+                            : prev
+                        );
+                      }}
+                      aria-label="Diminuisci quantità"
+                      className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 active:scale-95 transition-all"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <Minus className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </div>
-
-                {/* Row 3: Quick Unit Chips */}
-                <div className="px-3 py-2 flex flex-wrap items-center gap-1.5 bg-white/45 dark:bg-transparent">
-                  {editingIngredientResolution.suggestedUnits.map((unitChip) => {
-                    const activeUnit = editingIngredientResolution.activeUnit;
-                    const isActive =
-                      activeUnit === unitChip ||
-                      (unitChip === 'cucchiai' && activeUnit === 'cucchiaio') ||
-                      (unitChip === 'cucchiaini' && activeUnit === 'cucchiaino');
-
-                    return (
-                      <button
-                        key={`unit-chip-${unitChip}`}
-                        type="button"
-                        disabled={savingIngredient}
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setIngredientEditError(null);
-                          setEditingIngredient((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  quantityValue: applyUnitToQuantityDraft(
-                                    prev.quantityValue,
-                                    unitChip
-                                  ),
-                                }
-                              : prev
-                          );
-                        }}
-                        className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold transition-all active:scale-95 ${
-                          isActive
-                            ? 'bg-amber-500 text-white dark:bg-amber-400 dark:text-stone-950 shadow-2xs'
-                            : 'bg-white/90 dark:bg-spesa-card/80 text-slate-600 dark:text-stone-300 border border-slate-200/80 dark:border-spesa-border hover:border-amber-400/70'
-                        }`}
-                      >
-                        {unitChip}
-                      </button>
-                    );
-                  })}
-                  {editingIngredient.quantityValue.trim() && (
                     <button
                       type="button"
                       disabled={savingIngredient}
                       onClick={() => {
+                        triggerHaptic('selection');
+                        setIngredientEditError(null);
+                        setEditingIngredient((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                quantityValue: stepIngredientQuantityDraft(
+                                  prev.quantityValue,
+                                  1,
+                                  prev.titleValue
+                                ),
+                              }
+                            : prev
+                        );
+                      }}
+                      aria-label="Aumenta quantità"
+                      className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white active:scale-95 transition-all"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 3: Unità di misura (Segmented Track stile Spesa) */}
+                <div className="p-2 bg-white/45 dark:bg-transparent space-y-1.5">
+                  <div
+                    role="group"
+                    aria-label="Unità di misura"
+                    className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1"
+                  >
+                    {editingIngredientResolution.suggestedUnits.map((unitOption) => {
+                      const activeUnit = editingIngredientResolution.activeUnit;
+                      const isActive =
+                        activeUnit === unitOption ||
+                        (unitOption === 'cucchiai' && activeUnit === 'cucchiaio') ||
+                        (unitOption === 'cucchiaini' && activeUnit === 'cucchiaino');
+
+                      return (
+                        <button
+                          key={`unit-seg-${unitOption}`}
+                          type="button"
+                          disabled={savingIngredient}
+                          aria-pressed={isActive}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setIngredientEditError(null);
+                            setEditingIngredient((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    quantityValue: applyUnitToQuantityDraft(
+                                      prev.quantityValue,
+                                      unitOption
+                                    ),
+                                  }
+                                : prev
+                            );
+                          }}
+                          className={`flex-1 min-h-[34px] sm:min-h-[30px] px-2 rounded-[9px] text-[11px] whitespace-nowrap transition-all ${
+                            isActive
+                              ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 font-bold shadow-2xs'
+                              : 'text-slate-600 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                          }`}
+                        >
+                          {unitOption}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      disabled={savingIngredient}
+                      aria-pressed={!editingIngredient.quantityValue.trim()}
+                      onClick={() => {
                         triggerHaptic('light');
+                        setIngredientEditError(null);
                         setEditingIngredient((prev) =>
                           prev ? { ...prev, quantityValue: '' } : prev
                         );
                       }}
-                      className="min-h-[30px] px-2 py-0.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200"
+                      className={`flex-1 min-h-[34px] sm:min-h-[30px] px-2 rounded-[9px] text-[11px] whitespace-nowrap transition-all ${
+                        !editingIngredient.quantityValue.trim()
+                          ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-bold shadow-2xs'
+                          : 'text-slate-500 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                      }`}
                     >
-                      Senza quantità
+                      Nessuna
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
 
-              {/* Group Card (Spesa Varianti style) */}
+              {/* Card 2: Gruppo nella ricetta (Spesa Varianti style) */}
               {(() => {
                 const sourceIngredients =
                   editingIngredient.mode === 'draft'
@@ -3388,18 +3686,32 @@ export function RecipesView({
                 return (
                   <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
                     <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 border-b border-slate-200/80 dark:border-spesa-border">
-                      <span className="text-[11px] font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>Gruppo ingrediente</span>
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1.5 min-w-0">
+                        <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>Gruppo nella ricetta</span>
+                        {allGroups.length > 0 && (
+                          <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums">
+                            · {allGroups.length}
+                          </span>
+                        )}
                       </span>
                       <button
                         type="button"
                         disabled={savingIngredient}
-                        onClick={() => setCreatingEditGroup((prev) => !prev)}
-                        className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] transition-colors"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setCreatingEditGroup((prev) => {
+                            if (prev) setNewEditGroupDraft('');
+                            return !prev;
+                          });
+                        }}
+                        className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] transition-colors shrink-0"
                       >
                         {creatingEditGroup ? (
-                          <X className="w-3.5 h-3.5" />
+                          <>
+                            <X className="w-3.5 h-3.5" />
+                            <span>Chiudi</span>
+                          </>
                         ) : (
                           <>
                             <Plus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
@@ -3409,51 +3721,87 @@ export function RecipesView({
                       </button>
                     </div>
 
-                    <div className="p-2 space-y-2">
-                      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1">
+                    {allGroups.length > 0 ? (
+                      <div className="p-2">
+                        <div
+                          role="tablist"
+                          aria-label="Scegli gruppo ingrediente"
+                          className="flex flex-wrap gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={editingIngredient.groupName === null}
+                            disabled={savingIngredient}
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setEditingIngredient((prev) =>
+                                prev ? { ...prev, groupName: null } : prev
+                              );
+                            }}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-[10px] text-[11.5px] whitespace-nowrap transition-all ${
+                              editingIngredient.groupName === null
+                                ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-semibold shadow-2xs'
+                                : 'text-slate-600 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                            }`}
+                          >
+                            Resto della ricetta
+                          </button>
+                          {allGroups.map((grp) => {
+                            const active =
+                              editingIngredient.groupName?.toLowerCase() === grp.toLowerCase();
+                            return (
+                              <button
+                                key={`edit-ing-grp-${grp}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                disabled={savingIngredient}
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setEditingIngredient((prev) =>
+                                    prev ? { ...prev, groupName: grp } : prev
+                                  );
+                                }}
+                                className={`min-h-[34px] px-2.5 py-1 rounded-[10px] text-[11.5px] inline-flex items-center gap-1 whitespace-nowrap transition-all ${
+                                  active
+                                    ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 font-semibold shadow-2xs'
+                                    : 'text-slate-600 dark:text-stone-400 font-medium hover:text-slate-900 dark:hover:text-stone-100'
+                                }`}
+                              >
+                                <ChefHat className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <span>{grp}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      !creatingEditGroup && (
                         <button
                           type="button"
                           disabled={savingIngredient}
-                          onClick={() =>
-                            setEditingIngredient((prev) =>
-                              prev ? { ...prev, groupName: null } : prev
-                            )
-                          }
-                          className={`min-h-[34px] px-2.5 py-1 rounded-[10px] text-[11.5px] transition-all ${
-                            editingIngredient.groupName === null
-                              ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
-                              : 'text-slate-600 dark:text-stone-400 font-medium hover:bg-white/55 dark:hover:bg-white/[0.04]'
-                          }`}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setCreatingEditGroup(true);
+                          }}
+                          className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/60 dark:hover:bg-white/[0.03] transition-colors"
                         >
-                          Resto della ricetta
+                          <span className="text-xs text-slate-500 dark:text-stone-400">
+                            Nessun gruppo attivo · sta in{' '}
+                            <span className="font-semibold text-slate-700 dark:text-stone-200">
+                              Resto della ricetta
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                            Crea gruppo
+                          </span>
                         </button>
-                        {allGroups.map((grp) => {
-                          const active =
-                            editingIngredient.groupName?.toLowerCase() === grp.toLowerCase();
-                          return (
-                            <button
-                              key={`edit-ing-grp-${grp}`}
-                              type="button"
-                              disabled={savingIngredient}
-                              onClick={() =>
-                                setEditingIngredient((prev) =>
-                                  prev ? { ...prev, groupName: grp } : prev
-                                )
-                              }
-                              className={`min-h-[34px] px-2.5 py-1 rounded-[10px] text-[11.5px] inline-flex items-center gap-1 transition-all ${
-                                active
-                                  ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
-                                  : 'text-slate-600 dark:text-stone-400 font-medium hover:bg-white/55 dark:hover:bg-white/[0.04]'
-                              }`}
-                            >
-                              <ChefHat className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
-                              <span>{grp}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      )
+                    )}
 
-                      {creatingEditGroup && (
+                    {creatingEditGroup && (
+                      <div className="p-2.5 space-y-2 border-t border-slate-200/80 dark:border-spesa-border bg-white/65 dark:bg-spesa-card/45">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
@@ -3474,8 +3822,9 @@ export function RecipesView({
                                 setCreatingEditGroup(false);
                               }
                             }}
-                            placeholder="Es. Besciamella"
-                            className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:bg-white dark:focus:bg-spesa-card"
+                            placeholder="Nome gruppo (es. Besciamella, Ragù)..."
+                            aria-label="Nuovo gruppo ingrediente"
+                            className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/85 dark:bg-spesa-canvas/75 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-amber-500 transition-colors"
                           />
                           <button
                             type="button"
@@ -3485,24 +3834,59 @@ export function RecipesView({
                                 newEditGroupDraft.replace(/[\[\]]/g, '').trim()
                               ).slice(0, 50);
                               if (!clean) return;
+                              triggerHaptic('selection');
                               setEditingIngredient((prev) =>
                                 prev ? { ...prev, groupName: clean } : prev
                               );
                               setNewEditGroupDraft('');
                               setCreatingEditGroup(false);
                             }}
-                            className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 text-white text-xs font-semibold shrink-0 disabled:opacity-40"
+                            className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 text-white text-xs font-semibold shrink-0 disabled:opacity-35 transition-colors whitespace-nowrap"
                           >
-                            Applica
+                            Crea
                           </button>
                         </div>
-                      )}
-                    </div>
+
+                        {(() => {
+                          const availablePresets = INGREDIENT_GROUP_PRESETS.filter(
+                            (preset) =>
+                              !allGroups.some(
+                                (g) => g.toLowerCase() === preset.toLowerCase()
+                              )
+                          );
+                          if (availablePresets.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 mr-0.5">
+                                Rapidi:
+                              </span>
+                              {availablePresets.map((preset) => (
+                                <button
+                                  key={`edit-preset-${preset}`}
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('selection');
+                                    setEditingIngredient((prev) =>
+                                      prev ? { ...prev, groupName: preset } : prev
+                                    );
+                                    setNewEditGroupDraft('');
+                                    setCreatingEditGroup(false);
+                                  }}
+                                  className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-300 transition-colors whitespace-nowrap"
+                                >
+                                  + {preset}
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
 
-              {/* Tactile Action Row */}
+              {/* Tactile Action Row (identical to Spesa & Modifica ricetta) */}
               <div className="pt-1.5 flex items-center gap-2">
                 <button
                   type="button"
@@ -3516,15 +3900,19 @@ export function RecipesView({
 
                 <button
                   type="submit"
-                  disabled={savingIngredient}
-                  className="flex-1 min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-stone-950 shadow-sm shadow-emerald-600/20 text-xs font-semibold whitespace-nowrap disabled:opacity-60 active:scale-[0.98] transition-all"
+                  disabled={savingIngredient || !editingIngredient.titleValue.trim()}
+                  className={`flex-1 min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                    savingIngredient || !editingIngredient.titleValue.trim()
+                      ? 'bg-slate-200/75 dark:bg-white/[0.06] text-slate-400 dark:text-stone-500 border border-slate-200/75 dark:border-white/[0.07] cursor-not-allowed'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-stone-950 border border-transparent shadow-sm shadow-emerald-600/20 active:scale-[0.98]'
+                  }`}
                 >
                   {savingIngredient ? (
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : (
                     <Check className="w-4 h-4 shrink-0" />
                   )}
-                  <span>{savingIngredient ? 'Salvataggio...' : 'Salva'}</span>
+                  <span>{savingIngredient ? 'Salvataggio...' : 'Salva modifiche'}</span>
                 </button>
               </div>
             </div>
