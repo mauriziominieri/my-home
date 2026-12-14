@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import crypto from 'crypto';
+import dns from 'dns/promises';
 import express from 'express';
 import http from 'http';
 import https from 'https';
+import net from 'net';
 import path from 'path';
 import fs from 'fs';
 import type { GoogleGenAI } from '@google/genai';
@@ -491,7 +493,11 @@ async function getFirebasePublicCerts(): Promise<Record<string, string>> {
 async function verifyFirebaseIdToken(
   authHeader: string | undefined,
   projectId: string,
-  options?: { allowSpesaPartners?: boolean; databaseId?: string }
+  options?: {
+    allowSpesaPartners?: boolean;
+    databaseId?: string;
+    allowAnyVerifiedEmail?: boolean;
+  }
 ): Promise<{ uid: string; email: string }> {
   const rawHeader = typeof authHeader === 'string' ? authHeader.trim() : '';
   if (!rawHeader.toLowerCase().startsWith('bearer ')) {
@@ -552,6 +558,10 @@ async function verifyFirebaseIdToken(
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
   if (!email || payload.email_verified !== true) {
     throw new Error('unverified_email');
+  }
+
+  if (options?.allowAnyVerifiedEmail) {
+    return { uid: payload.sub, email };
   }
 
   const allowedEnv = (process.env.MONITORING_ALLOWED_EMAILS || '').trim();
@@ -1576,7 +1586,8 @@ async function startServer() {
       req.path.startsWith('/firestore/telemetry/') ||
       req.path === '/vault' ||
       req.path.startsWith('/vault/') ||
-      req.path.startsWith('/spesa/');
+      req.path.startsWith('/spesa/') ||
+      req.path.startsWith('/recipes/');
     if (isAuthenticatedApiRoute) {
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
       const originAllowed = !origin || isAllowedAuthenticatedOrigin(origin, req);
@@ -8613,6 +8624,560 @@ async function startServer() {
     }
 
     res.json({ ok: true, sentCount, queuedCount, failedCount, expiredEndpoints });
+  });
+
+  // ==================== RECIPE WEB / GOOGLE IMAGES SEARCH & SAFE IMPORT ====================
+
+  interface RecipeImageSearchResult {
+    id: string;
+    title: string;
+    imageUrl: string;
+    thumbnailUrl: string;
+    sourceUrl: string;
+    sourceDomain: string;
+    width?: number;
+    height?: number;
+  }
+
+  const RECIPE_IMAGE_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+  const RECIPE_IMAGE_SEARCH_CACHE_MAX = 100;
+  const recipeImageSearchCache = new Map<
+    string,
+    { expiresAt: number; results: RecipeImageSearchResult[]; googleDirectUrl: string }
+  >();
+
+  const RECIPE_IMAGE_BLOCKED_DOMAINS = [
+    'shutterstock.com',
+    'istockphoto.com',
+    'alamy.com',
+    '123rf.com',
+    'dreamstime.com',
+    'depositphotos.com',
+    'gettyimages.',
+    'vecteezy.com',
+    'gstatic.com',
+  ];
+
+  function isPrivateOrReservedIpAddress(rawIp: string): boolean {
+    const cleaned = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+    if (!cleaned) return true;
+
+    const mappedV4 = cleaned.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (mappedV4) {
+      return isPrivateOrReservedIpAddress(mappedV4[1]);
+    }
+
+    const ipType = net.isIP(cleaned);
+    if (ipType === 4) {
+      const parts = cleaned.split('.').map(Number);
+      if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+        return true;
+      }
+      const [a, b, c] = parts;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+      if (a === 169 && b === 254) return true; // link-local / metadata
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 0 && c === 0) return true;
+      if (a === 192 && b === 0 && c === 2) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 198 && (b === 18 || b === 19)) return true;
+      if (a === 198 && b === 51 && c === 100) return true;
+      if (a === 203 && b === 0 && c === 113) return true;
+      if (a >= 224) return true; // multicast / reserved
+      return false;
+    }
+
+    if (ipType === 6) {
+      if (cleaned === '::' || cleaned === '::1') return true;
+      if (cleaned.startsWith('fc') || cleaned.startsWith('fd')) return true; // ULA
+      if (/^fe[89ab]/i.test(cleaned)) return true; // link-local fe80::/10
+      if (cleaned.startsWith('ff')) return true; // multicast
+      return false;
+    }
+
+    return true;
+  }
+
+  async function assertSafeExternalImageUrl(rawUrl: string): Promise<URL> {
+    if (!rawUrl || typeof rawUrl !== 'string' || rawUrl.length > 2048) {
+      throw new Error('URL immagine non valido.');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl.trim());
+    } catch {
+      throw new Error('URL immagine non valido.');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Protocollo URL non consentito.');
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error('Credenziali nell’URL non consentite.');
+    }
+    if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+      throw new Error('Porta URL non consentita.');
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || isPrivateOrLocalHostname(host)) {
+      throw new Error('Host non consentito.');
+    }
+    if (net.isIP(host)) {
+      if (isPrivateOrReservedIpAddress(host)) {
+        throw new Error('Indirizzo IP non consentito.');
+      }
+      return parsed;
+    }
+    const records = await dns.lookup(host, { all: true }).catch(() => []);
+    if (!records || records.length === 0) {
+      throw new Error('Host immagine non raggiungibile.');
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIpAddress(rec.address)) {
+        throw new Error('Indirizzo di destinazione non consentito.');
+      }
+    }
+    return parsed;
+  }
+
+  function detectImageMimeFromMagicBytes(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | null {
+    if (buf.length < 12) return null;
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    // GIF: GIF87a / GIF89a
+    const head6 = buf.subarray(0, 6).toString('ascii');
+    if (head6 === 'GIF87a' || head6 === 'GIF89a') {
+      return 'image/gif';
+    }
+    // WEBP: RIFF....WEBP
+    if (
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
+  async function downloadSafeExternalImage(
+    candidateUrl: string,
+    maxBytes = 10 * 1024 * 1024
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    let currentUrl = await assertSafeExternalImageUrl(candidateUrl);
+    for (let hop = 0; hop < 4; hop++) {
+      const resp = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'image/jpeg,image/png,image/webp,image/gif;q=0.9,*/*;q=0.8',
+          Referer: `${currentUrl.origin}/`,
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location) {
+          throw new Error('Redirect immagine non valido.');
+        }
+        currentUrl = await assertSafeExternalImageUrl(new URL(location, currentUrl).toString());
+        continue;
+      }
+
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const contentLengthHeader = Number(resp.headers.get('content-length') || 0);
+      if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
+        throw new Error('Immagine troppo grande.');
+      }
+
+      const reader = resp.body?.getReader();
+      if (!reader) {
+        throw new Error('Risposta immagine vuota.');
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            void reader.cancel().catch(() => {});
+            throw new Error('Immagine troppo grande (max 10 MB).');
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+
+      const buffer = Buffer.concat(chunks, total);
+      if (buffer.length < 800) {
+        throw new Error('File immagine troppo piccolo o non valido.');
+      }
+      const detectedMime = detectImageMimeFromMagicBytes(buffer);
+      if (!detectedMime) {
+        throw new Error('Formato immagine non supportato.');
+      }
+      return { buffer, mimeType: detectedMime };
+    }
+    throw new Error('Troppi reindirizzamenti immagine.');
+  }
+
+  function isValidSearchImageCandidate(rawUrl: string): boolean {
+    if (!rawUrl || rawUrl.length > 1500) return false;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      const host = parsed.hostname.toLowerCase();
+      if (!host || isPrivateOrLocalHostname(host)) return false;
+      if (net.isIP(host) && isPrivateOrReservedIpAddress(host)) return false;
+      if (RECIPE_IMAGE_BLOCKED_DOMAINS.some((d) => host.includes(d))) return false;
+      if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function searchDuckDuckGoRecipeImages(query: string): Promise<RecipeImageSearchResult[]> {
+    const browserHeaders = {
+      'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7',
+    };
+    const landingResp = await fetch(
+      `https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`,
+      {
+        headers: browserHeaders,
+        signal: AbortSignal.timeout(7000),
+      }
+    );
+    if (!landingResp.ok) return [];
+    const landingHtml = await landingResp.text();
+    const vqdMatch = landingHtml.match(/vqd=(?:'([^']+)'|"([^"]+)"|([a-zA-Z0-9-]+))/);
+    const vqd = vqdMatch?.[1] || vqdMatch?.[2] || vqdMatch?.[3] || '';
+    if (!vqd) return [];
+
+    const apiResp = await fetch(
+      `https://duckduckgo.com/i.js?l=it-it&o=json&q=${encodeURIComponent(query)}&vqd=${encodeURIComponent(vqd)}&f=,,,&p=1`,
+      {
+        headers: {
+          ...browserHeaders,
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+          Referer: 'https://duckduckgo.com/',
+        },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!apiResp.ok) return [];
+    const json = (await apiResp.json().catch(() => null)) as {
+      results?: Array<{
+        title?: string;
+        image?: string;
+        thumbnail?: string;
+        url?: string;
+        width?: number;
+        height?: number;
+      }>;
+    } | null;
+    const rawItems = Array.isArray(json?.results) ? json.results : [];
+    const seen = new Set<string>();
+    const out: RecipeImageSearchResult[] = [];
+    for (const item of rawItems) {
+      const imageUrl = typeof item?.image === 'string' ? item.image.trim() : '';
+      const rawThumb = typeof item?.thumbnail === 'string' ? item.thumbnail.trim() : '';
+      if (!isValidSearchImageCandidate(imageUrl)) continue;
+      if (
+        (typeof item?.width === 'number' && item.width > 0 && item.width < 150) ||
+        (typeof item?.height === 'number' && item.height > 0 && item.height < 150)
+      ) {
+        continue;
+      }
+      if (seen.has(imageUrl)) continue;
+      seen.add(imageUrl);
+
+      let sourceDomain = '';
+      try {
+        sourceDomain = new URL(imageUrl).hostname.replace(/^www\./, '');
+      } catch {
+        sourceDomain = '';
+      }
+      const sourceUrl =
+        typeof item?.url === 'string' && /^https?:\/\//i.test(item.url) ? item.url : imageUrl;
+      const thumbnailUrl = isValidSearchImageCandidate(rawThumb) ? rawThumb : imageUrl;
+
+      out.push({
+        id: crypto.createHash('sha1').update(imageUrl).digest('hex').slice(0, 12),
+        title:
+          typeof item?.title === 'string' && item.title.trim()
+            ? item.title.trim().slice(0, 140)
+            : query,
+        imageUrl,
+        thumbnailUrl,
+        sourceUrl,
+        sourceDomain,
+        width: typeof item?.width === 'number' ? item.width : undefined,
+        height: typeof item?.height === 'number' ? item.height : undefined,
+      });
+      if (out.length >= 30) break;
+    }
+    return out;
+  }
+
+  async function searchGoogleDirectImages(query: string): Promise<RecipeImageSearchResult[]> {
+    try {
+      const url = `https://www.google.com/search?q=${encodeURIComponent(query)}&udm=2&hl=it&gl=it&igu=1`;
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+        signal: AbortSignal.timeout(2600),
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      if (!html || html.length < 10_000 || /sorry\/index|recaptcha/i.test(html)) {
+        return [];
+      }
+
+      const out: RecipeImageSearchResult[] = [];
+      const seen = new Set<string>();
+      const regex =
+        /\[\s*"(https:\/\/[^"\\]+\.(?:jpe?g|png|webp)(?:\?[^"\\]*)?)"\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/gi;
+      let m: RegExpExecArray | null;
+      while ((m = regex.exec(html)) !== null) {
+        const candidate = m[1].replace(/\\u003d/gi, '=').replace(/\\u0026/gi, '&');
+        const h = Number(m[2]);
+        const w = Number(m[3]);
+        if (w < 160 || h < 160) continue;
+        if (!isValidSearchImageCandidate(candidate) || seen.has(candidate)) continue;
+        seen.add(candidate);
+        let sourceDomain = '';
+        try {
+          sourceDomain = new URL(candidate).hostname.replace(/^www\./, '');
+        } catch {
+          sourceDomain = '';
+        }
+        out.push({
+          id: crypto.createHash('sha1').update(candidate).digest('hex').slice(0, 12),
+          title: query,
+          imageUrl: candidate,
+          thumbnailUrl: candidate,
+          sourceUrl: candidate,
+          sourceDomain,
+          width: w,
+          height: h,
+        });
+        if (out.length >= 24) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchWikimediaFallbackImages(query: string): Promise<RecipeImageSearchResult[]> {
+    try {
+      const apiUrl =
+        'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6' +
+        `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=20&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json&origin=*`;
+      const resp = await fetch(apiUrl, {
+        headers: { 'User-Agent': 'MyHomeRecipeApp/1.0' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!resp.ok) return [];
+      const data = (await resp.json().catch(() => null)) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              title?: string;
+              imageinfo?: Array<{
+                url?: string;
+                thumburl?: string;
+                descriptionurl?: string;
+                mime?: string;
+                width?: number;
+                height?: number;
+              }>;
+            }
+          >;
+        };
+      } | null;
+      const pages = Object.values(data?.query?.pages || {});
+      const out: RecipeImageSearchResult[] = [];
+      for (const page of pages) {
+        const info = page?.imageinfo?.[0];
+        if (!info?.url) continue;
+        if (!/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || '')) continue;
+        if (!isValidSearchImageCandidate(info.url)) continue;
+        const cleanTitle = (page.title || query)
+          .replace(/^File:/i, '')
+          .replace(/\.[a-z0-9]+$/i, '')
+          .replace(/[_-]+/g, ' ')
+          .trim();
+        out.push({
+          id: crypto.createHash('sha1').update(info.url).digest('hex').slice(0, 12),
+          title: cleanTitle || query,
+          imageUrl: info.url,
+          thumbnailUrl:
+            info.thumburl && isValidSearchImageCandidate(info.thumburl) ? info.thumburl : info.url,
+          sourceUrl: info.descriptionurl || info.url,
+          sourceDomain: 'commons.wikimedia.org',
+          width: info.width,
+          height: info.height,
+        });
+        if (out.length >= 16) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  app.post('/api/recipes/search-images', async (req, res) => {
+    const { projectId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId, {
+        allowAnyVerifiedEmail: true,
+      });
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+
+    const rawQuery = typeof req.body?.query === 'string' ? req.body.query : '';
+    const query = rawQuery.replace(/\s+/g, ' ').trim().slice(0, 140);
+    if (!query) {
+      res.status(400).json({ ok: false, message: 'Inserisci cosa cercare.' });
+      return;
+    }
+
+    const cacheKey = query.toLowerCase();
+    const googleDirectUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&udm=2&hl=it`;
+    const cached = recipeImageSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({ ok: true, query, results: cached.results, googleDirectUrl: cached.googleDirectUrl });
+      return;
+    }
+
+    try {
+      const [googleSettled, ddgSettled] = await Promise.allSettled([
+        searchGoogleDirectImages(query),
+        searchDuckDuckGoRecipeImages(query),
+      ]);
+
+      const merged: RecipeImageSearchResult[] = [];
+      const seenUrls = new Set<string>();
+      const pushUnique = (list: RecipeImageSearchResult[]) => {
+        for (const item of list) {
+          if (seenUrls.has(item.imageUrl)) continue;
+          seenUrls.add(item.imageUrl);
+          merged.push(item);
+          if (merged.length >= 30) break;
+        }
+      };
+
+      if (googleSettled.status === 'fulfilled' && googleSettled.value.length > 0) {
+        pushUnique(googleSettled.value);
+      }
+      if (ddgSettled.status === 'fulfilled' && ddgSettled.value.length > 0) {
+        pushUnique(ddgSettled.value);
+      }
+      if (merged.length === 0) {
+        const wiki = await searchWikimediaFallbackImages(query);
+        pushUnique(wiki);
+      }
+
+      if (recipeImageSearchCache.size >= RECIPE_IMAGE_SEARCH_CACHE_MAX) {
+        const oldestKey = recipeImageSearchCache.keys().next().value;
+        if (oldestKey) recipeImageSearchCache.delete(oldestKey);
+      }
+      recipeImageSearchCache.set(cacheKey, {
+        expiresAt: Date.now() + RECIPE_IMAGE_SEARCH_CACHE_TTL_MS,
+        results: merged,
+        googleDirectUrl,
+      });
+
+      res.json({ ok: true, query, results: merged, googleDirectUrl });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        googleDirectUrl,
+        message:
+          err instanceof Error
+            ? `Ricerca immagini temporaneamente non disponibile: ${err.message}`
+            : 'Ricerca immagini temporaneamente non disponibile.',
+      });
+    }
+  });
+
+  app.post('/api/recipes/import-image', async (req, res) => {
+    const { projectId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId, {
+        allowAnyVerifiedEmail: true,
+      });
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+
+    const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+    const thumbnailUrl =
+      typeof req.body?.thumbnailUrl === 'string' ? req.body.thumbnailUrl.trim() : '';
+    if (!imageUrl) {
+      res.status(400).json({ ok: false, message: 'URL immagine mancante.' });
+      return;
+    }
+
+    const candidates = [imageUrl];
+    if (thumbnailUrl && thumbnailUrl !== imageUrl) {
+      candidates.push(thumbnailUrl);
+    }
+
+    let lastErr = 'Impossibile scaricare l’immagine selezionata.';
+    for (const candidate of candidates) {
+      try {
+        const downloaded = await downloadSafeExternalImage(candidate);
+        res.json({
+          ok: true,
+          mimeType: downloaded.mimeType,
+          dataBase64: downloaded.buffer.toString('base64'),
+        });
+        return;
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : lastErr;
+      }
+    }
+
+    res.status(422).json({
+      ok: false,
+      message: `Immagine non importabile (${lastErr}). Prova a sceglierne un’altra.`,
+    });
   });
 
   const httpServer = http.createServer(app);

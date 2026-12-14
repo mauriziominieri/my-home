@@ -30,6 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import { RecipeAuthor, RecipeCategory, RecipeRecord } from '../types/home';
+import { auth } from '../firebase';
+import { isStaticHostingOrigin, resolveApiUrl } from '../utils/apiBase';
 import { deleteVaultFiles, getVaultFile, saveVaultFile } from '../utils/documentVault';
 import {
   applyUnitToQuantityDraft,
@@ -74,6 +76,17 @@ import { RecipeDishCoverArt } from './RecipeDishCoverArt';
 import { RecipesMobileView, RecipeSortField } from './RecipesMobileView';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
+
+interface WebRecipeImageResult {
+  id: string;
+  title: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  sourceUrl: string;
+  sourceDomain: string;
+  width?: number;
+  height?: number;
+}
 
 interface RecipesViewProps {
   recipes: RecipeRecord[];
@@ -295,6 +308,21 @@ export function RecipesView({
   const [changingPhotoRecipeId, setChangingPhotoRecipeId] = useState<string | null>(null);
   const [quickPhotoError, setQuickPhotoError] = useState<string | null>(null);
   const detailPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Web / Google Images search modal state
+  const [imageSearchTarget, setImageSearchTarget] = useState<
+    { mode: 'recipe'; recipe: RecipeRecord } | { mode: 'form'; initialQuery: string } | null
+  >(null);
+  const [imageSearchQuery, setImageSearchQuery] = useState('');
+  const [imageSearchResults, setImageSearchResults] = useState<WebRecipeImageResult[]>([]);
+  const [imageSearchGoogleUrl, setImageSearchGoogleUrl] = useState<string | null>(null);
+  const [imageSearchLoading, setImageSearchLoading] = useState(false);
+  const [imageSearchError, setImageSearchError] = useState<string | null>(null);
+  const [importingImageId, setImportingImageId] = useState<string | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
+  const [usedFallbackThumbIds, setUsedFallbackThumbIds] = useState<Record<string, boolean>>({});
+  const imageSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const imageSearchRequestSeqRef = useRef(0);
 
   // Hold-to-edit / tap-to-edit single ingredient modal state
   const [editingIngredient, setEditingIngredient] = useState<{
@@ -974,6 +1002,240 @@ export function RecipesView({
     }
   }
 
+  async function postRecipeImageEndpoint(
+    apiPath: '/api/recipes/search-images' | '/api/recipes/import-image',
+    payload: Record<string, unknown>,
+    idToken: string
+  ): Promise<{ resp: Response; json: Record<string, unknown> | null }> {
+    const cleanPath = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
+    const resolved = resolveApiUrl(cleanPath);
+    const candidates: string[] = [];
+    if (!isStaticHostingOrigin()) {
+      candidates.push(cleanPath);
+    }
+    if (resolved && !candidates.includes(resolved)) {
+      candidates.push(resolved);
+    }
+    if (candidates.length === 0) {
+      throw new Error('backend_unavailable');
+    }
+
+    let lastErr: unknown = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const targetUrl = candidates[i];
+      const isSameOrigin = targetUrl.startsWith('/');
+      try {
+        const resp = await fetch(targetUrl, {
+          method: 'POST',
+          credentials: isSameOrigin ? 'same-origin' : 'omit',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+        const canRetryNext =
+          i < candidates.length - 1 &&
+          (resp.status === 404 ||
+            resp.status === 405 ||
+            resp.status >= 502 ||
+            (!contentType.includes('application/json') && resp.ok));
+        if (canRetryNext) {
+          continue;
+        }
+        const json = contentType.includes('application/json')
+          ? ((await resp.json().catch(() => null)) as Record<string, unknown> | null)
+          : null;
+        return { resp, json };
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error('network_error');
+  }
+
+  async function runWebImageSearch(rawQuery: string) {
+    const clean = rawQuery.replace(/\s+/g, ' ').trim().slice(0, 140);
+    const reqSeq = ++imageSearchRequestSeqRef.current;
+    const directUrl = clean
+      ? `https://www.google.com/search?q=${encodeURIComponent(clean)}&udm=2&hl=it`
+      : 'https://www.google.com/imghp?hl=it';
+    setImageSearchGoogleUrl(directUrl);
+
+    if (!clean) {
+      setImageSearchResults([]);
+      setImageSearchError(null);
+      setImageSearchLoading(false);
+      return;
+    }
+
+    if (isStaticHostingOrigin() && !resolveApiUrl('/api/recipes/search-images')) {
+      setImageSearchLoading(false);
+      setImageSearchError(
+        'La ricerca immagini web richiede il server backend attivo. Puoi aprire Google Immagini qui sotto o caricare una foto dal dispositivo.'
+      );
+      return;
+    }
+
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      setImageSearchLoading(false);
+      setImageSearchError('Accedi con il tuo account per cercare immagini dal web.');
+      return;
+    }
+
+    setImageSearchLoading(true);
+    setImageSearchError(null);
+    setBrokenImageIds({});
+    setUsedFallbackThumbIds({});
+    try {
+      const { resp, json } = await postRecipeImageEndpoint(
+        '/api/recipes/search-images',
+        { query: clean },
+        idToken
+      );
+
+      if (reqSeq !== imageSearchRequestSeqRef.current) return;
+
+      if (typeof json?.googleDirectUrl === 'string' && json.googleDirectUrl) {
+        setImageSearchGoogleUrl(json.googleDirectUrl);
+      }
+
+      if (!resp.ok || !json?.ok) {
+        setImageSearchResults([]);
+        const serverMsg = typeof json?.message === 'string' ? json.message : '';
+        setImageSearchError(
+          serverMsg || 'Impossibile completare la ricerca immagini in questo momento.'
+        );
+        return;
+      }
+
+      const items = Array.isArray(json.results) ? (json.results as WebRecipeImageResult[]) : [];
+      setImageSearchResults(items);
+      if (items.length === 0) {
+        setImageSearchError('Nessuna immagine trovata per questa ricerca. Prova un termine diverso.');
+      }
+    } catch (err) {
+      if (reqSeq !== imageSearchRequestSeqRef.current) return;
+      setImageSearchResults([]);
+      const code = err instanceof Error ? err.message : '';
+      setImageSearchError(
+        code === 'backend_unavailable'
+          ? 'La ricerca immagini web richiede il server backend attivo. Puoi aprire Google Immagini qui sotto o caricare una foto dal dispositivo.'
+          : 'Errore di connessione durante la ricerca immagini. Verifica la connessione o usa Apri Google Immagini qui sotto.'
+      );
+    } finally {
+      if (reqSeq === imageSearchRequestSeqRef.current) {
+        setImageSearchLoading(false);
+      }
+    }
+  }
+
+  function openRecipeImageSearch(
+    target: { mode: 'recipe'; recipe: RecipeRecord } | { mode: 'form'; initialQuery: string }
+  ) {
+    if (readOnly) return;
+    triggerHaptic('selection');
+    const initial =
+      target.mode === 'recipe' ? target.recipe.title.trim() : target.initialQuery.trim();
+    setImageSearchTarget(target);
+    setImageSearchQuery(initial);
+    setImageSearchResults([]);
+    setImageSearchError(null);
+    setImportingImageId(null);
+    setBrokenImageIds({});
+    setUsedFallbackThumbIds({});
+    if (initial) {
+      void runWebImageSearch(initial);
+    } else {
+      setImageSearchGoogleUrl('https://www.google.com/imghp?hl=it');
+      setImageSearchLoading(false);
+      window.setTimeout(() => imageSearchInputRef.current?.focus(), 80);
+    }
+  }
+
+  async function handleSelectWebImage(item: WebRecipeImageResult) {
+    if (!imageSearchTarget || importingImageId) return;
+    if (isStaticHostingOrigin() && !resolveApiUrl('/api/recipes/import-image')) {
+      setImageSearchError('Backend non disponibile per importare l’immagine.');
+      return;
+    }
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      setImageSearchError('Sessione scaduta: accedi di nuovo per salvare l’immagine.');
+      return;
+    }
+
+    setImportingImageId(item.id);
+    setImageSearchError(null);
+    try {
+      const { resp, json } = await postRecipeImageEndpoint(
+        '/api/recipes/import-image',
+        {
+          imageUrl: item.imageUrl,
+          thumbnailUrl: item.thumbnailUrl,
+        },
+        idToken
+      );
+
+      const dataBase64 = typeof json?.dataBase64 === 'string' ? json.dataBase64 : '';
+      const mimeType = typeof json?.mimeType === 'string' ? json.mimeType : '';
+      const serverMsg = typeof json?.message === 'string' ? json.message : '';
+
+      if (!resp.ok || !json?.ok || !dataBase64 || !mimeType) {
+        setImageSearchError(
+          serverMsg || 'Impossibile scaricare questa immagine. Scegline un’altra.'
+        );
+        return;
+      }
+
+      const bin = atob(dataBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const ext =
+        mimeType === 'image/png'
+          ? 'png'
+          : mimeType === 'image/webp'
+            ? 'webp'
+            : mimeType === 'image/gif'
+              ? 'gif'
+              : 'jpg';
+      const baseSlug = (imageSearchQuery || 'ricetta')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40);
+      const file = new File([bytes], `${baseSlug || 'ricetta'}.${ext}`, {
+        type: mimeType,
+      });
+
+      const currentTarget = imageSearchTarget;
+      if (currentTarget.mode === 'recipe') {
+        await handleQuickChangeRecipePhoto(currentTarget.recipe, file);
+        setImageSearchTarget(null);
+      } else {
+        if (pendingPhotoPreviewUrl) {
+          URL.revokeObjectURL(pendingPhotoPreviewUrl);
+        }
+        const preview = URL.createObjectURL(file);
+        setPendingPhotoFile(file);
+        setPendingPhotoPreviewUrl(preview);
+        setRemoveExistingPhoto(false);
+        setFormError(null);
+        triggerHaptic('success');
+        setImageSearchTarget(null);
+      }
+    } catch {
+      setImageSearchError('Errore durante l’importazione dell’immagine. Riprova.');
+    } finally {
+      setImportingImageId(null);
+    }
+  }
+
   // Long-press on desktop recipe card or ingredient -> open edit modal directly
   const longPressTimerRef = useRef<number | null>(null);
   const holdVisualTimerRef = useRef<number | null>(null);
@@ -1372,6 +1634,8 @@ export function RecipesView({
             setIngredientEditError(null);
           }
         }}
+        onOpenImageSearch={(recipe) => openRecipeImageSearch({ mode: 'recipe', recipe })}
+        isImageSearchOpen={Boolean(imageSearchTarget)}
         groupByCategory={groupByCategory}
         onToggleGroupByCategory={handleToggleGroupByCategory}
       />
@@ -1798,7 +2062,7 @@ export function RecipesView({
         <SwipeableSheet
           portal
           mobileBreakpoint="sm"
-          disabled={Boolean(editingIngredient)}
+          disabled={Boolean(editingIngredient) || Boolean(imageSearchTarget)}
           onDismiss={() => {
             setQuickPhotoError(null);
             setSelectedRecipeId(null);
@@ -1920,6 +2184,19 @@ export function RecipesView({
                           <Camera className="w-4 h-4" />
                         </span>
                       )}
+                    </button>
+                  )}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      disabled={isChangingThisPhoto}
+                      onClick={() =>
+                        openRecipeImageSearch({ mode: 'recipe', recipe: selectedRecipe })
+                      }
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl border border-stone-200 dark:border-white/[0.12] bg-stone-50/90 dark:bg-white/[0.04] hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:border-amber-300 dark:hover:border-amber-500/40 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 active:scale-[0.98] transition-all"
+                    >
+                      <Search className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>Cerca su Google Immagini</span>
                     </button>
                   )}
                   {quickPhotoError && (
@@ -2282,7 +2559,7 @@ export function RecipesView({
           portal
           asForm
           onSubmit={handleSubmitRecipe}
-          disabled={saving || Boolean(editingIngredient)}
+          disabled={saving || Boolean(editingIngredient) || Boolean(imageSearchTarget)}
           mobileBreakpoint="sm"
           topZonePx={104}
           onDismiss={() => {
@@ -2642,6 +2919,26 @@ export function RecipesView({
                   </button>
                 )}
               </div>
+
+              {/* Row 1b: Cerca su Google Immagini */}
+              <button
+                type="button"
+                onClick={() =>
+                  openRecipeImageSearch({
+                    mode: 'form',
+                    initialQuery: title.trim() || editingRecipe?.title || '',
+                  })
+                }
+                className="w-full min-h-[42px] px-3 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2 text-left active:scale-[0.99] transition-colors"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Search className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                    Cerca su Google Immagini
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+              </button>
 
               {/* Row 2: Porzioni */}
               <label className="w-full min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 min-w-0 transition-colors cursor-text">
@@ -3918,6 +4215,200 @@ export function RecipesView({
             </div>
           </SwipeableSheet>
         )}
+
+      {/* Web / Google Images Search Sheet (z-[98]) */}
+      {imageSearchTarget && (
+        <SwipeableSheet
+          portal
+          mobileBreakpoint="sm"
+          disabled={Boolean(importingImageId)}
+          onDismiss={() => {
+            if (!importingImageId) {
+              setImageSearchTarget(null);
+            }
+          }}
+          backdropClassName="fixed inset-0 z-[98] bg-slate-950/55 dark:bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-xl border-x border-t border-b-0 sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Cerca immagine su Google Immagini"
+        >
+          <div data-sheet-drag-handle="true" className="shrink-0 select-none">
+            <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2" />
+            <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-slate-200/80 dark:border-spesa-border flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900 dark:text-stone-50 truncate">
+                  Cerca su Google Immagini
+                </h2>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                  Tocca una foto per applicarla alla ricetta
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(importingImageId)}
+                aria-label="Chiudi ricerca immagini"
+                onClick={() => setImageSearchTarget(null)}
+                className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] -mr-1 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
+              >
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runWebImageSearch(imageSearchQuery);
+            }}
+            className="px-4 sm:px-5 py-2.5 border-b border-slate-200/70 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/60 flex items-center gap-2 shrink-0"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={imageSearchInputRef}
+                type="search"
+                enterKeyHint="search"
+                maxLength={140}
+                value={imageSearchQuery}
+                onChange={(e) => setImageSearchQuery(e.target.value)}
+                placeholder="Es. crostata, lasagna, tiramisù..."
+                aria-label="Cerca immagine ricetta"
+                className="w-full min-h-[42px] sm:min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-amber-500 transition-colors"
+              />
+              {imageSearchQuery && (
+                <button
+                  type="button"
+                  aria-label="Svuota ricerca"
+                  onClick={() => {
+                    setImageSearchQuery('');
+                    imageSearchInputRef.current?.focus();
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-stone-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={imageSearchLoading || !imageSearchQuery.trim()}
+              className="min-h-[42px] sm:min-h-[38px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-stone-950 text-xs font-semibold shrink-0 disabled:opacity-45 inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {imageSearchLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Search className="w-3.5 h-3.5" />
+              )}
+              <span>Cerca</span>
+            </button>
+          </form>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3">
+            {imageSearchError && (
+              <div
+                role="alert"
+                className="px-3.5 py-2.5 rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2"
+              >
+                <span className="font-medium">{imageSearchError}</span>
+                {imageSearchQuery.trim() && !imageSearchLoading && (
+                  <button
+                    type="button"
+                    onClick={() => void runWebImageSearch(imageSearchQuery)}
+                    className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-black/25 text-xs font-semibold shrink-0 hover:bg-white transition-colors"
+                  >
+                    Riprova
+                  </button>
+                )}
+              </div>
+            )}
+
+            {imageSearchLoading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {Array.from({ length: 9 }).map((_, idx) => (
+                  <div
+                    key={`img-skel-${idx}`}
+                    className="aspect-[4/3] rounded-2xl bg-slate-100 dark:bg-white/[0.06] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              (() => {
+                const visibleItems = imageSearchResults.filter((it) => !brokenImageIds[it.id]);
+                if (visibleItems.length === 0 && !imageSearchError) {
+                  return (
+                    <div className="py-10 text-center space-y-2 text-xs text-slate-500 dark:text-stone-400">
+                      <p>Scrivi il nome del piatto e premi Cerca per vedere le immagini.</p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {visibleItems.map((item) => {
+                      const isImportingThis = importingImageId === item.id;
+                      const displaySrc = usedFallbackThumbIds[item.id]
+                        ? item.imageUrl
+                        : item.thumbnailUrl || item.imageUrl;
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={Boolean(importingImageId)}
+                          onClick={() => void handleSelectWebImage(item)}
+                          aria-label={`Seleziona immagine: ${item.title}`}
+                          className="group relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/90 dark:border-spesa-border hover:border-amber-400 dark:hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50 active:scale-[0.98] transition-all disabled:opacity-75"
+                        >
+                          <img
+                            src={displaySrc}
+                            alt={item.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() => {
+                              if (!usedFallbackThumbIds[item.id] && item.imageUrl !== displaySrc) {
+                                setUsedFallbackThumbIds((prev) => ({ ...prev, [item.id]: true }));
+                              } else {
+                                setBrokenImageIds((prev) => ({ ...prev, [item.id]: true }));
+                              }
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          />
+                          {item.sourceDomain && (
+                            <span className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/75 via-black/40 to-transparent text-left text-[10px] font-medium text-white/95 truncate">
+                              {item.sourceDomain}
+                            </span>
+                          )}
+                          {isImportingThis && (
+                            <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white">
+                              <Loader2 className="w-5 h-5 animate-spin" />
+                              <span className="text-[11px] font-semibold">Importazione...</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
+          </div>
+
+          {imageSearchGoogleUrl && (
+            <div className="px-4 sm:px-5 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-2.5 border-t border-slate-200/80 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/75 flex items-center justify-between gap-2 shrink-0 text-[11px]">
+              <span className="text-slate-500 dark:text-stone-400 truncate">
+                Vuoi sfogliare direttamente su Google?
+              </span>
+              <a
+                href={imageSearchGoogleUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300 hover:underline shrink-0"
+              >
+                <span>Apri Google Immagini</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
+        </SwipeableSheet>
+      )}
     </div>
   );
 }

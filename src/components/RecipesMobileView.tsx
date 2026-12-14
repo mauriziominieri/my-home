@@ -209,6 +209,8 @@ export interface RecipesMobileViewProps {
   onRequestEditIngredient: (recipe: RecipeRecord, index: number) => void;
   isIngredientEditOpen?: boolean;
   onCloseIngredientEdit?: () => void;
+  onOpenImageSearch?: (recipe: RecipeRecord) => void;
+  isImageSearchOpen?: boolean;
   groupByCategory: boolean;
   onToggleGroupByCategory: () => void;
 }
@@ -252,6 +254,8 @@ export function RecipesMobileView({
   onRequestEditIngredient,
   isIngredientEditOpen = false,
   onCloseIngredientEdit,
+  onOpenImageSearch,
+  isImageSearchOpen = false,
   groupByCategory,
   onToggleGroupByCategory,
 }: RecipesMobileViewProps) {
@@ -1311,7 +1315,7 @@ export function RecipesMobileView({
     <SwipeableSheet
       mobileBreakpoint="md"
       portal
-      disabled={isIngredientEditOpen}
+      disabled={isIngredientEditOpen || isImageSearchOpen}
       onDismiss={() => {
         onClearQuickPhotoError();
         setReaderRecipeId(null);
@@ -1488,6 +1492,21 @@ export function RecipesMobileView({
                         <Camera className="w-3.5 h-3.5" />
                       </span>
                     )}
+                  </button>
+                )}
+
+                {!readOnly && onOpenImageSearch && (
+                  <button
+                    type="button"
+                    disabled={isChangingThisPhoto}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onOpenImageSearch(readerRecipe);
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/90 dark:bg-spesa-subtle hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:border-amber-300 dark:hover:border-amber-500/40 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 active:scale-[0.98] transition-all"
+                  >
+                    <Search className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>Cerca su Google Immagini</span>
                   </button>
                 )}
 

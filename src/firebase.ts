@@ -2932,7 +2932,7 @@ export async function flushSimulatedFirestoreOps(options?: {
 }
 
 function readInitialWritesDisabled(): boolean {
-  return false;
+  return true;
 }
 
 let firestoreWriteStats: FirestoreWriteStats = {
