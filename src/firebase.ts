@@ -2932,7 +2932,7 @@ export async function flushSimulatedFirestoreOps(options?: {
 }
 
 function readInitialWritesDisabled(): boolean {
-  return true;
+  return false;
 }
 
 let firestoreWriteStats: FirestoreWriteStats = {
@@ -3623,9 +3623,10 @@ export const guardedSetDoc: typeof rawSetDoc = (async (...args: unknown[]) => {
 
 export async function saveSystemStateDoc(
   path: string,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  options?: { bypassTestMode?: boolean }
 ): Promise<boolean> {
-  if (firestoreWriteStats.writesDisabled || quotaExceededActive) {
+  if ((firestoreWriteStats.writesDisabled && !options?.bypassTestMode) || quotaExceededActive) {
     return false;
   }
   try {

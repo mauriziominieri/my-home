@@ -230,14 +230,8 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
     const manualFileKey = String(data.manualFileKey || '').trim();
 
     if (id === APP_SETTINGS_DOC_ID && typeof data.specs === 'string') {
-      try {
-        const parsed = JSON.parse(data.specs) as Record<string, unknown>;
-        if ('firestoreWritesDisabled' in parsed) {
-          legacyAppSettingsFieldPresent = true;
-        }
-      } catch {
-        // ignore invalid json
-      }
+      // app_settings_state now stores all cross-device account settings (including firestoreWritesDisabled)
+      void data.specs;
     }
 
     if (!isProtectedSystemArticle(id, room)) {

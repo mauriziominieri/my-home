@@ -720,6 +720,7 @@ import {
   hasPendingCloudSettingsSync,
   markCloudSettingsSynced,
   registerCloudSettingsSaver,
+  setAppSettingsAccountUid,
   SYSTEM_ROOM_APP_SETTINGS,
   useAppSettings,
 } from './utils/appSettings';
@@ -1581,6 +1582,13 @@ export default function App() {
   );
   const showQuotaBanner = firestoreQuotaExceeded && !quotaBannerDismissed;
   const [activeNav, setActiveNav] = useState<NavSection>(() => resolveInitialNavSection());
+  const activeNavRef = useRef<NavSection>(activeNav);
+  activeNavRef.current = activeNav;
+  const initialHashPresentRef = useRef<boolean>(
+    typeof window !== 'undefined' && Boolean(window.location.hash.replace(/^#\/?/, '').trim())
+  );
+  const hasUserNavigatedRef = useRef<boolean>(false);
+  const initialCloudNavAppliedRef = useRef<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const [localAvatarOverride, setLocalAvatarOverride] = useState<
@@ -1856,6 +1864,7 @@ export default function App() {
   } | null>(null);
 
   const navigateToSection = useCallback((section: NavSection) => {
+    hasUserNavigatedRef.current = true;
     setActiveNav(section);
     if (section !== 'impostazioni') {
       setSettingsFocusRequest(null);
@@ -1880,6 +1889,7 @@ export default function App() {
     const syncFromHash = () => {
       const hashRaw = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() as NavSection;
       if (VALID_NAV_SECTIONS.has(hashRaw)) {
+        hasUserNavigatedRef.current = true;
         setActiveNav(hashRaw);
         try {
           window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, hashRaw);
@@ -2135,6 +2145,12 @@ export default function App() {
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
     }
     const unsubscribe = subscribeAuthWithGmailCleanup((currentUser) => {
+      const nextUid = currentUser?.uid ?? null;
+      if (activeUidRef.current !== nextUid) {
+        initialCloudNavAppliedRef.current = false;
+        cloudSettingsSeededRef.current = null;
+      }
+      setAppSettingsAccountUid(nextUid);
       setUser(currentUser);
       setSpesaActorName(getSavedSpesaActorName(currentUser?.email || null));
       if (currentUser) {
@@ -2189,6 +2205,16 @@ export default function App() {
         DEFAULT_SPESA_PARTNER_EMAILS.has(userEmailLower) ||
         spesaPartnerEmails.includes(userEmailLower))
   );
+  const canFlushSimulatedOps = Boolean(
+    user &&
+      (canEdit ||
+        (canEditSpesa &&
+          simulatedOps.every(
+            (op) =>
+              op.section === 'Spesa' ||
+              (op.path || '').includes(`/${APP_SETTINGS_DOC_ID}`)
+          )))
+  );
 
   useEffect(() => {
     if (!authReady) return;
@@ -2207,7 +2233,9 @@ export default function App() {
 
   // Automatically flush queued quota-fallback ops once Firestore quota resets (00:00 PT / 09:00 IT)
   useEffect(() => {
-    if (!authReady || !user || !canEdit || appSettings.firestoreWritesDisabled) return;
+    if (!authReady || !user || !canFlushSimulatedOps || appSettings.firestoreWritesDisabled) {
+      return;
+    }
 
     const tryAutoFlush = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -2225,7 +2253,7 @@ export default function App() {
       window.removeEventListener('focus', tryAutoFlush);
       window.removeEventListener('online', tryAutoFlush);
     };
-  }, [authReady, user, canEdit, appSettings.firestoreWritesDisabled, quotaPendingOpsCount]);
+  }, [authReady, user, canFlushSimulatedOps, appSettings.firestoreWritesDisabled, quotaPendingOpsCount]);
 
   const cloudSettingsSeededRef = useRef<string | null>(null);
   const [vaultRevision, setVaultRevision] = useState(0);
@@ -2357,16 +2385,17 @@ export default function App() {
   }, [authReady, user, dataOwnerUid, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
-    if (!dataOwnerUid || !canEdit) {
+    if (!activeUid) {
       registerCloudSettingsSaver(null);
       cloudSettingsSeededRef.current = null;
       return;
     }
-    const settingsPath = `users/${dataOwnerUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
-    registerCloudSettingsSaver((nextSettings) => {
+    const settingsPath = `users/${activeUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
+    registerCloudSettingsSaver((nextSettings, options) => {
       return saveSystemStateDoc(
         settingsPath,
-        buildAppSettingsFirestorePayload(dataOwnerUid, nextSettings, serverTimestamp())
+        buildAppSettingsFirestorePayload(activeUid, nextSettings, serverTimestamp()),
+        options
       ).catch((err) => {
         console.warn('Errore sincronizzazione impostazioni app su Firestore:', err);
         return false;
@@ -2375,16 +2404,16 @@ export default function App() {
     return () => {
       registerCloudSettingsSaver(null);
     };
-  }, [dataOwnerUid, canEdit]);
+  }, [activeUid]);
 
   useEffect(() => {
-    if (!dataOwnerUid || !canEdit || appSettings.firestoreWritesDisabled) return;
+    if (!activeUid || appSettings.firestoreWritesDisabled) return;
     if (!hasPendingCloudSettingsSync()) return;
     const targetVersion = getLocalSettingsSyncMeta().updatedAt;
-    const settingsPath = `users/${dataOwnerUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
+    const settingsPath = `users/${activeUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
     void saveSystemStateDoc(
       settingsPath,
-      buildAppSettingsFirestorePayload(dataOwnerUid, getAppSettings(), serverTimestamp())
+      buildAppSettingsFirestorePayload(activeUid, getAppSettings(), serverTimestamp())
     )
       .then((ok) => {
         if (ok) {
@@ -2394,7 +2423,70 @@ export default function App() {
       .catch((err) => {
         console.warn('Errore invio impostazioni pendenti su Firestore:', err);
       });
-  }, [dataOwnerUid, canEdit, appSettings.firestoreWritesDisabled]);
+  }, [activeUid, appSettings.firestoreWritesDisabled]);
+
+  // Per-account real-time AppSettings sync across all devices (works for owners and partners alike)
+  useEffect(() => {
+    if (!authReady || !activeUid || !isAppForeground) return;
+    const settingsPath = `users/${activeUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
+    const unsubUserSettings = onSnapshot(
+      doc(db, settingsPath),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Record<string, unknown>;
+          const rawCreated = data.createdAt as { toMillis?: () => number } | undefined;
+          const cloudCreatedAtMs =
+            rawCreated && typeof rawCreated.toMillis === 'function'
+              ? rawCreated.toMillis()
+              : undefined;
+          applySyncedAppSettingsFromCloud(
+            typeof data.specs === 'string' ? data.specs : null,
+            typeof data.notes === 'string' ? data.notes : null,
+            cloudCreatedAtMs,
+            typeof data.manualExtractText === 'string' ? data.manualExtractText : null
+          );
+          const latestSettings = getAppSettings();
+          if (
+            !initialCloudNavAppliedRef.current &&
+            !hasUserNavigatedRef.current &&
+            !initialHashPresentRef.current
+          ) {
+            initialCloudNavAppliedRef.current = true;
+            if (
+              latestSettings.defaultStartSection !== 'remember_last' &&
+              VALID_NAV_SECTIONS.has(latestSettings.defaultStartSection) &&
+              latestSettings.defaultStartSection !== activeNavRef.current
+            ) {
+              navigateToSection(latestSettings.defaultStartSection);
+            }
+          } else {
+            initialCloudNavAppliedRef.current = true;
+          }
+        } else if (
+          !snap.metadata.fromCache &&
+          !appSettings.firestoreWritesDisabled &&
+          cloudSettingsSeededRef.current !== activeUid
+        ) {
+          cloudSettingsSeededRef.current = activeUid;
+          const targetVersion = getLocalSettingsSyncMeta().updatedAt;
+          void saveSystemStateDoc(
+            settingsPath,
+            buildAppSettingsFirestorePayload(activeUid, getAppSettings(), serverTimestamp())
+          )
+            .then((ok) => {
+              if (ok) {
+                markCloudSettingsSynced(targetVersion);
+              }
+            })
+            .catch(() => {});
+        }
+      },
+      () => {
+        // Ignore transient offline/quota errors for user settings doc
+      }
+    );
+    return () => unsubUserSettings();
+  }, [authReady, activeUid, isAppForeground, appSettings.firestoreWritesDisabled, navigateToSection]);
 
   const telemetrySyncStateRef = useRef<{
     lastRenderSignature: string;
@@ -3218,39 +3310,6 @@ export default function App() {
       (snap) => {
         const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
         rawSnapshotsRef.current.homeArticles = rawDocs;
-        const cloudSettingsDoc = rawDocs.find((d) => d.id === APP_SETTINGS_DOC_ID);
-        if (cloudSettingsDoc && typeof cloudSettingsDoc.data?.specs === 'string') {
-          const rawCreated = cloudSettingsDoc.data?.createdAt as
-            | { toMillis?: () => number }
-            | undefined;
-          const cloudCreatedAtMs =
-            rawCreated && typeof rawCreated.toMillis === 'function'
-              ? rawCreated.toMillis()
-              : undefined;
-          applySyncedAppSettingsFromCloud(
-            cloudSettingsDoc.data.specs,
-            typeof cloudSettingsDoc.data?.notes === 'string' ? cloudSettingsDoc.data.notes : null,
-            cloudCreatedAtMs
-          );
-        } else if (
-          !snap.metadata.fromCache &&
-          canEdit &&
-          !appSettings.firestoreWritesDisabled &&
-          cloudSettingsSeededRef.current !== dataOwnerUid
-        ) {
-          cloudSettingsSeededRef.current = dataOwnerUid;
-          const targetVersion = getLocalSettingsSyncMeta().updatedAt;
-          void saveSystemStateDoc(
-            `${articlesPath}/${APP_SETTINGS_DOC_ID}`,
-            buildAppSettingsFirestorePayload(dataOwnerUid, getAppSettings(), serverTimestamp())
-          )
-            .then((ok) => {
-              if (ok) {
-                markCloudSettingsSynced(targetVersion);
-              }
-            })
-            .catch(() => {});
-        }
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);
         const mergedList = mapRawHomeArticles(mergedDocs);
@@ -11080,7 +11139,7 @@ export default function App() {
           </div>
         </header>
 
-        {(!appSettings.firestoreWritesDisabled ||
+        {(appSettings.firestoreWritesDisabled ||
           simulatedOps.length > 0 ||
           flushState.flushing ||
           flushState.lastResult ||
@@ -11132,17 +11191,17 @@ export default function App() {
               </div>
             )}
 
-            {!appSettings.firestoreWritesDisabled && (
+            {appSettings.firestoreWritesDisabled && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-amber-100/95 border-b border-amber-300 dark:border-amber-500/45 text-xs text-amber-950 dark:bg-amber-950/95 backdrop-blur-md dark:text-amber-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <Database className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
+                  <FlaskConical className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
                   <span className="truncate">
-                    <strong>Scrittura diretta DB attiva:</strong>{' '}
+                    <strong>Modalità Test Browser attiva:</strong>{' '}
                     <span className="hidden xl:inline">
-                      ogni modifica viene salvata subito su Firestore consumando quota giornaliera.
+                      le modifiche restano in coda locale senza consumare quota Firestore.
                     </span>
                     <span className="xl:hidden">
-                      le modifiche vengono salvate subito su Firestore.
+                      le modifiche restano in coda locale (0 quota).
                     </span>
                   </span>
                 </div>
@@ -11150,11 +11209,11 @@ export default function App() {
                   <button
                     type="button"
                     disabled={flushState.flushing}
-                    onClick={() => updateAppSettings({ firestoreWritesDisabled: true })}
-                    className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-amber-500 hover:bg-amber-600 text-slate-950 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-60"
+                    onClick={() => setPendingDbActionModal('reenable')}
+                    className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-60"
                   >
-                    <FlaskConical className="w-3 h-3" />
-                    <span>Torna a Test Browser</span>
+                    <Database className="w-3 h-3" />
+                    <span>Attiva DB Diretto</span>
                   </button>
                 </div>
               </div>
@@ -11240,7 +11299,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={flushState.flushing || !canEdit}
+                    disabled={flushState.flushing || !canFlushSimulatedOps}
                     onClick={(e) => {
                       e.stopPropagation();
                       void flushSimulatedFirestoreOps();
@@ -12006,9 +12065,9 @@ export default function App() {
                     )}
                   </p>
 
-                  {!canEdit && (
+                  {!canFlushSimulatedOps && (
                     <div className="px-3 py-2 rounded-lg border border-amber-200 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-[11px] font-medium">
-                      Devi accedere con il tuo account Google proprietario per poter scrivere le operazioni in coda su Firestore.
+                      Devi accedere con il tuo account Google autorizzato per poter scrivere le operazioni in coda su Firestore.
                     </div>
                   )}
 
@@ -12040,7 +12099,7 @@ export default function App() {
                 type="button"
                 disabled={
                   flushState.flushing ||
-                  (simulatedOps.length > 0 && !canEdit)
+                  (simulatedOps.length > 0 && !canFlushSimulatedOps)
                 }
                 onClick={() => {
                   setPendingDbActionModal(null);

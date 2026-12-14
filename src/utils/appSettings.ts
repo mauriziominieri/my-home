@@ -5,6 +5,9 @@ import { NavSection } from '../types/home';
 export type AppThemeMode = 'dark' | 'light';
 export type AppAccentPalette = 'sky' | 'amber' | 'emerald' | 'teal' | 'indigo';
 export type DefaultStartSection = NavSection | 'remember_last';
+export type AppSpesaVariantDisplayMode = 'grouped' | 'separate';
+export type AppSpesaMobileLayoutMode = 'grid' | 'list';
+export type AppSpesaSortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
 
 export const DEFAULT_DARK_BG_COLOR = '#23211e';
 export const DEFAULT_LIGHT_BG_COLOR = '#f5f5f4';
@@ -43,6 +46,13 @@ export interface AppSettings {
   defaultStartSection: DefaultStartSection;
   showInlineTooltips: boolean;
   backendApiUrl: string;
+  spesaVariantDisplayMode: AppSpesaVariantDisplayMode;
+  spesaMobileLayout: AppSpesaMobileLayoutMode;
+  spesaMobileGroupByCategory: boolean;
+  spesaHideCartAndVouchers: boolean;
+  spesaSortKey: AppSpesaSortKey;
+  spesaSortDir: 'asc' | 'desc';
+  sectionOrders: Record<string, string[]>;
 }
 
 export const APP_SETTINGS_STORAGE_KEY = 'myhome_app_settings_v2';
@@ -51,9 +61,16 @@ export const DEVICE_START_SECTION_STORAGE_KEY = 'myhome_device_start_section_v1'
 export const APP_SETTINGS_DOC_ID = 'app_settings_state';
 export const SYSTEM_ROOM_APP_SETTINGS = '__app_settings__';
 
+const LEGACY_MOBILE_LAYOUT_KEY = 'myhome_grocery_mobile_layout_v1';
+const LEGACY_MOBILE_GROUPED_KEY = 'myhome_grocery_mobile_grouped_v4';
+const LEGACY_GROCERY_SORT_KEY = 'myhome_grocery_sort_v1';
+const SETTINGS_META_SCHEMA_VERSION = 3;
+
 interface AppSettingsSyncMeta {
   updatedAt: number;
   pendingCloudSync: boolean;
+  accountUid?: string | null;
+  schemaVer?: number;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -61,12 +78,19 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   accentPalette: 'sky',
   darkBgColor: DEFAULT_DARK_BG_COLOR,
   lightBgColor: DEFAULT_LIGHT_BG_COLOR,
-  firestoreWritesDisabled: true,
+  firestoreWritesDisabled: false,
   sidebarAlwaysExpanded: false,
   compactDensity: true,
   defaultStartSection: 'home',
   showInlineTooltips: true,
   backendApiUrl: '',
+  spesaVariantDisplayMode: 'separate',
+  spesaMobileLayout: 'grid',
+  spesaMobileGroupByCategory: true,
+  spesaHideCartAndVouchers: false,
+  spesaSortKey: 'name',
+  spesaSortDir: 'asc',
+  sectionOrders: {},
 };
 
 const VALID_ACCENT_PALETTES: readonly AppAccentPalette[] = [
@@ -95,6 +119,15 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'pasticci',
   'info',
   'impostazioni',
+];
+
+const VALID_SPESA_SORT_KEYS: readonly AppSpesaSortKey[] = [
+  'name',
+  'category',
+  'ins',
+  'md',
+  'conad',
+  'saving',
 ];
 
 export function sanitizeBackendApiUrl(raw?: unknown): string {
@@ -147,9 +180,49 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function sanitizeSectionOrders(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const entries = Object.entries(raw as Record<string, unknown>);
+  const out: Record<string, string[]> = {};
+  for (const [key, val] of entries.slice(0, 24)) {
+    const cleanKey = key.trim().slice(0, 80);
+    if (!cleanKey || !Array.isArray(val)) continue;
+    const items = val
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim().slice(0, 60))
+      .slice(0, 48);
+    if (items.length > 0) {
+      out[cleanKey] = Array.from(new Set(items));
+    }
+  }
+  return out;
+}
+
+function areSectionOrdersEqual(
+  a: Record<string, string[]>,
+  b: Record<string, string[]>
+): boolean {
+  const keysA = Object.keys(a).sort();
+  const keysB = Object.keys(b).sort();
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (k !== keysB[i]) return false;
+    const arrA = a[k] || [];
+    const arrB = b[k] || [];
+    if (arrA.length !== arrB.length) return false;
+    for (let j = 0; j < arrA.length; j++) {
+      if (arrA[j] !== arrB[j]) return false;
+    }
+  }
+  return true;
+}
+
 function sanitizeSettings(raw: unknown): AppSettings {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_APP_SETTINGS };
-  const obj = raw as Partial<AppSettings>;
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_APP_SETTINGS, sectionOrders: {} };
+  }
+  const obj = raw as Record<string, unknown>;
   const theme: AppThemeMode = obj.theme === 'light' ? 'light' : 'dark';
   const accentPalette: AppAccentPalette = VALID_ACCENT_PALETTES.includes(
     obj.accentPalette as AppAccentPalette
@@ -160,21 +233,51 @@ function sanitizeSettings(raw: unknown): AppSettings {
   const darkBgColor = normalizeHexColor(obj.darkBgColor, DEFAULT_APP_SETTINGS.darkBgColor);
   const lightBgColor = normalizeHexColor(obj.lightBgColor, DEFAULT_APP_SETTINGS.lightBgColor);
 
+  const rawStart = obj.defaultStartSection ?? obj.start;
   const defaultStartSection: DefaultStartSection = VALID_START_SECTIONS.includes(
-    obj.defaultStartSection as DefaultStartSection
+    rawStart as DefaultStartSection
   )
-    ? (obj.defaultStartSection as DefaultStartSection)
+    ? (rawStart as DefaultStartSection)
     : DEFAULT_APP_SETTINGS.defaultStartSection;
+
+  const rawWritesDisabled =
+    typeof obj.firestoreWritesDisabled === 'boolean'
+      ? obj.firestoreWritesDisabled
+      : typeof obj.test === 'boolean'
+        ? obj.test
+        : DEFAULT_APP_SETTINGS.firestoreWritesDisabled;
+
+  const rawSpesaMode = obj.spesaVariantDisplayMode ?? obj.spesaMode;
+  const spesaVariantDisplayMode: AppSpesaVariantDisplayMode =
+    rawSpesaMode === 'grouped' ? 'grouped' : 'separate';
+
+  const spesaMobileLayout: AppSpesaMobileLayoutMode =
+    obj.spesaMobileLayout === 'list' ? 'list' : 'grid';
+
+  const spesaMobileGroupByCategory =
+    typeof obj.spesaMobileGroupByCategory === 'boolean'
+      ? obj.spesaMobileGroupByCategory
+      : DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory;
+
+  const spesaHideCartAndVouchers =
+    typeof obj.spesaHideCartAndVouchers === 'boolean'
+      ? obj.spesaHideCartAndVouchers
+      : DEFAULT_APP_SETTINGS.spesaHideCartAndVouchers;
+
+  const spesaSortKey: AppSpesaSortKey = VALID_SPESA_SORT_KEYS.includes(
+    obj.spesaSortKey as AppSpesaSortKey
+  )
+    ? (obj.spesaSortKey as AppSpesaSortKey)
+    : DEFAULT_APP_SETTINGS.spesaSortKey;
+
+  const spesaSortDir: 'asc' | 'desc' = obj.spesaSortDir === 'desc' ? 'desc' : 'asc';
 
   return {
     theme,
     accentPalette,
     darkBgColor,
     lightBgColor,
-    firestoreWritesDisabled:
-      typeof obj.firestoreWritesDisabled === 'boolean'
-        ? obj.firestoreWritesDisabled
-        : DEFAULT_APP_SETTINGS.firestoreWritesDisabled,
+    firestoreWritesDisabled: rawWritesDisabled,
     sidebarAlwaysExpanded:
       typeof obj.sidebarAlwaysExpanded === 'boolean'
         ? obj.sidebarAlwaysExpanded
@@ -189,6 +292,13 @@ function sanitizeSettings(raw: unknown): AppSettings {
         ? obj.showInlineTooltips
         : DEFAULT_APP_SETTINGS.showInlineTooltips,
     backendApiUrl: sanitizeBackendApiUrl(obj.backendApiUrl),
+    spesaVariantDisplayMode,
+    spesaMobileLayout,
+    spesaMobileGroupByCategory,
+    spesaHideCartAndVouchers,
+    spesaSortKey,
+    spesaSortDir,
+    sectionOrders: sanitizeSectionOrders(obj.sectionOrders),
   };
 }
 
@@ -198,22 +308,27 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.accentPalette === b.accentPalette &&
     a.darkBgColor === b.darkBgColor &&
     a.lightBgColor === b.lightBgColor &&
+    a.firestoreWritesDisabled === b.firestoreWritesDisabled &&
     a.sidebarAlwaysExpanded === b.sidebarAlwaysExpanded &&
     a.compactDensity === b.compactDensity &&
+    a.defaultStartSection === b.defaultStartSection &&
     a.showInlineTooltips === b.showInlineTooltips &&
-    a.backendApiUrl === b.backendApiUrl
+    a.backendApiUrl === b.backendApiUrl &&
+    a.spesaVariantDisplayMode === b.spesaVariantDisplayMode &&
+    a.spesaMobileLayout === b.spesaMobileLayout &&
+    a.spesaMobileGroupByCategory === b.spesaMobileGroupByCategory &&
+    a.spesaHideCartAndVouchers === b.spesaHideCartAndVouchers &&
+    a.spesaSortKey === b.spesaSortKey &&
+    a.spesaSortDir === b.spesaSortDir &&
+    areSectionOrdersEqual(a.sectionOrders, b.sectionOrders)
   );
 }
 
 function areSettingsEqual(a: AppSettings, b: AppSettings): boolean {
-  return (
-    areCloudSyncedSettingsEqual(a, b) &&
-    a.defaultStartSection === b.defaultStartSection &&
-    a.firestoreWritesDisabled === b.firestoreWritesDisabled
-  );
+  return areCloudSyncedSettingsEqual(a, b);
 }
 
-function loadDeviceStartSection(): DefaultStartSection {
+function loadLegacyStartSection(): DefaultStartSection {
   if (typeof window === 'undefined') return DEFAULT_APP_SETTINGS.defaultStartSection;
   try {
     const raw = window.localStorage.getItem(DEVICE_START_SECTION_STORAGE_KEY);
@@ -226,43 +341,103 @@ function loadDeviceStartSection(): DefaultStartSection {
   return DEFAULT_APP_SETTINGS.defaultStartSection;
 }
 
-function persistDeviceStartSection(section: DefaultStartSection): void {
+function syncLegacyStorageMirrors(settings: AppSettings): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(DEVICE_START_SECTION_STORAGE_KEY, section);
+    window.localStorage.setItem(DEVICE_START_SECTION_STORAGE_KEY, settings.defaultStartSection);
+    window.localStorage.setItem(LEGACY_MOBILE_LAYOUT_KEY, settings.spesaMobileLayout);
+    window.localStorage.setItem(
+      LEGACY_MOBILE_GROUPED_KEY,
+      settings.spesaMobileGroupByCategory ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_GROCERY_SORT_KEY,
+      JSON.stringify({ key: settings.spesaSortKey, dir: settings.spesaSortDir })
+    );
+    for (const [storageKey, order] of Object.entries(settings.sectionOrders)) {
+      if (storageKey && Array.isArray(order) && order.length > 0) {
+        window.localStorage.setItem(storageKey, JSON.stringify(order));
+      }
+    }
   } catch {
     // ignore storage write error
   }
 }
 
 export function loadAppSettings(): AppSettings {
-  if (typeof window === 'undefined') return { ...DEFAULT_APP_SETTINGS };
-  const deviceStartSection = loadDeviceStartSection();
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_APP_SETTINGS, sectionOrders: {} };
+  }
+  const legacyStart = loadLegacyStartSection();
+  let legacyLayout: AppSpesaMobileLayoutMode = DEFAULT_APP_SETTINGS.spesaMobileLayout;
+  let legacyGrouped = DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory;
+  let legacySortKey: AppSpesaSortKey = DEFAULT_APP_SETTINGS.spesaSortKey;
+  let legacySortDir: 'asc' | 'desc' = DEFAULT_APP_SETTINGS.spesaSortDir;
+
+  try {
+    const rawLayout = window.localStorage.getItem(LEGACY_MOBILE_LAYOUT_KEY);
+    if (rawLayout === 'list' || rawLayout === 'grid') legacyLayout = rawLayout;
+    const rawGrouped = window.localStorage.getItem(LEGACY_MOBILE_GROUPED_KEY);
+    if (rawGrouped === 'false') legacyGrouped = false;
+    const rawSort = window.localStorage.getItem(LEGACY_GROCERY_SORT_KEY);
+    if (rawSort) {
+      const parsedSort = JSON.parse(rawSort) as { key?: string; dir?: string };
+      if (parsedSort.key && VALID_SPESA_SORT_KEYS.includes(parsedSort.key as AppSpesaSortKey)) {
+        legacySortKey = parsedSort.key as AppSpesaSortKey;
+      }
+      if (parsedSort.dir === 'asc' || parsedSort.dir === 'desc') {
+        legacySortDir = parsedSort.dir;
+      }
+    }
+  } catch {
+    // ignore storage read error
+  }
+
   try {
     const raw = window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
     if (!raw) {
       return {
         ...DEFAULT_APP_SETTINGS,
-        defaultStartSection: deviceStartSection,
+        defaultStartSection: legacyStart,
+        spesaMobileLayout: legacyLayout,
+        spesaMobileGroupByCategory: legacyGrouped,
+        spesaSortKey: legacySortKey,
+        spesaSortDir: legacySortDir,
+        sectionOrders: {},
       };
     }
-    return {
-      ...sanitizeSettings(JSON.parse(raw)),
-      defaultStartSection: deviceStartSection,
-      // La Modalità Test Browser è sempre attiva di default all'avvio/ricarica.
-      firestoreWritesDisabled: true,
-    };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const hydrated: Record<string, unknown> = { ...parsed };
+    if (hydrated.defaultStartSection === undefined && legacyStart !== DEFAULT_APP_SETTINGS.defaultStartSection) {
+      hydrated.defaultStartSection = legacyStart;
+    }
+    if (hydrated.spesaMobileLayout === undefined) {
+      hydrated.spesaMobileLayout = legacyLayout;
+    }
+    if (hydrated.spesaMobileGroupByCategory === undefined) {
+      hydrated.spesaMobileGroupByCategory = legacyGrouped;
+    }
+    if (hydrated.spesaSortKey === undefined) {
+      hydrated.spesaSortKey = legacySortKey;
+      hydrated.spesaSortDir = legacySortDir;
+    }
+    return sanitizeSettings(hydrated);
   } catch {
     return {
       ...DEFAULT_APP_SETTINGS,
-      defaultStartSection: deviceStartSection,
+      defaultStartSection: legacyStart,
+      spesaMobileLayout: legacyLayout,
+      spesaMobileGroupByCategory: legacyGrouped,
+      spesaSortKey: legacySortKey,
+      spesaSortDir: legacySortDir,
+      sectionOrders: {},
     };
   }
 }
 
 function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
   if (typeof window === 'undefined') {
-    return { updatedAt: 0, pendingCloudSync: false };
+    return { updatedAt: 0, pendingCloudSync: false, schemaVer: SETTINGS_META_SCHEMA_VERSION };
   }
   try {
     const rawMeta = window.localStorage.getItem(APP_SETTINGS_META_STORAGE_KEY);
@@ -274,15 +449,16 @@ function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
             ? parsed.updatedAt
             : 0,
         pendingCloudSync: Boolean(parsed.pendingCloudSync),
+        accountUid: typeof parsed.accountUid === 'string' ? parsed.accountUid : null,
+        schemaVer: typeof parsed.schemaVer === 'number' ? parsed.schemaVer : 1,
       };
     }
-    // Se il dispositivo aveva già impostazioni personalizzate salvate in localStorage
-    // prima di introdurre il versioning, proteggile dalla sovrascrittura cloud.
     const rawSettings = window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
     if (rawSettings && !areCloudSyncedSettingsEqual(settings, DEFAULT_APP_SETTINGS)) {
       const initialMeta: AppSettingsSyncMeta = {
         updatedAt: Date.now(),
         pendingCloudSync: true,
+        schemaVer: SETTINGS_META_SCHEMA_VERSION,
       };
       window.localStorage.setItem(APP_SETTINGS_META_STORAGE_KEY, JSON.stringify(initialMeta));
       return initialMeta;
@@ -290,13 +466,16 @@ function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
   } catch {
     // ignore storage read error
   }
-  return { updatedAt: 0, pendingCloudSync: false };
+  return { updatedAt: 0, pendingCloudSync: false, schemaVer: SETTINGS_META_SCHEMA_VERSION };
 }
 
 function persistSettingsSyncMeta(meta: AppSettingsSyncMeta): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(APP_SETTINGS_META_STORAGE_KEY, JSON.stringify(meta));
+    window.localStorage.setItem(
+      APP_SETTINGS_META_STORAGE_KEY,
+      JSON.stringify({ ...meta, schemaVer: SETTINGS_META_SCHEMA_VERSION })
+    );
   } catch {
     // ignore storage write error
   }
@@ -305,12 +484,60 @@ function persistSettingsSyncMeta(meta: AppSettingsSyncMeta): void {
 let currentSettings: AppSettings = loadAppSettings();
 let currentSyncMeta: AppSettingsSyncMeta = loadSettingsSyncMeta(currentSettings);
 const listeners = new Set<(settings: AppSettings) => void>();
-let cloudSettingsSaver: ((settings: AppSettings) => Promise<boolean> | boolean | void) | null = null;
+let cloudSettingsSaver:
+  | ((
+      settings: AppSettings,
+      options?: { bypassTestMode?: boolean }
+    ) => Promise<boolean> | boolean | void)
+  | null = null;
 
 export function registerCloudSettingsSaver(
-  saver: ((settings: AppSettings) => Promise<boolean> | boolean | void) | null
+  saver:
+    | ((
+        settings: AppSettings,
+        options?: { bypassTestMode?: boolean }
+      ) => Promise<boolean> | boolean | void)
+    | null
 ): void {
   cloudSettingsSaver = saver;
+}
+
+export function setAppSettingsAccountUid(uid: string | null): void {
+  const cleanUid = uid?.trim() || null;
+  if (!cleanUid) {
+    if (currentSyncMeta.accountUid !== null) {
+      currentSyncMeta = {
+        ...currentSyncMeta,
+        accountUid: null,
+      };
+      persistSettingsSyncMeta(currentSyncMeta);
+    }
+    return;
+  }
+  const prevUid = currentSyncMeta.accountUid ?? null;
+  if (prevUid && prevUid !== cleanUid) {
+    // Switched to another signed-in account: pull that account's cloud settings cleanly.
+    currentSyncMeta = {
+      updatedAt: 0,
+      pendingCloudSync: false,
+      accountUid: cleanUid,
+      schemaVer: SETTINGS_META_SCHEMA_VERSION,
+    };
+    persistSettingsSyncMeta(currentSyncMeta);
+    return;
+  }
+  if (!prevUid && !currentSyncMeta.pendingCloudSync) {
+    currentSyncMeta = {
+      updatedAt:
+        currentSyncMeta.schemaVer === SETTINGS_META_SCHEMA_VERSION
+          ? currentSyncMeta.updatedAt
+          : 0,
+      pendingCloudSync: false,
+      accountUid: cleanUid,
+      schemaVer: SETTINGS_META_SCHEMA_VERSION,
+    };
+    persistSettingsSyncMeta(currentSyncMeta);
+  }
 }
 
 export function getLocalSettingsSyncMeta(): AppSettingsSyncMeta {
@@ -330,8 +557,10 @@ export function markCloudSettingsSynced(expectedVersionMs?: number): void {
   }
   if (!currentSyncMeta.pendingCloudSync) return;
   currentSyncMeta = {
+    ...currentSyncMeta,
     updatedAt: currentSyncMeta.updatedAt || Date.now(),
     pendingCloudSync: false,
+    schemaVer: SETTINGS_META_SCHEMA_VERSION,
   };
   persistSettingsSyncMeta(currentSyncMeta);
 }
@@ -419,11 +648,11 @@ export function applyThemeToDocument(
 function persistLocalAndApplySideEffects(next: AppSettings): void {
   if (typeof window !== 'undefined') {
     try {
-      const { firestoreWritesDisabled: _runtimeOnly, ...persisted } = next;
-      window.localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(persisted));
+      window.localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // ignore localStorage quota errors
     }
+    syncLegacyStorageMirrors(next);
   }
   applyThemeToDocument(next.theme, next.accentPalette, next.darkBgColor, next.lightBgColor);
   setFirestoreWritesDisabled(next.firestoreWritesDisabled);
@@ -443,19 +672,26 @@ export function getAppSettings(): AppSettings {
 
 export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
   const prev = currentSettings;
-  const next = sanitizeSettings({ ...prev, ...patch });
-  if (patch.defaultStartSection !== undefined) {
-    persistDeviceStartSection(next.defaultStartSection);
-  }
+  const next = sanitizeSettings({
+    ...prev,
+    ...patch,
+    ...(patch.sectionOrders !== undefined
+      ? { sectionOrders: patch.sectionOrders }
+      : { sectionOrders: prev.sectionOrders }),
+  });
   if (areSettingsEqual(prev, next)) {
     return prev;
   }
   const cloudSyncedChanged = !areCloudSyncedSettingsEqual(prev, next);
   const editVersion = cloudSyncedChanged ? Date.now() : currentSyncMeta.updatedAt;
+  const enablingTestModeNow =
+    prev.firestoreWritesDisabled === false && next.firestoreWritesDisabled === true;
   if (cloudSyncedChanged) {
     currentSyncMeta = {
+      ...currentSyncMeta,
       updatedAt: editVersion,
       pendingCloudSync: true,
+      schemaVer: SETTINGS_META_SCHEMA_VERSION,
     };
     persistSettingsSyncMeta(currentSyncMeta);
   }
@@ -463,7 +699,10 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
   persistLocalAndApplySideEffects(next);
   if (cloudSyncedChanged && cloudSettingsSaver) {
     try {
-      const saveResult = cloudSettingsSaver(next);
+      const saveResult = cloudSettingsSaver(
+        next,
+        enablingTestModeNow ? { bypassTestMode: true } : undefined
+      );
       if (saveResult && typeof (saveResult as Promise<unknown>).then === 'function') {
         void (saveResult as Promise<unknown>).then((ok) => {
           if (ok === true) {
@@ -483,40 +722,55 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
 export function applySyncedAppSettingsFromCloud(
   rawSpecs?: string | null,
   rawNotes?: string | null,
-  cloudUpdatedAtMs?: number
+  cloudUpdatedAtMs?: number,
+  rawManualExtractText?: string | null
 ): boolean {
-  if (!rawSpecs) return false;
-  // Se l'utente ha modificato le impostazioni localmente (es. in Test Browser o offline),
-  // non sovrascrivere mai le scelte locali con la copia precedente su Firestore.
-  if (currentSyncMeta.pendingCloudSync) {
-    return false;
-  }
+  const candidateJson =
+    typeof rawManualExtractText === 'string' && rawManualExtractText.trim().startsWith('{')
+      ? rawManualExtractText
+      : rawSpecs;
+  if (!candidateJson) return false;
   try {
-    const parsed = JSON.parse(rawSpecs) as Record<string, unknown>;
+    const parsedFull = JSON.parse(candidateJson) as Record<string, unknown>;
+    let parsedSpecsFallback: Record<string, unknown> = {};
+    if (rawSpecs && rawSpecs !== candidateJson && rawSpecs.trim().startsWith('{')) {
+      try {
+        parsedSpecsFallback = JSON.parse(rawSpecs) as Record<string, unknown>;
+      } catch {
+        // ignore invalid fallback specs json
+      }
+    }
+    const parsed = { ...parsedSpecsFallback, ...parsedFull };
     const cloudVersion =
       typeof parsed.v === 'number' && Number.isFinite(parsed.v)
         ? parsed.v
         : typeof cloudUpdatedAtMs === 'number' && Number.isFinite(cloudUpdatedAtMs)
           ? cloudUpdatedAtMs
           : 0;
+
+    // Se ci sono modifiche locali non ancora inviate su cloud e la copia cloud non è più recente, mantieni le modifiche locali.
+    if (
+      currentSyncMeta.pendingCloudSync &&
+      currentSyncMeta.updatedAt > 0 &&
+      cloudVersion <= currentSyncMeta.updatedAt
+    ) {
+      return false;
+    }
     if (currentSyncMeta.updatedAt > 0 && cloudVersion <= currentSyncMeta.updatedAt) {
       return false;
     }
+
     const mergedRaw =
       typeof rawNotes === 'string' && rawNotes.trim()
         ? { ...parsed, backendApiUrl: rawNotes.trim() }
         : parsed;
-    const next: AppSettings = {
-      ...sanitizeSettings(mergedRaw),
-      // La pagina iniziale resta una preferenza locale di questo dispositivo/smartphone.
-      defaultStartSection: currentSettings.defaultStartSection,
-      // Non sovrascrivere mai lo stato locale della Modalità Test Browser con vecchi dati cloud.
-      firestoreWritesDisabled: currentSettings.firestoreWritesDisabled,
-    };
+    const next = sanitizeSettings(mergedRaw);
     const nextVersion = cloudVersion > 0 ? cloudVersion : Date.now();
     currentSyncMeta = {
+      ...currentSyncMeta,
       updatedAt: nextVersion,
       pendingCloudSync: false,
+      schemaVer: SETTINGS_META_SCHEMA_VERSION,
     };
     persistSettingsSyncMeta(currentSyncMeta);
     if (areSettingsEqual(currentSettings, next)) {
@@ -538,40 +792,60 @@ export function buildAppSettingsFirestorePayload(
   const clean = sanitizeSettings(settings);
   const {
     backendApiUrl,
-    firestoreWritesDisabled: _runtimeOnly,
-    defaultStartSection: _deviceLocalOnly,
     darkBgColor,
     lightBgColor,
-    ...baseSpecs
+    ...rest
   } = clean;
-  const specsBase: Record<string, unknown> = {
-    ...baseSpecs,
+  const versionStamp = currentSyncMeta.updatedAt || Date.now();
+
+  const fullPayloadObj: Record<string, unknown> = {
+    ...rest,
     ...(darkBgColor !== DEFAULT_DARK_BG_COLOR ? { darkBgColor } : {}),
     ...(lightBgColor !== DEFAULT_LIGHT_BG_COLOR ? { lightBgColor } : {}),
+    v: versionStamp,
   };
-  const versionStamp = currentSyncMeta.updatedAt || Date.now();
-  const withVersionJson = JSON.stringify({ ...specsBase, v: versionStamp });
+  const fullJson = JSON.stringify(fullPayloadObj).slice(0, 12_000);
+
+  // Compact summary inside specs (strictly <= 240 chars per firestore.rules)
+  const compactSpecsObj: Record<string, unknown> = {
+    theme: clean.theme,
+    accentPalette: clean.accentPalette,
+    start: clean.defaultStartSection,
+    test: clean.firestoreWritesDisabled,
+    spesaMode: clean.spesaVariantDisplayMode,
+    v: versionStamp,
+  };
+  const compactJson = JSON.stringify(compactSpecsObj);
   const specsStr =
-    withVersionJson.length <= 240
-      ? withVersionJson
-      : JSON.stringify(specsBase).slice(0, 240);
+    compactJson.length <= 240
+      ? compactJson
+      : JSON.stringify({
+          theme: clean.theme,
+          accentPalette: clean.accentPalette,
+          test: clean.firestoreWritesDisabled,
+          v: versionStamp,
+        }).slice(0, 240);
+
   return {
     ownerId,
     name: 'Impostazioni App',
     brand: 'my-home',
-    model: 'app_settings_v2',
+    model: 'app_settings_v3',
     category: 'altro',
     room: SYSTEM_ROOM_APP_SETTINGS,
     familyWarranty: false,
     specs: specsStr,
     ...(backendApiUrl ? { notes: backendApiUrl.slice(0, 200) } : {}),
+    manualExtractText: fullJson,
     createdAt,
   };
 }
 
 export function resetAppSettings(): AppSettings {
-  persistDeviceStartSection(DEFAULT_APP_SETTINGS.defaultStartSection);
-  return updateAppSettings({ ...DEFAULT_APP_SETTINGS });
+  return updateAppSettings({
+    ...DEFAULT_APP_SETTINGS,
+    sectionOrders: {},
+  });
 }
 
 export function subscribeAppSettings(listener: (settings: AppSettings) => void): () => void {

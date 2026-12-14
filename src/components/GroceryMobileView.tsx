@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  EyeOff,
   History,
   Layers,
   LayoutGrid,
@@ -43,20 +44,17 @@ import {
   getEffectiveCheckoutUnitPrice,
   getGroceryIncompleteStores,
   getGroceryPlacePrices,
-  getProductTotalOptionCount,
   getStorePackKg,
   getVariantFormats,
   GroceryShoppingListCloudState,
   GroceryVariantDisplayMode,
   hasExplicitCheckoutPackPrice,
-  hasMultiProductOptions,
   isCartLineCheckoutPriceUnknown,
   isDefaultMeasureUnit,
   isItemLiquid,
   isLiquidGroceryProduct,
   isNonFoodGroceryItem,
   isQuickNameInCart,
-  isUnknownGroceryFormatLabel,
   isWeighableLooseItem,
   listProductValidOptionEntries,
   MEAL_VOUCHER_MAX_COUNT,
@@ -79,6 +77,11 @@ import {
   runSmartGrocerySearch,
   SmartSearchMatchMeta,
 } from '../utils/grocerySmartSearch';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -169,7 +172,6 @@ interface GroceryMobileViewProps {
     options?: {
       focusMissingPrice?: boolean;
       initialVariantId?: string;
-      initialFormatId?: string;
       onAfterClose?: (reason: 'dismiss' | 'save' | 'delete') => void;
     }
   ) => void;
@@ -204,8 +206,6 @@ interface GroceryMobileViewProps {
   onSetVariantQuantity?: (productId: string, variantId: string, nextQty: number) => void;
   activeCatalogVariants?: Record<string, string>;
   onSelectCatalogVariant?: (productId: string, variantId: string) => void;
-  activeCatalogFormats?: Record<string, string>;
-  onSelectCatalogFormat?: (productId: string, formatId: string) => void;
   onOpenWeighModal?: (target: GroceryWeighTarget) => void;
   onSetCartItemQuantity?: (cartId: string, nextQty: number) => void;
   onReturnCartItemToList?: (cartId: string) => void;
@@ -251,6 +251,8 @@ interface GroceryMobileViewProps {
   onChangeSpesaSection?: (section: 'supermarkets' | 'meat_fish') => void;
   meatFishState?: GroceryMeatFishState;
   onUpdateMeatFishState?: (nextState: GroceryMeatFishState) => void;
+  hideCartAndVouchers?: boolean;
+  onChangeHideCartAndVouchers?: (next: boolean) => void;
 }
 
 const MOBILE_SORT_CRITERIA: Array<{
@@ -269,25 +271,6 @@ const MOBILE_SORT_CRITERIA: Array<{
   { key: 'category', shortLabel: 'Categoria', label: 'Categoria', defaultDir: 'asc', ascLabel: 'Ordine', descLabel: 'Inverso' },
 ];
 
-function readStoredLayoutMode(): MobileGroceryLayoutMode {
-  if (typeof window === 'undefined') return 'grid';
-  try {
-    const raw = window.localStorage.getItem(MOBILE_LAYOUT_STORAGE_KEY);
-    return raw === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function readStoredGroupedMode(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const raw = window.localStorage.getItem(MOBILE_GROUPED_STORAGE_KEY);
-    return raw !== 'false';
-  } catch {
-    return true;
-  }
-}
 
 export function GroceryMobileView({
   products,
@@ -354,8 +337,6 @@ export function GroceryMobileView({
   onSetVariantQuantity,
   activeCatalogVariants,
   onSelectCatalogVariant,
-  activeCatalogFormats,
-  onSelectCatalogFormat,
   onSetCartItemQuantity,
   onOpenWeighModal,
   onReturnCartItemToList,
@@ -372,11 +353,29 @@ export function GroceryMobileView({
   onChangeSpesaSection,
   meatFishState,
   onUpdateMeatFishState,
+  hideCartAndVouchers = false,
+  onChangeHideCartAndVouchers,
 }: GroceryMobileViewProps) {
   const [layoutMode, setLayoutMode] = useState<MobileGroceryLayoutMode>(() =>
-    readStoredLayoutMode()
+    getAppSettings().spesaMobileLayout
   );
-  const [groupByCategory, setGroupByCategory] = useState<boolean>(() => readStoredGroupedMode());
+  const [groupByCategory, setGroupByCategory] = useState<boolean>(
+    () => getAppSettings().spesaMobileGroupByCategory
+  );
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const groupByCategoryRef = useRef(groupByCategory);
+  groupByCategoryRef.current = groupByCategory;
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.spesaMobileLayout !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.spesaMobileLayout);
+      }
+      if (nextSettings.spesaMobileGroupByCategory !== groupByCategoryRef.current) {
+        setGroupByCategory(nextSettings.spesaMobileGroupByCategory);
+      }
+    });
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [storePickerOpen, setStorePickerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -480,11 +479,15 @@ export function GroceryMobileView({
     : null;
   useEffect(() => {
     if (!flavorPickerProductId) return;
+    if (variantDisplayMode === 'separate') {
+      closeFlavorPicker();
+      return;
+    }
     const liveProd = productsById.get(flavorPickerProductId);
-    if (!liveProd || getProductTotalOptionCount(liveProd) === 0) {
+    if (!liveProd || (liveProd.variants?.length ?? 0) < 2) {
       closeFlavorPicker();
     }
-  }, [flavorPickerProductId, productsById]);
+  }, [flavorPickerProductId, productsById, variantDisplayMode]);
 
   const getSelectedOptionCountForProduct = (product: GroceryProduct): number => {
     const rawSel = variantSelections?.[product.id] ?? [];
@@ -503,50 +506,24 @@ export function GroceryMobileView({
   const getProductOptionBadgeLabel = (
     product: GroceryProduct,
     selectedCount: number,
-    compact = false,
+    _compact = false,
     inCartCount = 0
   ): string | null => {
-    const totalOpts = getProductTotalOptionCount(product);
-    if (totalOpts < 2) return null;
+    if (variantDisplayMode === 'separate') return null;
     const variants = product.variants ?? [];
     const vLen = variants.length;
-    if (vLen >= 2) {
-      if (inCartCount >= vLen) {
-        return 'Nel carrello';
-      }
-      if (selectedCount > 0 && inCartCount > 0) {
-        return `${selectedCount}/${vLen} in lista · ${inCartCount} carrello`;
-      }
-      if (selectedCount > 0) {
-        return `${selectedCount}/${vLen} in lista`;
-      }
-      if (inCartCount > 0) {
-        return `${inCartCount}/${vLen} nel carrello`;
-      }
-      return `${vLen} varianti`;
-    }
-    if (inCartCount >= totalOpts) {
+    if (vLen < 2) return null;
+    if (inCartCount >= vLen) {
       return 'Nel carrello';
     }
     if (selectedCount > 0 && inCartCount > 0) {
-      return `${selectedCount}/${totalOpts} in lista · ${inCartCount} carrello`;
+      return `${selectedCount}/${vLen} in lista · ${inCartCount} carrello`;
     }
     if (selectedCount > 0) {
-      return `${selectedCount}/${totalOpts} in lista`;
+      return `${selectedCount}/${vLen} in lista`;
     }
     if (inCartCount > 0) {
-      return `${inCartCount}/${totalOpts} nel carrello`;
-    }
-    if (vLen === 1) {
-      const fLen = getVariantFormats(product, variants[0]).length;
-      if (fLen >= 2) {
-        return compact ? `${fLen} formati` : `${variants[0].label} · ${fLen} form.`;
-      }
-      return `${vLen} varianti`;
-    }
-    const fLen = product.formats?.length ?? 0;
-    if (fLen >= 2) {
-      return `${fLen} formati`;
+      return `${inCartCount}/${vLen} nel carrello`;
     }
     return `${vLen} varianti`;
   };
@@ -576,21 +553,10 @@ export function GroceryMobileView({
     if ((product.variants?.length ?? 0) === 0 && varFormats.length === 0) {
       return product;
     }
-    const useForcedVariant = variantIdOverride !== undefined;
-    const explicitFmtId = useForcedVariant ? undefined : activeCatalogFormats?.[product.id];
-    const validExplicitFmtId =
-      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
-        ? explicitFmtId
-        : undefined;
-    if (varFormats.length >= 2 && !validExplicitFmtId) {
+    if (varFormats.length >= 2) {
       return resolveGroceryProductBestFormatsView(product, varId);
     }
-    const candidateFmtId = validExplicitFmtId ?? (useForcedVariant ? undefined : product.activeFormatId);
-    const fmtId =
-      candidateFmtId && varFormats.some((f) => f.id === candidateFmtId)
-        ? candidateFmtId
-        : varFormats[0]?.id;
-    return resolveGroceryProductVariantView(product, varId, fmtId);
+    return resolveGroceryProductVariantView(product, varId, varFormats[0]?.id);
   };
 
   const getProductArtOptionNotes = (
@@ -601,35 +567,19 @@ export function GroceryMobileView({
     const activeVar = targetVarId
       ? product.variants?.find((v) => v.id === targetVarId) ?? product.variants?.[0]
       : undefined;
-    const varFormats = getVariantFormats(product, activeVar);
-    const explicitFmtId =
-      variantIdOverride !== undefined ? undefined : activeCatalogFormats?.[product.id];
-    const activeFmt =
-      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
-        ? varFormats.find((f) => f.id === explicitFmtId)
-        : varFormats.length === 1
-          ? varFormats[0]
-          : undefined;
-    return [activeVar?.label, activeFmt?.label, product.notes].filter(Boolean).join(' ') || undefined;
+    return [activeVar?.label, product.notes].filter(Boolean).join(' ') || undefined;
   };
 
   const getDefaultInitialOptionArgs = (
     product: GroceryProduct,
     variantIdOverride?: string | null
   ) => {
+    if (variantDisplayMode === 'separate') {
+      return {};
+    }
     const varId = resolveOptionVariantId(product, variantIdOverride);
-    const varFormats = getVariantFormats(product, varId);
-    const explicitFmtId =
-      variantIdOverride !== undefined ? undefined : activeCatalogFormats?.[product.id];
-    const fmtId =
-      explicitFmtId && varFormats.some((f) => f.id === explicitFmtId)
-        ? explicitFmtId
-        : varFormats.length === 1
-          ? varFormats[0]?.id
-          : undefined;
     return {
       ...(varId ? { initialVariantId: varId } : {}),
-      ...(fmtId ? { initialFormatId: fmtId } : {}),
     };
   };
   const [mobileQuery, setMobileQuery] = useState('');
@@ -650,9 +600,12 @@ export function GroceryMobileView({
   const pointerInSheetRef = useRef<boolean>(false);
   const blurCloseTimerRef = useRef<number | null>(null);
   const toBuySectionRef = useRef<HTMLElement | null>(null);
+  const toBuyItemsListRef = useRef<HTMLDivElement | null>(null);
+  const recentSectionRef = useRef<HTMLElement | null>(null);
+  const catalogSectionRef = useRef<HTMLElement | null>(null);
   const voucherCardRef = useRef<HTMLDivElement | null>(null);
   const cartHeaderBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [cartLandingPulse, setCartLandingPulse] = useState(false);
+  const [cartPulseKind, setCartPulseKind] = useState<'catch' | 'release' | null>(null);
   const cartLandingPulseTimerRef = useRef<number | null>(null);
   const { launchCartFlight, flightPortal } = useCartFlight();
   useEffect(() => {
@@ -662,19 +615,21 @@ export function GroceryMobileView({
       }
     };
   }, []);
-  const triggerCartLandingPulse = () => {
+  const triggerCartPulse = (kind: 'catch' | 'release') => {
     if (cartLandingPulseTimerRef.current !== null) {
       window.clearTimeout(cartLandingPulseTimerRef.current);
     }
-    setCartLandingPulse(false);
+    setCartPulseKind(null);
     window.requestAnimationFrame(() => {
-      setCartLandingPulse(true);
+      setCartPulseKind(kind);
       cartLandingPulseTimerRef.current = window.setTimeout(() => {
-        setCartLandingPulse(false);
+        setCartPulseKind(null);
         cartLandingPulseTimerRef.current = null;
       }, 480);
     });
   };
+  const triggerCartLandingPulse = () => triggerCartPulse('catch');
+  const triggerCartReleasePulse = () => triggerCartPulse('release');
   const getMobileCartDestRect = (): DOMRect | null => {
     const btn = cartHeaderBtnRef.current;
     if (btn) return btn.getBoundingClientRect();
@@ -686,6 +641,161 @@ export function GroceryMobileView({
     const sec = toBuySectionRef.current;
     return sec ? sec.getBoundingClientRect() : null;
   };
+  const findMobileToBuyTargetEl = (
+    productId?: string,
+    itemName?: string,
+    variantId?: string
+  ): HTMLElement | null => {
+    if (typeof document === 'undefined') return null;
+    const scope: ParentNode = toBuyItemsListRef.current ?? document;
+    const candidates = Array.from(
+      scope.querySelectorAll<HTMLElement>('[data-tobuy-key], [data-tobuy-name]')
+    );
+    if (productId && variantId) {
+      const exactKey = `cat-${productId}::${variantId}`;
+      const exactNode = candidates.find(
+        (node) => node.getAttribute('data-tobuy-key') === exactKey
+      );
+      if (exactNode) {
+        const r = exactNode.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return exactNode;
+      }
+    }
+    if (productId) {
+      const directKey = `cat-${productId}`;
+      const varPrefix = `cat-${productId}::`;
+      const prodNode = candidates.find((node) => {
+        const keyAttr = node.getAttribute('data-tobuy-key') || '';
+        return keyAttr === directKey || keyAttr.startsWith(varPrefix);
+      });
+      if (prodNode) {
+        const r = prodNode.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return prodNode;
+      }
+    }
+    const normName = itemName ? normalizeGroceryText(itemName) : '';
+    if (normName) {
+      const expectedNameKey = `name-${normName}`;
+      const nameNode = candidates.find((node) => {
+        const nameAttr = node.getAttribute('data-tobuy-name') || '';
+        return nameAttr === expectedNameKey;
+      });
+      if (nameNode) {
+        const r = nameNode.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return nameNode;
+      }
+    }
+    return null;
+  };
+  const getMobileToBuyDestRect = (
+    productId?: string,
+    itemName?: string,
+    variantId?: string
+  ): DOMRect | null => {
+    const matchedEl = findMobileToBuyTargetEl(productId, itemName, variantId);
+    if (matchedEl) {
+      const r = matchedEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    const listBox = toBuyItemsListRef.current;
+    if (listBox) {
+      const r = listBox.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    const card = voucherCardRef.current;
+    if (card) {
+      const r = card.getBoundingClientRect();
+      return new DOMRect(r.left, r.bottom + 20, r.width, 84);
+    }
+    const sec = toBuySectionRef.current;
+    return sec ? sec.getBoundingClientRect() : null;
+  };
+  const getMobileCatalogDestRect = (
+    productId?: string,
+    itemName?: string,
+    variantId?: string
+  ): DOMRect | null => {
+    if (typeof document !== 'undefined') {
+      const candidates = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-catalog-key], [data-catalog-name]')
+      );
+      if (productId && variantId) {
+        const exactKey = `cat-${productId}::${variantId}`;
+        const exactNode = candidates.find(
+          (node) => node.getAttribute('data-catalog-key') === exactKey
+        );
+        if (exactNode) {
+          const r = exactNode.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return r;
+        }
+      }
+      if (productId) {
+        const directKey = `cat-${productId}`;
+        const varPrefix = `cat-${productId}::`;
+        const prodNode = candidates.find((node) => {
+          const keyAttr = node.getAttribute('data-catalog-key') || '';
+          return keyAttr === directKey || keyAttr.startsWith(varPrefix);
+        });
+        if (prodNode) {
+          const r = prodNode.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return r;
+        }
+      }
+      const normName = itemName ? normalizeGroceryText(itemName) : '';
+      if (normName) {
+        const expectedNameKey = `name-${normName}`;
+        const nameNode = candidates.find((node) => {
+          const nameAttr = node.getAttribute('data-catalog-name') || '';
+          return nameAttr === expectedNameKey;
+        });
+        if (nameNode) {
+          const r = nameNode.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return r;
+        }
+      }
+    }
+    const recentSec = recentSectionRef.current;
+    if (recentSec) {
+      const r = recentSec.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        return new DOMRect(r.left, r.top + 8, r.width, Math.min(84, r.height));
+      }
+    }
+    const catSec = catalogSectionRef.current;
+    if (catSec) {
+      const r = catSec.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        return new DOMRect(r.left, r.top + 8, r.width, Math.min(84, r.height));
+      }
+    }
+    const sec = toBuySectionRef.current;
+    if (sec) {
+      const r = sec.getBoundingClientRect();
+      return new DOMRect(r.left, Math.min(window.innerHeight - 96, r.bottom + 24), r.width, 64);
+    }
+    return null;
+  };
+  const triggerMobileToBuyPop = (productId?: string, itemName?: string, variantId?: string) => {
+    const targetEl = findMobileToBuyTargetEl(productId, itemName, variantId);
+    const landKey =
+      targetEl?.dataset.tobuyKey ||
+      targetEl?.dataset.tobuyName ||
+      (productId
+        ? variantId
+          ? `cat-${productId}::${variantId}`
+          : `cat-${productId}`
+        : itemName
+          ? `name-${normalizeGroceryText(itemName)}`
+          : '');
+    if (!landKey) return;
+    setRecentBgAddedKey(landKey);
+    if (recentBgTimerRef.current !== null) {
+      window.clearTimeout(recentBgTimerRef.current);
+    }
+    recentBgTimerRef.current = window.setTimeout(() => {
+      setRecentBgAddedKey(null);
+    }, 1150);
+  };
   const triggerMobileCartFlight = (opts: {
     name: string;
     category: string;
@@ -694,8 +804,9 @@ export function GroceryMobileView({
     tempDashed?: boolean;
     sourceRect: CartFlightSourceRect | null;
   }) => {
-    if (!opts.sourceRect) return;
+    if (!opts.sourceRect || hideCartAndVouchers) return;
     launchCartFlight({
+      mode: 'add',
       name: opts.name,
       category: opts.category,
       notes: opts.notes,
@@ -704,6 +815,83 @@ export function GroceryMobileView({
       sourceRect: opts.sourceRect,
       getDestRect: getMobileCartDestRect,
       onLand: triggerCartLandingPulse,
+    });
+  };
+  const triggerMobileToListFlight = (opts: {
+    name: string;
+    category: string;
+    notes?: string;
+    photoDataUrl?: string;
+    tempDashed?: boolean;
+    productId?: string;
+    variantId?: string;
+    sourceRect: CartFlightSourceRect | null;
+  }) => {
+    if (!opts.sourceRect) return;
+    launchCartFlight({
+      mode: 'toList',
+      name: opts.name,
+      category: opts.category,
+      notes: opts.notes,
+      photoDataUrl: opts.photoDataUrl,
+      tempDashed: opts.tempDashed,
+      sourceRect: opts.sourceRect,
+      getDestRect: () => getMobileToBuyDestRect(opts.productId, opts.name, opts.variantId),
+      onLand: () => triggerMobileToBuyPop(opts.productId, opts.name, opts.variantId),
+    });
+  };
+  const triggerMobileToCatalogFlight = (opts: {
+    name: string;
+    category: string;
+    notes?: string;
+    photoDataUrl?: string;
+    tempDashed?: boolean;
+    productId?: string;
+    variantId?: string;
+    sourceRect: CartFlightSourceRect | null;
+  }) => {
+    if (!opts.sourceRect) return;
+    launchCartFlight({
+      mode: 'toCatalog',
+      name: opts.name,
+      category: opts.category,
+      notes: opts.notes,
+      photoDataUrl: opts.photoDataUrl,
+      tempDashed: opts.tempDashed,
+      sourceRect: opts.sourceRect,
+      getDestRect: () => getMobileCatalogDestRect(opts.productId, opts.name, opts.variantId),
+    });
+  };
+  const triggerMobileCartExitFlight = (opts: {
+    mode: 'return' | 'remove';
+    name: string;
+    category: string;
+    notes?: string;
+    photoDataUrl?: string;
+    tempDashed?: boolean;
+    productId?: string;
+    variantId?: string;
+    sourceRect: CartFlightSourceRect | null;
+    delayMs?: number;
+  }) => {
+    const fallbackRect = opts.sourceRect ?? getElementRectSnapshot(cartHeaderBtnRef.current);
+    if (!fallbackRect) return;
+    triggerCartReleasePulse();
+    launchCartFlight({
+      mode: opts.mode,
+      name: opts.name,
+      category: opts.category,
+      notes: opts.notes,
+      photoDataUrl: opts.photoDataUrl,
+      tempDashed: opts.tempDashed,
+      sourceRect: fallbackRect,
+      delayMs: opts.delayMs,
+      getDestRect: () => getMobileToBuyDestRect(opts.productId, opts.name, opts.variantId),
+      ...(opts.mode === 'return'
+        ? {
+            onLand: () => triggerMobileToBuyPop(opts.productId, opts.name, opts.variantId),
+          }
+        : {}),
     });
   };
   const searchSheetRef = useRef<HTMLDivElement | null>(null);
@@ -842,6 +1030,7 @@ export function GroceryMobileView({
     } catch {
       // ignore
     }
+    updateAppSettings({ spesaMobileLayout: next });
   }
 
   function handleToggleGroupByCategory() {
@@ -856,6 +1045,7 @@ export function GroceryMobileView({
     } catch {
       // ignore
     }
+    updateAppSettings({ spesaMobileGroupByCategory: next });
   }
 
   function showSheetNotice(text: string) {
@@ -2339,7 +2529,7 @@ export function GroceryMobileView({
                           const hasMultiOptions =
                             variantDisplayMode !== 'separate' &&
                             !sepOrigin &&
-                            hasMultiProductOptions(product);
+                            (product.variants?.length ?? 0) >= 2;
                           const hasCatalogVariants =
                             !sepOrigin && Boolean(product.variants && product.variants.length > 0);
                           const searchVariantId = hasCatalogVariants
@@ -2404,7 +2594,9 @@ export function GroceryMobileView({
                           const isSearchHighlighted =
                             product.inShoppingList || isSearchBlockedByCart;
                           const isSearchClickable = !readOnly && !isSearchBlocked;
-                          const handleSearchGridTap = () => {
+                          const handleSearchGridTap = (
+                            sourceRect: CartFlightSourceRect | null = null
+                          ) => {
                             if (!isSearchClickable) return;
                             triggerHaptic('light');
                             if (hasMultiOptions) {
@@ -2412,6 +2604,15 @@ export function GroceryMobileView({
                               return;
                             }
                             if (sepOrigin && onEnsureVariantInShoppingList) {
+                              triggerMobileToListFlight({
+                                name: product.name,
+                                category: product.category,
+                                notes: artNotes,
+                                photoDataUrl: sepOrigin.baseProduct.photoDataUrl,
+                                productId: sepOrigin.baseProduct.id,
+                                variantId: sepOrigin.entry.token,
+                                sourceRect,
+                              });
                               pendingBgScrollRef.current = {
                                 key: `cat-${buildVariantSelectionKey(sepOrigin.baseProduct.id, sepOrigin.entry.token)}`,
                                 nameKey: `name-${normalizeGroceryText(product.name)}`,
@@ -2421,6 +2622,14 @@ export function GroceryMobileView({
                                 sepOrigin.entry.token
                               );
                             } else {
+                              triggerMobileToListFlight({
+                                name: product.name,
+                                category: product.category,
+                                notes: artNotes,
+                                photoDataUrl: product.photoDataUrl,
+                                productId: product.id,
+                                sourceRect,
+                              });
                               pendingBgScrollRef.current = {
                                 key: `cat-${product.id}`,
                                 nameKey: `name-${normalizeGroceryText(product.name)}`,
@@ -2484,9 +2693,6 @@ export function GroceryMobileView({
                                       ...(sepOrigin.entry.variantId
                                         ? { initialVariantId: sepOrigin.entry.variantId }
                                         : {}),
-                                      ...(sepOrigin.entry.formatId
-                                        ? { initialFormatId: sepOrigin.entry.formatId }
-                                        : {}),
                                     };
                                     onOpenEditForm(
                                       sepOrigin.baseProduct,
@@ -2503,14 +2709,14 @@ export function GroceryMobileView({
                                     Object.keys(initOpts).length > 0 ? initOpts : undefined
                                   );
                                 })}
-                                onClick={() => {
+                                onClick={(e) => {
                                   if (consumeLongPressSuppressClick()) return;
-                                  handleSearchGridTap();
+                                  handleSearchGridTap(getElementRectSnapshot(e.currentTarget));
                                 }}
                                 onKeyDown={(e) => {
                                   if (isSearchClickable && (e.key === 'Enter' || e.key === ' ')) {
                                     e.preventDefault();
-                                    handleSearchGridTap();
+                                    handleSearchGridTap(getElementRectSnapshot(e.currentTarget));
                                   }
                                 }}
                                 className={`w-full h-full px-2 ${
@@ -2599,14 +2805,21 @@ export function GroceryMobileView({
                               setMobileQuery('');
                               onOpenNewFormWithPrefill(sug.name);
                             })}
-                            onClick={() => {
+                            onClick={(e) => {
                               if (isSugInCart || consumeLongPressSuppressClick()) return;
+                              const srcRect = getElementRectSnapshot(e.currentTarget);
                               pendingBgScrollRef.current = {
                                 key: `name-${normalizeGroceryText(sug.name)}`,
                                 nameKey: `name-${normalizeGroceryText(sug.name)}`,
                               };
                               const added = onAddQuickItem(sug.name);
                               if (added) {
+                                triggerMobileToListFlight({
+                                  name: sug.name,
+                                  category: sug.category,
+                                  tempDashed: true,
+                                  sourceRect: srcRect,
+                                });
                                 triggerHaptic('success');
                                 showSheetNotice(`${sug.name} aggiunto alla lista temporanea`);
                                 setMobileQuery('');
@@ -2673,10 +2886,11 @@ export function GroceryMobileView({
                             setMobileQuery('');
                             onOpenNewFormWithPrefill(formatted);
                           })}
-                          onClick={() => {
+                          onClick={(e) => {
                             if (isCustomInCart || consumeLongPressSuppressClick()) return;
                             const formatted = smartSearch.customNewName;
                             if (!formatted) return;
+                            const srcRect = getElementRectSnapshot(e.currentTarget);
                             const normKey = `name-${normalizeGroceryText(formatted)}`;
                             pendingBgScrollRef.current = {
                               key: normKey,
@@ -2684,6 +2898,12 @@ export function GroceryMobileView({
                             };
                             const added = onAddQuickItem(formatted);
                             if (added) {
+                              triggerMobileToListFlight({
+                                name: formatted,
+                                category: smartSearch.guessedCategory,
+                                tempDashed: true,
+                                sourceRect: srcRect,
+                              });
                               triggerHaptic('success');
                               showSheetNotice(`${formatted} aggiunto alla lista temporanea`);
                               setMobileQuery('');
@@ -2807,7 +3027,7 @@ export function GroceryMobileView({
                   const hasMultiOptions =
                     variantDisplayMode !== 'separate' &&
                     !sepOrigin &&
-                    hasMultiProductOptions(product);
+                    (product.variants?.length ?? 0) >= 2;
                   const selectedOptionCount = !sepOrigin
                     ? getSelectedOptionCountForProduct(product)
                     : 0;
@@ -2842,7 +3062,9 @@ export function GroceryMobileView({
                   const isSearchHighlighted =
                     product.inShoppingList || isSearchBlockedByCart;
                   const isSearchClickable = !readOnly && !isSearchBlocked;
-                  const handlePrimarySearchListTap = () => {
+                  const handlePrimarySearchListTap = (
+                    sourceRect: CartFlightSourceRect | null = null
+                  ) => {
                     if (!isSearchClickable) return;
                     triggerHaptic('light');
                     if (hasMultiOptions) {
@@ -2850,12 +3072,29 @@ export function GroceryMobileView({
                       return;
                     }
                     if (sepOrigin && onEnsureVariantInShoppingList) {
+                      triggerMobileToListFlight({
+                        name: product.name,
+                        category: product.category,
+                        notes: artNotes,
+                        photoDataUrl: sepOrigin.baseProduct.photoDataUrl,
+                        productId: sepOrigin.baseProduct.id,
+                        variantId: sepOrigin.entry.token,
+                        sourceRect,
+                      });
                       pendingBgScrollRef.current = {
                         key: `cat-${buildVariantSelectionKey(sepOrigin.baseProduct.id, sepOrigin.entry.token)}`,
                         nameKey: `name-${normalizeGroceryText(product.name)}`,
                       };
                       onEnsureVariantInShoppingList(sepOrigin.baseProduct, sepOrigin.entry.token);
                     } else {
+                      triggerMobileToListFlight({
+                        name: product.name,
+                        category: product.category,
+                        notes: artNotes,
+                        photoDataUrl: product.photoDataUrl,
+                        productId: product.id,
+                        sourceRect,
+                      });
                       pendingBgScrollRef.current = {
                         key: `cat-${product.id}`,
                         nameKey: `name-${normalizeGroceryText(product.name)}`,
@@ -2900,9 +3139,6 @@ export function GroceryMobileView({
                               ...(sepOrigin.entry.variantId
                                 ? { initialVariantId: sepOrigin.entry.variantId }
                                 : {}),
-                              ...(sepOrigin.entry.formatId
-                                ? { initialFormatId: sepOrigin.entry.formatId }
-                                : {}),
                             };
                             onOpenEditForm(
                               sepOrigin.baseProduct,
@@ -2916,14 +3152,14 @@ export function GroceryMobileView({
                             Object.keys(initOpts).length > 0 ? initOpts : undefined
                           );
                         })}
-                        onClick={() => {
+                        onClick={(e) => {
                           if (consumeLongPressSuppressClick()) return;
-                          handlePrimarySearchListTap();
+                          handlePrimarySearchListTap(getElementRectSnapshot(e.currentTarget));
                         }}
                         onKeyDown={(e) => {
                           if (isSearchClickable && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
-                            handlePrimarySearchListTap();
+                            handlePrimarySearchListTap(getElementRectSnapshot(e.currentTarget));
                           }
                         }}
                         className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left select-none [-webkit-touch-callout:none] ${
@@ -3033,14 +3269,21 @@ export function GroceryMobileView({
                                 setMobileQuery('');
                                 onOpenNewFormWithPrefill(sug.name);
                               })}
-                              onClick={() => {
+                              onClick={(e) => {
                                 if (isSugInCart || consumeLongPressSuppressClick()) return;
+                                const srcRect = getElementRectSnapshot(e.currentTarget);
                                 pendingBgScrollRef.current = {
                                   key: `name-${normalizeGroceryText(sug.name)}`,
                                   nameKey: `name-${normalizeGroceryText(sug.name)}`,
                                 };
                                 const added = onAddQuickItem(sug.name);
                                 if (added) {
+                                  triggerMobileToListFlight({
+                                    name: sug.name,
+                                    category: sug.category,
+                                    tempDashed: true,
+                                    sourceRect: srcRect,
+                                  });
                                   triggerHaptic('success');
                                   showSheetNotice(`${sug.name} aggiunto alla lista temporanea`);
                                   setMobileQuery('');
@@ -3135,7 +3378,7 @@ export function GroceryMobileView({
                         const hasMultiOptions =
                           variantDisplayMode !== 'separate' &&
                           !sepOrigin &&
-                          hasMultiProductOptions(product);
+                          (product.variants?.length ?? 0) >= 2;
                         const selectedOptionCount = !sepOrigin
                           ? getSelectedOptionCountForProduct(product)
                           : 0;
@@ -3161,7 +3404,9 @@ export function GroceryMobileView({
                         const isSearchHighlighted =
                           product.inShoppingList || isSearchBlockedByCart;
                         const isSearchClickable = !readOnly && !isSearchBlocked;
-                        const handleRelatedSearchListTap = () => {
+                        const handleRelatedSearchListTap = (
+                          sourceRect: CartFlightSourceRect | null = null
+                        ) => {
                           if (!isSearchClickable) return;
                           triggerHaptic('light');
                           if (hasMultiOptions) {
@@ -3169,6 +3414,15 @@ export function GroceryMobileView({
                             return;
                           }
                           if (sepOrigin && onEnsureVariantInShoppingList) {
+                            triggerMobileToListFlight({
+                              name: product.name,
+                              category: product.category,
+                              notes: artNotes,
+                              photoDataUrl: sepOrigin.baseProduct.photoDataUrl,
+                              productId: sepOrigin.baseProduct.id,
+                              variantId: sepOrigin.entry.token,
+                              sourceRect,
+                            });
                             pendingBgScrollRef.current = {
                               key: `cat-${buildVariantSelectionKey(sepOrigin.baseProduct.id, sepOrigin.entry.token)}`,
                               nameKey: `name-${normalizeGroceryText(product.name)}`,
@@ -3178,6 +3432,14 @@ export function GroceryMobileView({
                               sepOrigin.entry.token
                             );
                           } else {
+                            triggerMobileToListFlight({
+                              name: product.name,
+                              category: product.category,
+                              notes: artNotes,
+                              photoDataUrl: product.photoDataUrl,
+                              productId: product.id,
+                              sourceRect,
+                            });
                             pendingBgScrollRef.current = {
                               key: `cat-${product.id}`,
                               nameKey: `name-${normalizeGroceryText(product.name)}`,
@@ -3222,9 +3484,6 @@ export function GroceryMobileView({
                                     ...(sepOrigin.entry.variantId
                                       ? { initialVariantId: sepOrigin.entry.variantId }
                                       : {}),
-                                    ...(sepOrigin.entry.formatId
-                                      ? { initialFormatId: sepOrigin.entry.formatId }
-                                      : {}),
                                   };
                                   onOpenEditForm(
                                     sepOrigin.baseProduct,
@@ -3241,14 +3500,14 @@ export function GroceryMobileView({
                                   Object.keys(initOpts).length > 0 ? initOpts : undefined
                                 );
                               })}
-                              onClick={() => {
+                              onClick={(e) => {
                                 if (consumeLongPressSuppressClick()) return;
-                                handleRelatedSearchListTap();
+                                handleRelatedSearchListTap(getElementRectSnapshot(e.currentTarget));
                               }}
                               onKeyDown={(e) => {
                                 if (isSearchClickable && (e.key === 'Enter' || e.key === ' ')) {
                                   e.preventDefault();
-                                  handleRelatedSearchListTap();
+                                  handleRelatedSearchListTap(getElementRectSnapshot(e.currentTarget));
                                 }
                               }}
                               className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left select-none [-webkit-touch-callout:none] ${
@@ -3557,6 +3816,7 @@ export function GroceryMobileView({
                   } catch {
                     // ignore
                   }
+                  updateAppSettings({ spesaMobileGroupByCategory: true });
                 }
               }}
               className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
@@ -3736,12 +3996,12 @@ export function GroceryMobileView({
                     </span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        Varianti e formati
+                        Varianti prodotto
                       </div>
                       <div className="text-xs text-slate-500 dark:text-stone-400">
                         {variantDisplayMode === 'grouped'
                           ? 'Un’unica scheda per prodotto'
-                          : 'Ogni variante come prodotto separato'}
+                          : 'Ogni prodotto mostrato separatamente'}
                       </div>
                     </div>
                   </div>
@@ -3750,23 +4010,8 @@ export function GroceryMobileView({
                 <div
                   className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
                   role="group"
-                  aria-label="Visualizzazione varianti e formati"
+                  aria-label="Visualizzazione varianti prodotto"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      onChangeVariantDisplayMode('grouped');
-                    }}
-                    aria-pressed={variantDisplayMode === 'grouped'}
-                    className={`min-h-[40px] px-2.5 rounded-lg inline-flex items-center justify-center text-xs font-semibold transition-colors ${
-                      variantDisplayMode === 'grouped'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-stone-300'
-                    }`}
-                  >
-                    Raggruppati
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -3781,6 +4026,21 @@ export function GroceryMobileView({
                     }`}
                   >
                     Prodotti separati
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onChangeVariantDisplayMode('grouped');
+                    }}
+                    aria-pressed={variantDisplayMode === 'grouped'}
+                    className={`min-h-[40px] px-2.5 rounded-lg inline-flex items-center justify-center text-xs font-semibold transition-colors ${
+                      variantDisplayMode === 'grouped'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-stone-300'
+                    }`}
+                  >
+                    Raggruppati
                   </button>
                 </div>
               </div>
@@ -3873,6 +4133,53 @@ export function GroceryMobileView({
                 <span
                   className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
                     excludeNonFoodInList ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hideCartAndVouchers}
+              onClick={() => {
+                triggerHaptic('selection');
+                onChangeHideCartAndVouchers?.(!hideCartAndVouchers);
+              }}
+              className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    hideCartAndVouchers
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                  }`}
+                >
+                  <EyeOff className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                    Nascondi Buoni pasto e Carrello
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-stone-400">
+                    {hideCartAndVouchers
+                      ? 'Spunta diretto come Bring! · torna in catalogo al tocco'
+                      : 'Nasconde la barra in alto e salta il carrello'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                  hideCartAndVouchers
+                    ? 'bg-emerald-600 dark:bg-emerald-500'
+                    : 'bg-slate-300 dark:bg-spesa-control'
+                }`}
+                aria-hidden="true"
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                    hideCartAndVouchers ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </span>
@@ -4272,7 +4579,7 @@ export function GroceryMobileView({
       variantDisplayMode !== 'separate' &&
       !variantContext &&
       !sepOrigin &&
-      hasMultiProductOptions(item);
+      (item.variants?.length ?? 0) >= 2;
     const cartStatus =
       !variantContext && sectionContext !== 'toBuy'
         ? getCatalogCartStatus(item, cartItems, sepOrigin)
@@ -4330,15 +4637,21 @@ export function GroceryMobileView({
         (displayItem.priceIns !== null || displayItem.priceMd !== null || displayItem.priceConad !== null));
     const isLooseWeighable =
       canWeightGrid && isWeighableLooseItem(displayItem, gridActiveStore);
+    const sepLegacyQtyFallback =
+      sepOrigin &&
+      sepOrigin.isDefaultEntry &&
+      !(variantSelections?.[sepOrigin.baseProduct.id]?.length)
+        ? quantities?.[sepOrigin.baseProduct.id]
+        : undefined;
     const hasExplicitQty = variantContext
       ? variantQuantities?.[itemKey] !== undefined
       : sepOrigin
-        ? variantQuantities?.[itemKey] !== undefined
+        ? variantQuantities?.[itemKey] !== undefined || sepLegacyQtyFallback !== undefined
         : quantities?.[item.id] !== undefined;
     const itemQty = variantContext
       ? (variantQuantities?.[itemKey] ?? 1)
       : sepOrigin
-        ? (variantQuantities?.[itemKey] ?? 1)
+        ? (variantQuantities?.[itemKey] ?? sepLegacyQtyFallback ?? 1)
         : (quantities?.[item.id] ?? 1);
     const singleLooseBaseId =
       variantContext && (variantContext.baseProduct.variants?.length ?? 0) <= 1
@@ -4403,12 +4716,10 @@ export function GroceryMobileView({
       const initOpts = variantContext
         ? {
             ...(parsedTok?.variantId ? { initialVariantId: parsedTok.variantId } : {}),
-            ...(parsedTok?.formatId ? { initialFormatId: parsedTok.formatId } : {}),
           }
         : sepOrigin
           ? {
               ...(sepOrigin.entry.variantId ? { initialVariantId: sepOrigin.entry.variantId } : {}),
-              ...(sepOrigin.entry.formatId ? { initialFormatId: sepOrigin.entry.formatId } : {}),
             }
           : getDefaultInitialOptionArgs(targetProd);
       onOpenEditForm(targetProd, {
@@ -4423,12 +4734,44 @@ export function GroceryMobileView({
         openFlavorPicker(item, false);
         return;
       }
+      const targetProdId = variantContext
+        ? variantContext.baseProduct.id
+        : sepOrigin
+          ? sepOrigin.baseProduct.id
+          : item.id;
+      const targetVarId = variantContext
+        ? variantContext.variantId
+        : sepOrigin
+          ? sepOrigin.entry.token
+          : undefined;
       if (isToBuyHighlighted) {
-        triggerMobileCartFlight({
+        if (hideCartAndVouchers) {
+          triggerMobileToCatalogFlight({
+            name: item.name,
+            category: item.category,
+            notes: artNotes,
+            photoDataUrl: item.photoDataUrl,
+            productId: targetProdId,
+            variantId: targetVarId,
+            sourceRect,
+          });
+        } else {
+          triggerMobileCartFlight({
+            name: item.name,
+            category: item.category,
+            notes: artNotes,
+            photoDataUrl: item.photoDataUrl,
+            sourceRect,
+          });
+        }
+      } else {
+        triggerMobileToListFlight({
           name: item.name,
           category: item.category,
           notes: artNotes,
           photoDataUrl: item.photoDataUrl,
+          productId: targetProdId,
+          variantId: targetVarId,
           sourceRect,
         });
       }
@@ -4455,6 +4798,8 @@ export function GroceryMobileView({
         key={itemKey}
         data-tobuy-key={isToBuyHighlighted ? toBuyKey : undefined}
         data-tobuy-name={isToBuyHighlighted ? toBuyNameKey : undefined}
+        data-catalog-key={sectionContext !== 'toBuy' ? toBuyKey : undefined}
+        data-catalog-name={sectionContext !== 'toBuy' ? toBuyNameKey : undefined}
         role={isInteractiveToggle ? 'button' : undefined}
         tabIndex={isInteractiveToggle ? 0 : -1}
         aria-disabled={!isInteractiveToggle && isCatalogGhost ? true : undefined}
@@ -4610,7 +4955,7 @@ export function GroceryMobileView({
             !readOnly &&
             variantDisplayMode === 'grouped' &&
             variantContext &&
-            hasMultiProductOptions(variantContext.baseProduct))) && (
+            (variantContext.baseProduct.variants?.length ?? 0) >= 2)) && (
           <div className="mt-1 flex flex-wrap items-center justify-center gap-1 max-w-full">
             {miniQtyLabel && (
               <div
@@ -4627,7 +4972,7 @@ export function GroceryMobileView({
               !readOnly &&
               variantDisplayMode === 'grouped' &&
               variantContext &&
-              hasMultiProductOptions(variantContext.baseProduct) && (
+              (variantContext.baseProduct.variants?.length ?? 0) >= 2 && (
                 <button
                   type="button"
                   data-no-longpress="true"
@@ -4638,34 +4983,15 @@ export function GroceryMobileView({
                     const parsedTok = parseOptionSelectionToken(variantContext.variantId);
                     openFlavorPicker(variantContext.baseProduct, true, parsedTok.variantId);
                   }}
-                  aria-label={`Altre opzioni di ${variantContext.baseProduct.name}`}
-                  title="Altre varianti o formati"
+                  aria-label={`Altre varianti di ${variantContext.baseProduct.name}`}
+                  title="Altre varianti"
                   className="inline-flex items-center justify-center gap-0.5 rounded-full px-2 py-[2px] text-[10.5px] font-semibold leading-tight bg-white/80 dark:bg-emerald-950/60 border border-emerald-400/50 dark:border-emerald-400/35 text-emerald-800 dark:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70 active:scale-95 transition-all touch-manipulation whitespace-nowrap"
                 >
                   <Plus className="w-2.5 h-2.5 shrink-0" strokeWidth={2.5} />
                   {miniQtyLabel ? (
                     <Layers className="w-2.5 h-2.5 shrink-0" />
                   ) : (
-                    (() => {
-                      const baseProd = variantContext.baseProduct;
-                      const vLen = baseProd.variants?.length ?? 0;
-                      const hasAnyFmt =
-                        vLen > 0
-                          ? baseProd.variants!.some(
-                              (v) => getVariantFormats(baseProd, v).length > 0
-                            )
-                          : (baseProd.formats?.length ?? 0) > 0;
-                      const fmtCount = vLen === 0 ? (baseProd.formats?.length ?? 0) : 0;
-                      return (
-                        <span>
-                          {fmtCount >= 2 && vLen === 0
-                            ? 'formato'
-                            : vLen >= 2 && !hasAnyFmt
-                              ? 'variante'
-                              : 'opzione'}
-                        </span>
-                      );
-                    })()
+                    <span>variante</span>
                   )}
                 </button>
               )}
@@ -4687,7 +5013,7 @@ export function GroceryMobileView({
       variantDisplayMode !== 'separate' &&
       !variantContext &&
       !sepOrigin &&
-      hasMultiProductOptions(item);
+      (item.variants?.length ?? 0) >= 2;
     const cartStatus =
       !variantContext && sectionContext !== 'toBuy'
         ? getCatalogCartStatus(item, cartItems, sepOrigin)
@@ -4748,12 +5074,22 @@ export function GroceryMobileView({
     const isLooseWeighable =
       canWeightRow && isWeighableLooseItem(displayItem, activeRowStore);
     const isBulkKgItem = isLooseWeighable;
-    const hasExplicitQty = variantContext || sepOrigin
+    const sepLegacyQtyFallback =
+      sepOrigin &&
+      sepOrigin.isDefaultEntry &&
+      !(variantSelections?.[sepOrigin.baseProduct.id]?.length)
+        ? quantities?.[sepOrigin.baseProduct.id]
+        : undefined;
+    const hasExplicitQty = variantContext
       ? variantQuantities?.[itemKey] !== undefined
-      : quantities?.[item.id] !== undefined;
-    const itemQty = variantContext || sepOrigin
+      : sepOrigin
+        ? variantQuantities?.[itemKey] !== undefined || sepLegacyQtyFallback !== undefined
+        : quantities?.[item.id] !== undefined;
+    const itemQty = variantContext
       ? (variantQuantities?.[itemKey] ?? 1)
-      : (quantities?.[item.id] ?? 1);
+      : sepOrigin
+        ? (variantQuantities?.[itemKey] ?? sepLegacyQtyFallback ?? 1)
+        : (quantities?.[item.id] ?? 1);
     const singleLooseListBaseId =
       variantContext && (variantContext.baseProduct.variants?.length ?? 0) <= 1
         ? variantContext.baseProduct.id
@@ -4830,6 +5166,11 @@ export function GroceryMobileView({
                 : sepOrigin
                   ? { ...displayItem, id: sepOrigin.baseProduct.id }
                   : displayItem,
+              ...(variantContext
+                ? { variantToken: variantContext.variantId }
+                : sepOrigin
+                  ? { variantToken: sepOrigin.entry.token }
+                  : {}),
             });
           }}
           aria-label={`${liquidItem ? 'Quanti litri' : 'Quanti kili'} per ${item.name}`}
@@ -4912,12 +5253,10 @@ export function GroceryMobileView({
       const initOpts = variantContext
         ? {
             ...(parsedTok?.variantId ? { initialVariantId: parsedTok.variantId } : {}),
-            ...(parsedTok?.formatId ? { initialFormatId: parsedTok.formatId } : {}),
           }
         : sepOrigin
           ? {
               ...(sepOrigin.entry.variantId ? { initialVariantId: sepOrigin.entry.variantId } : {}),
-              ...(sepOrigin.entry.formatId ? { initialFormatId: sepOrigin.entry.formatId } : {}),
             }
           : getDefaultInitialOptionArgs(targetProd);
       onOpenEditForm(targetProd, {
@@ -4932,12 +5271,44 @@ export function GroceryMobileView({
         openFlavorPicker(item, false);
         return;
       }
+      const targetProdId = variantContext
+        ? variantContext.baseProduct.id
+        : sepOrigin
+          ? sepOrigin.baseProduct.id
+          : item.id;
+      const targetVarId = variantContext
+        ? variantContext.variantId
+        : sepOrigin
+          ? sepOrigin.entry.token
+          : undefined;
       if (isToBuyHighlighted) {
-        triggerMobileCartFlight({
+        if (hideCartAndVouchers) {
+          triggerMobileToCatalogFlight({
+            name: item.name,
+            category: item.category,
+            notes: artNotes,
+            photoDataUrl: item.photoDataUrl,
+            productId: targetProdId,
+            variantId: targetVarId,
+            sourceRect,
+          });
+        } else {
+          triggerMobileCartFlight({
+            name: item.name,
+            category: item.category,
+            notes: artNotes,
+            photoDataUrl: item.photoDataUrl,
+            sourceRect,
+          });
+        }
+      } else {
+        triggerMobileToListFlight({
           name: item.name,
           category: item.category,
           notes: artNotes,
           photoDataUrl: item.photoDataUrl,
+          productId: targetProdId,
+          variantId: targetVarId,
           sourceRect,
         });
       }
@@ -4964,6 +5335,8 @@ export function GroceryMobileView({
         key={itemKey}
         data-tobuy-key={sectionContext === 'toBuy' && isHighlighted ? toBuyKey : undefined}
         data-tobuy-name={sectionContext === 'toBuy' && isHighlighted ? toBuyNameKey : undefined}
+        data-catalog-key={sectionContext !== 'toBuy' ? toBuyKey : undefined}
+        data-catalog-name={sectionContext !== 'toBuy' ? toBuyNameKey : undefined}
         className={`relative overflow-hidden ${
           isHighlighted
             ? 'min-h-[64px]'
@@ -5018,13 +5391,17 @@ export function GroceryMobileView({
             onClick={(e) => {
               if (consumeLongPressSuppressClick()) return;
               if (!isInteractiveRowToggle) return;
-              const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
+              const rowEl =
+                (e.currentTarget.closest('[data-tobuy-key], [data-catalog-key]') as HTMLElement | null) ??
+                e.currentTarget;
               handleRowTap(getElementRectSnapshot(rowEl));
             }}
             onKeyDown={(e) => {
               if (isInteractiveRowToggle && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
+                const rowEl =
+                  (e.currentTarget.closest('[data-tobuy-key], [data-catalog-key]') as HTMLElement | null) ??
+                  e.currentTarget;
                 handleRowTap(getElementRectSnapshot(rowEl));
               }
             }}
@@ -5081,7 +5458,7 @@ export function GroceryMobileView({
             isHighlighted &&
             variantDisplayMode === 'grouped' &&
             variantContext &&
-            hasMultiProductOptions(variantContext.baseProduct) && (
+            (variantContext.baseProduct.variants?.length ?? 0) >= 2 && (
               <button
                 type="button"
                 data-no-longpress="true"
@@ -5092,8 +5469,8 @@ export function GroceryMobileView({
                   const parsedTok = parseOptionSelectionToken(variantContext.variantId);
                   openFlavorPicker(variantContext.baseProduct, true, parsedTok.variantId);
                 }}
-                aria-label={`Altre opzioni di ${variantContext.baseProduct.name}`}
-                title="Altre varianti o formati"
+                aria-label={`Altre varianti di ${variantContext.baseProduct.name}`}
+                title="Altre varianti"
                 className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-xl shrink-0 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 active:scale-95 transition-colors"
               >
                 <Layers className="w-[17px] h-[17px]" />
@@ -5275,7 +5652,9 @@ export function GroceryMobileView({
             </h2>
           </div>
 
-          {(toBuyTotalCount > 0 || (cartItems?.length ?? 0) > 0) && activeVoucherBreakdown && (
+          {!hideCartAndVouchers &&
+            (toBuyTotalCount > 0 || (cartItems?.length ?? 0) > 0) &&
+            activeVoucherBreakdown && (
             <div
               ref={voucherCardRef}
               className={`rounded-2xl border bg-white dark:bg-spesa-card shadow-xs overflow-hidden transition-colors ${
@@ -5479,7 +5858,11 @@ export function GroceryMobileView({
               {(cartItems?.length ?? 0) > 0 && (
                 <div
                   className={`border-t border-slate-200/75 dark:border-spesa-border/75 bg-slate-50/70 dark:bg-spesa-subtle/35 px-3 py-1.5 space-y-1.5 transition-colors ${
-                    cartLandingPulse ? 'animate-cart-catch-row bg-emerald-50/90 dark:bg-emerald-950/55' : ''
+                    cartPulseKind === 'catch'
+                      ? 'animate-cart-catch-row bg-emerald-50/90 dark:bg-emerald-950/55'
+                      : cartPulseKind === 'release'
+                        ? 'animate-cart-release-row bg-rose-50/85 dark:bg-rose-950/45'
+                        : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -5495,7 +5878,11 @@ export function GroceryMobileView({
                     >
                       <ShoppingCart
                         className={`w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300 ${
-                          cartLandingPulse ? 'animate-cart-catch-icon' : ''
+                          cartPulseKind === 'catch'
+                            ? 'animate-cart-catch-icon'
+                            : cartPulseKind === 'release'
+                              ? 'animate-cart-release-icon'
+                              : ''
                         }`}
                       />
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200 truncate">
@@ -5526,6 +5913,34 @@ export function GroceryMobileView({
                               type="button"
                               onClick={() => {
                                 triggerHaptic('medium');
+                                const itemsSnapshot = [...(cartItems ?? [])]
+                                  .sort((a, b) =>
+                                    a.name.localeCompare(b.name, 'it', { sensitivity: 'base' })
+                                  )
+                                  .slice(0, 3);
+                                itemsSnapshot.forEach((ci, idx) => {
+                                  const rowEl = document.querySelector(
+                                    `[data-cart-item-id="${CSS.escape(ci.id)}"]`
+                                  );
+                                  const prod =
+                                    ci.kind === 'catalog' && ci.productId
+                                      ? productsById.get(ci.productId)
+                                      : undefined;
+                                  triggerMobileCartExitFlight({
+                                    mode: 'remove',
+                                    name: ci.name,
+                                    category: ci.category,
+                                    notes: ci.variantLabel,
+                                    photoDataUrl: prod?.photoDataUrl,
+                                    tempDashed: ci.kind === 'quick',
+                                    productId: ci.productId,
+                                    variantId: ci.variantId,
+                                    sourceRect:
+                                      getElementRectSnapshot(rowEl) ??
+                                      getElementRectSnapshot(cartHeaderBtnRef.current),
+                                    delayMs: idx * 55,
+                                  });
+                                });
                                 setConfirmClearCart(false);
                                 onClearCart();
                               }}
@@ -5667,9 +6082,6 @@ export function GroceryMobileView({
                                   ...(parsedCartTok.variantId
                                     ? { initialVariantId: parsedCartTok.variantId }
                                     : {}),
-                                  ...(parsedCartTok.formatId
-                                    ? { initialFormatId: parsedCartTok.formatId }
-                                    : {}),
                                 }
                               : getDefaultInitialOptionArgs(baseLiveProd);
                             onOpenEditForm(
@@ -5686,6 +6098,7 @@ export function GroceryMobileView({
                         return (
                           <div
                             key={cartItem.id}
+                            data-cart-item-id={cartItem.id}
                             role={readOnly ? undefined : 'button'}
                             tabIndex={readOnly ? undefined : 0}
                             {...makeLongPressHandlers(cartRowKey, openCartItemEdit)}
@@ -5752,6 +6165,20 @@ export function GroceryMobileView({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       triggerHaptic('light');
+                                      const rowEl =
+                                        (e.currentTarget.closest('[data-cart-item-id]') as HTMLElement | null) ??
+                                        e.currentTarget;
+                                      triggerMobileCartExitFlight({
+                                        mode: 'return',
+                                        name: cartItem.name,
+                                        category: cartItem.category,
+                                        notes: cartItem.variantLabel,
+                                        photoDataUrl: baseLiveProd?.photoDataUrl,
+                                        tempDashed: cartItem.kind === 'quick',
+                                        productId: cartItem.productId,
+                                        variantId: cartItem.variantId,
+                                        sourceRect: getElementRectSnapshot(rowEl),
+                                      });
                                       setExpandedCartMenuId(null);
                                       onReturnCartItemToList(cartItem.id);
                                     }}
@@ -5769,6 +6196,20 @@ export function GroceryMobileView({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       triggerHaptic('light');
+                                      const rowEl =
+                                        (e.currentTarget.closest('[data-cart-item-id]') as HTMLElement | null) ??
+                                        e.currentTarget;
+                                      triggerMobileCartExitFlight({
+                                        mode: 'remove',
+                                        name: cartItem.name,
+                                        category: cartItem.category,
+                                        notes: cartItem.variantLabel,
+                                        photoDataUrl: baseLiveProd?.photoDataUrl,
+                                        tempDashed: cartItem.kind === 'quick',
+                                        productId: cartItem.productId,
+                                        variantId: cartItem.variantId,
+                                        sourceRect: getElementRectSnapshot(rowEl),
+                                      });
                                       setExpandedCartMenuId(null);
                                       onRemoveFromCart(cartItem.id);
                                     }}
@@ -5968,24 +6409,44 @@ export function GroceryMobileView({
                           if (consumeLongPressSuppressClick()) return;
                           if (!readOnly) {
                             triggerHaptic('light');
-                            triggerMobileCartFlight({
-                              name: qItem.name,
-                              category: qItem.category,
-                              tempDashed: true,
-                              sourceRect: getElementRectSnapshot(e.currentTarget),
-                            });
+                            const srcRect = getElementRectSnapshot(e.currentTarget);
+                            if (hideCartAndVouchers) {
+                              triggerMobileToCatalogFlight({
+                                name: qItem.name,
+                                category: qItem.category,
+                                tempDashed: true,
+                                sourceRect: srcRect,
+                              });
+                            } else {
+                              triggerMobileCartFlight({
+                                name: qItem.name,
+                                category: qItem.category,
+                                tempDashed: true,
+                                sourceRect: srcRect,
+                              });
+                            }
                             onRemoveQuickItem(qItem.id);
                           }
                         }}
                         onKeyDown={(e) => {
                           if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
-                            triggerMobileCartFlight({
-                              name: qItem.name,
-                              category: qItem.category,
-                              tempDashed: true,
-                              sourceRect: getElementRectSnapshot(e.currentTarget),
-                            });
+                            const srcRect = getElementRectSnapshot(e.currentTarget);
+                            if (hideCartAndVouchers) {
+                              triggerMobileToCatalogFlight({
+                                name: qItem.name,
+                                category: qItem.category,
+                                tempDashed: true,
+                                sourceRect: srcRect,
+                              });
+                            } else {
+                              triggerMobileCartFlight({
+                                name: qItem.name,
+                                category: qItem.category,
+                                tempDashed: true,
+                                sourceRect: srcRect,
+                              });
+                            }
                             onRemoveQuickItem(qItem.id);
                           }
                         }}
@@ -6075,12 +6536,22 @@ export function GroceryMobileView({
                             if (!readOnly) {
                               triggerHaptic('light');
                               const rowEl = (e.currentTarget.closest('[data-tobuy-key]') as HTMLElement | null) ?? e.currentTarget;
-                              triggerMobileCartFlight({
-                                name: qItem.name,
-                                category: qItem.category,
-                                tempDashed: true,
-                                sourceRect: getElementRectSnapshot(rowEl),
-                              });
+                              const srcRect = getElementRectSnapshot(rowEl);
+                              if (hideCartAndVouchers) {
+                                triggerMobileToCatalogFlight({
+                                  name: qItem.name,
+                                  category: qItem.category,
+                                  tempDashed: true,
+                                  sourceRect: srcRect,
+                                });
+                              } else {
+                                triggerMobileCartFlight({
+                                  name: qItem.name,
+                                  category: qItem.category,
+                                  tempDashed: true,
+                                  sourceRect: srcRect,
+                                });
+                              }
                               onRemoveQuickItem(qItem.id);
                             }
                           }}
@@ -6143,7 +6614,9 @@ export function GroceryMobileView({
                     );
                   };
 
-                  return toBuyTotalCount === 0 ? (
+                  return (
+                  <div ref={toBuyItemsListRef}>
+                    {toBuyTotalCount === 0 ? (
                   excludeNonFoodInList && hiddenNonFoodInListCount > 0 ? (
                     <div className="rounded-2xl border border-dashed border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/40 dark:bg-emerald-950/20 px-4 py-4 text-center text-xs text-slate-600 dark:text-stone-300 space-y-2">
                       <p>
@@ -6252,12 +6725,14 @@ export function GroceryMobileView({
                         : renderQuickListRow(entry.quickItem)
                     )}
                   </div>
-                );
+                )}
+                  </div>
+                  );
                 })()}
         </section>
 
         {!onlyShoppingList && recentProducts.length > 0 && (
-          <section className="space-y-2">
+          <section ref={recentSectionRef} className="space-y-2">
             <div className="h-px bg-slate-200/90 dark:bg-spesa-subtle mb-2" role="separator" />
             <button
               type="button"
@@ -6302,7 +6777,7 @@ export function GroceryMobileView({
         )}
 
         {!onlyShoppingList && (
-          <section className="space-y-2">
+          <section ref={catalogSectionRef} className="space-y-2">
             <div className="h-px bg-slate-200/90 dark:bg-spesa-subtle mb-2" role="separator" />
             <button
               type="button"
@@ -6399,12 +6874,11 @@ export function GroceryMobileView({
         (typeof document !== 'undefined'
           ? createPortal(settingsPortalNode, document.body)
           : settingsPortalNode)}
-      {flavorPickerProduct &&
-        getProductTotalOptionCount(flavorPickerProduct) > 0 &&
+      {variantDisplayMode !== 'separate' &&
+        flavorPickerProduct &&
+        (flavorPickerProduct.variants?.length ?? 0) >= 2 &&
         (() => {
           const variants = flavorPickerProduct.variants ?? [];
-          const hasVariants = variants.length > 0;
-          const allOptionEntries = listProductValidOptionEntries(flavorPickerProduct);
           const rawSelections = variantSelections?.[flavorPickerProduct.id] ?? [];
 
           type QuickPickerRow = {
@@ -6412,8 +6886,7 @@ export function GroceryMobileView({
             title: string;
             artNotes?: string;
             optionLabel: string;
-            variantId?: string;
-            formatId?: string;
+            variantId: string;
             optionView: GroceryProduct;
             isSelected: boolean;
             isInCart: boolean;
@@ -6422,124 +6895,92 @@ export function GroceryMobileView({
             addToken: string;
           };
 
-          const pickerRows: QuickPickerRow[] = hasVariants
-            ? variants.map((variant) => {
-                const varFormats = getVariantFormats(flavorPickerProduct, variant);
-                const matchedTokens: string[] = [];
-                for (const tok of rawSelections) {
-                  const parsed = parseOptionSelectionToken(tok);
-                  const matchedEntry = findProductOptionEntry(flavorPickerProduct, tok);
-                  if (parsed.variantId === variant.id || matchedEntry?.variantId === variant.id) {
-                    const resolvedTok = matchedEntry?.token ?? tok;
-                    if (!matchedTokens.includes(resolvedTok)) {
-                      matchedTokens.push(resolvedTok);
-                    }
+          const pickerRows: QuickPickerRow[] = variants.map((variant) => {
+            const varFormats = getVariantFormats(flavorPickerProduct, variant);
+            const matchedTokens: string[] = [];
+            for (const tok of rawSelections) {
+              const parsed = parseOptionSelectionToken(tok);
+              const matchedEntry = findProductOptionEntry(flavorPickerProduct, tok);
+              if (parsed.variantId === variant.id || matchedEntry?.variantId === variant.id) {
+                const resolvedTok = matchedEntry?.token ?? tok;
+                if (!matchedTokens.includes(resolvedTok)) {
+                  matchedTokens.push(resolvedTok);
+                }
+              }
+            }
+
+            const matchedCartTokens: string[] = [];
+            for (const c of cartItems ?? []) {
+              if (c.kind === 'catalog' && c.productId === flavorPickerProduct.id && c.variantId) {
+                const parsed = parseOptionSelectionToken(c.variantId);
+                const matchedEntry = findProductOptionEntry(flavorPickerProduct, c.variantId);
+                if (parsed.variantId === variant.id || matchedEntry?.variantId === variant.id) {
+                  const resolvedTok = matchedEntry?.token ?? c.variantId;
+                  if (!matchedCartTokens.includes(resolvedTok)) {
+                    matchedCartTokens.push(resolvedTok);
                   }
                 }
+              }
+            }
 
-                const matchedCartTokens: string[] = [];
-                for (const c of cartItems ?? []) {
-                  if (c.kind === 'catalog' && c.productId === flavorPickerProduct.id && c.variantId) {
-                    const parsed = parseOptionSelectionToken(c.variantId);
-                    const matchedEntry = findProductOptionEntry(flavorPickerProduct, c.variantId);
-                    if (parsed.variantId === variant.id || matchedEntry?.variantId === variant.id) {
-                      const resolvedTok = matchedEntry?.token ?? c.variantId;
-                      if (!matchedCartTokens.includes(resolvedTok)) {
-                        matchedCartTokens.push(resolvedTok);
-                      }
-                    }
-                  }
-                }
-
-                const optionView =
-                  varFormats.length >= 2
-                    ? resolveGroceryProductBestFormatsView(flavorPickerProduct, variant.id)
-                    : resolveGroceryProductVariantView(
-                        flavorPickerProduct,
-                        variant.id,
-                        varFormats[0]?.id
-                      );
-
-                let addToken = variant.id;
-                if (varFormats.length === 1) {
-                  addToken = buildOptionSelectionToken(variant.id, varFormats[0].id) ?? variant.id;
-                } else if (varFormats.length >= 2) {
-                  const bestRes = resolveBestFormatEntriesForVariant(
+            const optionView =
+              varFormats.length >= 2
+                ? resolveGroceryProductBestFormatsView(flavorPickerProduct, variant.id)
+                : resolveGroceryProductVariantView(
                     flavorPickerProduct,
-                    variant.id
+                    variant.id,
+                    varFormats[0]?.id
                   );
-                  const bestCandidates = [
-                    bestRes.superBest.ins,
-                    bestRes.superBest.conad,
-                    bestRes.superBest.md,
-                    ...bestRes.customBest.filter((cb) => cb.price !== null),
-                  ].filter((x): x is NonNullable<typeof x> => Boolean(x));
-                  bestCandidates.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
-                  const winningFmtId = bestCandidates[0]?.formatId ?? varFormats[0].id;
-                  addToken = buildOptionSelectionToken(variant.id, winningFmtId) ?? variant.id;
-                }
 
-                return {
-                  key: `var-${variant.id}`,
-                  title: variant.label,
-                  artNotes: [variant.label, flavorPickerProduct.notes].filter(Boolean).join(' ') || undefined,
-                  optionLabel: variant.label,
-                  variantId: variant.id,
-                  optionView,
-                  isSelected: matchedTokens.length > 0,
-                  isInCart: matchedCartTokens.length > 0,
-                  matchedTokens,
-                  matchedCartTokens,
-                  addToken,
-                };
-              })
-            : allOptionEntries.map((entry) => {
-                const isSelected = rawSelections.some(
-                  (tok) =>
-                    tok === entry.token ||
-                    findProductOptionEntry(flavorPickerProduct, tok)?.token === entry.token
-                );
-                const isInCart = (cartItems ?? []).some((c) => {
-                  if (c.kind !== 'catalog' || c.productId !== flavorPickerProduct.id || !c.variantId) {
-                    return false;
-                  }
-                  const matched = findProductOptionEntry(flavorPickerProduct, c.variantId);
-                  return (matched ? matched.token : c.variantId) === entry.token;
-                });
-                const displayFmtLabel = isUnknownGroceryFormatLabel(entry.formatLabel)
-                  ? 'Formato ?'
-                  : entry.formatLabel;
-                return {
-                  key: entry.token,
-                  title: displayFmtLabel || entry.optionLabel,
-                  artNotes: [entry.formatLabel, flavorPickerProduct.notes].filter(Boolean).join(' ') || undefined,
-                  optionLabel: entry.optionLabel,
-                  formatId: entry.formatId,
-                  optionView: resolveGroceryProductVariantView(flavorPickerProduct, entry.token),
-                  isSelected,
-                  isInCart,
-                  matchedTokens: isSelected ? [entry.token] : [],
-                  matchedCartTokens: isInCart ? [entry.token] : [],
-                  addToken: entry.token,
-                };
-              });
+            let addToken = variant.id;
+            if (varFormats.length === 1) {
+              addToken = buildOptionSelectionToken(variant.id, varFormats[0].id) ?? variant.id;
+            } else if (varFormats.length >= 2) {
+              const bestRes = resolveBestFormatEntriesForVariant(
+                flavorPickerProduct,
+                variant.id
+              );
+              const bestCandidates = [
+                bestRes.superBest.ins,
+                bestRes.superBest.conad,
+                bestRes.superBest.md,
+                ...bestRes.customBest.filter((cb) => cb.price !== null),
+              ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+              bestCandidates.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+              const winningFmtId = bestCandidates[0]?.formatId ?? varFormats[0].id;
+              addToken = buildOptionSelectionToken(variant.id, winningFmtId) ?? variant.id;
+            }
+
+            return {
+              key: `var-${variant.id}`,
+              title: variant.label,
+              artNotes: [variant.label, flavorPickerProduct.notes].filter(Boolean).join(' ') || undefined,
+              optionLabel: variant.label,
+              variantId: variant.id,
+              optionView,
+              isSelected: matchedTokens.length > 0,
+              isInCart: matchedCartTokens.length > 0,
+              matchedTokens,
+              matchedCartTokens,
+              addToken,
+            };
+          });
 
           const pickedCount = pickerRows.filter((r) => r.isSelected).length;
-          const activeSheetVariant = hasVariants
-            ? (flavorPickerActiveVariantId
-                ? variants.find((v) => v.id === flavorPickerActiveVariantId)
-                : undefined) ?? variants[0]
-            : undefined;
+          const activeSheetVariant =
+            (flavorPickerActiveVariantId
+              ? variants.find((v) => v.id === flavorPickerActiveVariantId)
+              : undefined) ?? variants[0];
 
-          const showQuickCartBtn = flavorPickerFromToBuy && !readOnly && Boolean(onToggleVariantCart);
+          const showQuickCartBtn =
+            !hideCartAndVouchers &&
+            flavorPickerFromToBuy &&
+            !readOnly &&
+            Boolean(onToggleVariantCart);
           const countSummaryText =
             pickedCount > 0
-              ? hasVariants
-                ? `${pickedCount} ${pickedCount === 1 ? 'variante in lista' : 'varianti in lista'}`
-                : `${pickedCount} ${pickedCount === 1 ? 'formato in lista' : 'formati in lista'}`
-              : hasVariants
-                ? 'Quali varianti vuoi comprare?'
-                : 'Quali formati vuoi comprare?';
+              ? `${pickedCount} ${pickedCount === 1 ? 'variante in lista' : 'varianti in lista'}`
+              : 'Quali varianti vuoi comprare?';
 
           const flavorPickerSheet = (
             <SwipeableSheet
@@ -6548,11 +6989,7 @@ export function GroceryMobileView({
               trackKeyboardViewport={false}
               backdropClassName="md:hidden fixed inset-0 z-[85] bg-stone-950/55 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
               sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[82vh] flex flex-col animate-sheet-slide-up"
-              ariaLabel={
-                hasVariants
-                  ? `Scegli varianti per ${flavorPickerProduct.name}`
-                  : `Scegli formati per ${flavorPickerProduct.name}`
-              }
+              ariaLabel={`Scegli varianti per ${flavorPickerProduct.name}`}
             >
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
@@ -6638,12 +7075,8 @@ export function GroceryMobileView({
                     if (searchOpen) {
                       closeMobileSearch({ immediate: true });
                     }
-                    if (row.formatId) {
-                      onSelectCatalogFormat?.(targetProd.id, row.formatId);
-                    }
                     onOpenEditForm(targetProd, {
                       ...(row.variantId ? { initialVariantId: row.variantId } : {}),
-                      ...(row.formatId ? { initialFormatId: row.formatId } : {}),
                       onAfterClose: (reason) => {
                         if (reason === 'delete') return;
                         restoreFlavorPicker(targetProd.id, returnFromToBuy, returnVariantId);
@@ -6668,19 +7101,40 @@ export function GroceryMobileView({
                       <button
                         type="button"
                         disabled={readOnly || isRowLockedByCart}
-                        onClick={() => {
+                        onClick={(e) => {
                           if (isRowLockedByCart || consumeLongPressSuppressClick()) return;
                           triggerHaptic('light');
-                          if (row.formatId) {
-                            onSelectCatalogFormat?.(flavorPickerProduct.id, row.formatId);
-                          }
+                          const rowEl =
+                            (e.currentTarget.closest('[data-flavor-row]') as HTMLElement | null) ??
+                            e.currentTarget;
+                          const srcRect = getElementRectSnapshot(rowEl);
                           if (row.isSelected && row.matchedTokens.length > 0) {
+                            if (hideCartAndVouchers) {
+                              triggerMobileToCatalogFlight({
+                                name: `${flavorPickerProduct.name} ${row.title}`,
+                                category: flavorPickerProduct.category,
+                                notes: row.artNotes,
+                                photoDataUrl: flavorPickerProduct.photoDataUrl,
+                                productId: flavorPickerProduct.id,
+                                variantId: row.addToken,
+                                sourceRect: srcRect,
+                              });
+                            }
                             for (const tok of row.matchedTokens) {
                               onToggleVariantShoppingList?.(flavorPickerProduct, tok, {
                                 moveToCart: false,
                               });
                             }
                           } else {
+                            triggerMobileToListFlight({
+                              name: `${flavorPickerProduct.name} ${row.title}`,
+                              category: flavorPickerProduct.category,
+                              notes: row.artNotes,
+                              photoDataUrl: flavorPickerProduct.photoDataUrl,
+                              productId: flavorPickerProduct.id,
+                              variantId: row.addToken,
+                              sourceRect: srcRect,
+                            });
                             onToggleVariantShoppingList?.(flavorPickerProduct, row.addToken, {
                               moveToCart: false,
                             });
@@ -6746,6 +7200,19 @@ export function GroceryMobileView({
                             e.stopPropagation();
                             triggerHaptic('light');
                             if (row.isInCart && row.matchedCartTokens.length > 0) {
+                              const rowEl =
+                                (e.currentTarget.closest('[data-flavor-row]') as HTMLElement | null) ??
+                                e.currentTarget;
+                              triggerMobileCartExitFlight({
+                                mode: 'remove',
+                                name: `${flavorPickerProduct.name} ${row.title}`.trim(),
+                                category: flavorPickerProduct.category,
+                                notes: row.artNotes,
+                                photoDataUrl: flavorPickerProduct.photoDataUrl,
+                                productId: flavorPickerProduct.id,
+                                variantId: row.variantId ?? row.addToken,
+                                sourceRect: getElementRectSnapshot(rowEl),
+                              });
                               for (const tok of row.matchedCartTokens) {
                                 onToggleVariantCart?.(flavorPickerProduct, tok);
                               }
@@ -6797,24 +7264,12 @@ export function GroceryMobileView({
                       const returnVariantId =
                         activeSheetVariant?.id ?? flavorPickerActiveVariantId ?? null;
                       const initialVarId = activeSheetVariant?.id ?? targetProd.variants?.[0]?.id;
-                      const activeVarFmts = getVariantFormats(
-                        targetProd,
-                        activeSheetVariant ?? initialVarId
-                      );
-                      const explicitFmtId = activeCatalogFormats?.[targetProd.id];
-                      const initialFmtId =
-                        explicitFmtId && activeVarFmts.some((f) => f.id === explicitFmtId)
-                          ? explicitFmtId
-                          : activeVarFmts.length === 1
-                            ? activeVarFmts[0]?.id
-                            : undefined;
                       closeFlavorPicker();
                       if (searchOpen) {
                         closeMobileSearch({ immediate: true });
                       }
                       onOpenEditForm(targetProd, {
                         ...(initialVarId ? { initialVariantId: initialVarId } : {}),
-                        ...(initialFmtId ? { initialFormatId: initialFmtId } : {}),
                         onAfterClose: (reason) => {
                           if (reason === 'delete') return;
                           restoreFlavorPicker(targetProd.id, returnFromToBuy, returnVariantId);
@@ -6824,13 +7279,7 @@ export function GroceryMobileView({
                     className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-canvas/70 text-[13px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center gap-2 active:scale-[0.985]"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>
-                      {hasVariants
-                        ? variants.some((v) => getVariantFormats(flavorPickerProduct, v).length > 0)
-                          ? 'Modifica varianti e formati'
-                          : 'Modifica varianti'
-                        : 'Modifica formati'}
-                    </span>
+                    <span>Modifica varianti</span>
                   </button>
                 </div>
               )}

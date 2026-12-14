@@ -1,4 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getAppSettings,
+  subscribeAppSettings,
+  updateAppSettings,
+} from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 
 export interface ReorderableDragState<T extends string> {
@@ -67,6 +72,10 @@ export function useReorderableSections<T extends string>(
   const defaultOrderKey = defaultOrder.join('|');
 
   const [sectionOrder, setSectionOrder] = useState<T[]>(() => {
+    const cloudOrder = getAppSettings().sectionOrders?.[storageKey];
+    if (Array.isArray(cloudOrder) && cloudOrder.length > 0) {
+      return normalizeSectionOrder(cloudOrder, defaultOrder);
+    }
     if (typeof window === 'undefined') return [...defaultOrder];
     try {
       const saved = window.localStorage.getItem(storageKey);
@@ -97,6 +106,30 @@ export function useReorderableSections<T extends string>(
   const sectionOrderRef = useRef<T[]>(sectionOrder);
   sectionOrderRef.current = sectionOrder;
 
+  // Live sync whenever account cloud settings change sectionOrders
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      const cloudOrder = nextSettings.sectionOrders?.[storageKey];
+      if (!Array.isArray(cloudOrder) || cloudOrder.length === 0) return;
+      const normalized = normalizeSectionOrder(cloudOrder, defaultOrder);
+      const current = sectionOrderRef.current;
+      if (
+        normalized.length === current.length &&
+        normalized.every((v, idx) => v === current[idx])
+      ) {
+        return;
+      }
+      sectionOrderRef.current = normalized;
+      setSectionOrder(normalized);
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(normalized));
+      } catch {
+        // ignore storage errors
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey, defaultOrderKey]);
+
   const visibleIdsRef = useRef<T[]>([...sectionOrder]);
   const sectionRefs = useRef<Partial<Record<T, HTMLElement | null>>>({});
   const dragSlotRefs = useRef<Partial<Record<T, HTMLDivElement | null>>>({});
@@ -119,6 +152,20 @@ export function useReorderableSections<T extends string>(
         window.localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {
         // ignore storage errors
+      }
+      const existingOrders = getAppSettings().sectionOrders || {};
+      const prevForKey = existingOrders[storageKey];
+      const sameAsCloud =
+        Array.isArray(prevForKey) &&
+        prevForKey.length === next.length &&
+        prevForKey.every((v, idx) => v === next[idx]);
+      if (!sameAsCloud) {
+        updateAppSettings({
+          sectionOrders: {
+            ...existingOrders,
+            [storageKey]: [...next],
+          },
+        });
       }
     },
     [storageKey]

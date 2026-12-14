@@ -1634,8 +1634,8 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
                     }`}
                   >
                     {settings.firestoreWritesDisabled
-                      ? 'Attiva · 0 Quota · Salva in coda locale'
-                      : 'Disattiva · Scritture dirette su Firestore'}
+                      ? 'Attiva · 0 Quota · Coda locale'
+                      : 'Scritture DB dirette attive (Default)'}
                   </div>
                 </div>
               </div>
@@ -2546,10 +2546,10 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-xs font-semibold text-slate-700 dark:text-stone-300">
-                Pagina iniziale su questo telefono
+                Pagina iniziale del tuo account
               </span>
               <span className="text-[11px] text-slate-500 dark:text-stone-400">
-                Solo questo dispositivo
+                Sync su ogni dispositivo
               </span>
             </div>
 

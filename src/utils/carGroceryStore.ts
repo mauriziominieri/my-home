@@ -1323,10 +1323,7 @@ export function getGroceryStorePriceCompleteness(
   }
   const normCat = normalizeGroceryCategory(item.category, item.name);
   const isLiquid = isLiquidGroceryProduct(item.name, normCat) || isLiquidUnit(item.unit);
-  const isLoose =
-    !isLiquid &&
-    normCat === 'Frutta & Verdura' &&
-    isWeighableLooseItem(item);
+  const isLoose = !isLiquid && isWeighableLooseItem(item);
   if (isLoose) {
     return { store, incomplete: false, kind: null };
   }
@@ -1363,36 +1360,23 @@ function isStoreCompleteInAnyFormatForOption(
   variant: GroceryProductVariant | undefined,
   requirePiecePack: boolean
 ): boolean {
-  const formats = getVariantFormats(item, variant);
-  const fallbackUnit = variant?.unit || item.unit || '1 kg';
-  if (formats.length === 0) {
-    const target = variant
-      ? resolveGroceryProductVariantView(item as GroceryProduct, variant.id)
-      : item;
-    const status = getGroceryStorePriceCompleteness(target, store);
-    if (requirePiecePack) return !status.incomplete;
-    return status.kind !== 'missing_all' && status.kind !== 'missing_weight';
+  let target: PriceCompletenessItem = item;
+  if (variant) {
+    const varHasOwnPrice =
+      variant.priceIns !== null ||
+      variant.priceMd !== null ||
+      variant.priceConad !== null ||
+      Boolean(variant.buyPlace?.trim()) ||
+      (variant.placePrices?.length ?? 0) > 0;
+    const legacyFormats = getVariantFormats(item, variant);
+    target =
+      !varHasOwnPrice && legacyFormats.length > 0
+        ? resolveGroceryProductBestFormatsView(item as GroceryProduct, variant.id)
+        : resolveGroceryProductVariantView(item as GroceryProduct, variant.id);
   }
-  return formats.some((fmt) => {
-    const entry = buildMergedVariantFormatEntry(variant, fmt, fallbackUnit);
-    const status = getGroceryStorePriceCompleteness(
-      {
-        name: item.name,
-        category: item.category,
-        unit: entry.unit || fallbackUnit,
-        packKg: entry.packKg,
-        packKgByStore: entry.packKgByStore,
-        priceIns: entry.priceIns,
-        priceMd: entry.priceMd,
-        priceConad: entry.priceConad,
-        nonFood: item.nonFood,
-        loose: item.loose,
-      },
-      store
-    );
-    if (requirePiecePack) return !status.incomplete;
-    return status.kind !== 'missing_all' && status.kind !== 'missing_weight';
-  });
+  const status = getGroceryStorePriceCompleteness(target, store);
+  if (requirePiecePack) return !status.incomplete;
+  return status.kind !== 'missing_all' && status.kind !== 'missing_weight';
 }
 
 export function getGroceryIncompleteStores(
@@ -1467,6 +1451,14 @@ export function isCartLineCheckoutPriceUnknown(
 
 const DEFAULT_LOOSE_PRODUCE_RE = /\b(?:melanzan[ae]|zucchin[aeio]|peperon[ei])\b/;
 
+const DEFAULT_LOOSE_MEAT_RE =
+  /\b(?:carne\s+macinat[aeo]|macinat[oa](?:\s+(?:di|misto|mista|fresco|fresca|scelt[oa]))?(?:\s+(?:di\s+)?(?:manzo|pollo|tacchino|suino|maiale|vitello|bovino|carne|misto))?)\b/;
+
+export function canCategoryUseLooseSwitch(category?: string | null): boolean {
+  const norm = normalizeGroceryCategory(category);
+  return norm === 'Frutta & Verdura' || norm === 'Frigo';
+}
+
 const PACKAGED_PRODUCE_RE =
   /\b(?:vaschett[ae]|bust[ae]|in\s+busta|ret[ei]|reticell[ae]|confezion\w*|scatol[ae]|barattol\w*|vasett\w*|tris|surgelat\w*|in\s+padella|grigliat\w*|sott\s*olio|sott\s*aceto|passata|polpa|pelati|concentrato|succo|spremut\w*|nettare|chips|patatine|pure|crema|vellutata|marmellat\w*|confettur\w*|composta|sciroppat\w*|essiccat\w*|secc(?:o|a|hi|he)|torta|crostata|gelat\w*|sorbett\w*|yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin\w*|dessert|mousse|ricotta|stracchino|mozzarella|formagg\w*|panna|cioccolat\w*|biscott\w*|merendin\w*|plumcake|muffin|cornett\w*|brioche|wafer|cereali|muesli|caramell\w*|gomme|barrett\w*|pasta|pizza|risotto|sugo|pesto|dado|olio|aceto|tisana|infuso)\b/;
 
@@ -1527,8 +1519,12 @@ export function isWeighableLooseItem(
     return false;
   }
 
+  const isDefaultLooseName =
+    DEFAULT_LOOSE_PRODUCE_RE.test(foldedName) ||
+    (DEFAULT_LOOSE_MEAT_RE.test(foldedName) && !/\bcaffe\b/.test(foldedName));
+
   return (
-    DEFAULT_LOOSE_PRODUCE_RE.test(foldedName) &&
+    isDefaultLooseName &&
     !PACKAGED_PRODUCE_RE.test(foldedName) &&
     !FLAVOR_PRODUCE_RE.test(foldedName) &&
     normCat !== 'Colazione' &&
@@ -2189,14 +2185,7 @@ export function getProductActiveFormat(
 export function getProductTotalOptionCount(
   product: Pick<GroceryProduct, 'variants' | 'activeVariantId' | 'formats'>
 ): number {
-  const variants = product.variants ?? [];
-  if (variants.length > 0) {
-    return variants.reduce(
-      (sum, v) => sum + Math.max(1, getVariantFormats(product, v).length),
-      0
-    );
-  }
-  return product.formats?.length ?? 0;
+  return product.variants?.length ?? 0;
 }
 
 export function hasMultiProductOptions(
@@ -2644,59 +2633,24 @@ export function listProductValidOptionEntries(
   product: GroceryProduct
 ): ProductOptionSelectionEntry[] {
   const variants = product.variants ?? [];
-  const rootFormats = product.formats ?? [];
   const entries: ProductOptionSelectionEntry[] = [];
 
-  if (variants.length > 0) {
-    for (const v of variants) {
-      const varFormats = getVariantFormats(product, v);
-      if (varFormats.length > 0) {
-        for (const f of varFormats) {
-          const token = buildOptionSelectionToken(v.id, f.id)!;
-          const resolved = resolveGroceryProductVariantView(product, v.id, f.id);
-          entries.push({
-            token,
-            variantId: v.id,
-            formatId: f.id,
-            variantLabel: v.label,
-            formatLabel: f.label,
-            optionLabel: `${v.label} · ${f.label}`,
-            fullDisplayName: formatProductVariantDisplayName(product.name, v.label, f.label),
-            buyPlace: resolved.buyPlace || product.buyPlace,
-            unit: resolved.unit || product.unit,
-          });
-        }
-      } else {
-        const token = buildOptionSelectionToken(v.id, null)!;
-        const resolved = resolveGroceryProductVariantView(product, v.id);
-        entries.push({
-          token,
-          variantId: v.id,
-          variantLabel: v.label,
-          optionLabel: v.label,
-          fullDisplayName: formatProductVariantDisplayName(product.name, v.label),
-          buyPlace: resolved.buyPlace || product.buyPlace,
-          unit: resolved.unit || product.unit,
-        });
-      }
-    }
-    return entries;
-  }
-
-  if (rootFormats.length > 0) {
-    for (const f of rootFormats) {
-      const token = buildOptionSelectionToken(null, f.id)!;
-      const resolved = resolveGroceryProductVariantView(product, null, f.id);
-      entries.push({
-        token,
-        formatId: f.id,
-        formatLabel: f.label,
-        optionLabel: f.label,
-        fullDisplayName: formatProductVariantDisplayName(product.name, null, f.label),
-        buyPlace: resolved.buyPlace || product.buyPlace,
-        unit: resolved.unit || product.unit,
-      });
-    }
+  for (const v of variants) {
+    const varFormats = getVariantFormats(product, v);
+    const token = buildOptionSelectionToken(v.id, null)!;
+    const resolved =
+      varFormats.length >= 2
+        ? resolveGroceryProductBestFormatsView(product, v.id)
+        : resolveGroceryProductVariantView(product, v.id, varFormats[0]?.id);
+    entries.push({
+      token,
+      variantId: v.id,
+      variantLabel: v.label,
+      optionLabel: v.label,
+      fullDisplayName: formatProductVariantDisplayName(product.name, v.label),
+      buyPlace: resolved.buyPlace || product.buyPlace,
+      unit: resolved.unit || product.unit,
+    });
   }
 
   return entries;
@@ -3736,7 +3690,7 @@ export function parseSpesaUserPrefsDoc(
 ): SpesaUserPrefsRecord | null {
   if (!data || typeof data !== 'object') return null;
   let email = '';
-  let variantDisplayMode: GroceryVariantDisplayMode = 'grouped';
+  let variantDisplayMode: GroceryVariantDisplayMode = 'separate';
   let updatedAt = 0;
 
   if (typeof data.specs === 'string' && data.specs.trim()) {
@@ -3808,7 +3762,7 @@ export function readLocalSpesaVariantDisplayPref(
   userEmail?: string | null
 ): StoredLocalSpesaDisplayPref {
   if (typeof window === 'undefined') {
-    return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+    return { mode: 'separate', updatedAt: 0, hasExplicitValue: false };
   }
   const cleanEmail = normalizeSpesaUserEmail(userEmail);
   const key = cleanEmail
@@ -3817,7 +3771,7 @@ export function readLocalSpesaVariantDisplayPref(
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) {
-      return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+      return { mode: 'separate', updatedAt: 0, hasExplicitValue: false };
     }
     if (raw === 'grouped' || raw === 'separate') {
       return { mode: raw, updatedAt: 0, hasExplicitValue: true };
@@ -3836,7 +3790,7 @@ export function readLocalSpesaVariantDisplayPref(
   } catch {
     // ignore storage errors
   }
-  return { mode: 'grouped', updatedAt: 0, hasExplicitValue: false };
+  return { mode: 'separate', updatedAt: 0, hasExplicitValue: false };
 }
 
 export function writeLocalSpesaVariantDisplayPref(
@@ -3917,24 +3871,8 @@ export function buildExpandedDisplayCatalog(
           ? resolveGroceryProductBestFormatsView(product, variant.id)
           : resolveGroceryProductVariantView(product, variant.id, varFormats[0]?.id);
 
-      let addToken = variant.id;
-      if (varFormats.length === 1) {
-        addToken = buildOptionSelectionToken(variant.id, varFormats[0].id) ?? variant.id;
-      } else if (varFormats.length >= 2) {
-        const bestRes = resolveBestFormatEntriesForVariant(product, variant.id);
-        const bestCandidates = [
-          bestRes.superBest.ins,
-          bestRes.superBest.conad,
-          bestRes.superBest.md,
-          ...bestRes.customBest.filter((cb) => cb.price !== null),
-        ].filter((x): x is NonNullable<typeof x> => Boolean(x));
-        bestCandidates.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
-        const winningFmtId = bestCandidates[0]?.formatId ?? varFormats[0].id;
-        addToken = buildOptionSelectionToken(variant.id, winningFmtId) ?? variant.id;
-      }
-
+      const addToken = variant.id;
       const activeToken = matchedTokens[0] ?? addToken;
-      const singleFormat = varFormats.length === 1 ? varFormats[0] : undefined;
       const fullDisplayName = formatProductVariantDisplayName(product.name, variant.label);
       const artNotes = [variant.label, resolved.notes].filter(Boolean).join(' ') || undefined;
       const isInList = matchedTokens.length > 0 || (useLegacyDefault && idx === 0);
@@ -3942,9 +3880,6 @@ export function buildExpandedDisplayCatalog(
       const entry: ProductOptionSelectionEntry = {
         token: activeToken,
         variantId: variant.id,
-        ...(singleFormat
-          ? { formatId: singleFormat.id, formatLabel: singleFormat.label }
-          : {}),
         variantLabel: variant.label,
         optionLabel: variant.label,
         fullDisplayName,

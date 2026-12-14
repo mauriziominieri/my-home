@@ -1155,12 +1155,12 @@ export function SettingsView({
                       {settings.firestoreWritesDisabled ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          Test Browser Attivo · Default 0 Quota
+                          Test Browser Attivo · 0 Quota
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
                           <ShieldAlert className="w-3.5 h-3.5" />
-                          Scritture DB Dirette Attive
+                          Scritture DB Dirette Attive (Default)
                         </span>
                       )}
                     </div>
@@ -2424,10 +2424,10 @@ export function SettingsView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Pagina iniziale su questo dispositivo
+                      Pagina iniziale del tuo account
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Locale per ogni telefono/browser
+                      Sincronizzata su tutti i dispositivi dell&apos;account
                     </span>
                   </div>
 
