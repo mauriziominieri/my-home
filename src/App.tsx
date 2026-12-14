@@ -32,6 +32,7 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
+  Map as MapIcon,
   MessageCircle,
   Receipt,
   RefreshCw,
@@ -812,6 +813,7 @@ import {
 import { WorkCareerView } from './components/WorkCareerView';
 import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
+import { HouseMapView } from './components/HouseMapView';
 import { SettingsView } from './components/SettingsView';
 import {
   SimulatedOpsQueueList,
@@ -910,6 +912,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'panoramica', label: 'Panoramica', icon: LayoutDashboard },
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
   { id: 'domotica', label: 'Clima & Domotica', icon: Thermometer },
+  { id: 'mappa', label: 'Mappa', icon: MapIcon },
   { id: 'bollette', label: 'Bollette', icon: Receipt },
   { id: 'documenti', label: 'Documenti', icon: FolderOpen },
   { id: 'lavoro', label: 'Lavoro', icon: Briefcase },
@@ -922,8 +925,8 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
 ];
 
 const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 4);
-const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 8);
-const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(8, 14);
+const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 9);
+const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(9, 15);
 const SIDEBAR_MORE_IDS = new Set<NavSection>(SIDEBAR_MORE_ITEMS.map((item) => item.id));
 
 const VALID_NAV_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
@@ -10720,6 +10723,7 @@ export default function App() {
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
+        activeNav === 'mappa' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -10740,6 +10744,7 @@ export default function App() {
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
+        activeNav === 'mappa' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -11036,6 +11041,7 @@ export default function App() {
           activeNav === 'ricette' ||
           activeNav === 'promemoria' ||
           activeNav === 'panoramica' ||
+          activeNav === 'mappa' ||
           activeNav === 'documenti' ||
           activeNav === 'lavoro' ||
           activeNav === 'macchina' ||
@@ -11628,6 +11634,7 @@ export default function App() {
             activeNav === 'panoramica' ||
             activeNav === 'consumi' ||
             activeNav === 'domotica' ||
+            activeNav === 'mappa' ||
             activeNav === 'bollette' ||
             activeNav === 'documenti' ||
             activeNav === 'lavoro' ||
@@ -11711,6 +11718,14 @@ export default function App() {
               onAddClimateLog={handleAddClimateLog}
               onUpdateClimateLog={handleUpdateClimateLog}
               onDeleteClimateLog={handleDeleteClimateLog}
+            />
+          )}
+
+          {activeNav === 'mappa' && (
+            <HouseMapView
+              homeConfig={effectiveHomeConfig}
+              articles={homeArticles}
+              onNavigate={navigateToSection}
             />
           )}
 

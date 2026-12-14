@@ -609,6 +609,79 @@ async function deleteLocalCache(key: string): Promise<void> {
   }
 }
 
+export async function getLocalVaultFilesBatch(
+  keys: string[],
+  ownerUid?: string,
+  options?: { rawEncrypted?: boolean }
+): Promise<Record<string, StoredVaultFile>> {
+  const result: Record<string, StoredVaultFile> = {};
+  if (!keys.length) return result;
+
+  const cleanToInputKeys = new Map<string, string[]>();
+  for (const rawKey of keys) {
+    if (!rawKey) continue;
+    const cleanKey = sanitizeVaultFileKey(rawKey);
+    const list = cleanToInputKeys.get(cleanKey);
+    if (list) {
+      list.push(rawKey);
+    } else {
+      cleanToInputKeys.set(cleanKey, [rawKey]);
+    }
+  }
+  const uniqueCleanKeys = Array.from(cleanToInputKeys.keys());
+  if (uniqueCleanKeys.length === 0) return result;
+
+  const rawByCleanKey = new Map<string, StoredVaultFile>();
+  try {
+    const idb = await openVaultDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      for (const cleanKey of uniqueCleanKeys) {
+        const req = store.get(cleanKey);
+        req.onsuccess = () => {
+          const rec = (req.result as StoredVaultFile | undefined) || null;
+          if (rec && rec.blob && rec.blob.size > 0) {
+            rawByCleanKey.set(cleanKey, rec);
+          }
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    idb.close();
+  } catch {
+    return result;
+  }
+
+  const uid = getAuthenticatedUid(ownerUid) || ownerUid;
+  await Promise.all(
+    Array.from(rawByCleanKey.entries()).map(async ([cleanKey, localRec]) => {
+      try {
+        const baseLocal: StoredVaultFile = {
+          ...localRec,
+          origin: localRec.origin || 'local',
+          cloudSynced: localRec.origin === 'firestore',
+          savedLocallyOnly: localRec.origin === 'local',
+        };
+        const resolved = await resolveVaultRecordForReturn(
+          baseLocal,
+          uid,
+          options?.rawEncrypted
+        );
+        const inputKeys = cleanToInputKeys.get(cleanKey) || [cleanKey];
+        for (const origKey of inputKeys) {
+          result[origKey] = resolved;
+        }
+      } catch {
+        // skip unreadable/locked local entry
+      }
+    })
+  );
+
+  return result;
+}
+
 function isGenericOctetMime(mime?: string): boolean {
   const clean = (mime || '').split(';')[0].trim().toLowerCase();
   return (
@@ -1521,103 +1594,205 @@ async function resolveVaultRecordForReturn(
   };
 }
 
+function isLocalVaultRecordFresh(
+  localRec: StoredVaultFile | null | undefined,
+  cloudMeta: CloudVaultDocMeta | null | undefined
+): boolean {
+  if (!localRec || !localRec.blob || localRec.blob.size <= 0 || !cloudMeta) {
+    return false;
+  }
+  if (localRec.origin === 'firestore') {
+    return localRec.size === cloudMeta.size && localRec.updatedAt >= cloudMeta.updatedAtMs;
+  }
+  if (localRec.origin === 'local') {
+    return localRec.updatedAt >= cloudMeta.updatedAtMs;
+  }
+  return false;
+}
+
+async function fetchCloudVaultMeta(
+  cleanKey: string,
+  uid: string,
+  allowPersistedCache: boolean
+): Promise<CloudVaultDocMeta | null> {
+  const memCached = cloudMetaCache.get(cleanKey);
+  if (memCached) return memCached;
+
+  if (allowPersistedCache) {
+    const persisted = readPersistedMetaCache(uid)?.[cleanKey];
+    if (persisted) {
+      const pEnc =
+        Boolean(persisted.encrypted) ||
+        (persisted.fileName === MASKED_ENCRYPTED_FILE_NAME &&
+          persisted.mimeType === MASKED_ENCRYPTED_MIME_TYPE);
+      const hydratedMeta: CloudVaultDocMeta = {
+        fileKey: cleanKey,
+        fileName: persisted.fileName,
+        mimeType: persisted.mimeType,
+        size: persisted.size,
+        chunkCount: persisted.chunkCount || 0,
+        storageBackend: persisted.storageBackend,
+        encrypted: pEnc,
+        updatedAtMs: persisted.updatedAt,
+      };
+      cloudMetaCache.set(cleanKey, hydratedMeta);
+      return hydratedMeta;
+    }
+  }
+
+  const metaSnap = await getDoc(doc(db, `users/${uid}/vaultFiles`, cleanKey));
+  if (!metaSnap.exists()) {
+    return null;
+  }
+  const d = metaSnap.data();
+  const rawBackend = String(d.storageBackend || '').trim();
+  const metaFileName = String(d.fileName || 'documento.pdf');
+  const metaMime = String(d.mimeType || 'application/pdf');
+  const cloudMeta: CloudVaultDocMeta = {
+    fileKey: String(d.fileKey || cleanKey),
+    fileName: metaFileName,
+    mimeType: metaMime,
+    size: Number(d.size || 0),
+    chunkCount: Number(d.chunkCount || 0),
+    storageBackend: rawBackend === 's3' ? 's3' : 'firestore',
+    encrypted:
+      metaFileName === MASKED_ENCRYPTED_FILE_NAME &&
+      metaMime === MASKED_ENCRYPTED_MIME_TYPE,
+    updatedAtMs: timestampToMs(d.updatedAt),
+  };
+  cloudMetaCache.set(cleanKey, cloudMeta);
+  setVaultCloudStatus('ok');
+  return cloudMeta;
+}
+
+async function downloadCloudVaultFile(
+  cleanKey: string,
+  uid: string,
+  cloudMeta: CloudVaultDocMeta
+): Promise<StoredVaultFile | null> {
+  const isExternal = cloudMeta.storageBackend === 's3' || cloudMeta.chunkCount === 0;
+  if (isExternal) {
+    const extBlob = await fetchExternalVaultBlob(cleanKey, cloudMeta.mimeType);
+    if (extBlob) {
+      const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(extBlob));
+      const hydrated: StoredVaultFile = {
+        key: cleanKey,
+        fileName: cloudMeta.fileName,
+        mimeType: cloudMeta.mimeType,
+        size: extBlob.size || cloudMeta.size,
+        updatedAt: cloudMeta.updatedAtMs,
+        blob: extBlob,
+        origin: 'firestore',
+        storageBackend: cloudMeta.storageBackend || 's3',
+        cloudSynced: true,
+        encrypted: isEnc,
+      };
+      await putLocalCache(hydrated);
+      setVaultCloudStatus('ok');
+      return hydrated;
+    }
+  }
+
+  if (cloudMeta.chunkCount > 0) {
+    const indices = Array.from({ length: cloudMeta.chunkCount }, (_, i) => i);
+    const chunkSnaps = await Promise.all(
+      indices.map((idx) =>
+        getDoc(doc(db, `users/${uid}/vaultFileChunks`, `${cleanKey}_chunk_${idx}`))
+      )
+    );
+
+    const missing = chunkSnaps.some((s) => !s.exists());
+    if (!missing) {
+      const joinedPayload = chunkSnaps.map((s) => String(s.data()?.data || '')).join('');
+      const blob = await payloadToBlob(joinedPayload, cloudMeta.mimeType);
+      const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(blob));
+      const hydrated: StoredVaultFile = {
+        key: cleanKey,
+        fileName: cloudMeta.fileName,
+        mimeType: cloudMeta.mimeType,
+        size: blob.size || cloudMeta.size,
+        updatedAt: cloudMeta.updatedAtMs,
+        blob,
+        origin: 'firestore',
+        storageBackend: 'firestore',
+        cloudSynced: true,
+        encrypted: isEnc,
+      };
+      await putLocalCache(hydrated);
+      setVaultCloudStatus('ok');
+      return hydrated;
+    }
+  }
+
+  return null;
+}
+
 export async function getVaultFile(
   key: string,
   ownerUid?: string,
-  options?: { rawEncrypted?: boolean }
+  options?: {
+    rawEncrypted?: boolean;
+    preferLocalFirst?: boolean;
+    onCloudRefresh?: (updated: StoredVaultFile) => void;
+  }
 ): Promise<StoredVaultFile | null> {
   if (!key) return null;
   const cleanKey = sanitizeVaultFileKey(key);
   const localRec = await getLocalCache(cleanKey);
 
   const uid = getAuthenticatedUid(ownerUid);
+
+  if (options?.preferLocalFirst && localRec && localRec.blob && localRec.blob.size > 0) {
+    const baseLocal: StoredVaultFile = {
+      ...localRec,
+      origin: localRec.origin || 'local',
+      cloudSynced: localRec.origin === 'firestore',
+      savedLocallyOnly: localRec.origin === 'local',
+    };
+    const resolvedLocal = await resolveVaultRecordForReturn(
+      baseLocal,
+      uid || ownerUid,
+      options?.rawEncrypted
+    );
+
+    if (uid) {
+      void (async () => {
+        try {
+          const cloudMeta = await fetchCloudVaultMeta(cleanKey, uid, true);
+          if (cloudMeta && !isLocalVaultRecordFresh(localRec, cloudMeta)) {
+            const hydrated = await downloadCloudVaultFile(cleanKey, uid, cloudMeta);
+            if (hydrated && options?.onCloudRefresh) {
+              const resolvedFresh = await resolveVaultRecordForReturn(
+                hydrated,
+                uid,
+                options?.rawEncrypted
+              );
+              options.onCloudRefresh(resolvedFresh);
+            }
+          }
+        } catch (err) {
+          if (isPermissionDeniedError(err)) {
+            setVaultCloudStatus('rules-required');
+          }
+        }
+      })();
+    }
+
+    return resolvedLocal;
+  }
+
   if (uid) {
     try {
-      let cloudMeta = cloudMetaCache.get(cleanKey);
-      if (!cloudMeta) {
-        const metaSnap = await getDoc(doc(db, `users/${uid}/vaultFiles`, cleanKey));
-        if (metaSnap.exists()) {
-          const d = metaSnap.data();
-          const rawBackend = String(d.storageBackend || '').trim();
-          const metaFileName = String(d.fileName || 'documento.pdf');
-          const metaMime = String(d.mimeType || 'application/pdf');
-          cloudMeta = {
-            fileKey: String(d.fileKey || cleanKey),
-            fileName: metaFileName,
-            mimeType: metaMime,
-            size: Number(d.size || 0),
-            chunkCount: Number(d.chunkCount || 0),
-            storageBackend: rawBackend === 's3' ? 's3' : 'firestore',
-            encrypted:
-              metaFileName === MASKED_ENCRYPTED_FILE_NAME &&
-              metaMime === MASKED_ENCRYPTED_MIME_TYPE,
-            updatedAtMs: timestampToMs(d.updatedAt),
-          };
-          cloudMetaCache.set(cleanKey, cloudMeta);
-          setVaultCloudStatus('ok');
-        }
-      }
+      const cloudMeta = await fetchCloudVaultMeta(
+        cleanKey,
+        uid,
+        Boolean(options?.preferLocalFirst)
+      );
 
-      const localIsFresh =
-        localRec &&
-        cloudMeta &&
-        localRec.origin === 'firestore' &&
-        localRec.size === cloudMeta.size &&
-        localRec.updatedAt >= cloudMeta.updatedAtMs;
-
-      if (cloudMeta && !localIsFresh) {
-        const isExternal = cloudMeta.storageBackend === 's3' || cloudMeta.chunkCount === 0;
-        if (isExternal) {
-          const extBlob = await fetchExternalVaultBlob(cleanKey, cloudMeta.mimeType);
-          if (extBlob) {
-            const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(extBlob));
-            const hydrated: StoredVaultFile = {
-              key: cleanKey,
-              fileName: cloudMeta.fileName,
-              mimeType: cloudMeta.mimeType,
-              size: extBlob.size || cloudMeta.size,
-              updatedAt: cloudMeta.updatedAtMs,
-              blob: extBlob,
-              origin: 'firestore',
-              storageBackend: cloudMeta.storageBackend || 's3',
-              cloudSynced: true,
-              encrypted: isEnc,
-            };
-            await putLocalCache(hydrated);
-            setVaultCloudStatus('ok');
-            return await resolveVaultRecordForReturn(hydrated, uid, options?.rawEncrypted);
-          }
-        }
-
-        if (cloudMeta.chunkCount > 0) {
-          const indices = Array.from({ length: cloudMeta.chunkCount }, (_, i) => i);
-          const chunkSnaps = await Promise.all(
-            indices.map((idx) =>
-              getDoc(doc(db, `users/${uid}/vaultFileChunks`, `${cleanKey}_chunk_${idx}`))
-            )
-          );
-
-          const missing = chunkSnaps.some((s) => !s.exists());
-          if (!missing) {
-            const joinedPayload = chunkSnaps.map((s) => String(s.data()?.data || '')).join('');
-            const blob = await payloadToBlob(joinedPayload, cloudMeta.mimeType);
-            const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(blob));
-            const hydrated: StoredVaultFile = {
-              key: cleanKey,
-              fileName: cloudMeta.fileName,
-              mimeType: cloudMeta.mimeType,
-              size: blob.size || cloudMeta.size,
-              updatedAt: cloudMeta.updatedAtMs,
-              blob,
-              origin: 'firestore',
-              storageBackend: 'firestore',
-              cloudSynced: true,
-              encrypted: isEnc,
-            };
-            await putLocalCache(hydrated);
-            setVaultCloudStatus('ok');
-            return await resolveVaultRecordForReturn(hydrated, uid, options?.rawEncrypted);
-          }
+      if (cloudMeta && !isLocalVaultRecordFresh(localRec, cloudMeta)) {
+        const hydrated = await downloadCloudVaultFile(cleanKey, uid, cloudMeta);
+        if (hydrated) {
+          return await resolveVaultRecordForReturn(hydrated, uid, options?.rawEncrypted);
         }
       }
     } catch (err) {

@@ -44,6 +44,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   panoramica: 'Panoramica',
   consumi: 'Consumi Annuali',
   domotica: 'Clima & Domotica',
+  mappa: 'Mappa Casa',
   bollette: 'Bollette',
   ricerche: 'Prodotti',
   documenti: 'Documenti',
@@ -113,6 +114,14 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     group: 'casa',
     menuOrder: 5,
     keywords: ['ariston', 'pompa di calore', 'vmc', 'caldaia', 'riscaldamento', 'raffrescamento', 'temperatura', 'clima'],
+  },
+  {
+    id: 'mappa',
+    label: 'Mappa Casa',
+    shortDesc: 'Planimetria 2D e 3D',
+    group: 'casa',
+    menuOrder: 6,
+    keywords: ['mappa', 'piantina', 'planimetria', '2d', '3d', 'stanze', 'casa', 'robot', 'robottino'],
   },
   {
     id: 'bollette',
@@ -302,6 +311,18 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
             <circle cx="20" cy="24" r="3" fill="#0ea5e9" stroke="#0369a1" strokeWidth="1.1" />
             <path d="M20 15.5 V22" stroke="#38bdf8" strokeWidth="1.4" strokeLinecap="round" />
             <path d="M27.2 12.2 L29.2 10.2 M12.8 12.2 L10.8 10.2" stroke="#0891b2" strokeWidth="1.6" strokeLinecap="round" />
+          </>
+        );
+
+      case 'mappa':
+        return (
+          <>
+            {/* Planimetria 2D/3D casa */}
+            <rect x="8.5" y="9.5" width="23" height="21" rx="3.2" fill="#e0e7ff" stroke="#4f46e5" strokeWidth="1.4" />
+            <path d="M8.5 19.5 H21 V9.5 M21 19.5 H31.5 M18 19.5 V30.5" fill="none" stroke="#4f46e5" strokeWidth="1.4" />
+            <rect x="11" y="12" width="7" height="5" rx="1" fill="#a5b4fc" />
+            <rect x="23" y="21.8" width="6" height="6" rx="1" fill="#818cf8" />
+            <circle cx="26.5" cy="14.5" r="2.2" fill="#10b981" stroke="#047857" strokeWidth="1" />
           </>
         );
 

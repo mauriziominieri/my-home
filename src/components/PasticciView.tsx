@@ -17,7 +17,13 @@ import {
   PasticcioCategory,
   PasticcioRecord,
 } from '../types/home';
-import { deleteVaultFiles, getVaultFile, saveVaultFile } from '../utils/documentVault';
+import { deleteVaultFiles, saveVaultFile } from '../utils/documentVault';
+import {
+  cacheVaultPhotoBlob,
+  evictCachedVaultPhoto,
+  getCachedVaultPhotoMap,
+  preloadVaultPhotoUrls,
+} from '../utils/vaultPhotoUrlCache';
 import {
   buildPasticcioPhotoFileKey,
   capitalizePasticcioTitle,
@@ -135,11 +141,15 @@ export function PasticciView({
   };
 
   // Vault photo ObjectURL cache
-  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>(() =>
+    getCachedVaultPhotoMap(
+      entries.map((e) => e.photoFileKey).filter((k): k is string => Boolean(k)),
+      ownerUid
+    )
+  );
   const [missingPhotoKeys, setMissingPhotoKeys] = useState<Record<string, boolean>>({});
   const photoUrlsRef = useRef<Record<string, string>>({});
   photoUrlsRef.current = photoUrls;
-  const loadingPhotoKeysRef = useRef<Set<string>>(new Set());
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
 
   // Create / Edit modal state
@@ -162,56 +172,48 @@ export function PasticciView({
   const [deleting, setDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Load vault photos cleanly
+  // Load vault photos cleanly (batch IndexedDB first -> instant render, background cloud sync)
   useEffect(() => {
     let cancelled = false;
     const keysNeeded = Array.from(
       new Set(entries.map((e) => e.photoFileKey).filter((k): k is string => Boolean(k)))
     );
+    if (keysNeeded.length === 0) return;
 
-    for (const key of keysNeeded) {
-      if (photoUrlsRef.current[key] || loadingPhotoKeysRef.current.has(key)) continue;
-      loadingPhotoKeysRef.current.add(key);
-      void getVaultFile(key, ownerUid || undefined)
-        .then((stored) => {
-          loadingPhotoKeysRef.current.delete(key);
-          if (cancelled) return;
-          if (!stored?.blob) {
-            setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
-            return;
+    void preloadVaultPhotoUrls({
+      keys: keysNeeded,
+      ownerUid,
+      currentUrls: photoUrlsRef.current,
+      isCancelled: () => cancelled,
+      onUrlsReady: (updates) => {
+        if (cancelled) return;
+        const readyKeys = Object.keys(updates);
+        if (readyKeys.length === 0) return;
+        setMissingPhotoKeys((prev) => {
+          let changed = false;
+          for (const k of readyKeys) {
+            if (prev[k]) {
+              changed = true;
+              break;
+            }
           }
-          const objectUrl = URL.createObjectURL(stored.blob);
-          setMissingPhotoKeys((prev) => {
-            if (!prev[key]) return prev;
-            const next = { ...prev };
-            delete next[key];
-            return next;
-          });
-          setPhotoUrls((prev) => {
-            if (prev[key]) URL.revokeObjectURL(prev[key]);
-            return { ...prev, [key]: objectUrl };
-          });
-        })
-        .catch(() => {
-          loadingPhotoKeysRef.current.delete(key);
-          if (!cancelled) {
-            setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
-          }
+          if (!changed) return prev;
+          const next = { ...prev };
+          for (const k of readyKeys) delete next[k];
+          return next;
         });
-    }
+        setPhotoUrls((prev) => ({ ...prev, ...updates }));
+      },
+      onKeyMissing: (key) => {
+        if (cancelled) return;
+        setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+      },
+    });
 
     return () => {
       cancelled = true;
     };
   }, [entries, ownerUid]);
-
-  useEffect(() => {
-    return () => {
-      Object.values(photoUrlsRef.current).forEach((url) => {
-        if (url) URL.revokeObjectURL(url);
-      });
-    };
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -398,11 +400,8 @@ export function PasticciView({
         nextPhotoName = savedVault.fileName;
         nextPhotoMime = savedVault.mimeType;
         if (savedVault.blob) {
-          const objUrl = URL.createObjectURL(savedVault.blob);
-          setPhotoUrls((prev) => {
-            if (prev[savedVault.key]) URL.revokeObjectURL(prev[savedVault.key]);
-            return { ...prev, [savedVault.key]: objUrl };
-          });
+          const objUrl = cacheVaultPhotoBlob(savedVault.key, savedVault.blob, ownerUid);
+          setPhotoUrls((prev) => ({ ...prev, [savedVault.key]: objUrl }));
         }
       }
 
@@ -432,12 +431,11 @@ export function PasticciView({
           actionLabel: 'Vecchia foto rimossa',
           displayTitle: editingEntry?.photoFileName || cleanTitle.slice(0, 50),
         }).catch(() => {});
+        evictCachedVaultPhoto(oldPhotoKeyToDelete, ownerUid);
         setPhotoUrls((prev) => {
+          if (!prev[oldPhotoKeyToDelete]) return prev;
           const next = { ...prev };
-          if (next[oldPhotoKeyToDelete]) {
-            URL.revokeObjectURL(next[oldPhotoKeyToDelete]);
-            delete next[oldPhotoKeyToDelete];
-          }
+          delete next[oldPhotoKeyToDelete];
           return next;
         });
       }
@@ -479,12 +477,11 @@ export function PasticciView({
           actionLabel: 'Foto pasticcio eliminata',
           displayTitle: target.photoFileName || target.title.slice(0, 50),
         }).catch(() => {});
+        evictCachedVaultPhoto(target.photoFileKey, ownerUid);
         setPhotoUrls((prev) => {
+          if (!target.photoFileKey || !prev[target.photoFileKey]) return prev;
           const next = { ...prev };
-          if (target.photoFileKey && next[target.photoFileKey]) {
-            URL.revokeObjectURL(next[target.photoFileKey]);
-            delete next[target.photoFileKey];
-          }
+          delete next[target.photoFileKey];
           return next;
         });
       }

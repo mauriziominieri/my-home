@@ -8645,6 +8645,7 @@ async function startServer() {
     string,
     { expiresAt: number; results: RecipeImageSearchResult[]; googleDirectUrl: string }
   >();
+  let ddgImageCooldownUntil = 0;
 
   const RECIPE_IMAGE_BLOCKED_DOMAINS = [
     'shutterstock.com',
@@ -8858,7 +8859,28 @@ async function startServer() {
     }
   }
 
+  function titleFromImageFilename(rawUrl: string, fallbackQuery: string): string {
+    try {
+      const pathname = new URL(rawUrl).pathname;
+      const base = decodeURIComponent(pathname.split('/').pop() || '')
+        .replace(/\.[a-z0-9]+$/i, '')
+        .replace(/[_-]?(?:\d+x\d+|wm|still-life|[0-9a-f]{6,})$/gi, '')
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (base && base.length >= 3 && !/^\d+$/.test(base)) {
+        return base.slice(0, 120);
+      }
+    } catch {
+      // ignore invalid URL slug
+    }
+    return fallbackQuery;
+  }
+
   async function searchDuckDuckGoRecipeImages(query: string): Promise<RecipeImageSearchResult[]> {
+    if (Date.now() < ddgImageCooldownUntil) {
+      return [];
+    }
     const browserHeaders = {
       'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -8868,14 +8890,22 @@ async function startServer() {
       `https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`,
       {
         headers: browserHeaders,
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(6000),
       }
     );
-    if (!landingResp.ok) return [];
+    if (!landingResp.ok) {
+      if (landingResp.status === 403 || landingResp.status === 418 || landingResp.status === 429) {
+        ddgImageCooldownUntil = Date.now() + 4 * 60 * 1000;
+      }
+      return [];
+    }
     const landingHtml = await landingResp.text();
     const vqdMatch = landingHtml.match(/vqd=(?:'([^']+)'|"([^"]+)"|([a-zA-Z0-9-]+))/);
     const vqd = vqdMatch?.[1] || vqdMatch?.[2] || vqdMatch?.[3] || '';
-    if (!vqd) return [];
+    if (!vqd) {
+      ddgImageCooldownUntil = Date.now() + 3 * 60 * 1000;
+      return [];
+    }
 
     const apiResp = await fetch(
       `https://duckduckgo.com/i.js?l=it-it&o=json&q=${encodeURIComponent(query)}&vqd=${encodeURIComponent(vqd)}&f=,,,&p=1`,
@@ -8885,10 +8915,15 @@ async function startServer() {
           Accept: 'application/json, text/javascript, */*; q=0.01',
           Referer: 'https://duckduckgo.com/',
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(7000),
       }
     );
-    if (!apiResp.ok) return [];
+    if (!apiResp.ok) {
+      if (apiResp.status === 403 || apiResp.status === 418 || apiResp.status === 429) {
+        ddgImageCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
+      return [];
+    }
     const json = (await apiResp.json().catch(() => null)) as {
       results?: Array<{
         title?: string;
@@ -8938,9 +8973,89 @@ async function startServer() {
         width: typeof item?.width === 'number' ? item.width : undefined,
         height: typeof item?.height === 'number' ? item.height : undefined,
       });
-      if (out.length >= 30) break;
+      if (out.length >= 24) break;
     }
     return out;
+  }
+
+  async function searchCookistRecipeImages(query: string): Promise<RecipeImageSearchResult[]> {
+    try {
+      const resp = await fetch(`https://www.cookist.it/?s=${encodeURIComponent(query)}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'it-IT,it;q=0.9',
+        },
+        signal: AbortSignal.timeout(6500),
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const matches =
+        html.match(
+          /https:\/\/staticcookist\.akamaized\.net\/wp-content\/uploads\/sites\/21\/20\d{2}\/[^"'\s<>]+\.(?:jpe?g|png|webp)/gi
+        ) || [];
+      const seen = new Set<string>();
+      const out: RecipeImageSearchResult[] = [];
+      for (const rawUrl of matches) {
+        if (/-\d{2,3}x\d{2,3}\.(?:jpe?g|png|webp)$/i.test(rawUrl)) continue;
+        if (/(?:logo|avatar|icon|banner)/i.test(rawUrl)) continue;
+        if (!isValidSearchImageCandidate(rawUrl) || seen.has(rawUrl)) continue;
+        seen.add(rawUrl);
+        out.push({
+          id: crypto.createHash('sha1').update(rawUrl).digest('hex').slice(0, 12),
+          title: titleFromImageFilename(rawUrl, query),
+          imageUrl: rawUrl,
+          thumbnailUrl: rawUrl,
+          sourceUrl: 'https://www.cookist.it/',
+          sourceDomain: 'cookist.it',
+        });
+        if (out.length >= 16) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async function searchGialloZafferanoImages(query: string): Promise<RecipeImageSearchResult[]> {
+    try {
+      const resp = await fetch(
+        `https://www.giallozafferano.it/ricerca-ricette/${encodeURIComponent(query)}/`,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept-Language': 'it-IT,it;q=0.9',
+          },
+          signal: AbortSignal.timeout(6500),
+        }
+      );
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const matches =
+        html.match(
+          /https:\/\/www\.giallozafferano\.it\/images\/\d+-\d+\/[^"'\s<>]+\.(?:jpe?g|png|webp)/gi
+        ) || [];
+      const seen = new Set<string>();
+      const out: RecipeImageSearchResult[] = [];
+      for (const thumbUrl of matches) {
+        if (!isValidSearchImageCandidate(thumbUrl) || seen.has(thumbUrl)) continue;
+        seen.add(thumbUrl);
+        const hiResUrl = thumbUrl.replace(/_360x300(\.[a-z0-9]+)$/i, '_450x300$1');
+        out.push({
+          id: crypto.createHash('sha1').update(thumbUrl).digest('hex').slice(0, 12),
+          title: titleFromImageFilename(thumbUrl, query),
+          imageUrl: hiResUrl,
+          thumbnailUrl: thumbUrl,
+          sourceUrl: 'https://www.giallozafferano.it/',
+          sourceDomain: 'giallozafferano.it',
+        });
+        if (out.length >= 18) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
   }
 
   async function searchGoogleDirectImages(query: string): Promise<RecipeImageSearchResult[]> {
@@ -8953,7 +9068,7 @@ async function startServer() {
           'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
-        signal: AbortSignal.timeout(2600),
+        signal: AbortSignal.timeout(2400),
       });
       if (!resp.ok) return [];
       const html = await resp.text();
@@ -8997,17 +9112,64 @@ async function startServer() {
     }
   }
 
-  async function searchWikimediaFallbackImages(query: string): Promise<RecipeImageSearchResult[]> {
-    try {
-      const apiUrl =
+  async function searchWikipediaAndCommonsFallbackImages(
+    query: string
+  ): Promise<RecipeImageSearchResult[]> {
+    const out: RecipeImageSearchResult[] = [];
+    const seen = new Set<string>();
+    const [wikiRes, commonsRes] = await Promise.allSettled([
+      fetch(
+        'https://it.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=12' +
+          `&gsrsearch=${encodeURIComponent(query)}&prop=pageimages&piprop=original|thumbnail&pithumbsize=640&format=json&origin=*`,
+        {
+          headers: { 'User-Agent': 'MyHomeRecipeApp/1.0' },
+          signal: AbortSignal.timeout(5500),
+        }
+      ).then((r) => (r.ok ? r.json().catch(() => null) : null)),
+      fetch(
         'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6' +
-        `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=20&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json&origin=*`;
-      const resp = await fetch(apiUrl, {
-        headers: { 'User-Agent': 'MyHomeRecipeApp/1.0' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!resp.ok) return [];
-      const data = (await resp.json().catch(() => null)) as {
+          `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=16&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=640&format=json&origin=*`,
+        {
+          headers: { 'User-Agent': 'MyHomeRecipeApp/1.0' },
+          signal: AbortSignal.timeout(5500),
+        }
+      ).then((r) => (r.ok ? r.json().catch(() => null) : null)),
+    ]);
+
+    if (wikiRes.status === 'fulfilled' && wikiRes.value) {
+      const data = wikiRes.value as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              title?: string;
+              original?: { source?: string; width?: number; height?: number };
+              thumbnail?: { source?: string };
+            }
+          >;
+        };
+      };
+      for (const page of Object.values(data.query?.pages || {})) {
+        const orig = page?.original?.source || '';
+        if (!orig || !isValidSearchImageCandidate(orig) || seen.has(orig)) continue;
+        if (/\.(?:svg|tif|tiff)$/i.test(orig)) continue;
+        seen.add(orig);
+        const thumb = page?.thumbnail?.source || orig;
+        out.push({
+          id: crypto.createHash('sha1').update(orig).digest('hex').slice(0, 12),
+          title: page.title || query,
+          imageUrl: orig,
+          thumbnailUrl: isValidSearchImageCandidate(thumb) ? thumb : orig,
+          sourceUrl: `https://it.wikipedia.org/wiki/${encodeURIComponent((page.title || '').replace(/\s+/g, '_'))}`,
+          sourceDomain: 'it.wikipedia.org',
+          width: page?.original?.width,
+          height: page?.original?.height,
+        });
+      }
+    }
+
+    if (commonsRes.status === 'fulfilled' && commonsRes.value) {
+      const data = commonsRes.value as {
         query?: {
           pages?: Record<
             string,
@@ -9024,14 +9186,13 @@ async function startServer() {
             }
           >;
         };
-      } | null;
-      const pages = Object.values(data?.query?.pages || {});
-      const out: RecipeImageSearchResult[] = [];
-      for (const page of pages) {
+      };
+      for (const page of Object.values(data.query?.pages || {})) {
         const info = page?.imageinfo?.[0];
-        if (!info?.url) continue;
+        if (!info?.url || seen.has(info.url)) continue;
         if (!/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || '')) continue;
         if (!isValidSearchImageCandidate(info.url)) continue;
+        seen.add(info.url);
         const cleanTitle = (page.title || query)
           .replace(/^File:/i, '')
           .replace(/\.[a-z0-9]+$/i, '')
@@ -9050,10 +9211,9 @@ async function startServer() {
         });
         if (out.length >= 16) break;
       }
-      return out;
-    } catch {
-      return [];
     }
+
+    return out;
   }
 
   app.post('/api/recipes/search-images', async (req, res) => {
@@ -9078,15 +9238,17 @@ async function startServer() {
     const cacheKey = query.toLowerCase();
     const googleDirectUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&udm=2&hl=it`;
     const cached = recipeImageSearchCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && cached.expiresAt > Date.now() && cached.results.length > 0) {
       res.json({ ok: true, query, results: cached.results, googleDirectUrl: cached.googleDirectUrl });
       return;
     }
 
     try {
-      const [googleSettled, ddgSettled] = await Promise.allSettled([
+      const [googleSettled, ddgSettled, cookistSettled, gzSettled] = await Promise.allSettled([
         searchGoogleDirectImages(query),
         searchDuckDuckGoRecipeImages(query),
+        searchCookistRecipeImages(query),
+        searchGialloZafferanoImages(query),
       ]);
 
       const merged: RecipeImageSearchResult[] = [];
@@ -9096,30 +9258,46 @@ async function startServer() {
           if (seenUrls.has(item.imageUrl)) continue;
           seenUrls.add(item.imageUrl);
           merged.push(item);
-          if (merged.length >= 30) break;
+          if (merged.length >= 36) break;
         }
       };
 
-      if (googleSettled.status === 'fulfilled' && googleSettled.value.length > 0) {
-        pushUnique(googleSettled.value);
+      const googleItems =
+        googleSettled.status === 'fulfilled' ? googleSettled.value : [];
+      const ddgItems =
+        ddgSettled.status === 'fulfilled' ? ddgSettled.value : [];
+      const cookistItems =
+        cookistSettled.status === 'fulfilled' ? cookistSettled.value : [];
+      const gzItems =
+        gzSettled.status === 'fulfilled' ? gzSettled.value : [];
+
+      // Prioritize Google Direct when available, then interleave web + Cookist + GialloZafferano
+      if (googleItems.length > 0) {
+        pushUnique(googleItems);
       }
-      if (ddgSettled.status === 'fulfilled' && ddgSettled.value.length > 0) {
-        pushUnique(ddgSettled.value);
-      }
-      if (merged.length === 0) {
-        const wiki = await searchWikimediaFallbackImages(query);
-        pushUnique(wiki);
+      const maxInterleave = Math.max(ddgItems.length, cookistItems.length, gzItems.length);
+      for (let i = 0; i < maxInterleave && merged.length < 36; i++) {
+        if (ddgItems[i]) pushUnique([ddgItems[i]]);
+        if (cookistItems[i]) pushUnique([cookistItems[i]]);
+        if (gzItems[i]) pushUnique([gzItems[i]]);
       }
 
-      if (recipeImageSearchCache.size >= RECIPE_IMAGE_SEARCH_CACHE_MAX) {
-        const oldestKey = recipeImageSearchCache.keys().next().value;
-        if (oldestKey) recipeImageSearchCache.delete(oldestKey);
+      if (merged.length < 6) {
+        const wikiItems = await searchWikipediaAndCommonsFallbackImages(query);
+        pushUnique(wikiItems);
       }
-      recipeImageSearchCache.set(cacheKey, {
-        expiresAt: Date.now() + RECIPE_IMAGE_SEARCH_CACHE_TTL_MS,
-        results: merged,
-        googleDirectUrl,
-      });
+
+      if (merged.length > 0) {
+        if (recipeImageSearchCache.size >= RECIPE_IMAGE_SEARCH_CACHE_MAX) {
+          const oldestKey = recipeImageSearchCache.keys().next().value;
+          if (oldestKey) recipeImageSearchCache.delete(oldestKey);
+        }
+        recipeImageSearchCache.set(cacheKey, {
+          expiresAt: Date.now() + RECIPE_IMAGE_SEARCH_CACHE_TTL_MS,
+          results: merged,
+          googleDirectUrl,
+        });
+      }
 
       res.json({ ok: true, query, results: merged, googleDirectUrl });
     } catch (err) {

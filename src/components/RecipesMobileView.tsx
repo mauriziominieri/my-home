@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   Camera,
   Check,
@@ -54,7 +56,7 @@ import {
   RECIPE_CATEGORY_INITIALS_INK,
   RecipeDishCoverArt,
 } from './RecipeDishCoverArt';
-import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type RecipeSortField = 'title' | 'time';
@@ -1182,6 +1184,77 @@ export function RecipesMobileView({
           </button>
         </div>
 
+        <div className="space-y-1.5">
+          <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+            Ordina ricette
+          </div>
+          <div className="space-y-1.5">
+            {sortOptions.map((criterion) => {
+              const active = sortField === criterion.key;
+              const effectiveDir: SplitSortDirection = active
+                ? sortDirection
+                : criterion.defaultDir ?? 'asc';
+              const dirLabel =
+                effectiveDir === 'asc'
+                  ? criterion.ascLabel || 'Crescente'
+                  : criterion.descLabel || 'Decrescente';
+
+              return (
+                <div
+                  key={criterion.key}
+                  className={`w-full min-h-[50px] pl-3.5 pr-2 rounded-2xl flex items-center justify-between gap-2 transition-colors ${
+                    active
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-100 border border-amber-300/80 dark:border-amber-500/40'
+                      : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      if (!active) {
+                        onChangeSortKey(criterion.key, effectiveDir);
+                      }
+                    }}
+                    className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 text-sm font-semibold text-left"
+                  >
+                    <span>{criterion.label}</span>
+                    {active && (
+                      <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      if (active) {
+                        onToggleSortDirection();
+                      } else {
+                        const nextDir = effectiveDir === 'asc' ? 'desc' : 'asc';
+                        onChangeSortKey(criterion.key, nextDir);
+                      }
+                    }}
+                    aria-label={`Inverti ordine ${criterion.label}`}
+                    className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                      active
+                        ? 'bg-white/90 dark:bg-spesa-card/90 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/35'
+                        : 'text-slate-500 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-spesa-card/60'
+                    }`}
+                  >
+                    {effectiveDir === 'asc' ? (
+                      <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ArrowDown className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{dirLabel}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {hasActiveFilters && (
           <div className="pt-1 border-t border-slate-100 dark:border-spesa-border">
             <button
@@ -2243,22 +2316,6 @@ export function RecipesMobileView({
           </button>
         </div>
       )}
-
-      {/* Inline Context & Split Sort Row */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
-          {filteredRecipes.length} {filteredRecipes.length === 1 ? 'ricetta' : 'ricette'}
-        </span>
-        <SplitSortControl
-          value={sortField}
-          direction={sortDirection}
-          options={sortOptions}
-          onChangeKey={onChangeSortKey}
-          onToggleDirection={onToggleSortDirection}
-          ariaLabel="Ordina ricette"
-          arrowClassName="text-amber-700 dark:text-amber-300"
-        />
-      </div>
 
       {/* Recipes Feed */}
       {filteredRecipes.length === 0 ? (

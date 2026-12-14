@@ -32,7 +32,13 @@ import {
 import { RecipeAuthor, RecipeCategory, RecipeRecord } from '../types/home';
 import { auth } from '../firebase';
 import { isStaticHostingOrigin, resolveApiUrl } from '../utils/apiBase';
-import { deleteVaultFiles, getVaultFile, saveVaultFile } from '../utils/documentVault';
+import { deleteVaultFiles, saveVaultFile } from '../utils/documentVault';
+import {
+  cacheVaultPhotoBlob,
+  evictCachedVaultPhoto,
+  getCachedVaultPhotoMap,
+  preloadVaultPhotoUrls,
+} from '../utils/vaultPhotoUrlCache';
 import {
   applyUnitToQuantityDraft,
   buildRecipePhotoFileKey,
@@ -256,12 +262,16 @@ export function RecipesView({
     });
   }, []);
 
-  // Photo ObjectURL cache keyed by `photoFileKey`
-  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  // Photo ObjectURL cache keyed by `photoFileKey` (pre-warmed across tab switches)
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>(() =>
+    getCachedVaultPhotoMap(
+      recipes.map((r) => r.photoFileKey).filter((k): k is string => Boolean(k)),
+      ownerUid
+    )
+  );
   const [missingPhotoKeys, setMissingPhotoKeys] = useState<Record<string, boolean>>({});
   const photoUrlsRef = useRef<Record<string, string>>({});
   photoUrlsRef.current = photoUrls;
-  const loadingPhotoKeysRef = useRef<Set<string>>(new Set());
 
   // Detail/Cook modal state
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
@@ -283,7 +293,7 @@ export function RecipesView({
   const [cookMinutes, setCookMinutes] = useState('');
   const [ingredientsText, setIngredientsText] = useState('');
   const [ingredientDraft, setIngredientDraft] = useState('');
-  const [ingredientsBulkMode, setIngredientsBulkMode] = useState(false);
+  const [ingredientsBulkMode, setIngredientsBulkMode] = useState(true);
   const [activeIngredientGroup, setActiveIngredientGroup] = useState<string | null>(null);
   const [creatingGroupOpen, setCreatingGroupOpen] = useState(false);
   const [newGroupDraft, setNewGroupDraft] = useState('');
@@ -341,7 +351,7 @@ export function RecipesView({
   const ingredientEditTitleInputRef = useRef<HTMLInputElement | null>(null);
   const ingredientEditQtyInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Load vault photos for recipes cleanly
+  // Load vault photos cleanly (batch IndexedDB first -> instant render, background cloud sync)
   useEffect(() => {
     let cancelled = false;
     const keysNeeded = Array.from(
@@ -351,53 +361,42 @@ export function RecipesView({
           .filter((k): k is string => Boolean(k))
       )
     );
+    if (keysNeeded.length === 0) return;
 
-    for (const key of keysNeeded) {
-      if (photoUrlsRef.current[key] || loadingPhotoKeysRef.current.has(key)) continue;
-      loadingPhotoKeysRef.current.add(key);
-      void getVaultFile(key, ownerUid || undefined)
-        .then((stored) => {
-          loadingPhotoKeysRef.current.delete(key);
-          if (cancelled) return;
-          if (!stored?.blob) {
-            setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
-            return;
-          }
-          const objectUrl = URL.createObjectURL(stored.blob);
-          setMissingPhotoKeys((prev) => {
-            if (!prev[key]) return prev;
-            const next = { ...prev };
-            delete next[key];
-            return next;
-          });
-          setPhotoUrls((prev) => {
-            if (prev[key]) {
-              URL.revokeObjectURL(prev[key]);
+    void preloadVaultPhotoUrls({
+      keys: keysNeeded,
+      ownerUid,
+      currentUrls: photoUrlsRef.current,
+      isCancelled: () => cancelled,
+      onUrlsReady: (updates) => {
+        if (cancelled) return;
+        const readyKeys = Object.keys(updates);
+        if (readyKeys.length === 0) return;
+        setMissingPhotoKeys((prev) => {
+          let changed = false;
+          for (const k of readyKeys) {
+            if (prev[k]) {
+              changed = true;
+              break;
             }
-            return { ...prev, [key]: objectUrl };
-          });
-        })
-        .catch(() => {
-          loadingPhotoKeysRef.current.delete(key);
-          if (!cancelled) {
-            setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
           }
+          if (!changed) return prev;
+          const next = { ...prev };
+          for (const k of readyKeys) delete next[k];
+          return next;
         });
-    }
+        setPhotoUrls((prev) => ({ ...prev, ...updates }));
+      },
+      onKeyMissing: (key) => {
+        if (cancelled) return;
+        setMissingPhotoKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+      },
+    });
 
     return () => {
       cancelled = true;
     };
   }, [recipes, ownerUid]);
-
-  // Revoke all photo ObjectURLs on unmount
-  useEffect(() => {
-    return () => {
-      Object.values(photoUrlsRef.current).forEach((url) => {
-        if (url) URL.revokeObjectURL(url);
-      });
-    };
-  }, []);
 
   // Revoke pending local photo preview when replaced or cleared
   useEffect(() => {
@@ -574,7 +573,7 @@ export function RecipesView({
     setActiveIngredientGroup(null);
     setCreatingGroupOpen(false);
     setNewGroupDraft('');
-    setIngredientsBulkMode(false);
+    setIngredientsBulkMode(true);
 
     if (recipe) {
       setEditingRecipe(recipe);
@@ -782,11 +781,8 @@ export function RecipesView({
         nextPhotoMime = savedVault.mimeType;
 
         if (savedVault.blob) {
-          const objUrl = URL.createObjectURL(savedVault.blob);
-          setPhotoUrls((prev) => {
-            if (prev[savedVault.key]) URL.revokeObjectURL(prev[savedVault.key]);
-            return { ...prev, [savedVault.key]: objUrl };
-          });
+          const objUrl = cacheVaultPhotoBlob(savedVault.key, savedVault.blob, ownerUid);
+          setPhotoUrls((prev) => ({ ...prev, [savedVault.key]: objUrl }));
         }
       }
 
@@ -827,12 +823,11 @@ export function RecipesView({
           actionLabel: 'Vecchia foto ricetta rimossa',
           displayTitle: editingRecipe?.photoFileName || cleanTitle,
         }).catch(() => {});
+        evictCachedVaultPhoto(oldPhotoKeyToDelete, ownerUid);
         setPhotoUrls((prev) => {
+          if (!prev[oldPhotoKeyToDelete]) return prev;
           const next = { ...prev };
-          if (next[oldPhotoKeyToDelete]) {
-            URL.revokeObjectURL(next[oldPhotoKeyToDelete]);
-            delete next[oldPhotoKeyToDelete];
-          }
+          delete next[oldPhotoKeyToDelete];
           return next;
         });
       }
@@ -877,12 +872,11 @@ export function RecipesView({
           actionLabel: 'Foto ricetta eliminata',
           displayTitle: target.photoFileName || target.title,
         }).catch(() => {});
+        evictCachedVaultPhoto(target.photoFileKey, ownerUid);
         setPhotoUrls((prev) => {
+          if (!target.photoFileKey || !prev[target.photoFileKey]) return prev;
           const next = { ...prev };
-          if (target.photoFileKey && next[target.photoFileKey]) {
-            URL.revokeObjectURL(next[target.photoFileKey]);
-            delete next[target.photoFileKey];
-          }
+          delete next[target.photoFileKey];
           return next;
         });
       }
@@ -959,11 +953,8 @@ export function RecipesView({
       );
 
       if (savedVault.blob) {
-        const objUrl = URL.createObjectURL(savedVault.blob);
-        setPhotoUrls((prev) => {
-          if (prev[savedVault.key]) URL.revokeObjectURL(prev[savedVault.key]);
-          return { ...prev, [savedVault.key]: objUrl };
-        });
+        const objUrl = cacheVaultPhotoBlob(savedVault.key, savedVault.blob, ownerUid);
+        setPhotoUrls((prev) => ({ ...prev, [savedVault.key]: objUrl }));
       }
 
       const { id, ...rest } = recipe;
@@ -982,12 +973,11 @@ export function RecipesView({
           actionLabel: 'Vecchia foto ricetta rimossa',
           displayTitle: recipe.photoFileName || recipe.title,
         }).catch(() => {});
+        evictCachedVaultPhoto(oldPhotoKey, ownerUid);
         setPhotoUrls((prev) => {
+          if (!prev[oldPhotoKey]) return prev;
           const next = { ...prev };
-          if (next[oldPhotoKey]) {
-            URL.revokeObjectURL(next[oldPhotoKey]);
-            delete next[oldPhotoKey];
-          }
+          delete next[oldPhotoKey];
           return next;
         });
       }
@@ -3174,22 +3164,6 @@ export function RecipesView({
                   >
                     <button
                       type="button"
-                      aria-pressed={!ingredientsBulkMode}
-                      onClick={() => {
-                        if (!ingredientsBulkMode) return;
-                        triggerHaptic('selection');
-                        setIngredientsBulkMode(false);
-                      }}
-                      className={`h-6 px-2 rounded-[6px] text-[11px] font-semibold transition-all whitespace-nowrap ${
-                        !ingredientsBulkMode
-                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-2xs'
-                          : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
-                      }`}
-                    >
-                      Lista
-                    </button>
-                    <button
-                      type="button"
                       aria-pressed={ingredientsBulkMode}
                       onClick={() => {
                         if (ingredientsBulkMode) return;
@@ -3204,6 +3178,22 @@ export function RecipesView({
                       }`}
                     >
                       Testo
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!ingredientsBulkMode}
+                      onClick={() => {
+                        if (!ingredientsBulkMode) return;
+                        triggerHaptic('selection');
+                        setIngredientsBulkMode(false);
+                      }}
+                      className={`h-6 px-2 rounded-[6px] text-[11px] font-semibold transition-all whitespace-nowrap ${
+                        !ingredientsBulkMode
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-2xs'
+                          : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      Lista
                     </button>
                   </div>
                 </div>
