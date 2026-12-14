@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { UtensilsCrossed } from 'lucide-react';
 import { RecipeCategory } from '../types/home';
-import { extractIngredientArtName } from '../utils/recipesStore';
+import { extractIngredientArtName, isRecipeIngredientHeader } from '../utils/recipesStore';
 import { GroceryProductArt, resolveGroceryArtKey } from './GroceryProductArt';
 
 interface RecipeDishCoverArtProps {
@@ -684,6 +684,7 @@ function resolveDishArtTokens(title: string, ingredients: string[] = []): string
 
   for (const ing of ingredients) {
     if (picked.length >= 3) break;
+    if (isRecipeIngredientHeader(ing)) continue;
     tryPushToken(ing);
   }
 

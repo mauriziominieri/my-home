@@ -4,6 +4,7 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChefHat,
   ChevronDown,
   Clock,
   Copy,
@@ -29,10 +30,12 @@ import {
 } from 'lucide-react';
 import { RecipeCategory, RecipeRecord } from '../types/home';
 import {
-  extractIngredientArtName,
+  countRecipeIngredients,
   formatMinutesLabel,
   formatRecipeLinkHost,
   getRecipeTotalMinutes,
+  groupRecipeIngredients,
+  parseRecipeIngredientParts,
   RECIPE_CATEGORIES,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
@@ -207,9 +210,6 @@ export interface RecipesMobileViewProps {
   onSignIn?: () => void;
   togglingFavId: string | null;
   onToggleFavorite: (recipe: RecipeRecord, e?: React.MouseEvent) => Promise<void>;
-  checkedByRecipe: Record<string, Record<number, boolean>>;
-  onToggleIngredientCheck: (recipeId: string, idx: number) => void;
-  onClearCheckedIngredients: (recipeId: string) => void;
   copiedIngredientsId: string | null;
   onCopyIngredients: (recipe: RecipeRecord) => Promise<void>;
   onOpenNewForm: () => void;
@@ -251,9 +251,6 @@ export function RecipesMobileView({
   onSignIn,
   togglingFavId,
   onToggleFavorite,
-  checkedByRecipe,
-  onToggleIngredientCheck,
-  onClearCheckedIngredients,
   copiedIngredientsId,
   onCopyIngredients,
   onOpenNewForm,
@@ -1234,28 +1231,24 @@ export function RecipesMobileView({
       sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
       ariaLabel={readerRecipe.title}
     >
-      <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 shrink-0" />
-      <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-start justify-between gap-2 shrink-0">
+      <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2 shrink-0" />
+      <div className="px-4 py-2.5 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
+          <h3 className="text-[15px] font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
             {readerRecipe.title}
           </h3>
-          <p className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 tabular-nums">
+          <p className="text-[11.5px] text-slate-500 dark:text-stone-400 tabular-nums truncate">
             {[
               readerRecipe.category,
-              readerRecipe.servings,
-              readerRecipe.prepMinutes
-                ? `Prep ${formatMinutesLabel(readerRecipe.prepMinutes)}`
-                : '',
-              readerRecipe.cookMinutes
-                ? `Cottura ${formatMinutesLabel(readerRecipe.cookMinutes)}`
+              getRecipeTotalMinutes(readerRecipe)
+                ? `Totale ${formatMinutesLabel(getRecipeTotalMinutes(readerRecipe))}`
                 : '',
             ]
               .filter(Boolean)
               .join(' · ')}
           </p>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           {!readOnly && (
             <button
               type="button"
@@ -1289,7 +1282,7 @@ export function RecipesMobileView({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-4">
         {(() => {
           const customCoverUrl = readerRecipe.photoFileKey
             ? photoUrls[readerRecipe.photoFileKey]
@@ -1300,8 +1293,16 @@ export function RecipesMobileView({
               !missingPhotoKeys[readerRecipe.photoFileKey]
           );
           const isChangingThisPhoto = changingPhotoRecipeId === readerRecipe.id;
+          const totalMin = getRecipeTotalMinutes(readerRecipe);
+          const hasRightInfo = Boolean(
+            readerRecipe.servings ||
+              readerRecipe.prepMinutes ||
+              readerRecipe.cookMinutes ||
+              totalMin ||
+              readerRecipe.linkUrl
+          );
 
-          const squareContent = customCoverUrl ? (
+          const thumbContent = customCoverUrl ? (
             <img
               src={customCoverUrl}
               alt={readerRecipe.title}
@@ -1320,7 +1321,7 @@ export function RecipesMobileView({
           );
 
           return (
-            <div className="flex flex-col items-center gap-2">
+            <div className="space-y-1.5 pb-3 border-b border-slate-100 dark:border-spesa-border">
               {!readOnly && (
                 <input
                   ref={readerPhotoInputRef}
@@ -1334,31 +1335,90 @@ export function RecipesMobileView({
                   className="hidden"
                 />
               )}
-              {readOnly ? (
-                <div className="w-36 h-36 mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border">
-                  {squareContent}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isChangingThisPhoto}
-                  onClick={() => readerPhotoInputRef.current?.click()}
-                  aria-label="Cambia immagine ricetta"
-                  title="Tocca per cambiare immagine"
-                  className="relative block w-36 h-36 mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border active:scale-[0.98] transition-transform disabled:opacity-75"
-                >
-                  {squareContent}
-                  {isChangingThisPhoto ? (
-                    <div className="absolute inset-0 bg-slate-950/45 flex items-center justify-center">
-                      <Loader2 className="w-6 h-6 animate-spin text-white" />
-                    </div>
-                  ) : (
-                    <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-white/92 dark:bg-spesa-card/92 backdrop-blur-xs border border-slate-200/90 dark:border-spesa-border shadow-sm flex items-center justify-center text-slate-700 dark:text-stone-200">
-                      <Camera className="w-3.5 h-3.5" />
-                    </span>
-                  )}
-                </button>
-              )}
+              <div
+                className={`flex items-center gap-3.5 ${
+                  hasRightInfo ? 'justify-between' : 'justify-center'
+                }`}
+              >
+                {readOnly ? (
+                  <div className="w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border shrink-0">
+                    {thumbContent}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isChangingThisPhoto}
+                    onClick={() => readerPhotoInputRef.current?.click()}
+                    aria-label="Cambia immagine ricetta"
+                    title="Tocca per cambiare immagine"
+                    className="relative block w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border active:scale-[0.98] transition-transform disabled:opacity-75 shrink-0"
+                  >
+                    {thumbContent}
+                    {isChangingThisPhoto ? (
+                      <div className="absolute inset-0 bg-slate-950/45 flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 animate-spin text-white" />
+                      </div>
+                    ) : (
+                      <span className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-white/92 dark:bg-spesa-card/92 backdrop-blur-xs border border-slate-200/90 dark:border-spesa-border shadow-sm flex items-center justify-center text-slate-700 dark:text-stone-200">
+                        <Camera className="w-3 h-3" />
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {hasRightInfo && (
+                  <div className="flex-1 min-w-0 space-y-2">
+                    {(readerRecipe.servings ||
+                      readerRecipe.prepMinutes ||
+                      readerRecipe.cookMinutes ||
+                      totalMin) && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-stone-300 tabular-nums">
+                        {readerRecipe.servings && (
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{readerRecipe.servings}</span>
+                          </span>
+                        )}
+                        {(readerRecipe.prepMinutes || readerRecipe.cookMinutes) ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>
+                              {[
+                                readerRecipe.prepMinutes
+                                  ? `Prep ${formatMinutesLabel(readerRecipe.prepMinutes)}`
+                                  : '',
+                                readerRecipe.cookMinutes
+                                  ? `Cottura ${formatMinutesLabel(readerRecipe.cookMinutes)}`
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          </span>
+                        ) : totalMin ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{formatMinutesLabel(totalMin)}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+
+                    {readerRecipe.linkUrl && (
+                      <a
+                        href={readerRecipe.linkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 max-w-full"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{formatRecipeLinkHost(readerRecipe.linkUrl)}</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {quickPhotoError && (
                 <p
                   role="alert"
@@ -1371,159 +1431,179 @@ export function RecipesMobileView({
           );
         })()}
 
-        {(readerRecipe.linkUrl ||
-          readerRecipe.servings ||
-          getRecipeTotalMinutes(readerRecipe)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-spesa-border text-xs">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-stone-300 tabular-nums">
-              {readerRecipe.servings && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{readerRecipe.servings}</span>
-                </span>
-              )}
-              {getRecipeTotalMinutes(readerRecipe) && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Totale {formatMinutesLabel(getRecipeTotalMinutes(readerRecipe))}</span>
-                </span>
-              )}
-            </div>
+        {(() => {
+          const totalIngCount = countRecipeIngredients(readerRecipe.ingredients);
+          const sections = groupRecipeIngredients(readerRecipe.ingredients);
+          const hasNamedGroups = sections.some((s) => s.groupName !== null);
 
-            {readerRecipe.linkUrl && (
-              <a
-                href={readerRecipe.linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>{formatRecipeLinkHost(readerRecipe.linkUrl)}</span>
-              </a>
-            )}
-          </div>
-        )}
+          const renderMobileIngCard = (
+            item: string,
+            idx: number,
+            tone: 'neutral' | 'amber' | 'sky' = 'neutral'
+          ) => {
+            const ingKey = `ing_${readerRecipe.id}_${idx}`;
+            const parsed = parseRecipeIngredientParts(item);
+            const nameLen = parsed.title.length;
+            const titleSizeClass =
+              nameLen >= 24
+                ? 'text-[11px] leading-[1.15] tracking-[-0.01em]'
+                : nameLen >= 17
+                  ? 'text-[11.5px] leading-[1.16]'
+                  : 'text-[12.5px] leading-tight';
 
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-                Ingredienti ({readerRecipe.ingredients.length})
-              </h4>
-              {!readOnly && readerRecipe.ingredients.length > 0 && (
-                <p className="text-[11px] text-slate-400 dark:text-stone-500">
-                  Tieni premuto un ingrediente per modificarlo
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {Object.values(checkedByRecipe[readerRecipe.id] || {}).some(Boolean) && (
-                <button
-                  type="button"
-                  onClick={() => onClearCheckedIngredients(readerRecipe.id)}
-                  className="min-h-[34px] px-2 text-xs font-semibold text-slate-500 dark:text-stone-400"
+            const tileSurface =
+              tone === 'amber'
+                ? 'bg-amber-50/75 dark:bg-amber-500/[0.08]'
+                : tone === 'sky'
+                  ? 'bg-sky-50/75 dark:bg-sky-500/[0.08]'
+                  : 'bg-slate-100/75 dark:bg-white/[0.05]';
+
+            return (
+              <li key={`${readerRecipe.id}-m-ing-${idx}`} className="min-w-0">
+                <div
+                  {...(!readOnly
+                    ? makeLongPressHandlers(ingKey, () =>
+                        onRequestEditIngredient(readerRecipe, idx)
+                      )
+                    : {})}
+                  className={`relative overflow-hidden w-full h-full min-h-[96px] px-2 py-2.5 rounded-2xl ${tileSurface} flex flex-col items-center justify-center text-center gap-1 select-none transition-all ${getHapticCardClass(
+                    ingKey
+                  )}`}
                 >
-                  Deseleziona
-                </button>
-              )}
-              {readerRecipe.ingredients.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void onCopyIngredients(readerRecipe)}
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-700 dark:text-stone-200"
-                >
-                  {copiedIngredientsId === readerRecipe.id ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Copiati</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copia</span>
-                    </>
+                  {renderHoldProgressBar(ingKey)}
+                  <GroceryProductArt name={parsed.artName} className="w-10 h-10 shrink-0" />
+                  <span
+                    className={`w-full font-bold text-slate-900 dark:text-stone-50 break-words [overflow-wrap:anywhere] line-clamp-3 ${titleSizeClass}`}
+                  >
+                    {parsed.title}
+                  </span>
+                  {parsed.quantity && (
+                    <span className="max-w-full text-[11px] font-mono tabular-nums font-bold leading-tight text-amber-700 dark:text-amber-300 truncate">
+                      {parsed.quantity}
+                    </span>
                   )}
-                </button>
-              )}
-            </div>
-          </div>
+                </div>
+              </li>
+            );
+          };
 
-          {readerRecipe.ingredients.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-stone-400">
-              Nessun ingrediente elencato.
-            </p>
-          ) : (
-            <ul className="grid grid-cols-2 gap-2">
-              {readerRecipe.ingredients.map((item, idx) => {
-                const checked = Boolean(checkedByRecipe[readerRecipe.id]?.[idx]);
-                const ingKey = `ing_${readerRecipe.id}_${idx}`;
-                return (
-                  <li key={`${readerRecipe.id}-m-ing-${idx}`} className="min-w-0">
-                    <button
-                      type="button"
-                      {...(!readOnly
-                        ? makeLongPressHandlers(ingKey, () =>
-                            onRequestEditIngredient(readerRecipe, idx)
-                          )
-                        : {})}
-                      onClick={() => {
-                        if (consumeLongPressSuppressClick()) return;
-                        onToggleIngredientCheck(readerRecipe.id, idx);
-                      }}
-                      className={`relative overflow-hidden w-full h-full min-h-[78px] p-2.5 rounded-2xl border text-left flex flex-col justify-between gap-2 select-none transition-all ${
-                        checked
-                          ? 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-500/10 text-slate-400 dark:text-stone-500'
-                          : 'border-slate-200/80 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-100'
-                      } ${getHapticCardClass(ingKey)}`}
-                    >
-                      {renderHoldProgressBar(ingKey)}
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="w-8 h-8 rounded-xl bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shrink-0">
-                          <GroceryProductArt
-                            name={extractIngredientArtName(item)}
-                            className="w-6 h-6"
-                            muted={checked}
-                          />
-                        </span>
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                            checked
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'border-slate-300 dark:border-stone-600 bg-white dark:bg-spesa-card'
-                          }`}
-                        >
-                          {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-                        </span>
-                      </div>
-                      <span
-                        className={`text-[12.5px] font-medium leading-snug break-words line-clamp-3 ${
-                          checked ? 'line-through' : ''
-                        }`}
+          return (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+                    Ingredienti ({totalIngCount})
+                  </h4>
+                  {!readOnly && totalIngCount > 0 && (
+                    <p className="text-[11px] text-slate-400 dark:text-stone-500">
+                      Tieni premuto per modificare titolo o quantità
+                    </p>
+                  )}
+                </div>
+                {totalIngCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void onCopyIngredients(readerRecipe)}
+                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-xl bg-slate-100/80 dark:bg-white/[0.06] text-slate-700 dark:text-stone-200 shrink-0"
+                  >
+                    {copiedIngredientsId === readerRecipe.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Copiati</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copia</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {totalIngCount === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-stone-400">
+                  Nessun ingrediente elencato.
+                </p>
+              ) : !hasNamedGroups ? (
+                <ul className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+                  {sections
+                    .flatMap((s) => s.items)
+                    .map(({ raw, index }) => renderMobileIngCard(raw, index, 'neutral'))}
+                </ul>
+              ) : (
+                <div className="space-y-4 pt-0.5">
+                  {sections.map((section, sIdx) => {
+                    const isGeneral = section.groupName === null;
+                    const namedIdx = sections
+                      .slice(0, sIdx)
+                      .filter((s) => s.groupName !== null).length;
+                    const tone: 'neutral' | 'amber' | 'sky' = isGeneral
+                      ? 'neutral'
+                      : namedIdx % 2 === 0
+                        ? 'amber'
+                        : 'sky';
+                    const titleColor = isGeneral
+                      ? 'text-slate-600 dark:text-stone-300'
+                      : namedIdx % 2 === 0
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-sky-800 dark:text-sky-300';
+                    const lineColor = isGeneral
+                      ? 'bg-slate-200/80 dark:bg-white/[0.08]'
+                      : namedIdx % 2 === 0
+                        ? 'bg-amber-200/80 dark:bg-amber-500/25'
+                        : 'bg-sky-200/80 dark:bg-sky-500/25';
+
+                    return (
+                      <div
+                        key={`m-sec-${section.groupName || 'general'}-${sIdx}`}
+                        className="space-y-2"
                       >
-                        {item}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                        <div className="flex items-center gap-2 px-0.5">
+                          <span className={`inline-flex items-center gap-1.5 text-[12.5px] font-bold shrink-0 ${titleColor}`}>
+                            {isGeneral ? (
+                              <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <ChefHat className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span className="truncate max-w-[200px]">
+                              {section.groupName || 'Resto della ricetta'}
+                            </span>
+                          </span>
+                          <span className={`h-px flex-1 ${lineColor}`} aria-hidden="true" />
+                          <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500 tabular-nums shrink-0">
+                            {section.items.length}
+                          </span>
+                        </div>
 
-        <section className="space-y-2.5">
+                        <ul className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+                          {section.items.map(({ raw, index }) =>
+                            renderMobileIngCard(raw, index, tone)
+                          )}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        <section className="space-y-2">
           <h4 className="text-sm font-bold text-slate-900 dark:text-stone-100">Preparazione</h4>
           {parsePreparationSteps(readerRecipe.preparation).length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-stone-400">
               Nessuna indicazione di preparazione inserita.
             </p>
           ) : (
-            <ol className="space-y-2.5">
+            <ol className="space-y-2">
               {parsePreparationSteps(readerRecipe.preparation).map((step, idx) => (
                 <li
                   key={`${readerRecipe.id}-m-step-${idx}`}
-                  className="flex items-start gap-3 text-[13.5px] leading-relaxed text-slate-700 dark:text-stone-200"
+                  className="flex items-start gap-2.5 text-[13px] leading-relaxed text-slate-700 dark:text-stone-200"
                 >
-                  <span className="w-6 h-6 rounded-full bg-amber-500/15 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300 text-xs font-bold tabular-nums flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-5.5 h-5.5 rounded-full bg-amber-500/15 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300 text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0 mt-0.5">
                     {idx + 1}
                   </span>
                   <span className="flex-1 whitespace-pre-wrap">{step}</span>
@@ -1534,7 +1614,7 @@ export function RecipesMobileView({
         </section>
 
         {readerRecipe.notes && (
-          <section className="rounded-2xl border border-slate-200/80 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 px-3.5 py-3 space-y-1">
+          <section className="rounded-2xl border border-slate-200/80 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 px-3 py-2.5 space-y-1">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
               Note
             </div>
@@ -1546,7 +1626,7 @@ export function RecipesMobileView({
       </div>
 
       {!readOnly && (
-        <div className="px-4 py-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 grid grid-cols-2 gap-2 shrink-0">
+        <div className="px-3.5 py-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 grid grid-cols-2 gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1554,7 +1634,7 @@ export function RecipesMobileView({
               setReaderRecipeId(null);
               onOpenEditForm(target);
             }}
-            className="min-h-[46px] px-4 rounded-2xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-900 dark:text-stone-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-4 rounded-2xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-900 dark:text-stone-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             <Pencil className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <span>Modifica</span>
@@ -1568,7 +1648,7 @@ export function RecipesMobileView({
               setReaderRecipeId(null);
               onRequestDelete(target);
             }}
-            className="min-h-[46px] px-4 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-4 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             <Trash2 className="w-4 h-4" />
             <span>Elimina</span>
@@ -1685,6 +1765,7 @@ export function RecipesMobileView({
                     <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
                       {drawerLiveResults.map((recipe) => {
                         const tMin = getRecipeTotalMinutes(recipe);
+                        const ingCount = countRecipeIngredients(recipe.ingredients);
                         return (
                           <button
                             key={`live-${recipe.id}`}
@@ -1704,9 +1785,7 @@ export function RecipesMobileView({
                                 {[
                                   recipe.category,
                                   tMin ? formatMinutesLabel(tMin) : '',
-                                  recipe.ingredients.length > 0
-                                    ? `${recipe.ingredients.length} ingr.`
-                                    : '',
+                                  ingCount > 0 ? `${ingCount} ingr.` : '',
                                 ]
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -1903,11 +1982,11 @@ export function RecipesMobileView({
   );
 
   return (
-    <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
+    <div className="md:hidden pb-[calc(5.75rem+env(safe-area-inset-bottom))] space-y-3 select-none [-webkit-touch-callout:none]">
       {/* Header */}
-      <header className="space-y-1.5 pt-0.5">
+      <header className="space-y-0.5">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          <h1 className="text-[22px] leading-tight font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
             Ricette di Casa
           </h1>
 
@@ -1933,7 +2012,7 @@ export function RecipesMobileView({
           </button>
         </div>
 
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span>
             <strong className="text-slate-900 dark:text-stone-100 font-semibold">
               {recipes.length}
@@ -1964,38 +2043,33 @@ export function RecipesMobileView({
         pageName="Ricette di Casa"
         unlockedFeatures={[
           'Inserire nuove ricette con ingredienti, passaggi e foto',
-          'Spuntare gli ingredienti mentre cucini e copiare la lista',
+          'Consultare e copiare subito gli ingredienti mentre cucini',
         ]}
       />
 
-      {/* Beveled Hero KPI Bento */}
+      {/* Compact Hero KPI Bento */}
       {showKpis && (
         <section aria-label="Riepilogo ricette">
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             {heroKpiCards.map((card) => (
               <button
                 key={card.id}
                 type="button"
                 onClick={card.onTap}
-                className={`relative overflow-hidden min-h-[126px] rounded-2xl border ${card.surfaceClass} px-3 pt-7 pb-3 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all touch-manipulation select-none`}
+                className={`min-h-[68px] rounded-2xl border ${card.surfaceClass} px-2.5 py-2 flex items-center gap-2.5 text-left active:scale-[0.97] transition-all touch-manipulation select-none`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[10px] font-bold uppercase tracking-wide leading-none tabular-nums ${card.cornerClass}`}
-                >
-                  {card.cornerLabel}
-                </span>
+                <RecipeMetricArt kind={card.art} className="w-9 h-9 shrink-0" />
 
-                <RecipeMetricArt kind={card.art} className="w-10 h-10" />
-
-                <div className="w-full space-y-0.5">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
-                    {card.title}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 truncate">
+                      {card.title}
+                    </span>
+                    <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-none tabular-nums truncate">
+                      {card.value}
+                    </span>
                   </div>
-                  <div className="text-[16px] font-bold tracking-tight text-slate-900 dark:text-stone-50 leading-tight tabular-nums truncate">
-                    {card.value}
-                  </div>
-                  <div className={`text-[10.5px] truncate tabular-nums ${card.subToneClass}`}>
+                  <div className={`text-[11px] truncate tabular-nums ${card.subToneClass}`}>
                     {card.subtitle}
                   </div>
                 </div>
@@ -2007,7 +2081,7 @@ export function RecipesMobileView({
 
       {/* Active Filter Summary Strip */}
       {hasActiveFilters && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-amber-50/75 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35">
           <div className="text-xs text-amber-950 dark:text-amber-100 truncate">
             <span className="font-semibold">Filtri: </span>
             <span>{activeFilterSummaryTokens.join(' · ')}</span>
@@ -2018,7 +2092,7 @@ export function RecipesMobileView({
               triggerHaptic('light');
               onResetFilters();
             }}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-amber-200 dark:border-amber-500/40 text-xs font-semibold text-amber-700 dark:text-amber-300 shrink-0"
+            className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-amber-200 dark:border-amber-500/40 text-xs font-semibold text-amber-700 dark:text-amber-300 shrink-0"
           >
             Azzera
           </button>
@@ -2026,14 +2100,14 @@ export function RecipesMobileView({
       )}
 
       {/* Thumb-Swipeable Category Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1">
         <button
           type="button"
           onClick={() => {
             triggerHaptic('selection');
             onChangeFilterCat('all');
           }}
-          className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+          className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
             filterCat === 'all'
               ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
               : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
@@ -2052,7 +2126,7 @@ export function RecipesMobileView({
                 triggerHaptic('selection');
                 onChangeFilterCat(active ? 'all' : cat);
               }}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                 active
                   ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
                   : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
@@ -2067,7 +2141,7 @@ export function RecipesMobileView({
 
       {/* Inline Context & Split Sort Row */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
+        <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
           {filteredRecipes.length} {filteredRecipes.length === 1 ? 'ricetta' : 'ricette'}
         </span>
         <SplitSortControl
@@ -2083,7 +2157,7 @@ export function RecipesMobileView({
 
       {/* Recipes Feed */}
       {filteredRecipes.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 px-5 py-10 text-center space-y-3">
+        <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 px-5 py-8 text-center space-y-3">
           <UtensilsCrossed className="w-8 h-8 text-slate-400 dark:text-stone-400 mx-auto" />
           <div className="text-sm font-semibold text-slate-700 dark:text-stone-200">
             Nessuna ricetta trovata
@@ -2110,15 +2184,16 @@ export function RecipesMobileView({
           )}
         </div>
       ) : layoutMode === 'grid' ? (
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
             const totalMin = getRecipeTotalMinutes(recipe);
+            const ingCount = countRecipeIngredients(recipe.ingredients);
             const metaLine = [
               recipe.category,
               totalMin ? formatMinutesLabel(totalMin) : '',
-              recipe.ingredients.length > 0 ? `${recipe.ingredients.length} ingr.` : '',
+              ingCount > 0 ? `${ingCount} ingr.` : '',
             ]
               .filter(Boolean)
               .join(' · ');
@@ -2153,7 +2228,7 @@ export function RecipesMobileView({
               >
                 {renderHoldProgressBar(itemKey)}
 
-                <div className="relative aspect-square bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
+                <div className="relative aspect-[4/3] bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
                   {coverUrl ? (
                     <img
                       src={coverUrl}
@@ -2184,7 +2259,7 @@ export function RecipesMobileView({
                       aria-label={
                         recipe.favorite ? 'Rimuovi dalle preferite' : 'Segna come preferita'
                       }
-                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 dark:bg-spesa-card/90 backdrop-blur-xs border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shadow-xs"
+                      className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-white/90 dark:bg-spesa-card/90 backdrop-blur-xs border border-slate-200/80 dark:border-spesa-border flex items-center justify-center shadow-xs"
                     >
                       <Star
                         className={`w-3.5 h-3.5 ${
@@ -2197,8 +2272,8 @@ export function RecipesMobileView({
                   )}
                 </div>
 
-                <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
-                  <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
+                <div className="px-2.5 py-2 flex-1 flex flex-col justify-between gap-1">
+                  <h2 className="text-[13px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
                     {recipe.title}
                   </h2>
                   <p className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
@@ -2215,11 +2290,12 @@ export function RecipesMobileView({
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
             const totalMin = getRecipeTotalMinutes(recipe);
+            const ingCount = countRecipeIngredients(recipe.ingredients);
             const metaLine = [
               recipe.category,
               recipe.servings,
               totalMin ? formatMinutesLabel(totalMin) : '',
-              recipe.ingredients.length > 0 ? `${recipe.ingredients.length} ingr.` : '',
+              ingCount > 0 ? `${ingCount} ingr.` : '',
             ]
               .filter(Boolean)
               .join(' · ');
@@ -2248,7 +2324,7 @@ export function RecipesMobileView({
                     setReaderRecipeId(recipe.id);
                   }
                 }}
-                className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 select-none active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
+                className={`relative overflow-hidden px-3 py-2.5 flex items-center gap-2.5 select-none active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
                   itemKey
                 )}`}
               >
@@ -2272,10 +2348,10 @@ export function RecipesMobileView({
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 leading-snug line-clamp-2">
                     {recipe.title}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
+                  <div className="text-[11.5px] text-slate-500 dark:text-stone-400 truncate tabular-nums">
                     {metaLine}
                   </div>
                 </div>

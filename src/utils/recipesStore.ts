@@ -120,7 +120,9 @@ export function inferRecipeCategory(
     }
   }
 
-  const normIng = normalizeRecipeMatchText(ingredients.join(' '));
+  const normIng = normalizeRecipeMatchText(
+    ingredients.filter((line) => !isRecipeIngredientHeader(line)).join(' ')
+  );
   if (!normIng) return null;
 
   if (/\b(savoiardi|pavesini)\b/.test(normIng) && /\bmascarpone\b/.test(normIng)) {
@@ -415,7 +417,7 @@ const INGREDIENT_LEADING_QTY_RE =
   /^(?:circa\s+|ca\.?\s+)?\d+(?:[.,/]\d+)?(?:\s*[-–a]\s*\d+(?:[.,/]\d+)?)?\s*(?:x\s*)?/i;
 
 const INGREDIENT_LEADING_UNIT_RE =
-  /^(?:kg|hg|gr|g|mg|ml|cl|dl|lt|l|pz|pezzi|pezzo|cucchiai[o]?|cucchiain[oi]|tazz[ae]|tazzin[ae]|bicchier[ei]|pizzic[oi]|spicchi[o]?|fett[ae]|mazz[oi]|mazzett[oi]|ramett[oi]|bustin[ae]|fogl[iaie]|vasett[oi]|lattin[ae]|confezion[ei]|scatolett[ae]|scatol[ae]|panett[io]|rotol[oi]|quadrett[io]|filett[io])\b\.?\s*/i;
+  /^(?:chilogrammi|chilogrammo|chili|chilo|kg|etti|etto|hg|grammi|grammo|gr|g|mg|millilitri|millilitro|ml|cl|dl|litri|litro|lt|l|pz|pezzi|pezzo|cucchiai[o]?|cucchiain[oi]|tazz[ae]|tazzin[ae]|bicchier[ei]|pizzic[oi]|spicchi[o]?|fett[ae]|mazz[oi]|mazzett[oi]|ramett[oi]|bustin[ae]|fogl[iaie]|vasett[oi]|lattin[ae]|confezion[ei]|scatolett[ae]|scatol[ae]|panett[io]|rotol[oi]|quadrett[io]|filett[io])\b\.?\s*/i;
 
 const INGREDIENT_LEADING_CONTAINER_DI_RE =
   /^(?:noce|cubett[io]|stecc[ae]|baccell[oi]|ciuff[oi]|pugno|pugni|manciata|scorza|succo\s+fresco\s+di|filo)\s+(?:di|d['’]|dell['’]|del|della)\s*/i;
@@ -442,6 +444,920 @@ export function extractIngredientArtName(rawIngredient: string): string {
   }
 
   return working || cleaned;
+}
+
+export interface ParsedRecipeIngredient {
+  title: string;
+  quantity: string | null;
+  artName: string;
+}
+
+const INGREDIENT_STANDARD_UNITS =
+  'chilogrammi|chilogrammo|chili|chilo|kg|etti|etto|hg|grammi|grammo|gr|g|mg|millilitri|millilitro|ml|cl|dl|litri|litro|lt|l|pz|pezzi|pezzo|cucchiaio|cucchiai|cucchiaino|cucchiaini|tazza|tazze|tazzina|tazzine|bicchiere|bicchieri|pizzico|pizzichi|spicchio|spicchi|fetta|fette|mazzo|mazzi|mazzetto|mazzetti|rametto|rametti|bustina|bustine|foglio|fogli|foglia|foglie|vasetto|vasetti|lattina|lattine|confezione|confezioni|scatoletta|scatolette|scatola|scatole|panetto|panetti|rotolo|rotoli|quadretto|quadretti|filetto|filetti';
+
+const INGREDIENT_CONTAINER_UNITS =
+  'noce|noci|cubetto|cubetti|stecca|stecche|baccello|baccelli|ciuffo|ciuffi|pugno|pugni|manciata|manciate|filo|goccia|gocce';
+
+const INGREDIENT_ALL_UNITS = `${INGREDIENT_STANDARD_UNITS}|${INGREDIENT_CONTAINER_UNITS}`;
+
+const INGREDIENT_QTY_NUM_SRC =
+  '(?:\\d+(?:[.,/]\\d+)?(?:\\s*[x×]\\s*\\d+(?:[.,/]\\d+)?)?(?:\\s*[-–a]\\s*\\d+(?:[.,/]\\d+)?)?)';
+
+const LEADING_QTY_WITH_UNIT_RE = new RegExp(
+  `^(circa\\s+|ca\\.?\\s+|~\\s*)?(${INGREDIENT_QTY_NUM_SRC})\\s*(${INGREDIENT_ALL_UNITS})\\b\\.?\\s*(?:(?:di|d['’]|dell['’]|del|della|dei|degli|delle)\\s+)?(.+)$`,
+  'i'
+);
+
+const LEADING_QTY_COUNT_RE = new RegExp(
+  `^(circa\\s+|ca\\.?\\s+|~\\s*)?(${INGREDIENT_QTY_NUM_SRC})(?!\\s*[%°])(?:\\s+(?:(?:di|d['’]|dell['’]|del|della|dei|degli|delle)\\s+)?)(.+)$`,
+  'i'
+);
+
+const LEADING_WORD_UNIT_RE =
+  /^(un|uno|una|qualche|mezzo|mezza)\s+(pizzico|filo|noce|manciata|pugno|ciuffo|spicchio|spicchi|bustina|rametto|rametti|foglio|fogli|foglia|foglie|goccia|gocce|stecca|baccello|cucchiaio|cucchiaino|bicchiere|tazzina|tazza|vasetto|lattina|panetto|rotolo|fetta|fette|cubetto|cubetti|scatola|scatoletta|confezione)\b\.?\s*(?:(?:di|d['’]|dell['’]|del|della|dei|degli|delle)\s+)?(.+)$/i;
+
+const LEADING_HALF_RE = /^(mezzo|mezza)\s+(?:(?:di|d['’]|dell['’]|del|della)\s+)?(.+)$/i;
+
+const LEADING_QB_RE =
+  /^(q\.?\s*b\.?|quanto\s+basta|a\s+piacere)\b\.?(?:\s*[-–,:]\s*|\s+)(?:(?:di|d['’]|dell['’]|del|della|dei|degli|delle)\s+)?(.+)$/i;
+
+const TRAILING_QB_RE =
+  /^(.*?)(?:\s*[-–,:]\s*|\s+)(?:\(?\s*(q\.?\s*b\.?|quanto\s+basta|a\s+piacere)\s*\)?\.?)$/i;
+
+const TRAILING_QTY_WITH_UNIT_RE = new RegExp(
+  `^(.*?)(?:\\s*[-–:,]\\s*|\\s+)\\(?((?:circa\\s+|ca\\.?\\s+|~\\s*)?${INGREDIENT_QTY_NUM_SRC})\\s*(${INGREDIENT_STANDARD_UNITS})\\.?\\)?$`,
+  'i'
+);
+
+const TRAILING_QTY_COUNT_RE = /^(.*?)(?:\s*[-–:,]\s*|\s+)(?:[x×]\s*(\d+)|\((\d+)\))$/i;
+
+function normalizeIngredientUnitToken(unitRaw: string): string {
+  const lower = unitRaw.toLowerCase().trim();
+  if (lower === 'l' || lower === 'lt' || lower === 'litro' || lower === 'litri') return 'L';
+  if (lower === 'ml' || lower === 'millilitro' || lower === 'millilitri') return 'ml';
+  if (lower === 'g' || lower === 'gr' || lower === 'grammo' || lower === 'grammi') return 'g';
+  if (
+    lower === 'kg' ||
+    lower === 'chilogrammo' ||
+    lower === 'chilogrammi' ||
+    lower === 'chilo' ||
+    lower === 'chili'
+  ) {
+    return 'kg';
+  }
+  if (lower === 'hg' || lower === 'etto' || lower === 'etti') return 'hg';
+  return lower;
+}
+
+function formatIngredientTitleDisplay(raw: string): string {
+  const trimmed = raw
+    .replace(/^[\s\-–:,·•*]+/, '')
+    .replace(/[\s\-–:,]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function formatIngredientApproxPrefix(raw?: string): string {
+  if (!raw) return '';
+  return '~';
+}
+
+function formatIngredientCountBadge(numRaw: string, approx?: string): string {
+  const cleanNum = numRaw.replace(/\s+/g, '').replace(/[x]/gi, '×');
+  const prefix = formatIngredientApproxPrefix(approx);
+  if (/^\d+$/.test(cleanNum)) {
+    return `${prefix}×${cleanNum}`;
+  }
+  return `${prefix}${cleanNum}`;
+}
+
+export function parseRecipeIngredientParts(rawIngredient: string): ParsedRecipeIngredient {
+  const cleaned = rawIngredient
+    .replace(/^[\s\-•*·]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return { title: '', quantity: null, artName: '' };
+  }
+
+  // 0. Leading "q.b." / "qb" / "a piacere" (e.g. "qb noce moscata", "q.b. di sale")
+  const leadQbMatch = cleaned.match(LEADING_QB_RE);
+  if (leadQbMatch) {
+    const [, qbRaw, rest] = leadQbMatch;
+    const title = formatIngredientTitleDisplay(rest);
+    if (title) {
+      const normalizedQb = /piacere/i.test(qbRaw) ? 'a piacere' : 'q.b.';
+      return {
+        title,
+        quantity: normalizedQb,
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 1. Leading quantity + unit (e.g. "500 g di mascarpone", "300g savoiardi", "2 cucchiai d'olio")
+  const leadUnitMatch = cleaned.match(LEADING_QTY_WITH_UNIT_RE);
+  if (leadUnitMatch) {
+    const [, approx, numRaw, unitRaw, rest] = leadUnitMatch;
+    const title = formatIngredientTitleDisplay(rest);
+    if (title) {
+      const cleanNum = numRaw.replace(/\s*[x×]\s*/gi, '×').trim();
+      const unit = normalizeIngredientUnitToken(unitRaw);
+      const quantity = `${formatIngredientApproxPrefix(approx)}${cleanNum} ${unit}`.trim();
+      return {
+        title,
+        quantity,
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 2. Leading numeric count without unit (e.g. "4 uova", "1/2 limone", "2 tuorli")
+  const leadCountMatch = cleaned.match(LEADING_QTY_COUNT_RE);
+  if (leadCountMatch) {
+    const [, approx, numRaw, rest] = leadCountMatch;
+    if (!/^0\d+$/.test(numRaw.trim())) {
+      const title = formatIngredientTitleDisplay(rest);
+      if (title) {
+        return {
+          title,
+          quantity: formatIngredientCountBadge(numRaw, approx),
+          artName: extractIngredientArtName(title) || title,
+        };
+      }
+    }
+  }
+
+  // 3. Leading word quantifier + unit (e.g. "Un pizzico di sale", "Un filo d'olio", "Mezzo bicchiere di latte")
+  const leadWordUnitMatch = cleaned.match(LEADING_WORD_UNIT_RE);
+  if (leadWordUnitMatch) {
+    const [, quantWord, unitWord, rest] = leadWordUnitMatch;
+    const title = formatIngredientTitleDisplay(rest);
+    if (title) {
+      const qLower = quantWord.toLowerCase();
+      const uLower = unitWord.toLowerCase();
+      const quantity =
+        qLower === 'mezzo' || qLower === 'mezza'
+          ? `1/2 ${uLower}`
+          : qLower === 'qualche'
+            ? `qualche ${uLower}`
+            : `${qLower} ${uLower}`;
+      return {
+        title,
+        quantity,
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 4. Leading "mezzo/mezza" (e.g. "Mezzo limone", "Mezza cipolla")
+  const leadHalfMatch = cleaned.match(LEADING_HALF_RE);
+  if (leadHalfMatch) {
+    const [, , rest] = leadHalfMatch;
+    const title = formatIngredientTitleDisplay(rest);
+    if (title) {
+      return {
+        title,
+        quantity: '1/2',
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 5. Trailing "q.b." / "quanto basta" / "a piacere" (e.g. "Sale q.b.", "Pepe (a piacere)")
+  const trailQbMatch = cleaned.match(TRAILING_QB_RE);
+  if (trailQbMatch) {
+    const [, namePart, qbRaw] = trailQbMatch;
+    const title = formatIngredientTitleDisplay(namePart);
+    if (title) {
+      const normalizedQb = /piacere/i.test(qbRaw) ? 'a piacere' : 'q.b.';
+      return {
+        title,
+        quantity: normalizedQb,
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 6. Trailing quantity + unit (e.g. "Mascarpone 500 g", "Farina 00 (250 g)")
+  const trailUnitMatch = cleaned.match(TRAILING_QTY_WITH_UNIT_RE);
+  if (trailUnitMatch) {
+    const [, namePart, qtyPart, unitRaw] = trailUnitMatch;
+    const title = formatIngredientTitleDisplay(namePart);
+    if (title) {
+      const cleanQty = qtyPart
+        .replace(/^(circa\s+|ca\.?\s+|~\s*)/i, '~')
+        .replace(/\s*[x×]\s*/gi, '×')
+        .trim();
+      const unit = normalizeIngredientUnitToken(unitRaw);
+      return {
+        title,
+        quantity: `${cleanQty} ${unit}`.trim(),
+        artName: extractIngredientArtName(title) || title,
+      };
+    }
+  }
+
+  // 7. Trailing count with ×/x or parentheses (e.g. "Uova x4", "Uova (4)")
+  const trailCountMatch = cleaned.match(TRAILING_QTY_COUNT_RE);
+  if (trailCountMatch) {
+    const [, namePart, xNum, parenNum] = trailCountMatch;
+    const countStr = xNum || parenNum;
+    if (countStr && !/^0\d+$/.test(countStr)) {
+      const numVal = Number(countStr);
+      const title = formatIngredientTitleDisplay(namePart);
+      if (title && numVal >= 1 && numVal <= 99) {
+        return {
+          title,
+          quantity: `×${countStr}`,
+          artName: extractIngredientArtName(title) || title,
+        };
+      }
+    }
+  }
+
+  const fallbackTitle = formatIngredientTitleDisplay(cleaned) || cleaned;
+  return {
+    title: fallbackTitle,
+    quantity: null,
+    artName: extractIngredientArtName(cleaned) || fallbackTitle,
+  };
+}
+
+export type IngredientMeasurementKind =
+  | 'liquid'
+  | 'spice_small'
+  | 'countable_only'
+  | 'countable_dual'
+  | 'weight_bulk';
+
+export interface SmartQuantityResolution {
+  quantity: string;
+  friendlyLabel: string;
+  inferred: boolean;
+  activeUnit: string | null;
+  suggestedUnits: string[];
+}
+
+export function classifyIngredientMeasurementKind(
+  ingredientTitle: string
+): IngredientMeasurementKind {
+  const norm = normalizeRecipeMatchText(ingredientTitle);
+  if (!norm) return 'weight_bulk';
+
+  if (
+    /\b(uov[oa]|tuorl[oi]|album[ei]|spicchi[o]?|fogl[iaie]|bustin[ae]|rotol[oi]|panett[io]|vasett[oi]|scatol(?:a|e|ett[ae])|lattin[ae]|fett[ae]|ramett[oi]|baccell[oi]|stecc[ae]|sfogli[ae])\b/.test(
+      norm
+    )
+  ) {
+    return 'countable_only';
+  }
+
+  const hasNonLiquidDairyOrBakeryNoun =
+    /\b(cioccolat\w*|pane|panin[oi]|biscott\w*|torta|polvere|condensat\w*|caramell\w*|crema)\b/.test(
+      norm
+    );
+  if (
+    !hasNonLiquidDairyOrBakeryNoun &&
+    /\b(latte|acqua|brodo|panna(?!\s+acida)|vino|birra|olio|aceto|succo|spremuta|passata|caffe|espresso|tisana|te|rum|marsala|brandy|liquore|limoncello|alchermes|sciroppo|besciamella|bevanda)\b/.test(
+      norm
+    )
+  ) {
+    return 'liquid';
+  }
+
+  if (
+    /\b(sale|pepe|peperoncino|noce\s+moscata|cannella|vanillina|vaniglia|curcuma|paprika|curry|origano|rosmarino|timo|salvia|basilico|prezzemolo|erba\s+cipollina|zafferano|bicarbonato|lievito)\b/.test(
+      norm
+    )
+  ) {
+    return 'spice_small';
+  }
+
+  if (
+    /\b(limon[ei]|aranc(?:ia|e)|mel[ae]|per[ae]|banan[ae]|pesc(?:a|he)|albicocc(?:a|he)|kiwi|fic(?:o|hi)|cipoll[ae]|scalogn[oi]|carot[ae]|patat[ae]|pomodor[oi]|pomodorin[oi]|zucchin[ae]|melanzan[ae]|peperon[ei]|cetriol[oi]|avocado|finocchi[o]?|carciof[oi]|mozzarell[ae]|burrat[ae]|salsicc(?:ia|e)|hamburger|wurstel|savoiard[oi]|pavesin[oi]|amarett[oi]|biscott[oi]|fragol[ae]|ciliegi[ae])\b/.test(
+      norm
+    )
+  ) {
+    return 'countable_dual';
+  }
+
+  return 'weight_bulk';
+}
+
+export function getSuggestedUnitsForIngredient(ingredientTitle: string): string[] {
+  const kind = classifyIngredientMeasurementKind(ingredientTitle);
+  const norm = normalizeRecipeMatchText(ingredientTitle);
+  if (kind === 'liquid') {
+    if (/\b(olio|aceto)\b/.test(norm)) {
+      return ['ml', 'cucchiai', 'L', 'q.b.'];
+    }
+    return ['L', 'ml', 'cucchiai', 'q.b.'];
+  }
+  if (kind === 'spice_small') {
+    return ['g', 'cucchiaini', 'cucchiai', 'q.b.'];
+  }
+  if (kind === 'countable_only' || kind === 'countable_dual') {
+    return ['pz', 'g', 'kg', 'q.b.'];
+  }
+  return ['g', 'kg', 'hg', 'q.b.'];
+}
+
+function parseQuantityNumericValue(numStr: string): number | null {
+  const cleaned = numStr.trim().replace(',', '.');
+  if (!cleaned) return null;
+  if (/^\d+\/\d+$/.test(cleaned)) {
+    const [a, b] = cleaned.split('/').map(Number);
+    if (Number.isFinite(a) && Number.isFinite(b) && b > 0) return a / b;
+    return null;
+  }
+  const val = Number(cleaned);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+function formatFriendlyUnitNumberLabel(numStr: string, unit: string): string {
+  const val = parseQuantityNumericValue(numStr);
+  if (unit === 'L') {
+    return val === 1 ? `${numStr} litro` : `${numStr} litri`;
+  }
+  if (unit === 'g') {
+    return val === 1 ? `${numStr} grammo` : `${numStr} grammi`;
+  }
+  if (unit === 'pz') {
+    return `${numStr} pz`;
+  }
+  return `${numStr} ${unit}`.trim();
+}
+
+const EXPLICIT_QTY_WITH_UNIT_RE = new RegExp(
+  `^(circa\\s+|ca\\.?\\s+|~\\s*)?(${INGREDIENT_QTY_NUM_SRC})\\s*(${INGREDIENT_ALL_UNITS})\\.?$`,
+  'i'
+);
+
+const BARE_QTY_NUMBER_RE = /^(circa\s+|ca\.?\s+|~\s*)?(\d+(?:[.,/]\d+)?)$/i;
+
+export function resolveSmartIngredientQuantity(
+  rawQuantity: string,
+  ingredientTitle: string
+): SmartQuantityResolution {
+  const suggestedUnits = getSuggestedUnitsForIngredient(ingredientTitle);
+  const trimmed = rawQuantity.replace(/\s+/g, ' ').trim();
+
+  if (!trimmed) {
+    return {
+      quantity: '',
+      friendlyLabel: '',
+      inferred: false,
+      activeUnit: null,
+      suggestedUnits,
+    };
+  }
+
+  if (/^(?:q\.?\s*b\.?|quanto\s+basta)\.?$/i.test(trimmed)) {
+    return {
+      quantity: 'q.b.',
+      friendlyLabel: 'quanto basta',
+      inferred: false,
+      activeUnit: 'q.b.',
+      suggestedUnits,
+    };
+  }
+
+  if (/^a\s+piacere$/i.test(trimmed)) {
+    return {
+      quantity: 'a piacere',
+      friendlyLabel: 'a piacere',
+      inferred: false,
+      activeUnit: 'a piacere',
+      suggestedUnits,
+    };
+  }
+
+  // Explicit count prefix like "×4" or "x4"
+  const countPrefixMatch = trimmed.match(/^(~)?[×x]\s*(\d+(?:[.,/]\d+)?)$/i);
+  if (countPrefixMatch) {
+    const [, approx, numRaw] = countPrefixMatch;
+    const prefix = approx ? '~' : '';
+    return {
+      quantity: `${prefix}×${numRaw}`,
+      friendlyLabel: `${prefix}${numRaw} pz`,
+      inferred: false,
+      activeUnit: 'pz',
+      suggestedUnits,
+    };
+  }
+
+  // Explicit number + unit (e.g. "500 ml", "1 litro", "600 grammi", "1 kg", "2 cucchiaini")
+  const explicitMatch = trimmed.match(EXPLICIT_QTY_WITH_UNIT_RE);
+  if (explicitMatch) {
+    const [, approx, numRaw, unitRaw] = explicitMatch;
+    const cleanNum = numRaw.replace(/\s*[x×]\s*/gi, '×').trim();
+    const normUnit = normalizeIngredientUnitToken(unitRaw);
+    const prefix = approx ? '~' : '';
+    if (normUnit === 'pz' || normUnit === 'pezzo' || normUnit === 'pezzi') {
+      return {
+        quantity: `${prefix}×${cleanNum}`,
+        friendlyLabel: `${prefix}${cleanNum} pz`,
+        inferred: false,
+        activeUnit: 'pz',
+        suggestedUnits,
+      };
+    }
+    return {
+      quantity: `${prefix}${cleanNum} ${normUnit}`.trim(),
+      friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(cleanNum, normUnit)}`,
+      inferred: false,
+      activeUnit: normUnit,
+      suggestedUnits,
+    };
+  }
+
+  // Bare number without unit -> smart inference based on ingredient type + value
+  const bareMatch = trimmed.match(BARE_QTY_NUMBER_RE);
+  if (bareMatch) {
+    const [, approx, numRaw] = bareMatch;
+    const numericVal = parseQuantityNumericValue(numRaw);
+    if (numericVal !== null && !/^0\d+$/.test(numRaw)) {
+      const prefix = approx ? '~' : '';
+      const kind = classifyIngredientMeasurementKind(ingredientTitle);
+      const normTitle = normalizeRecipeMatchText(ingredientTitle);
+
+      if (kind === 'countable_only') {
+        if (numericVal >= 30 && /\b(album[ei]|tuorl[oi]|uov[oa])\b/.test(normTitle)) {
+          return {
+            quantity: `${prefix}${numRaw} g`,
+            friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'g')}`,
+            inferred: true,
+            activeUnit: 'g',
+            suggestedUnits,
+          };
+        }
+        return {
+          quantity: `${prefix}×${numRaw}`,
+          friendlyLabel: `${prefix}${numRaw} pz`,
+          inferred: true,
+          activeUnit: 'pz',
+          suggestedUnits,
+        };
+      }
+
+      if (kind === 'countable_dual') {
+        if (numericVal >= 20) {
+          return {
+            quantity: `${prefix}${numRaw} g`,
+            friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'g')}`,
+            inferred: true,
+            activeUnit: 'g',
+            suggestedUnits,
+          };
+        }
+        return {
+          quantity: `${prefix}×${numRaw}`,
+          friendlyLabel: `${prefix}${numRaw} pz`,
+          inferred: true,
+          activeUnit: 'pz',
+          suggestedUnits,
+        };
+      }
+
+      if (kind === 'liquid') {
+        if (numericVal <= 5) {
+          return {
+            quantity: `${prefix}${numRaw} L`,
+            friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'L')}`,
+            inferred: true,
+            activeUnit: 'L',
+            suggestedUnits,
+          };
+        }
+        return {
+          quantity: `${prefix}${numRaw} ml`,
+          friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'ml')}`,
+          inferred: true,
+          activeUnit: 'ml',
+          suggestedUnits,
+        };
+      }
+
+      if (kind === 'spice_small') {
+        return {
+          quantity: `${prefix}${numRaw} g`,
+          friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'g')}`,
+          inferred: true,
+          activeUnit: 'g',
+          suggestedUnits,
+        };
+      }
+
+      // 'weight_bulk' (pasta, farina, burro, zucchero, carne, riso, formaggi, ecc.)
+      if (numericVal <= 5) {
+        return {
+          quantity: `${prefix}${numRaw} kg`,
+          friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'kg')}`,
+          inferred: true,
+          activeUnit: 'kg',
+          suggestedUnits,
+        };
+      }
+      return {
+        quantity: `${prefix}${numRaw} g`,
+        friendlyLabel: `${prefix}${formatFriendlyUnitNumberLabel(numRaw, 'g')}`,
+        inferred: true,
+        activeUnit: 'g',
+        suggestedUnits,
+      };
+    }
+  }
+
+  return {
+    quantity: trimmed,
+    friendlyLabel: trimmed,
+    inferred: false,
+    activeUnit: null,
+    suggestedUnits,
+  };
+}
+
+export function applyUnitToQuantityDraft(
+  currentQtyDraft: string,
+  targetUnit: string
+): string {
+  const unit = targetUnit.trim();
+  if (!unit) return '';
+  if (unit === 'q.b.' || unit === 'a piacere') {
+    return unit;
+  }
+
+  const trimmed = currentQtyDraft.trim();
+  const numMatch = trimmed.match(/^(~)?(?:[×x]\s*)?(\d+(?:[.,/]\d+)?)/i);
+  const approx = numMatch?.[1] ? '~' : '';
+  const numStr = numMatch?.[2];
+
+  if (unit === 'pz') {
+    const countVal = numStr || '1';
+    return `${approx}×${countVal}`;
+  }
+
+  const fallbackNum =
+    unit === 'g' || unit === 'ml' ? '100' : '1';
+  const finalNum = numStr || fallbackNum;
+  const numericVal = parseQuantityNumericValue(finalNum);
+
+  let finalUnit = unit;
+  if (unit === 'cucchiai' && numericVal === 1) finalUnit = 'cucchiaio';
+  if (unit === 'cucchiaini' && numericVal === 1) finalUnit = 'cucchiaino';
+
+  return `${approx}${finalNum} ${finalUnit}`;
+}
+
+function lowercaseIngredientHead(title: string): string {
+  const trimmed = title.trim();
+  if (!trimmed) return '';
+  if (trimmed.length >= 2 && trimmed[1] === trimmed[1].toUpperCase() && trimmed[0] === trimmed[0].toUpperCase()) {
+    return trimmed;
+  }
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+const UNITS_NEEDING_DI_RE = new RegExp(`(?:^|\\s)(?:${INGREDIENT_ALL_UNITS})$`, 'i');
+
+export function composeRecipeIngredientString(
+  rawTitle: string,
+  resolvedQuantity: string
+): string {
+  const cleanTitle = capitalizeRecipeTitle(
+    rawTitle.replace(/^[\s\-•*·]+/, '').replace(/\s+/g, ' ').trim()
+  );
+  if (!cleanTitle) return '';
+
+  const qty = resolvedQuantity.replace(/\s+/g, ' ').trim();
+  if (!qty) return cleanTitle.slice(0, 140);
+
+  if (/^(?:q\.?\s*b\.?|a\s+piacere)$/i.test(qty)) {
+    return `${cleanTitle} ${qty}`.slice(0, 140);
+  }
+
+  const countMatch = qty.match(/^(~)?×(\d+(?:[.,/]\d+)?)$/);
+  if (countMatch) {
+    const [, approx, countStr] = countMatch;
+    const prefix = approx ? 'circa ' : '';
+    return `${prefix}${countStr} ${lowercaseIngredientHead(cleanTitle)}`.slice(0, 140);
+  }
+
+  const lowerTitle = lowercaseIngredientHead(cleanTitle);
+  const alreadyHasPrep = /^(?:di|d['’]|dell['’]|del|della|dei|degli|delle)\s+/i.test(lowerTitle);
+  const needsDi = !alreadyHasPrep && UNITS_NEEDING_DI_RE.test(qty);
+  const normalizedQty = qty.replace(/^~/, 'circa ');
+
+  return `${normalizedQty} ${needsDi ? 'di ' : ''}${lowerTitle}`.slice(0, 140);
+}
+
+export function normalizeSmartIngredientDraft(rawDraft: string): {
+  raw: string;
+  smartApplied: boolean;
+} {
+  const cleaned = rawDraft.replace(/^[\s\-•*·]+/, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || isRecipeIngredientHeader(cleaned)) {
+    return { raw: cleaned, smartApplied: false };
+  }
+
+  // Only auto-infer when user typed "<number> <ingredient name>" without explicit unit
+  const leadBareMatch = cleaned.match(LEADING_QTY_COUNT_RE);
+  if (!leadBareMatch) {
+    return { raw: cleaned, smartApplied: false };
+  }
+
+  const [, approx, numRaw, rest] = leadBareMatch;
+  if (/^0\d+$/.test(numRaw.trim()) || LEADING_QTY_WITH_UNIT_RE.test(cleaned)) {
+    return { raw: cleaned, smartApplied: false };
+  }
+
+  const title = formatIngredientTitleDisplay(rest);
+  if (!title) return { raw: cleaned, smartApplied: false };
+
+  const qtyInput = `${approx ? '~' : ''}${numRaw.trim()}`;
+  const resolution = resolveSmartIngredientQuantity(qtyInput, title);
+  if (!resolution.inferred || resolution.activeUnit === 'pz') {
+    return { raw: cleaned, smartApplied: false };
+  }
+
+  return {
+    raw: composeRecipeIngredientString(title, resolution.quantity),
+    smartApplied: true,
+  };
+}
+
+const GENERAL_GROUP_ALIASES = new Set([
+  'resto',
+  'resto della ricetta',
+  'per il resto',
+  'generale',
+  'principali',
+  'ingredienti principali',
+  'base ricetta',
+]);
+
+export function parseRecipeIngredientHeader(rawLine: string): {
+  isHeader: boolean;
+  groupName: string | null;
+} {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return { isHeader: false, groupName: null };
+
+  let candidate: string | null = null;
+  const bracketMatch = trimmed.match(/^\[([^\[\]]{1,60})\]$/);
+  if (bracketMatch) {
+    candidate = bracketMatch[1].trim();
+  } else {
+    const hashMatch = trimmed.match(/^#{1,3}\s+(.{1,60})$/);
+    if (hashMatch) {
+      candidate = hashMatch[1].trim();
+    } else if (/^[^:\d]{2,48}:$/.test(trimmed) && !/\bq\.?\s*b\.?\b/i.test(trimmed)) {
+      candidate = trimmed.slice(0, -1).trim();
+    }
+  }
+
+  if (!candidate) {
+    return { isHeader: false, groupName: null };
+  }
+
+  const normalized = candidate.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (GENERAL_GROUP_ALIASES.has(normalized)) {
+    return { isHeader: true, groupName: null };
+  }
+  return {
+    isHeader: true,
+    groupName: capitalizeRecipeTitle(candidate.slice(0, 50)),
+  };
+}
+
+export function isRecipeIngredientHeader(rawLine: string): boolean {
+  return parseRecipeIngredientHeader(rawLine).isHeader;
+}
+
+export function countRecipeIngredients(ingredients: string[]): number {
+  let count = 0;
+  for (const line of ingredients) {
+    if (!isRecipeIngredientHeader(line)) count += 1;
+  }
+  return count;
+}
+
+export function formatRecipeIngredientGroupHeader(groupName: string | null): string {
+  if (!groupName || !groupName.trim()) {
+    return '[Resto della ricetta]';
+  }
+  const clean = capitalizeRecipeTitle(groupName.replace(/[\[\]]/g, '').trim()).slice(0, 50);
+  return `[${clean || 'Gruppo'}]`;
+}
+
+export interface RecipeIngredientGroupItem {
+  raw: string;
+  index: number;
+}
+
+export interface RecipeIngredientSection {
+  groupName: string | null;
+  items: RecipeIngredientGroupItem[];
+}
+
+export function groupRecipeIngredients(
+  ingredients: string[],
+  options?: { includeEmpty?: boolean }
+): RecipeIngredientSection[] {
+  const sections: RecipeIngredientSection[] = [];
+  let activeGroup: string | null = null;
+
+  const findOrCreateSection = (groupName: string | null): RecipeIngredientSection => {
+    const normTarget = groupName ? groupName.toLowerCase() : null;
+    const existing = sections.find((s) =>
+      normTarget === null ? s.groupName === null : s.groupName?.toLowerCase() === normTarget
+    );
+    if (existing) return existing;
+    const created: RecipeIngredientSection = { groupName, items: [] };
+    sections.push(created);
+    return created;
+  };
+
+  ingredients.forEach((raw, index) => {
+    const parsed = parseRecipeIngredientHeader(raw);
+    if (parsed.isHeader) {
+      activeGroup = parsed.groupName;
+      if (options?.includeEmpty && parsed.groupName !== null) {
+        findOrCreateSection(parsed.groupName);
+      }
+      return;
+    }
+    const section = findOrCreateSection(activeGroup);
+    section.items.push({ raw, index });
+  });
+
+  if (options?.includeEmpty) {
+    return sections;
+  }
+  return sections.filter((s) => s.items.length > 0);
+}
+
+export function listRecipeIngredientGroups(ingredients: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of ingredients) {
+    const parsed = parseRecipeIngredientHeader(raw);
+    if (parsed.isHeader && parsed.groupName) {
+      const key = parsed.groupName.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(parsed.groupName);
+      }
+    }
+  }
+  return result;
+}
+
+export function getIngredientGroupAt(
+  ingredients: string[],
+  targetIndex: number
+): string | null {
+  let activeGroup: string | null = null;
+  for (let i = 0; i < ingredients.length; i++) {
+    const parsed = parseRecipeIngredientHeader(ingredients[i]);
+    if (parsed.isHeader) {
+      activeGroup = parsed.groupName;
+      continue;
+    }
+    if (i === targetIndex) {
+      return activeGroup;
+    }
+  }
+  return null;
+}
+
+export function insertIngredientIntoGroup(
+  ingredients: string[],
+  newIngredient: string,
+  targetGroup: string | null
+): string[] {
+  const cleanIng = newIngredient.replace(/^[\s\-•*·]+/, '').trim();
+  if (!cleanIng) return [...ingredients];
+
+  const cleanTarget = targetGroup
+    ? capitalizeRecipeTitle(targetGroup.replace(/[\[\]]/g, '').trim()).slice(0, 50) || null
+    : null;
+  const targetNorm = cleanTarget ? cleanTarget.toLowerCase() : null;
+
+  const hasAnyNamedGroup = listRecipeIngredientGroups(ingredients).length > 0;
+  if (targetNorm === null && !hasAnyNamedGroup) {
+    return [...ingredients, cleanIng];
+  }
+
+  let currentGroup: string | null = null;
+  let lastMatchIdx = -1;
+  let headerOnlyIdx = -1;
+
+  for (let i = 0; i < ingredients.length; i++) {
+    const parsed = parseRecipeIngredientHeader(ingredients[i]);
+    if (parsed.isHeader) {
+      currentGroup = parsed.groupName;
+      const curNorm = currentGroup ? currentGroup.toLowerCase() : null;
+      if (curNorm === targetNorm) {
+        headerOnlyIdx = i;
+      }
+      continue;
+    }
+    const curNorm = currentGroup ? currentGroup.toLowerCase() : null;
+    if (curNorm === targetNorm) {
+      lastMatchIdx = i;
+    }
+  }
+
+  const insertAfterIdx = lastMatchIdx !== -1 ? lastMatchIdx : headerOnlyIdx;
+  if (insertAfterIdx !== -1) {
+    const next = [...ingredients];
+    next.splice(insertAfterIdx + 1, 0, cleanIng);
+    return next;
+  }
+
+  return [...ingredients, formatRecipeIngredientGroupHeader(cleanTarget), cleanIng];
+}
+
+export function moveIngredientToGroup(
+  ingredients: string[],
+  index: number,
+  updatedValue: string,
+  targetGroup: string | null
+): string[] {
+  const cleanVal = updatedValue.replace(/^[\s\-•*·]+/, '').trim();
+  if (!cleanVal || index < 0 || index >= ingredients.length) return [...ingredients];
+
+  const currentGroup = getIngredientGroupAt(ingredients, index);
+  const currentNorm = currentGroup ? currentGroup.toLowerCase() : null;
+  const targetNorm = targetGroup ? targetGroup.trim().toLowerCase() : null;
+
+  if (currentNorm === targetNorm) {
+    const next = [...ingredients];
+    next[index] = cleanVal;
+    return next;
+  }
+
+  const withoutItem = ingredients.filter((_, i) => i !== index);
+  const cleaned = removeOrphanGeneralHeaders(withoutItem);
+  return insertIngredientIntoGroup(cleaned, cleanVal, targetGroup);
+}
+
+function removeOrphanGeneralHeaders(ingredients: string[]): string[] {
+  const result: string[] = [];
+  for (let i = 0; i < ingredients.length; i++) {
+    const parsed = parseRecipeIngredientHeader(ingredients[i]);
+    if (parsed.isHeader && parsed.groupName === null) {
+      // Only keep [Resto della ricetta] if followed immediately by an ingredient item
+      const next = ingredients[i + 1];
+      if (!next || isRecipeIngredientHeader(next)) {
+        continue;
+      }
+    }
+    result.push(ingredients[i]);
+  }
+  return result;
+}
+
+export function removeIngredientGroupHeader(
+  ingredients: string[],
+  groupName: string
+): string[] {
+  const targetNorm = groupName.toLowerCase();
+  const filtered = ingredients.filter((line) => {
+    const parsed = parseRecipeIngredientHeader(line);
+    return !(parsed.isHeader && parsed.groupName?.toLowerCase() === targetNorm);
+  });
+  return removeOrphanGeneralHeaders(filtered);
+}
+
+export function pruneEmptyIngredientHeaders(ingredients: string[]): string[] {
+  const result: string[] = [];
+  for (let i = 0; i < ingredients.length; i++) {
+    const line = ingredients[i];
+    if (isRecipeIngredientHeader(line)) {
+      const next = ingredients[i + 1];
+      if (!next || isRecipeIngredientHeader(next)) {
+        continue;
+      }
+      result.push(formatRecipeIngredientGroupHeader(parseRecipeIngredientHeader(line).groupName));
+      continue;
+    }
+    result.push(line);
+  }
+  return result;
+}
+
+export function removeRecipeIngredientAt(
+  ingredients: string[],
+  indexToRemove: number
+): string[] {
+  const filtered = ingredients.filter((_, idx) => idx !== indexToRemove);
+  return removeOrphanGeneralHeaders(filtered);
 }
 
 function sanitizeOptionalMinutes(raw: unknown): number | undefined {
@@ -599,7 +1515,7 @@ export function recipeToArticlePayload(
 
   const totalMinutes = (prepMinutes || 0) + (cookMinutes || 0);
   const specsParts = [
-    `ING:${ingredients.length}`,
+    `ING:${countRecipeIngredients(ingredients)}`,
     totalMinutes > 0 ? `MIN:${totalMinutes}` : '',
     cleanServings ? `POR:${cleanServings}` : '',
     photoFileKey ? 'IMG:1' : '',
