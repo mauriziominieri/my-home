@@ -34,7 +34,7 @@ import {
   RECIPE_CATEGORIES,
 } from '../utils/recipesStore';
 import { triggerHaptic } from '../utils/haptics';
-import { getDefaultRecipeCover } from '../utils/recipeDefaultCover';
+import { getDefaultRecipeCover, isUsableOnlinePhotoUrl } from '../utils/recipeDefaultCover';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { FramedRecipePhoto } from './FramedRecipePhoto';
@@ -1257,19 +1257,19 @@ export function RecipesMobileView({
           const customCoverUrl = readerRecipe.photoFileKey
             ? photoUrls[readerRecipe.photoFileKey]
             : undefined;
-          const rawFallbackCoverUrl =
-            !readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
-              ? readerRecipe.defaultPhotoUrl ||
-                onlineCoverUrls?.[readerRecipe.id] ||
-                getDefaultRecipeCover(
-                  readerRecipe.category,
-                  readerRecipe.title,
-                  readerRecipe.ingredients
-                )
-              : null;
           const fallbackCoverUrl =
-            rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
-              ? rawFallbackCoverUrl
+            !readerRecipe.photoFileKey || missingPhotoKeys[readerRecipe.photoFileKey]
+              ? [
+                  readerRecipe.defaultPhotoUrl,
+                  onlineCoverUrls?.[readerRecipe.id],
+                  getDefaultRecipeCover(
+                    readerRecipe.category,
+                    readerRecipe.title,
+                    readerRecipe.ingredients
+                  ),
+                ].find(
+                  (u): u is string => Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
+                ) || null
               : null;
           const readerCoverUrl = customCoverUrl || fallbackCoverUrl;
           if (!readerCoverUrl) {
@@ -2028,15 +2028,16 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const rawFallbackCoverUrl =
-              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? recipe.defaultPhotoUrl ||
-                  onlineCoverUrls?.[recipe.id] ||
-                  getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients)
-                : null;
             const fallbackCoverUrl =
-              rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
-                ? rawFallbackCoverUrl
+              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? [
+                    recipe.defaultPhotoUrl,
+                    onlineCoverUrls?.[recipe.id],
+                    getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients),
+                  ].find(
+                    (u): u is string =>
+                      Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
+                  ) || null
                 : null;
             const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
@@ -2140,15 +2141,16 @@ export function RecipesMobileView({
           {filteredRecipes.map((recipe) => {
             const itemKey = `rec_${recipe.id}`;
             const coverUrl = recipe.photoFileKey ? photoUrls[recipe.photoFileKey] : undefined;
-            const rawFallbackCoverUrl =
-              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
-                ? recipe.defaultPhotoUrl ||
-                  onlineCoverUrls?.[recipe.id] ||
-                  getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients)
-                : null;
             const fallbackCoverUrl =
-              rawFallbackCoverUrl && !brokenPhotoUrls[rawFallbackCoverUrl]
-                ? rawFallbackCoverUrl
+              !recipe.photoFileKey || missingPhotoKeys[recipe.photoFileKey]
+                ? [
+                    recipe.defaultPhotoUrl,
+                    onlineCoverUrls?.[recipe.id],
+                    getDefaultRecipeCover(recipe.category, recipe.title, recipe.ingredients),
+                  ].find(
+                    (u): u is string =>
+                      Boolean(u && isUsableOnlinePhotoUrl(u) && !brokenPhotoUrls[u])
+                  ) || null
                 : null;
             const displayCoverUrl = coverUrl || fallbackCoverUrl;
             const totalMin = getRecipeTotalMinutes(recipe);
