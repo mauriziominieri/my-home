@@ -38,6 +38,7 @@ import {
   CartGroceryItem,
   compareGroceryCategories,
   computeButcherCycleStatus,
+  findClassicVariantForProduct,
   findProductOptionEntry,
   formatPackWeightLabel,
   getCatalogCartStatus,
@@ -271,6 +272,46 @@ const MOBILE_SORT_CRITERIA: Array<{
   { key: 'category', shortLabel: 'Categoria', label: 'Categoria', defaultDir: 'asc', ascLabel: 'Ordine', descLabel: 'Inverso' },
 ];
 
+function getGridCardNameLayout(name: string, compactTile = false): {
+  textClass: string;
+  compact: boolean;
+} {
+  const len = name.trim().length;
+  if (compactTile) {
+    if (len >= 26) {
+      return {
+        textClass: 'text-[10.5px] leading-[1.14] tracking-[-0.01em]',
+        compact: true,
+      };
+    }
+    if (len >= 19) {
+      return {
+        textClass: 'text-[11.5px] leading-[1.15]',
+        compact: true,
+      };
+    }
+    return {
+      textClass: 'text-[12.5px] leading-tight',
+      compact: false,
+    };
+  }
+  if (len >= 25) {
+    return {
+      textClass: 'text-[11px] leading-[1.15] tracking-[-0.01em]',
+      compact: true,
+    };
+  }
+  if (len >= 19) {
+    return {
+      textClass: 'text-[12px] leading-[1.16]',
+      compact: false,
+    };
+  }
+  return {
+    textClass: 'text-[13.5px] leading-[1.2]',
+    compact: false,
+  };
+}
 
 export function GroceryMobileView({
   products,
@@ -1821,7 +1862,12 @@ export function GroceryMobileView({
       };
     }
 
-    const res = runSmartGrocerySearch(effectiveDisplayProducts, quickItems, trimmed);
+    const res = runSmartGrocerySearch(
+      effectiveDisplayProducts,
+      quickItems,
+      trimmed,
+      separateOriginById
+    );
     const primaryCatalogMatches = res.catalogMatches.filter((m) => m.meta.score >= 500);
     const relatedCatalogMatches = res.catalogMatches.filter((m) => m.meta.score < 500);
 
@@ -1877,7 +1923,14 @@ export function GroceryMobileView({
       guessedCategory: inferCategory(trimmed) || 'Casa & Altro',
       guessedNonFood: inferNonFoodDefaults(trimmed),
     };
-  }, [mobileQuery, effectiveDisplayProducts, quickItems, inferCategory, readOnly]);
+  }, [
+    mobileQuery,
+    effectiveDisplayProducts,
+    quickItems,
+    separateOriginById,
+    inferCategory,
+    readOnly,
+  ]);
 
   function getCardStoreVisualClass(
     item: GroceryProduct,
@@ -2513,7 +2566,7 @@ export function GroceryMobileView({
                                 className="w-12 h-12 shrink-0"
                                 tempDashed
                               />
-                              <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
+                              <div className={`w-full font-bold text-slate-900 dark:text-stone-100 break-words [overflow-wrap:anywhere] ${getGridCardNameLayout(item.name, true).textClass}`}>
                                 {item.name}
                               </div>
                               <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 leading-snug">
@@ -2533,7 +2586,9 @@ export function GroceryMobileView({
                           const hasCatalogVariants =
                             !sepOrigin && Boolean(product.variants && product.variants.length > 0);
                           const searchVariantId = hasCatalogVariants
-                            ? (meta.matchedVariantId ?? product.variants![0].id)
+                            ? (meta.matchedVariantId ??
+                              findClassicVariantForProduct(product)?.id ??
+                              product.variants![0].id)
                             : undefined;
                           const searchDisplayTitle =
                             !sepOrigin &&
@@ -2732,7 +2787,7 @@ export function GroceryMobileView({
                                   className="w-12 h-12 shrink-0"
                                   muted={!product.inShoppingList && !isSearchBlockedByCart}
                                 />
-                                <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
+                                <div className={`w-full font-bold text-slate-900 dark:text-stone-100 break-words [overflow-wrap:anywhere] ${getGridCardNameLayout(searchDisplayTitle, true).textClass}`}>
                                   {matchKind === 'smart' && (
                                     <Sparkles
                                       aria-hidden="true"
@@ -2847,7 +2902,7 @@ export function GroceryMobileView({
                               category={sug.category}
                               className="w-12 h-12 shrink-0"
                             />
-                            <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
+                            <div className={`w-full font-bold text-slate-900 dark:text-stone-100 break-words [overflow-wrap:anywhere] ${getGridCardNameLayout(sug.name, true).textClass}`}>
                               {sug.name}
                             </div>
                             {isSugInCart ? (
@@ -2927,7 +2982,7 @@ export function GroceryMobileView({
                             category={smartSearch.guessedCategory}
                             className="w-12 h-12 shrink-0"
                           />
-                          <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2">
+                          <div className={`w-full font-bold text-slate-900 dark:text-stone-100 break-words [overflow-wrap:anywhere] ${getGridCardNameLayout(smartSearch.customNewName, true).textClass}`}>
                             {smartSearch.customNewName}
                           </div>
                           {isCustomInCart ? (
@@ -2990,7 +3045,9 @@ export function GroceryMobileView({
                   const hasCatalogVariants =
                     !sepOrigin && Boolean(product.variants && product.variants.length > 0);
                   const searchVariantId = hasCatalogVariants
-                    ? (meta.matchedVariantId ?? product.variants![0].id)
+                    ? (meta.matchedVariantId ??
+                      findClassicVariantForProduct(product)?.id ??
+                      product.variants![0].id)
                     : undefined;
                   const searchDisplayTitle =
                     !sepOrigin &&
@@ -3337,7 +3394,9 @@ export function GroceryMobileView({
                         const hasCatalogVariants =
                           !sepOrigin && Boolean(product.variants && product.variants.length > 0);
                         const searchVariantId = hasCatalogVariants
-                          ? (meta.matchedVariantId ?? product.variants![0].id)
+                          ? (meta.matchedVariantId ??
+                            findClassicVariantForProduct(product)?.id ??
+                            product.variants![0].id)
                           : undefined;
                         const searchDisplayTitle =
                           !sepOrigin &&
@@ -4886,25 +4945,32 @@ export function GroceryMobileView({
           </button>
         )}
 
-        <GroceryProductArt
-          name={item.name}
-          category={item.category}
-          notes={artNotes}
-          className="w-14 h-14 shrink-0"
-          muted={!isHighlighted}
-        />
+        {(() => {
+          const cardNameLayout = getGridCardNameLayout(item.name, false);
+          return (
+            <>
+              <GroceryProductArt
+                name={item.name}
+                category={item.category}
+                notes={artNotes}
+                className={cardNameLayout.compact ? 'w-12 h-12 shrink-0' : 'w-14 h-14 shrink-0'}
+                muted={!isHighlighted}
+              />
 
-        <div
-          className={`-mt-1 w-full text-[13.5px] leading-[1.2] line-clamp-2 break-words ${
-            isHighlighted
-              ? 'font-bold text-slate-900 dark:text-stone-50'
-              : isCatalogGhost
-                ? 'font-semibold text-slate-700 dark:text-stone-200'
-                : 'font-semibold text-slate-800 dark:text-stone-100'
-          }`}
-        >
-          {item.name}
-        </div>
+              <div
+                className={`${cardNameLayout.compact ? 'mt-0.5 px-0.5' : '-mt-1'} w-full ${cardNameLayout.textClass} break-words [overflow-wrap:anywhere] ${
+                  isHighlighted
+                    ? 'font-bold text-slate-900 dark:text-stone-50'
+                    : isCatalogGhost
+                      ? 'font-semibold text-slate-700 dark:text-stone-200'
+                      : 'font-semibold text-slate-800 dark:text-stone-100'
+                }`}
+              >
+                {item.name}
+              </div>
+            </>
+          );
+        })()}
 
         {best.minPrice !== null ? (
           <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
@@ -5411,7 +5477,7 @@ export function GroceryMobileView({
           >
             <div className="w-full flex items-center justify-between gap-2 min-w-0">
               <div
-                className={`min-w-0 flex-1 text-[15px] leading-snug line-clamp-2 ${
+                className={`min-w-0 flex-1 text-[15px] leading-snug break-words [overflow-wrap:anywhere] ${
                   isHighlighted
                     ? 'font-bold text-slate-900 dark:text-stone-50'
                     : isCatalogGhost
@@ -6486,16 +6552,25 @@ export function GroceryMobileView({
                           </button>
                         )}
 
-                        <GroceryProductArt
-                          name={qItem.name}
-                          category={qItem.category}
-                          className="w-14 h-14 shrink-0"
-                          tempDashed
-                        />
+                        {(() => {
+                          const qNameLayout = getGridCardNameLayout(qItem.name, false);
+                          return (
+                            <>
+                              <GroceryProductArt
+                                name={qItem.name}
+                                category={qItem.category}
+                                className={qNameLayout.compact ? 'w-12 h-12 shrink-0' : 'w-14 h-14 shrink-0'}
+                                tempDashed
+                              />
 
-                        <div className="-mt-1 w-full text-[13.5px] font-bold leading-[1.2] text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
-                          {qItem.name}
-                        </div>
+                              <div
+                                className={`${qNameLayout.compact ? 'mt-0.5 px-0.5' : '-mt-1'} w-full ${qNameLayout.textClass} font-bold text-slate-900 dark:text-stone-50 break-words [overflow-wrap:anywhere]`}
+                              >
+                                {qItem.name}
+                              </div>
+                            </>
+                          );
+                        })()}
 
                         {qMiniQtyLabel && (
                           <div className="mt-1.5 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200">
@@ -6566,7 +6641,7 @@ export function GroceryMobileView({
                             tempDashed
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-[15px] font-bold leading-snug text-slate-900 dark:text-stone-50 line-clamp-2">
+                            <div className="text-[15px] font-bold leading-snug text-slate-900 dark:text-stone-50 break-words [overflow-wrap:anywhere]">
                               {qItem.name}
                             </div>
                             <div className="text-xs text-emerald-800/80 dark:text-emerald-200/80 leading-snug break-words mt-0.5">

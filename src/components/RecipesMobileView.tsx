@@ -1277,7 +1277,7 @@ export function RecipesMobileView({
               return null;
             }
             return (
-              <div className="w-full h-40 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-spesa-border">
+              <div className="w-full max-w-[280px] mx-auto aspect-square rounded-2xl overflow-hidden border border-slate-200/80 dark:border-spesa-border">
                 <RecipeDishCoverArt
                   title={readerRecipe.title}
                   category={readerRecipe.category}
@@ -1290,7 +1290,7 @@ export function RecipesMobileView({
             <button
               type="button"
               onClick={() => onOpenLightbox(readerCoverUrl)}
-              className="block w-full h-52 rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
+              className="block w-full max-w-[280px] mx-auto aspect-square rounded-2xl overflow-hidden bg-slate-100 dark:bg-spesa-canvas border border-slate-200/80 dark:border-spesa-border"
             >
               <FramedRecipePhoto
                 src={readerCoverUrl}
@@ -2071,7 +2071,7 @@ export function RecipesMobileView({
               >
                 {renderHoldProgressBar(itemKey)}
 
-                <div className="relative aspect-[4/3] bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
+                <div className="relative aspect-square bg-slate-100 dark:bg-spesa-canvas overflow-hidden shrink-0">
                   {displayCoverUrl ? (
                     <FramedRecipePhoto
                       src={displayCoverUrl}

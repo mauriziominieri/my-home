@@ -53,6 +53,7 @@ import {
   ReminderNotificationConfig,
 } from '../types/home';
 import { auth } from '../firebase';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { resolveApiUrl } from '../utils/apiBase';
 import { buildArticleDocumentRef, buildCarDocumentRef } from '../utils/carGroceryStore';
 import {
@@ -159,11 +160,6 @@ type PendingConfirmAction =
     }
   | {
       kind: 'toggle_complete';
-      item: HomeReminderRecord;
-      onAfterConfirm?: () => void;
-    }
-  | {
-      kind: 'complete_quick_today';
       item: HomeReminderRecord;
       onAfterConfirm?: () => void;
     }
@@ -579,50 +575,58 @@ export function RemindersView({
     'all' | ReminderCategory | 'in_scadenza' | 'preferiti' | 'rapidi' | 'completati'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
-    try {
-      const saved = window.localStorage.getItem('myhome_reminders_view_mode_v1');
-      if (saved === 'list' || saved === 'grid') return saved;
-    } catch {
-      // ignore storage issues
-    }
-    return 'list';
-  });
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(
+    () => getAppSettings().remindersLayoutMode
+  );
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+
   const [sort, setSort] = useState<ReminderMobileSortState>(() => {
-    try {
-      const saved = window.localStorage.getItem('myhome_reminders_sort_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<ReminderMobileSortState>;
-        if (
-          (parsed.key === 'urgency' ||
-            parsed.key === 'due_date' ||
-            parsed.key === 'progress' ||
-            parsed.key === 'title') &&
-          (parsed.dir === 'asc' || parsed.dir === 'desc')
-        ) {
-          return { key: parsed.key, dir: parsed.dir };
-        }
-      }
-    } catch {
-      // ignore storage issues
-    }
-    return { key: 'urgency', dir: 'asc' };
+    const appS = getAppSettings();
+    return { key: appS.remindersSortKey, dir: appS.remindersSortDir };
   });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('myhome_reminders_sort_v1', JSON.stringify(sort));
-    } catch {
-      // ignore storage issues
-    }
-  }, [sort]);
+  const sortRef = useRef(sort);
+  sortRef.current = sort;
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem('myhome_reminders_view_mode_v1', viewMode);
-    } catch {
-      // ignore storage issues
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.remindersLayoutMode !== viewModeRef.current) {
+        setViewMode(nextSettings.remindersLayoutMode);
+      }
+      if (
+        nextSettings.remindersSortKey !== sortRef.current.key ||
+        nextSettings.remindersSortDir !== sortRef.current.dir
+      ) {
+        setSort({
+          key: nextSettings.remindersSortKey,
+          dir: nextSettings.remindersSortDir,
+        });
+      }
+    });
+  }, []);
+
+  const handleChangeViewMode = (nextMode: 'list' | 'grid') => {
+    setViewMode(nextMode);
+    if (getAppSettings().remindersLayoutMode !== nextMode) {
+      updateAppSettings({ remindersLayoutMode: nextMode });
     }
-  }, [viewMode]);
+  };
+
+  const handleChangeSort = (
+    updater:
+      | ReminderMobileSortState
+      | ((prev: ReminderMobileSortState) => ReminderMobileSortState)
+  ) => {
+    const next = typeof updater === 'function' ? updater(sortRef.current) : updater;
+    setSort(next);
+    const appS = getAppSettings();
+    if (appS.remindersSortKey !== next.key || appS.remindersSortDir !== next.dir) {
+      updateAppSettings({
+        remindersSortKey: next.key,
+        remindersSortDir: next.dir,
+      });
+    }
+  };
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const hasActiveQuickReminders = useMemo(
@@ -674,6 +678,7 @@ export function RemindersView({
   const [uploadingDocReminderId, setUploadingDocReminderId] = useState<string | null>(null);
   const [downloadingAttachmentKey, setDownloadingAttachmentKey] = useState<string | null>(null);
   const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
+  const [completedExpanded, setCompletedExpanded] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<DocumentPreviewTarget | null>(null);
   const [pendingDeleteQuietanza, setPendingDeleteQuietanza] = useState<HomeReminderRecord | null>(null);
   const [deletingQuietanza, setDeletingQuietanza] = useState(false);
@@ -885,6 +890,11 @@ export function RemindersView({
 
   const filteredItems = useMemo(() => {
     const filtered = enrichedReminders.filter(({ reminder, lifecycle }) => {
+      if (filterCategory === 'completati') {
+        if (!reminder.completed) return false;
+      } else if (reminder.completed) {
+        return false;
+      }
       if (
         filterCategory === 'in_scadenza' &&
         !(lifecycle.isInWarningWindow || lifecycle.isOverdue || lifecycle.isQuickTriggered)
@@ -894,10 +904,7 @@ export function RemindersView({
       if (filterCategory === 'preferiti' && !pinnedReminderIds.has(reminder.id)) {
         return false;
       }
-      if (filterCategory === 'rapidi' && (!reminder.isQuick || reminder.completed)) {
-        return false;
-      }
-      if (filterCategory === 'completati' && !reminder.completed) {
+      if (filterCategory === 'rapidi' && !reminder.isQuick) {
         return false;
       }
       if (
@@ -906,7 +913,7 @@ export function RemindersView({
         filterCategory !== 'preferiti' &&
         filterCategory !== 'rapidi' &&
         filterCategory !== 'completati' &&
-        (reminder.category !== filterCategory || reminder.completed)
+        reminder.category !== filterCategory
       ) {
         return false;
       }
@@ -977,6 +984,37 @@ export function RemindersView({
     nowMs,
   ]);
 
+  const desktopCompletedItems = useMemo(() => {
+    const list = enrichedReminders.filter(({ reminder, lifecycle }) => {
+      if (!reminder.completed) return false;
+      if (normalizedQuery) {
+        const catLabel = REMINDER_CATEGORY_META[reminder.category]?.label || '';
+        const attachTerms = attachmentContextByReminderId.get(reminder.id)?.searchTerms || '';
+        const haystack = [
+          reminder.title,
+          reminder.notes,
+          catLabel,
+          attachTerms,
+          reminder.isQuick ? 'promemoria rapido' : '',
+          ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
+          formatIsoToItDate(lifecycle.dueDateIso),
+          lifecycle.remainingHumanLabel,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      const dA = a.reminder.completedDate || '';
+      const dB = b.reminder.completedDate || '';
+      if (dA !== dB) return dB.localeCompare(dA);
+      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
+    });
+  }, [enrichedReminders, normalizedQuery, attachmentContextByReminderId]);
+
   const availablePresets = useMemo(
     () => getAvailableReminderPresets(reminders),
     [reminders]
@@ -1024,6 +1062,8 @@ export function RemindersView({
     }
     if (nextCategory === 'casa_mutuo' || nextCategory === 'reso_garanzia') {
       setFRenewable(false);
+    } else if (!editingId) {
+      setFRenewable(nextCategory !== 'altro');
     }
     if (nextCategory !== 'casa_mutuo') {
       setFBankName('');
@@ -1339,44 +1379,6 @@ export function RemindersView({
     } finally {
       setQSaving(false);
     }
-  }
-
-  async function handleCompleteQuickToday(
-    item: HomeReminderRecord,
-    onAfterConfirm?: () => void
-  ) {
-    if (readOnly) return;
-    const { id, ...rest } = item;
-    const tomorrowIso = addDaysToIso(todayIso, 1);
-    const nextTargetMs = computeLocalTargetMs(tomorrowIso, item.dueTime || '09:00');
-    await onUpdateReminder(id, {
-      ...rest,
-      alertStartDate: tomorrowIso,
-      customEndDate: tomorrowIso,
-      targetAtMs: nextTargetMs,
-      lastNotifiedDate: todayIso,
-      renewalCount: (item.renewalCount || 0) + 1,
-    });
-    setNowMs(Date.now());
-    onAfterConfirm?.();
-    setNotice({
-      tone: 'ok',
-      text: `"${item.title}" segnato fatto per oggi. Prossimo avviso domani (${formatIsoToItDate(
-        tomorrowIso
-      )}).`,
-    });
-  }
-
-  function requestCompleteQuickToday(
-    item: HomeReminderRecord,
-    onAfterConfirm?: () => void
-  ) {
-    if (readOnly) return;
-    setPendingConfirmAction({
-      kind: 'complete_quick_today',
-      item,
-      onAfterConfirm,
-    });
   }
 
   async function handleSnoozeQuickOneHour(
@@ -2495,7 +2497,7 @@ export function RemindersView({
     setNotice({
       tone: 'ok',
       text: nextDone
-        ? `"${item.title}" segnato come completato: gli avvisi sono stati fermati.`
+        ? `"${item.title}" completato e spostato in Completati.`
         : `"${item.title}" riaperto.`,
     });
   }
@@ -2518,8 +2520,6 @@ export function RemindersView({
         await handleRenewCycle(action.item, action.onAfterConfirm);
       } else if (action.kind === 'toggle_complete') {
         await handleToggleCompleted(action.item, action.onAfterConfirm);
-      } else if (action.kind === 'complete_quick_today') {
-        await handleCompleteQuickToday(action.item, action.onAfterConfirm);
       } else if (action.kind === 'snooze_1h') {
         await handleSnoozeQuickOneHour(action.item, action.onAfterConfirm);
       } else if (action.kind === 'postpone_months') {
@@ -2794,10 +2794,13 @@ export function RemindersView({
     [reminders]
   );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
-  const favoriteCount = pinnedReminderIds.size;
+  const favoriteCount = useMemo(
+    () => reminders.filter((r) => !r.completed && pinnedReminderIds.has(r.id)).length,
+    [reminders, pinnedReminderIds]
+  );
 
   const filterTabs: { id: typeof filterCategory; label: string; count?: number }[] = [
-    { id: 'all', label: 'Tutti', count: reminders.length },
+    { id: 'all', label: 'Tutti', count: activeCount },
     { id: 'in_scadenza', label: 'In scadenza', count: warningItems.length },
     ...(favoriteCount > 0 || filterCategory === 'preferiti'
       ? [{ id: 'preferiti' as const, label: 'Preferiti', count: favoriteCount }]
@@ -2834,7 +2837,7 @@ export function RemindersView({
         filterCategory={filterCategory}
         onChangeFilterCategory={setFilterCategory}
         sort={sort}
-        onChangeSort={setSort}
+        onChangeSort={handleChangeSort}
         onSignIn={onSignIn}
         onOpenCar={onOpenCar}
         onOpenDocuments={onOpenDocuments}
@@ -2845,9 +2848,6 @@ export function RemindersView({
         onAddQuickReminder={handleAddQuickReminderDirect}
         onQuickAddPreset={handleQuickAddPreset}
         onOpenAmazonReturnModal={openAmazonReturnModal}
-        onCompleteQuickToday={async (item, onAfterConfirm) =>
-          requestCompleteQuickToday(item, onAfterConfirm)
-        }
         onSnoozeQuickOneHour={async (item, onAfterConfirm) =>
           requestSnoozeQuickOneHour(item, onAfterConfirm)
         }
@@ -3062,15 +3062,27 @@ export function RemindersView({
                 </div>
                 {!readOnly && (
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {reminder.repeatDaily ? (
-                      <button
-                        type="button"
-                        onClick={() => requestCompleteQuickToday(reminder)}
-                        className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Fatto oggi</span>
-                      </button>
+                    {reminder.postponeMonths && reminder.postponeMonths > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            requestPostponeReminderMonths(reminder, reminder.postponeMonths!)
+                          }
+                          className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
+                        >
+                          <FastForward className="w-3.5 h-3.5" />
+                          <span>Fatto (+{reminder.postponeMonths}m)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => requestToggleCompleted(reminder)}
+                          className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Completa</span>
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -3078,19 +3090,7 @@ export function RemindersView({
                         className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Completa</span>
-                      </button>
-                    )}
-                    {reminder.postponeMonths && reminder.postponeMonths > 0 && !reminder.completed && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          requestPostponeReminderMonths(reminder, reminder.postponeMonths!)
-                        }
-                        className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors"
-                      >
-                        <FastForward className="w-3.5 h-3.5" />
-                        <span>+{reminder.postponeMonths}m</span>
+                        <span>Fatto</span>
                       </button>
                     )}
                     <button
@@ -3129,7 +3129,7 @@ export function RemindersView({
                     ? 'Parte oggi'
                     : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
                   {qDueTime ? ` · ${qDueTime}` : ''}
-                  {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
+                  {qRepeatDaily ? ' · avvisa ogni giorno' : ' · singolo'}
                   {qPostponeEnabled
                     ? ` · posticipabile +${Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}m`
                     : ''}
@@ -3357,7 +3357,7 @@ export function RemindersView({
                 }`}
               >
                 <Repeat className="w-3.5 h-3.5 shrink-0" />
-                <span>{qRepeatDaily ? 'Ripeti ogni giorno: SÌ' : 'Ripeti ogni giorno: NO'}</span>
+                <span>{qRepeatDaily ? 'Avvisa ogni giorno: SÌ' : 'Avvisa ogni giorno: NO'}</span>
               </button>
             </div>
 
@@ -3660,9 +3660,9 @@ export function RemindersView({
             value={sort.key}
             direction={sort.dir}
             options={REMINDER_SORT_OPTIONS}
-            onChangeKey={(key, defaultDir) => setSort({ key, dir: defaultDir })}
+            onChangeKey={(key, defaultDir) => handleChangeSort({ key, dir: defaultDir })}
             onToggleDirection={() =>
-              setSort((prev) => ({
+              handleChangeSort((prev) => ({
                 key: prev.key,
                 dir: prev.dir === 'asc' ? 'desc' : 'asc',
               }))
@@ -3674,20 +3674,7 @@ export function RemindersView({
           <div className="hidden md:inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900 shrink-0">
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              title="Vista a elenco compatto"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                viewMode === 'list'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>Elenco</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
+              onClick={() => handleChangeViewMode('grid')}
               title="Vista a schede / griglia"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 viewMode === 'grid'
@@ -3698,42 +3685,29 @@ export function RemindersView({
               <LayoutGrid className="w-3.5 h-3.5" />
               <span>Griglia</span>
             </button>
+            <button
+              type="button"
+              onClick={() => handleChangeViewMode('list')}
+              title="Vista a elenco compatto"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                viewMode === 'list'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Elenco</span>
+            </button>
           </div>
         </div>
       </div>
 
       {/* ==================== REMINDERS LIST / MOBILE CARDS / GRID ==================== */}
-      {filteredItems.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
-          <Bell className="w-8 h-8 text-slate-400 mx-auto" />
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              {normalizedQuery ? 'Nessun risultato per la ricerca.' : 'Nessun promemoria in questa vista.'}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-              {normalizedQuery
-                ? 'Prova con un termine diverso oppure azzera il filtro di ricerca.'
-                : 'Usa i Modelli pronti qui sopra oppure tocca Nuovo promemoria per monitorare una scadenza.'}
-            </p>
-          </div>
-          {!readOnly && !normalizedQuery && (
-            <button
-              type="button"
-              onClick={() => openNewForm()}
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuovo promemoria</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          {/* DESKTOP VIEWS (>= 768px): LIST OR GRID */}
-          <div>
-            {viewMode === 'list' ? (
+      {(() => {
+        const renderDesktopRemindersCollection = (items: EnrichedReminderEntry[]) =>
+          viewMode === 'list' ? (
               <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
-                {filteredItems.map(({ reminder, lifecycle }) => {
+                {items.map(({ reminder, lifecycle }) => {
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
                   const renewMeta = getReminderRenewButtonMeta(reminder);
@@ -4020,17 +3994,6 @@ export function RemindersView({
 
                           {!readOnly && (
                             <div className="flex items-center gap-1.5 shrink-0">
-                              {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
-                                <button
-                                  type="button"
-                                  onClick={() => requestCompleteQuickToday(reminder)}
-                                  title="Segna fatto oggi e ripeti domani"
-                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Fatto oggi</span>
-                                </button>
-                              )}
                               {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                                 <button
                                   type="button"
@@ -4064,13 +4027,21 @@ export function RemindersView({
                                         reminder.postponeMonths!
                                       )
                                     }
-                                    title={`Posticipa di ${reminder.postponeMonths} ${
+                                    title={`Segna fatto e sposta di ${reminder.postponeMonths} ${
                                       reminder.postponeMonths === 1 ? 'mese' : 'mesi'
                                     }`}
-                                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                                    className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
+                                      !reminder.renewable
+                                        ? 'text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300'
+                                        : 'text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25'
+                                    }`}
                                   >
                                     <FastForward className="w-3.5 h-3.5" />
-                                    <span>+{reminder.postponeMonths}m</span>
+                                    <span>
+                                      {!reminder.renewable
+                                        ? `Fatto (+${reminder.postponeMonths}m)`
+                                        : `+${reminder.postponeMonths}m`}
+                                    </span>
                                   </button>
                                 )}
                               {(!reminder.renewable || reminder.completed) && (
@@ -4080,7 +4051,7 @@ export function RemindersView({
                                   className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
                                     reminder.completed
                                       ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                      : reminder.isQuick && reminder.repeatDaily
+                                      : reminder.postponeMonths && reminder.postponeMonths > 0
                                         ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
                                         : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
                                   }`}
@@ -4093,7 +4064,11 @@ export function RemindersView({
                                   ) : (
                                     <>
                                       <CheckCircle2 className="w-3.5 h-3.5" />
-                                      <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
+                                      <span>
+                                        {reminder.postponeMonths && reminder.postponeMonths > 0
+                                          ? 'Completa'
+                                          : 'Fatto'}
+                                      </span>
                                     </>
                                   )}
                                 </button>
@@ -4319,7 +4294,7 @@ export function RemindersView({
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {filteredItems.map(({ reminder, lifecycle }) => {
+                {items.map(({ reminder, lifecycle }) => {
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
                   const renewMeta = getReminderRenewButtonMeta(reminder);
@@ -4902,16 +4877,6 @@ export function RemindersView({
 
                         {!readOnly && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
-                              <button
-                                type="button"
-                                onClick={() => requestCompleteQuickToday(reminder)}
-                                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                Fatto oggi
-                              </button>
-                            )}
                             {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                               <button
                                 type="button"
@@ -4944,10 +4909,18 @@ export function RemindersView({
                                       reminder.postponeMonths!
                                     )
                                   }
-                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors whitespace-nowrap"
+                                  className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-xl transition-colors whitespace-nowrap ${
+                                    !reminder.renewable
+                                      ? 'text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300'
+                                      : 'text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25'
+                                  }`}
                                 >
                                   <FastForward className="w-3.5 h-3.5" />
-                                  <span>Posticipa +{reminder.postponeMonths}m</span>
+                                  <span>
+                                    {!reminder.renewable
+                                      ? `Fatto (+${reminder.postponeMonths}m)`
+                                      : `Posticipa +${reminder.postponeMonths}m`}
+                                  </span>
                                 </button>
                               )}
                             {!reminder.completed && !reminder.postponeMonths && (
@@ -4967,7 +4940,7 @@ export function RemindersView({
                                 className={`min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 font-semibold rounded-xl transition-colors whitespace-nowrap ${
                                   reminder.completed
                                     ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                    : reminder.isQuick && reminder.repeatDaily
+                                    : reminder.postponeMonths && reminder.postponeMonths > 0
                                       ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
                                       : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
                                 }`}
@@ -4980,9 +4953,9 @@ export function RemindersView({
                                 ) : (
                                   <>
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    {reminder.isQuick && reminder.repeatDaily
-                                      ? 'Ferma ripetizione'
-                                      : 'Segna completato'}
+                                    {reminder.postponeMonths && reminder.postponeMonths > 0
+                                      ? 'Completa'
+                                      : 'Fatto'}
                                   </>
                                 )}
                               </button>
@@ -4994,10 +4967,68 @@ export function RemindersView({
                   );
                 })}
               </div>
+            );
+
+        return (
+          <div className="space-y-4">
+            {filteredItems.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
+                <Bell className="w-8 h-8 text-slate-400 mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {normalizedQuery ? 'Nessun risultato per la ricerca.' : 'Nessun promemoria in questa vista.'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    {normalizedQuery
+                      ? 'Prova con un termine diverso oppure azzera il filtro di ricerca.'
+                      : 'Usa i Modelli pronti qui sopra oppure tocca Nuovo promemoria per monitorare una scadenza.'}
+                  </p>
+                </div>
+                {!readOnly && !normalizedQuery && (
+                  <button
+                    type="button"
+                    onClick={() => openNewForm()}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Nuovo promemoria</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              renderDesktopRemindersCollection(filteredItems)
+            )}
+
+            {filterCategory === 'all' && desktopCompletedItems.length > 0 && (
+              <div className="pt-2 space-y-3">
+                <div className="h-px bg-slate-200 dark:bg-slate-800" role="separator" />
+                <button
+                  type="button"
+                  onClick={() => setCompletedExpanded((prev) => !prev)}
+                  aria-expanded={completedExpanded}
+                  className="w-full min-h-[42px] px-1 py-1.5 flex items-center justify-between gap-2 text-left hover:opacity-80 transition-opacity"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-200 ${
+                        completedExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 tabular-nums">
+                      Promemoria completati ({desktopCompletedItems.length})
+                    </h3>
+                  </div>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                    {completedExpanded ? 'Chiudi' : 'Mostra'}
+                  </span>
+                </button>
+                {completedExpanded && renderDesktopRemindersCollection(desktopCompletedItems)}
+              </div>
             )}
           </div>
-        </>
-      )}
+        );
+      })()}
       </section>
 
       </div>
@@ -5086,24 +5117,6 @@ export function RemindersView({
             <div className="p-4 space-y-2">
               {!readOnly &&
                 mobileActionTarget.reminder.isQuick &&
-                mobileActionTarget.reminder.repeatDaily &&
-                !mobileActionTarget.reminder.completed && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = mobileActionTarget.reminder;
-                      setMobileActionTarget(null);
-                      requestCompleteQuickToday(target);
-                    }}
-                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white text-sm font-semibold"
-                  >
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span>Fatto oggi (ripete domani)</span>
-                  </button>
-                )}
-
-              {!readOnly &&
-                mobileActionTarget.reminder.isQuick &&
                 !mobileActionTarget.reminder.completed && (
                   <button
                     type="button"
@@ -5131,12 +5144,21 @@ export function RemindersView({
                       setMobileActionTarget(null);
                       requestPostponeReminderMonths(target, m);
                     }}
-                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                    className={`w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl text-sm font-semibold ${
+                      !mobileActionTarget.reminder.renewable
+                        ? 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white'
+                        : 'bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200'
+                    }`}
                   >
-                    <FastForward className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <FastForward className="w-4 h-4 shrink-0" />
                     <span>
-                      Posticipa di {mobileActionTarget.reminder.postponeMonths}{' '}
-                      {mobileActionTarget.reminder.postponeMonths === 1 ? 'mese' : 'mesi'}
+                      {!mobileActionTarget.reminder.renewable
+                        ? `Fatto (+${mobileActionTarget.reminder.postponeMonths} ${
+                            mobileActionTarget.reminder.postponeMonths === 1 ? 'mese' : 'mesi'
+                          })`
+                        : `Posticipa di ${mobileActionTarget.reminder.postponeMonths} ${
+                            mobileActionTarget.reminder.postponeMonths === 1 ? 'mese' : 'mesi'
+                          }`}
                     </span>
                   </button>
                 )}
@@ -5446,7 +5468,16 @@ export function RemindersView({
                     setMobileActionTarget(null);
                     requestToggleCompleted(target);
                   }}
-                  className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                  className={`w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl text-sm ${
+                    !mobileActionTarget.reminder.completed &&
+                    !mobileActionTarget.reminder.renewable &&
+                    !(
+                      mobileActionTarget.reminder.postponeMonths &&
+                      mobileActionTarget.reminder.postponeMonths > 0
+                    )
+                      ? 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white font-semibold'
+                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-medium'
+                  }`}
                 >
                   {mobileActionTarget.reminder.completed ? (
                     <>
@@ -5455,12 +5486,22 @@ export function RemindersView({
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          !mobileActionTarget.reminder.renewable &&
+                          !(
+                            mobileActionTarget.reminder.postponeMonths &&
+                            mobileActionTarget.reminder.postponeMonths > 0
+                          )
+                            ? ''
+                            : 'text-sky-600 dark:text-sky-400'
+                        }`}
+                      />
                       <span>
-                        {mobileActionTarget.reminder.isQuick &&
-                        mobileActionTarget.reminder.repeatDaily
-                          ? 'Ferma ripetizione e completa'
-                          : 'Segna come completato'}
+                        {mobileActionTarget.reminder.postponeMonths &&
+                        mobileActionTarget.reminder.postponeMonths > 0
+                          ? 'Completa definitivamente (archivia)'
+                          : 'Segna come fatto'}
                       </span>
                     </>
                   )}
@@ -5675,8 +5716,8 @@ export function RemindersView({
                     <StyledSwitchRow
                       checked={fRepeatDaily}
                       onChange={setFRepeatDaily}
-                      label="Ripeti ogni giorno"
-                      subtitle="Dalla data di partenza scelta"
+                      label="Avvisa ogni giorno"
+                      subtitle="Dalla scadenza, finché non clicchi Fatto"
                       icon={<Repeat className="w-4 h-4" />}
                       accent="emerald"
                     />
@@ -6926,25 +6967,14 @@ export function RemindersView({
             message = `"${item.title}" tornerà attivo nella lista dei promemoria.`;
             confirmLabel = 'Sì, riapri';
             tone = 'sky';
-          } else if (item.isQuick && item.repeatDaily) {
-            title = 'Fermare la ripetizione giornaliera?';
-            message = `"${item.title}" verrà segnato come completato e non genererà più avvisi giornalieri.`;
-            confirmLabel = 'Sì, ferma ripetizione';
-            tone = 'amber';
           } else {
-            title = 'Segnare come completato?';
-            message = `"${item.title}" verrà archiviato come completato e gli avvisi verranno fermati.`;
-            confirmLabel = 'Sì, completa';
-            tone = 'sky';
+            title = 'Segnare come fatto?';
+            message = item.repeatDaily
+              ? `"${item.title}" verrà completato, spostato in Completati e gli avvisi giornalieri verranno interrotti.`
+              : `"${item.title}" verrà completato, spostato in Completati e gli avvisi verranno interrotti.`;
+            confirmLabel = 'Sì, fatto';
+            tone = 'emerald';
           }
-        } else if (pendingConfirmAction.kind === 'complete_quick_today') {
-          const tomorrowIso = addDaysToIso(todayIso, 1);
-          title = 'Segnare fatto per oggi?';
-          message = `"${item.title}" verrà spostato al prossimo avviso di domani (${formatIsoToItDate(
-            tomorrowIso
-          )}).`;
-          confirmLabel = 'Sì, fatto oggi';
-          tone = 'emerald';
         } else if (pendingConfirmAction.kind === 'snooze_1h') {
           title = 'Rimandare di 1 ora?';
           message = `"${item.title}" ti avviserà di nuovo tra 60 minuti.`;

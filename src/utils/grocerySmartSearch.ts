@@ -1,5 +1,9 @@
 import { GroceryProduct } from '../types/home';
-import { QuickGroceryItem } from './carGroceryStore';
+import {
+  QuickGroceryItem,
+  SeparateProductOrigin,
+  findClassicVariantForProduct,
+} from './carGroceryStore';
 
 export function normalizeGroceryText(raw: string): string {
   return raw
@@ -342,6 +346,15 @@ function getItalianWordEquivalenceForms(word: string): string[] {
     forms.add('pigiami');
     return Array.from(forms);
   }
+  if (
+    word === 'classico' ||
+    word === 'classica' ||
+    word === 'classici' ||
+    word === 'classiche'
+  ) {
+    forms.add('adj:classico');
+    return Array.from(forms);
+  }
 
   if (word.length < 4) return [word];
 
@@ -496,6 +509,14 @@ function stemItalianGroceryWord(word: string): string {
   // Irregular plurals
   if (word === 'uova' || word === 'uovo') return 'uov';
   if (word === 'pane' || word === 'pani' || word === 'panini' || word === 'panino') return 'pan';
+  if (
+    word === 'classico' ||
+    word === 'classica' ||
+    word === 'classici' ||
+    word === 'classiche'
+  ) {
+    return 'classic';
+  }
   if (word.endsWith('chi') && word.length > 5) return `${word.slice(0, -3)}c`;
   if (word.endsWith('che') && word.length > 5) return `${word.slice(0, -3)}c`;
   if (word.endsWith('ghi') && word.length > 5) return `${word.slice(0, -3)}g`;
@@ -1082,13 +1103,13 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
 ];
 
 const FOOD_EXCEPTION_RE =
-  /\b(panna\s+spray|colla\s+di\s+pesce|pane\s+ciabatta|ciabatta\s+(?:di\s+pane|artigianale|rustica|integrale)|senatore\s+cappelli|capelli\s+d\s*angelo|gomm[ae]\s+da\s+masticare|fiori\s+di\s+zucca|fior\s+di\s+latte|fiordilatte|pasta\s+(?:sfoglia|frolla|brise\w*)|in\s+padella|in\s+teglia|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/;
+  /\b(panna\s+spray|colla\s+di\s+pesce|al\s+profumo\s+di|pane\s+ciabatta|ciabatta\s+(?:di\s+pane|artigianale|rustica|integrale)|senatore\s+cappelli|capelli\s+d\s*angelo|gomm[ae]\s+da\s+masticare|fiori\s+di\s+zucca|fior\s+di\s+latte|fiordilatte|pasta\s+(?:sfoglia|frolla|brise\w*)|in\s+padella|in\s+teglia|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/;
 
 const SUPERMARKET_HOUSEHOLD_RE =
-  /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|anticalcare|viakal|lysoform|svelto|pril|dixan|dash|finish|fairy|sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante(?!(?:\s+ambiente|\s+auto))|rasoi[io]?|lamett\w*|strisc\w*\s+(?:depilator\w*|cerett\w*)|cerett\w*|cera\s+depilator\w*|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|crema\s+(?:corpo|viso|mani|solare|idratante|depilatoria)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|di\s+rose)|carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|tovagliett\w*|pellicol[ae]?|alluminio|stagnola|piatti\s+di\s+carta|bicchieri\s+di\s+carta|spugn[ae]?|pagliett[ae]?|panno\s+microfibra|sacch[io]|sacchett[io]|spazzatur[ae]|immondizi[ae]|pattum\w*)\b/;
+  /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|anticalcare|viakal|lysoform|svelto|pril|dixan|dash|finish|fairy|sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante(?!(?:\s+ambiente|\s+auto))|rasoi[io]?|lamett\w*|strisc\w*\s+(?:depilator\w*|cerett\w*)|cerett\w*|cera\s+depilator\w*|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|crema\s+(?:corpo|viso|mani|solare|idratante|depilatoria)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|di\s+rose)|carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|tovagliett\w*|pellicol[ae]?|alluminio|stagnola|piatti\s+di\s+carta|bicchieri\s+di\s+carta|spugn[ae]?|pagliett[ae]?|panno\s+microfibra|sacch[io]|sacchett[io]|spazzatur[ae]|immondizi[ae]|pattum\w*|profumator[ei]|profumabiancheria|profuma\s*(?:biancheria|armadi|cassetti|vestiti|bucato))\b/;
 
 const EXPLICIT_NON_FOOD_RE =
-  /\b(metronom\w*|accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker|orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch|macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice|padell\w*|pentol\w*|casseruol\w*|coperch[io]+|bollilatte|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io]|grattugi[ae]|pelapatate|taglier[ei]|mestol\w*|schiumarol\w*|cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*(?:\s+(?:da\s+|per\s+)?(?:cucina|legno|silicone|dolci|torte|pasticceria))?|palett[ae](?!\s+di\s+(?:maiale|suino))|palettin\w*|mattarell\w*|spianatoi[ae]|silpat|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale|pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|batticarne|spremiaglio|piatt[io](?!\s+di\s+carta)|piattin[io]|bicchier[ei](?!\s+di\s+carta)|calic[ei]|tazz[ae]|tazzin[ae]|mug|posat\w*|servizio\s+posate|forchett\w*|cucchia[io]+|cucchiain\w*|coltell[io]|mannai[ae]|trinciante|insalatier[ae]|zuppier[ae]|vasso[io]+|caraff[ae]|brocc[ae]|borracci[ae]|thermos|schiscett\w*|portapranzo|tupperware|contenitor[ei]\s+(?:aliment\w*|vetro|plastica|cucina)|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina)|caffettier\w*|candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori|asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tappetin[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]|piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio|zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io]|libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte|scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|fogli(?:\s+a[345])?|risma|colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|stucco|penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*it|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*|cancelleria|calzin[io]?|calz[ae]|collant|fantasmin[io]|calzetton[ei]|intimo|biancheria(?:\s+intima)?|mutand\w*|slip|boxer|perizoma|culotte|reggisen[io]|brassiere|bralette|canottier\w*|canott[ae]|pigiam[ai]|camicia\s+da\s+notte|costum[ei](?:\s+da\s+bagno)?|bikini|polo|camici[ae]|camicie|camicett[ae]|blus[ae]|maglion[ei]|pullover|cardigan|dolcevita|felp[ae]|magliett\w*|t\s*shirt|magli[ae](?:\s+\w+)*|lupett[io]|crop\s+top|top\s+(?:donna|sportiv\w*|cotone|intimo)|jeans|denim|pantaloncin[io]|pantalon[ei]|shorts|leggings|pantacollant|tut[ae]|calzamagli[ae]|gonn[ae]|minigonn[ae]|vestit[io]|abit[io]|prendisole|tubin[io]|giacc[ae]|giubbott[io]|giubott[io]|cappott[io]|impermeabil[ei]|trench|k\s*way|smanicat[io]|gilet|cappello|cappelli(?!\s*(?:senatore|d\s*angelo))|cappellin[io]|berrett[io]|basco|cuffia(?:\s+(?:da\s+)?(?:lana|invernale|piscina))?|sciarp[ae]|scaldacollo|foulard|bandan[ae]|cintur[ae]|scarp[ae]|sneakers|stival\w*|sandal\w*|infradito|mocassin\w*|anfibi|scarpon\w*|scarpin\w*|pantofol[ae]|ciabatt[ae]|ciabatta\s+elettrica|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena)|pasta\s+(?:lavamani|abrasiva|termica|sigillante)|acqua\s+(?:distillata|demineralizzata|ossigenata)|cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|termometro|benda|garza|saturimetro|sfigmomanometro|croccantin\w*|lettiera|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|pil[ae]|batteri[ae]|lampadin\w*|farett[io]|tubo\s+led|torci[ae]|vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|metro(?:\s+(?:a\s+nastro|pieghevole))?|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|fiammifer\w*|ombrell\w*|cav[oi]\s+usb|chiavetta\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card|lucchett\w*|tergicristall\w*|spazzole\s+auto|antigelo|adblue|casco|camera\s+d\s*aria|catena\s+bici)\b/;
+  /\b(metronom\w*|accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker|orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch|macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice|padell\w*|pentol\w*|casseruol\w*|coperch[io]+|bollilatte|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io]|grattugi[ae]|pelapatate|taglier[ei]|mestol\w*|schiumarol\w*|cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*(?:\s+(?:da\s+|per\s+)?(?:cucina|legno|silicone|dolci|torte|pasticceria))?|palett[ae](?!\s+di\s+(?:maiale|suino))|palettin\w*|mattarell\w*|spianatoi[ae]|silpat|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale|pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|batticarne|spremiaglio|piatt[io](?!\s+di\s+carta)|piattin[io]|bicchier[ei](?!\s+di\s+carta)|calic[ei]|tazz[ae]|tazzin[ae]|mug|posat\w*|servizio\s+posate|forchett\w*|cucchia[io]+|cucchiain\w*|coltell[io]|mannai[ae]|trinciante|insalatier[ae]|zuppier[ae]|vasso[io]+|caraff[ae]|brocc[ae]|borracci[ae]|thermos|schiscett\w*|portapranzo|tupperware|contenitor[ei]\s+(?:aliment\w*|vetro|plastica|cucina)|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina)|caffettier\w*|candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumator[ei]|profumabiancheria|profuma\s*(?:biancheria|armadi|cassetti|vestiti|bucato)|profum[io](?!(?:\s+di)?\s+(?:tartufo|bosco|agrumi|funghi))|eau\s+de\s+(?:parfum|toilette)|acqua\s+di\s+colonia|deodorante\s+ambiente|assorbiodori|asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tappetin[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]|piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio|zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io]|libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte|scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|fogli(?:\s+a[345])?|risma|colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|stucco|penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*it|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*|cancelleria|calzin[io]?|calz[ae]|collant|fantasmin[io]|calzetton[ei]|intimo|biancheria(?:\s+intima)?|mutand\w*|slip|boxer|perizoma|culotte|reggisen[io]|brassiere|bralette|canottier\w*|canott[ae]|pigiam[ai]|camicia\s+da\s+notte|costum[ei](?:\s+da\s+bagno)?|bikini|polo|camici[ae]|camicie|camicett[ae]|blus[ae]|maglion[ei]|pullover|cardigan|dolcevita|felp[ae]|magliett\w*|t\s*shirt|magli[ae](?:\s+\w+)*|lupett[io]|crop\s+top|top\s+(?:donna|sportiv\w*|cotone|intimo)|jeans|denim|pantaloncin[io]|pantalon[ei]|shorts|leggings|pantacollant|tut[ae]|calzamagli[ae]|gonn[ae]|minigonn[ae]|vestit[io]|abit[io]|prendisole|tubin[io]|giacc[ae]|giubbott[io]|giubott[io]|cappott[io]|impermeabil[ei]|trench|k\s*way|smanicat[io]|gilet|cappello|cappelli(?!\s*(?:senatore|d\s*angelo))|cappellin[io]|berrett[io]|basco|cuffia(?:\s+(?:da\s+)?(?:lana|invernale|piscina))?|sciarp[ae]|scaldacollo|foulard|bandan[ae]|cintur[ae]|scarp[ae]|sneakers|stival\w*|sandal\w*|infradito|mocassin\w*|anfibi|scarpon\w*|scarpin\w*|pantofol[ae]|ciabatt[ae]|ciabatta\s+elettrica|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena)|pasta\s+(?:lavamani|abrasiva|termica|sigillante)|acqua\s+(?:distillata|demineralizzata|ossigenata)|cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|termometro|benda|garza|saturimetro|sfigmomanometro|croccantin\w*|lettiera|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|pil[ae]|batteri[ae]|lampadin\w*|farett[io]|tubo\s+led|torci[ae]|vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|metro(?:\s+(?:a\s+nastro|pieghevole))?|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|fiammifer\w*|ombrell\w*|cav[oi]\s+usb|chiavetta\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card|lucchett\w*|tergicristall\w*|spazzole\s+auto|antigelo|adblue|casco|camera\s+d\s*aria|catena\s+bici)\b/;
 
 export function inferGroceryCategory(rawName: string): string | null {
   const t = normalizeGroceryText(rawName);
@@ -1396,6 +1417,9 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Macchina del caffè', category: 'Casa & Altro', keywords: 'espresso elettrodomestico cucina', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Sveglia', category: 'Casa & Altro', keywords: 'orologio comodino camera', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Candela', category: 'Casa & Altro', keywords: 'profumata casa atmosfera', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Profumatore vestiti', category: 'Casa & Altro', keywords: 'profumo bucato armadi cassetti lavanda vestiti biancheria' },
+  { name: 'Profumatore ambiente', category: 'Casa & Altro', keywords: 'profumo casa diffusore lavanda' },
+  { name: 'Profumo', category: 'Casa & Altro', keywords: 'eau de parfum toilette colonia persona', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Asciugamani', category: 'Casa & Altro', keywords: 'bagno cotone telo spugna', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Lenzuola', category: 'Casa & Altro', keywords: 'letto matrimoniale federe casa', nonFood: true, buyPlace: 'Ikea' },
   { name: 'Pianta', category: 'Casa & Altro', keywords: 'vaso fiori casa balcone', nonFood: true, buyPlace: 'Dove capita' },
@@ -2427,7 +2451,8 @@ export function findExactCatalogProductOptionMatch(
 export function runSmartGrocerySearch(
   products: GroceryProduct[],
   quickItems: QuickGroceryItem[],
-  rawQuery: string
+  rawQuery: string,
+  separateOriginById?: Map<string, SeparateProductOrigin>
 ): SmartSearchResults {
   const normQuery = normalizeGroceryText(rawQuery);
   if (!normQuery) {
@@ -2441,6 +2466,7 @@ export function runSmartGrocerySearch(
   }
 
   const queryTokens = tokenize(normQuery);
+  const qMeaningfulTokens = getMeaningfulQueryTokens(queryTokens);
   const semanticMembers = getSemanticExpansions(normQuery, queryTokens);
   const existingNormNames = new Set<string>();
 
@@ -2449,8 +2475,59 @@ export function runSmartGrocerySearch(
   const catalogMatches: Array<{ product: GroceryProduct; meta: SmartSearchMatchMeta }> = [];
 
   for (const product of products) {
+    const sepOrigin = separateOriginById?.get(product.id);
     const normProductName = normalizeGroceryText(product.name);
     existingNormNames.add(normProductName);
+
+    let isSepClassicMatchOnBase = false;
+    let isSepClassicBasePrefix = false;
+    let isSepExactOptionMatch = false;
+
+    if (sepOrigin) {
+      const baseProduct = sepOrigin.baseProduct;
+      const normBaseName = normalizeGroceryText(baseProduct.name);
+      const optLabel = sepOrigin.entry.variantLabel || sepOrigin.entry.optionLabel;
+      if (normBaseName) {
+        existingNormNames.add(normBaseName);
+        const combinedSep = normalizeGroceryText(`${baseProduct.name} ${optLabel}`);
+        if (combinedSep) existingNormNames.add(combinedSep);
+
+        const isBareBaseExact =
+          normBaseName === normQuery || areGroceryNamesEquivalent(baseProduct.name, rawQuery);
+        const classicVar = findClassicVariantForProduct(baseProduct);
+        const matchesClassicVar = Boolean(
+          classicVar && sepOrigin.entry.variantId === classicVar.id
+        );
+
+        isSepClassicMatchOnBase = isBareBaseExact && matchesClassicVar;
+        isSepClassicBasePrefix = Boolean(
+          !isBareBaseExact &&
+          normQuery.length >= 2 &&
+          normBaseName.startsWith(normQuery) &&
+          matchesClassicVar
+        );
+        if (isSepClassicMatchOnBase) {
+          exactCatalogMatch = product;
+        }
+      }
+      if (optLabel && normBaseName) {
+        const bMeaningful = getMeaningfulQueryTokens(tokenize(normBaseName));
+        if (
+          isOptionQueryExactMatch(
+            baseProduct.name,
+            optLabel,
+            rawQuery,
+            normQuery,
+            qMeaningfulTokens,
+            bMeaningful
+          )
+        ) {
+          isSepExactOptionMatch = true;
+          exactCatalogMatch = product;
+        }
+      }
+    }
+
     for (const variant of product.variants ?? []) {
       const combinedVar = normalizeGroceryText(`${product.name} ${variant.label}`);
       if (combinedVar) existingNormNames.add(combinedVar);
@@ -2493,17 +2570,32 @@ export function runSmartGrocerySearch(
       semanticMembers
     );
     const isExactOptionProduct = exactOptionMatch?.product.id === product.id;
-    if (baseMeta || isExactOptionProduct) {
+    if (baseMeta || isExactOptionProduct || isSepClassicMatchOnBase || isSepExactOptionMatch) {
       const matchedVariant =
         (isExactOptionProduct && exactOptionMatch.variantId && exactOptionMatch.variantLabel
           ? { id: exactOptionMatch.variantId, label: exactOptionMatch.variantLabel }
           : undefined) ?? resolveMatchedVariantForQuery(product, rawQuery);
-      const effectiveBase: SmartSearchMatchMeta = isExactOptionProduct
+      const effectiveBase: SmartSearchMatchMeta = isSepClassicMatchOnBase
         ? {
-            score: Math.max(baseMeta?.score ?? 0, 945),
+            score: 1000,
             matchKind: 'exact',
           }
-        : baseMeta!;
+        : isSepExactOptionMatch
+          ? {
+              score: Math.max(baseMeta?.score ?? 0, 965),
+              matchKind: 'exact',
+            }
+          : isExactOptionProduct
+            ? {
+                score: Math.max(baseMeta?.score ?? 0, 945),
+                matchKind: 'exact',
+              }
+            : isSepClassicBasePrefix && baseMeta
+              ? {
+                  ...baseMeta,
+                  score: baseMeta.score + 35,
+                }
+              : baseMeta!;
       const meta: SmartSearchMatchMeta = matchedVariant
         ? {
             ...effectiveBase,

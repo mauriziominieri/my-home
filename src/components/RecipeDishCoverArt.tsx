@@ -735,7 +735,7 @@ export const RecipeDishCoverArt = React.memo(function RecipeDishCoverArt({
           <DishIllustrationSvg match={dishMatch} className="w-full h-full drop-shadow-sm" />
         </div>
       ) : tokens.length > 0 ? (
-        <div className="relative z-10 flex items-center justify-center gap-2">
+        <div className="relative z-10 flex items-center justify-center gap-1.5 sm:gap-2">
           {tokens.map((token, idx) => (
             <div
               key={`${token}-${idx}`}
@@ -743,13 +743,19 @@ export const RecipeDishCoverArt = React.memo(function RecipeDishCoverArt({
                 tokens.length === 1
                   ? 'w-16 h-16'
                   : idx === 0
-                    ? 'w-14 h-14'
-                    : 'w-11 h-11 opacity-95'
+                    ? 'w-12 h-12 sm:w-14 sm:h-14'
+                    : 'w-10 h-10 sm:w-11 sm:h-11 opacity-95'
               }`}
             >
               <GroceryProductArt
                 name={token}
-                className={tokens.length === 1 ? 'w-11 h-11' : idx === 0 ? 'w-10 h-10' : 'w-8 h-8'}
+                className={
+                  tokens.length === 1
+                    ? 'w-11 h-11'
+                    : idx === 0
+                      ? 'w-9 h-9 sm:w-10 sm:h-10'
+                      : 'w-7 h-7 sm:w-8 sm:h-8'
+                }
               />
             </div>
           ))}

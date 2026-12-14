@@ -69,7 +69,7 @@ export const FramedRecipePhoto: React.FC<FramedRecipePhotoProps> = ({
     if (dragStartRef.current.pointerId !== e.pointerId) return;
     const rect = containerRef.current?.getBoundingClientRect();
     const width = Math.max(120, rect?.width || 240);
-    const height = Math.max(90, rect?.height || 160);
+    const height = Math.max(120, rect?.height || 240);
     const dx = e.clientX - dragStartRef.current.clientX;
     const dy = e.clientY - dragStartRef.current.clientY;
     const sensitivity = 1 / Math.max(0.7, safe.zoom * 0.85);

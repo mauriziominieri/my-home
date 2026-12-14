@@ -109,6 +109,10 @@ export type GroceryArtKey =
   | 'piadina'
   | 'pizza'
   | 'bread'
+  | 'breadcrumbs'
+  | 'cereal_bread'
+  | 'burger_buns'
+  | 'saltimbocca_bun'
   | 'bread_sliced'
   | 'baguette'
   | 'panettone'
@@ -237,6 +241,8 @@ export type GroceryArtKey =
   | 'ice'
   | 'frozen'
   | 'paper'
+  | 'masking_tape'
+  | 'electrical_tape'
   | 'tape'
   | 'glue'
   | 'pen'
@@ -304,6 +310,7 @@ export type GroceryArtKey =
   | 'slippers'
   | 'toothpaste'
   | 'deodorant'
+  | 'perfume'
   | 'wax_strips'
   | 'hygiene'
   | 'medicine'
@@ -349,6 +356,11 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch)\b/,
     key: 'watch',
+  },
+  {
+    pattern:
+      /\b(profumator[ei](?!\s+auto)|profumabiancheria|profuma\s*(?:biancheria|armadi|cassetti|vestiti|bucato)|eau\s+de\s+(?:parfum|toilette)|acqua\s+di\s+colonia|profum[io](?!(?:\s+di)?\s+(?:tartufo|bosco|agrumi|funghi)))\b/,
+    key: 'perfume',
   },
   // Clothing, Underwear, Footwear & Wearable Accessories
   {
@@ -450,6 +462,14 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(spray|bombolett[ae]?|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena))\b/,
     key: 'spray',
+  },
+  {
+    pattern: /\b((?:nastro|scotch)(?:\s+da)?\s+(?:isolante|elettricist\w*)|nastro\s+nero)\b/,
+    key: 'electrical_tape',
+  },
+  {
+    pattern: /\b((?:scotch|nastro)(?:\s+di)?\s+carta|carta\s+gommata|(?:nastro\s+(?:da\s+)?)?mascheratura)\b/,
+    key: 'masking_tape',
   },
   {
     pattern: /\b(scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|carta\s+gommata|mascheratura)\b/,
@@ -616,7 +636,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'cookware',
   },
   {
-    pattern: /\b(candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori)\b/,
+    pattern: /\b(candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|deodorante\s+ambiente|assorbiodori)\b/,
     key: 'candle',
   },
   {
@@ -983,10 +1003,26 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(panettone|pandoro|colomba)\b/, key: 'panettone' },
   { pattern: /\b(muffin|cupcake)\b/, key: 'muffin' },
   { pattern: /\b(krapfen|bombolon\w*|ciambell\w*)\b/, key: 'donut' },
+  {
+    pattern: /\b(pangrattato|pan\s*grattato|pane\s+grattugiato|mollica)\b/,
+    key: 'breadcrumbs',
+  },
+  {
+    pattern: /\b(panin[io]\s+(?:per\s+)?(?:hamburger|burger)|burger\s*buns?|buns?\s+(?:per\s+)?(?:hamburger|burger))\b/,
+    key: 'burger_buns',
+  },
+  {
+    pattern: /\b(saltimbocc\w*)\b/,
+    key: 'saltimbocca_bun',
+  },
+  {
+    pattern: /\b((?:pane|panin\w*|bauletto|pagnott\w*|filone|ciabatt\w*)\s+(?:a[il]?\s+|con\s+|alle?\s+|di\s+|ai\s+)?(?:\d+\s+)?(?:cereal\w*|semi|multicereal\w*|noci)|pane\s+(?:nero|di\s+segale|ai\s+cereali))\b/,
+    key: 'cereal_bread',
+  },
   { pattern: /\b(pancarr\w*|pan\s+carre|bauletto|tramezzin\w*)\b/, key: 'bread_sliced' },
   { pattern: /\b(baguette|ciabatt[ae]|filone)\b/, key: 'baguette' },
   {
-    pattern: /\b(pane|panin\w*|pangrattato|pan\s+grattato|pane\s+grattugiato|mollica|saltimbocca|rosett[ae]|michett[ae]|pagnott[ae]|focacci[ae]|schiacciat[ae])\b/,
+    pattern: /\b(pane|panin\w*|rosett[ae]|michett[ae]|pagnott[ae]|focacci[ae]|schiacciat[ae])\b/,
     key: 'bread',
   },
   { pattern: /\b(pop\s*corn|popcorn)\b/, key: 'popcorn' },
@@ -1074,6 +1110,9 @@ function computeGroceryArtKey(
   const normName = normalizeGroceryText(name);
   if (normName === 'penne' && category === 'Casa & Altro') {
     return 'pen';
+  }
+  if (/\bsaltimbocc\w*\b/.test(normName) && category === 'Carne & Pesce') {
+    return 'cutlet';
   }
   for (const rule of KEYWORD_TO_ART) {
     if (rule.pattern.test(normName)) {
@@ -1516,15 +1555,62 @@ function renderArtVector(
         </>
       );
 
-    case 'milk':
+    case 'milk': {
+      const isLactoseFree = /\b(?:senza\s+lattosio|alta\s+digeribilit\w*|delact\w*|zymil|accadi)\b/.test(
+        combinedNorm
+      );
+      const isWholeMilk = /\binter[oa]\b/.test(combinedNorm);
+      const accentMain = isLactoseFree ? '#4f46e5' : isWholeMilk ? '#0369a1' : '#0284c7';
+      const accentLight = isLactoseFree ? '#818cf8' : isWholeMilk ? '#0ea5e9' : '#38bdf8';
+      const accentDeep = isLactoseFree ? '#3730a3' : isWholeMilk ? '#075985' : '#0369a1';
       return (
         <>
-          <path d="M13 12 L20 6 L27 12 L27 33 C27 34 26.2 34.5 25 34.5 L15 34.5 C13.8 34.5 13 34 13 33 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.4" />
-          <path d="M13 12 L27 12 L24 8 L16 8 Z" fill="#38bdf8" />
-          <rect x="13.5" y="18.5" width="13" height="9" fill="#0ea5e9" />
-          <path d="M20 20.5 C20 20.5 22.3 23.2 22.3 24.5 C22.3 25.8 21.3 26.7 20 26.7 C18.7 26.7 17.7 25.8 17.7 24.5 C17.7 23.2 20 20.5 20 20.5 Z" fill="#ffffff" />
+          {/* Soft ground shadow */}
+          <ellipse cx="20" cy="34.8" rx="9.8" ry="1.8" fill="#0f172a" opacity="0.16" />
+          {/* 3D gable-top carton outer silhouette */}
+          <path
+            d="M10.5 14.5 L15.5 7.2 L23.5 7.2 L29.5 13.8 L29.5 32.2 C29.5 33.4 28.6 34.2 27.4 34.2 L12.6 34.2 C11.4 34.2 10.5 33.4 10.5 32.2 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          {/* Shaded 3D right side wall */}
+          <path
+            d="M23.2 14.5 L29.5 13.8 L29.5 32.2 C29.5 33.4 28.6 34.2 27.4 34.2 L23.2 34.2 Z"
+            fill="#e2e8f0"
+          />
+          {/* Bright left/front highlight sheen */}
+          <path d="M12 16 L13.8 16 L13.8 32.5 L12 32.5 Z" fill="#ffffff" opacity="0.9" />
+          {/* Gable-top dairy roof fold + pinched crest */}
+          <path d="M10.8 14.5 L15.6 8.2 L23.2 8.2 L23.2 14.5 Z" fill={accentLight} />
+          <path d="M23.2 8.2 L29.2 13.8 L23.2 14.5 Z" fill={accentMain} />
+          <rect x="15" y="6.2" width="9" height="2.2" rx="1" fill={accentDeep} />
+          {/* Plastic spout screw cap on slope */}
+          <ellipse cx="19.6" cy="11.2" rx="2.6" ry="1.4" fill={accentDeep} />
+          <rect x="17" y="9.4" width="5.2" height="1.8" rx="0.9" fill={accentMain} stroke={accentDeep} strokeWidth="0.6" />
+          <ellipse cx="19.6" cy="9.4" rx="2.4" ry="1.1" fill={accentLight} />
+          {/* Main front dairy label band + shaded side wrap */}
+          <rect x="11.0" y="18.2" width="12.2" height="11.2" fill={accentMain} />
+          <rect x="23.2" y="18.2" width="5.8" height="11.2" fill={accentDeep} opacity="0.88" />
+          <path d="M11.2 18.8 L23.0 18.8" stroke={accentLight} strokeWidth="1.0" opacity="0.8" />
+          {/* Creamy droplet emblem with glossy highlight */}
+          <path
+            d="M17.1 20.1 C17.1 20.1 20.2 23.4 20.2 25.3 C20.2 27.0 18.8 28.2 17.1 28.2 C15.4 28.2 14.0 27.0 14.0 25.3 C14.0 23.4 17.1 20.1 17.1 20.1 Z"
+            fill="#ffffff"
+          />
+          <path
+            d="M15.8 24.4 C15.5 25.4 15.8 26.4 16.6 26.9"
+            stroke={accentLight}
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Subtle lower dairy wave stripe */}
+          <path d="M11.4 31.2 Q17.1 30.2 22.8 31.2" stroke={accentLight} strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7" />
         </>
       );
+    }
 
     case 'eggs':
       return (
@@ -1588,21 +1674,54 @@ function renderArtVector(
     case 'cheese':
       return (
         <>
-          <path d="M7.5 22.5 L27 10.5 C29.5 13 31.5 16.5 32.5 20.5 L7.5 22.5 Z" fill="#fde047" />
-          <path d="M7.5 22.5 L32.5 20.5 L32.5 31 L7.5 31 Z" fill="#facc15" />
-          <circle cx="15" cy="26.5" r="2.1" fill="#ca8a04" opacity="0.55" />
-          <circle cx="24" cy="24.5" r="1.6" fill="#ca8a04" opacity="0.55" />
-          <circle cx="28" cy="28" r="1.9" fill="#ca8a04" opacity="0.55" />
+          <ellipse cx="20" cy="32.4" rx="12.2" ry="2.0" fill="#78350f" opacity="0.16" />
+          {/* Shaded 3D Emmental / Swiss cheese wedge with warm amber rind */}
+          <path
+            d="M7.5 22.4 L26.5 10.6 C29.4 13.0 31.4 16.6 32.5 20.4 L32.5 30.8 L7.5 30.8 Z"
+            fill="#facc15"
+            stroke="#b45309"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          {/* Top cut creamy plane */}
+          <path d="M8.4 22.0 L26.4 11.2 C28.8 13.4 30.5 16.4 31.6 20.0 Z" fill="#fef08a" />
+          {/* Warm toasted outer crust arc */}
+          <path
+            d="M26.5 10.6 C29.4 13.0 31.4 16.6 32.5 20.4 L32.5 30.8 L29.8 30.8 L29.8 20.8 C28.9 17.2 27.3 14.0 25.0 11.6 Z"
+            fill="#d97706"
+          />
+          <path d="M9.6 23.2 L28.4 21.8" stroke="#fef9c3" strokeWidth="1.2" strokeLinecap="round" opacity="0.75" />
+          {/* Sculpted shaded eyes/holes */}
+          <circle cx="15.0" cy="26.5" r="2.2" fill="#eab308" stroke="#ca8a04" strokeWidth="0.65" />
+          <path d="M13.6 26.8 C13.8 25.6 14.8 25.0 15.8 25.2" stroke="#b45309" strokeWidth="0.75" fill="none" opacity="0.6" />
+          <circle cx="22.8" cy="24.8" r="1.65" fill="#eab308" stroke="#ca8a04" strokeWidth="0.6" />
+          <circle cx="26.8" cy="27.8" r="1.85" fill="#eab308" stroke="#ca8a04" strokeWidth="0.6" />
+          <circle cx="19.5" cy="18.2" r="1.25" fill="#eab308" opacity="0.7" />
         </>
       );
 
     case 'yogurt':
       return (
         <>
-          <path d="M10.5 16 L29.5 16 L27 32.5 C26.8 33.6 25.8 34.2 24.5 34.2 L15.5 34.2 C14.2 34.2 13.2 33.6 13 32.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
-          <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#38bdf8" />
-          <path d="M12 22 L28 22 L27.3 26.5 L12.7 26.5 Z" fill="#bae6fd" />
-          <circle cx="20" cy="24.2" r="2" fill="#0284c7" />
+          <ellipse cx="20" cy="34.5" rx="8.4" ry="1.6" fill="#0f172a" opacity="0.14" />
+          <path
+            d="M10.5 16 L29.5 16 L27 32.5 C26.8 33.6 25.8 34.2 24.5 34.2 L15.5 34.2 C14.2 34.2 13.2 33.6 13 32.5 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.15"
+            strokeLinejoin="round"
+          />
+          <path d="M23.5 16.6 L28.8 16.6 L26.5 32.6 L23.0 33.4 Z" fill="#e2e8f0" opacity="0.7" />
+          {/* Foil peel tab */}
+          <path d="M28.5 13.4 L32.2 11.4 L30.8 14.8 Z" fill="#7dd3fc" stroke="#0284c7" strokeWidth="0.7" strokeLinejoin="round" />
+          <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#0ea5e9" />
+          <path d="M11 14.0 L28.5 14.0" stroke="#bae6fd" strokeWidth="0.9" strokeLinecap="round" opacity="0.8" />
+          <path d="M11.6 21.5 L28.4 21.5 L27.6 27.6 L12.4 27.6 Z" fill="#e0f2fe" />
+          <path
+            d="M20 22.2 C20 22.2 22.4 24.6 22.4 25.8 C22.4 27.0 21.3 27.8 20 27.8 C18.7 27.8 17.6 27.0 17.6 25.8 C17.6 24.6 20 22.2 20 22.2 Z"
+            fill="#0284c7"
+          />
+          <circle cx="19.1" cy="25.5" r="0.6" fill="#ffffff" />
         </>
       );
 
@@ -1645,9 +1764,19 @@ function renderArtVector(
     case 'fruit_yogurt':
       return (
         <>
-          <path d="M10.5 16 L29.5 16 L27 32.5 C26.8 33.6 25.8 34.2 24.5 34.2 L15.5 34.2 C14.2 34.2 13.2 33.6 13 32.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
-          <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#fb7185" />
-          <path d="M12 21.5 L28 21.5 L27.3 27 L12.7 27 Z" fill="#ffe4e6" />
+          <ellipse cx="20" cy="34.5" rx="8.4" ry="1.6" fill="#0f172a" opacity="0.14" />
+          <path
+            d="M10.5 16 L29.5 16 L27 32.5 C26.8 33.6 25.8 34.2 24.5 34.2 L15.5 34.2 C14.2 34.2 13.2 33.6 13 32.5 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.15"
+            strokeLinejoin="round"
+          />
+          <path d="M23.5 16.6 L28.8 16.6 L26.5 32.6 L23.0 33.4 Z" fill="#e2e8f0" opacity="0.7" />
+          <path d="M28.5 13.4 L32.2 11.4 L30.8 14.8 Z" fill="#fda4af" stroke="#e11d48" strokeWidth="0.7" strokeLinejoin="round" />
+          <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#e11d48" />
+          <path d="M11 14.0 L28.5 14.0" stroke="#fecdd3" strokeWidth="0.9" strokeLinecap="round" opacity="0.8" />
+          <path d="M11.8 21.2 L28.2 21.2 L27.4 27.8 L12.6 27.8 Z" fill="#ffe4e6" />
           <path d="M16.4 23.2 C16.4 21.7 18.2 21.3 20 21.5 C21.8 21.3 23.6 21.7 23.6 23.2 C23.6 25.8 21.5 29.4 20 29.4 C18.5 29.4 16.4 25.8 16.4 23.2 Z" fill="#e11d48" />
           <path d="M17.2 21.4 L20 22.3 L22.8 21.4 C21.8 20.1 20.8 19.7 20 20.5 C19.2 19.7 18.2 20.1 17.2 21.4 Z" fill="#16a34a" />
           <circle cx="18.6" cy="24.2" r="0.55" fill="#fef08a" />
@@ -1704,9 +1833,37 @@ function renderArtVector(
     case 'butter':
       return (
         <>
-          <rect x="6.5" y="25" width="27" height="5" rx="2.5" fill="#94a3b8" />
-          <rect x="10.5" y="14.5" width="19" height="11" rx="2.5" fill="#fde047" />
-          <path d="M13 17.5 L25 17.5" stroke="#fef9c3" strokeWidth="2" strokeLinecap="round" />
+          {/* Soft shadow under ceramic butter dish */}
+          <ellipse cx="20" cy="31.8" rx="13.8" ry="2.2" fill="#0f172a" opacity="0.16" />
+          {/* Beveled porcelain butter tray */}
+          <path
+            d="M6.0 25.2 L34.0 25.2 L31.8 29.8 C31.4 30.6 30.6 31.0 29.6 31.0 L10.4 31.0 C9.4 31.0 8.6 30.6 8.2 29.8 Z"
+            fill="#cbd5e1"
+            stroke="#64748b"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <rect x="5.4" y="23.4" width="29.2" height="3.2" rx="1.6" fill="#f8fafc" stroke="#94a3b8" strokeWidth="0.95" />
+          {/* 3D golden butter stick */}
+          <path
+            d="M11.0 13.8 L24.2 13.8 L26.8 16.4 L26.8 24.4 L11.0 24.4 Z"
+            fill="#facc15"
+            stroke="#ca8a04"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path d="M11.0 13.8 L24.2 13.8 L26.8 16.4 L13.8 16.4 Z" fill="#fef08a" />
+          <path d="M24.2 13.8 L26.8 16.4 L26.8 24.4 L24.2 24.4 Z" fill="#eab308" />
+          <path d="M13.8 16.4 L23.5 16.4" stroke="#ffffff" strokeWidth="1.2" strokeLinecap="round" opacity="0.8" />
+          {/* Freshly sliced pat resting in front */}
+          <path
+            d="M22.2 18.8 L28.4 17.6 L30.0 20.0 L30.0 24.6 L23.8 25.8 L22.2 23.4 Z"
+            fill="#fde047"
+            stroke="#ca8a04"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <path d="M22.4 18.8 L28.4 17.6 L30.0 20.0 L24.0 21.2 Z" fill="#fef9c3" />
         </>
       );
 
@@ -2187,6 +2344,192 @@ function renderArtVector(
           {/* Crisp artisanal crust slashes */}
           <path d="M13.6 14.8 L16.2 19.2 M19.4 13.8 L22.0 18.4 M25.2 15.0 L27.4 19.2" stroke="#fef3c7" strokeWidth="2.0" strokeLinecap="round" />
           <path d="M14.2 15.6 L16.0 18.6 M20.0 14.6 L21.8 17.8 M25.6 15.8 L27.0 18.6" stroke="#d97706" strokeWidth="0.7" strokeLinecap="round" opacity="0.55" />
+        </>
+      );
+
+    case 'breadcrumbs':
+      return (
+        <>
+          {/* Pan grattato / Pangrattato: rustic shallow ceramic dish mounded with golden toasted breadcrumbs */}
+          <ellipse cx="20" cy="33.4" rx="11.2" ry="2.0" fill="#451a03" opacity="0.16" />
+          {/* Golden toasted breadcrumb mound */}
+          <path
+            d="M8.6 23.2 C10.4 15.4 15.2 12.2 20.0 12.2 C24.8 12.2 29.6 15.4 31.4 23.2 Z"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M10.2 22.8 C11.8 16.8 15.8 13.8 20.0 13.8 C23.8 13.8 27.6 16.2 29.4 21.2 C24.5 19.5 15.6 20.0 10.2 22.8 Z"
+            fill="#f59e0b"
+          />
+          {/* Crisp toasted crumb granules over the mound */}
+          <circle cx="15.2" cy="18.6" r="1.05" fill="#fef3c7" />
+          <circle cx="20.2" cy="15.6" r="1.0" fill="#fde68a" />
+          <circle cx="24.6" cy="18.4" r="1.1" fill="#fef3c7" />
+          <circle cx="17.6" cy="20.4" r="0.95" fill="#b45309" />
+          <circle cx="22.4" cy="20.2" r="0.95" fill="#92400e" />
+          <circle cx="13.2" cy="21.0" r="0.85" fill="#fde68a" />
+          <circle cx="26.8" cy="21.0" r="0.85" fill="#b45309" />
+          <circle cx="18.5" cy="17.2" r="0.8" fill="#ffffff" opacity="0.75" />
+          <circle cx="22.5" cy="17.0" r="0.8" fill="#78350f" opacity="0.65" />
+          {/* Warm cream ceramic bowl holding the breadcrumbs */}
+          <path
+            d="M7.2 22.2 L32.8 22.2 C32.2 28.4 28.2 32.6 20.0 32.6 C11.8 32.6 7.8 28.4 7.2 22.2 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <path d="M23.5 23.0 L31.6 23.0 C30.6 27.8 27.6 31.2 22.2 32.0 Z" fill="#e2e8f0" opacity="0.75" />
+          <rect x="6.5" y="21.0" width="27.0" height="2.4" rx="1.2" fill="#ffffff" stroke="#94a3b8" strokeWidth="0.9" />
+          {/* Tiny spilled golden crumbs beside bowl */}
+          <circle cx="8.2" cy="32.4" r="0.95" fill="#d97706" />
+          <circle cx="10.4" cy="33.4" r="0.75" fill="#f59e0b" />
+          <circle cx="31.2" cy="32.8" r="0.9" fill="#d97706" />
+        </>
+      );
+
+    case 'cereal_bread':
+      return (
+        <>
+          <ellipse cx="20" cy="32.2" rx="12.5" ry="2.2" fill="#451a03" opacity="0.22" />
+          {/* Pane ai 4 cereali: rich dark multigrain rye/wholewheat loaf studded with oats, flax, chia & sunflower seeds */}
+          <path
+            d="M7.2 23.4 C7.2 15.2 12.6 10.6 20.0 10.6 C27.4 10.6 32.8 15.2 32.8 23.4 L32.8 27.8 C32.8 30.2 31.0 31.4 28.4 31.4 L11.6 31.4 C9.0 31.4 7.2 30.2 7.2 27.8 Z"
+            fill="#6b3410"
+            stroke="#451a03"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9.0 23.6 C9.0 16.6 13.8 12.4 20.0 12.4 C26.2 12.4 31.0 16.6 31.0 23.6 L31.0 25.0 L9.0 25.0 Z"
+            fill="#854418"
+          />
+          <path
+            d="M10.8 21.2 C11.6 16.4 15.2 13.6 20.0 13.6 C23.6 13.6 26.6 15.2 28.2 18.2 C23.8 17.2 16.2 18.4 10.8 21.2 Z"
+            fill="#a15923"
+          />
+          {/* Multigrain crust slashes */}
+          <path d="M13.8 15.0 L16.2 19.0 M20.0 13.8 L22.2 18.0" stroke="#e7d3a8" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
+          {/* Oat flakes (cream ovals) */}
+          <ellipse cx="14.4" cy="18.8" rx="1.6" ry="0.85" transform="rotate(-24 14.4 18.8)" fill="#fef3c7" stroke="#92400e" strokeWidth="0.35" />
+          <ellipse cx="22.8" cy="15.4" rx="1.6" ry="0.85" transform="rotate(28 22.8 15.4)" fill="#fef3c7" stroke="#92400e" strokeWidth="0.35" />
+          <ellipse cx="26.2" cy="21.4" rx="1.55" ry="0.8" transform="rotate(-15 26.2 21.4)" fill="#fde68a" stroke="#92400e" strokeWidth="0.35" />
+          {/* Sunflower & pumpkin seeds */}
+          <ellipse cx="18.2" cy="15.8" rx="1.35" ry="0.7" transform="rotate(14 18.2 15.8)" fill="#e2e8f0" stroke="#475569" strokeWidth="0.35" />
+          <ellipse cx="20.4" cy="22.2" rx="1.35" ry="0.7" transform="rotate(-32 20.4 22.2)" fill="#cbd5e1" stroke="#475569" strokeWidth="0.35" />
+          {/* Golden flax & dark chia / poppy seeds */}
+          <circle cx="12.2" cy="22.0" r="0.75" fill="#1c1917" />
+          <circle cx="16.8" cy="22.6" r="0.75" fill="#facc15" />
+          <circle cx="24.2" cy="19.2" r="0.75" fill="#1c1917" />
+          <circle cx="28.2" cy="18.0" r="0.72" fill="#facc15" />
+          <circle cx="15.6" cy="13.4" r="0.7" fill="#1c1917" />
+          <circle cx="26.4" cy="15.0" r="0.7" fill="#fde047" />
+          <circle cx="11.4" cy="26.8" r="0.7" fill="#1c1917" />
+          <circle cx="28.6" cy="26.8" r="0.7" fill="#fde047" />
+        </>
+      );
+
+    case 'burger_buns':
+      return (
+        <>
+          {/* Panini hamburger: two soft golden sesame brioche burger buns (no meat patty) */}
+          <ellipse cx="20" cy="33.4" rx="12.6" ry="2.0" fill="#78350f" opacity="0.16" />
+          {/* Back plump round sesame burger bun */}
+          <path
+            d="M14.2 16.8 C14.2 10.6 18.8 8.0 24.4 8.0 C30.0 8.0 34.4 10.6 34.4 16.8 L34.4 21.4 C34.4 22.8 33.2 23.8 31.6 23.8 L17.0 23.8 C15.4 23.8 14.2 22.8 14.2 21.4 Z"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M15.4 16.2 C15.4 11.4 19.4 9.2 24.4 9.2 C29.4 9.2 33.2 11.4 33.2 16.2 Z"
+            fill="#f59e0b"
+          />
+          <ellipse cx="21.4" cy="12.2" rx="1.0" ry="0.55" transform="rotate(-18 21.4 12.2)" fill="#fffbeb" />
+          <ellipse cx="26.4" cy="11.6" rx="1.0" ry="0.55" transform="rotate(14 26.4 11.6)" fill="#fffbeb" />
+          <ellipse cx="29.6" cy="13.8" rx="0.95" ry="0.5" transform="rotate(24 29.6 13.8)" fill="#fffbeb" />
+          {/* Front split hamburger bun showing fluffy pale brioche interior cut */}
+          {/* Bottom bun heel */}
+          <path
+            d="M6.4 27.0 L28.4 27.0 L28.4 29.8 C28.4 31.8 26.8 32.8 24.8 32.8 L10.0 32.8 C8.0 32.8 6.4 31.8 6.4 29.8 Z"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          {/* Fluffy split pale crumb seam (empty bun) */}
+          <rect x="6.8" y="24.2" width="21.2" height="3.2" rx="1.4" fill="#fef3c7" stroke="#d97706" strokeWidth="0.7" />
+          {/* Glossy caramel-baked sesame top dome */}
+          <path
+            d="M5.8 24.2 C5.8 16.6 10.6 13.4 17.4 13.4 C24.2 13.4 29.0 16.6 29.0 24.2 Z"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M7.2 22.8 C7.4 17.0 11.6 14.5 17.4 14.5 C22.8 14.5 26.6 16.8 27.4 21.4 C22.2 20.6 12.8 21.2 7.2 22.8 Z"
+            fill="#f59e0b"
+          />
+          <path d="M10.4 17.2 C12.4 15.6 15.2 15.0 18.2 15.2" stroke="#fde68a" strokeWidth="1.3" strokeLinecap="round" opacity="0.75" fill="none" />
+          {/* Toasted sesame seeds */}
+          <ellipse cx="13.2" cy="18.2" rx="1.1" ry="0.6" transform="rotate(-22 13.2 18.2)" fill="#fffbeb" />
+          <ellipse cx="17.8" cy="16.8" rx="1.1" ry="0.6" transform="rotate(10 17.8 16.8)" fill="#fffbeb" />
+          <ellipse cx="22.4" cy="18.4" rx="1.1" ry="0.6" transform="rotate(24 22.4 18.4)" fill="#fffbeb" />
+          <ellipse cx="15.4" cy="20.8" rx="1.05" ry="0.58" transform="rotate(14 15.4 20.8)" fill="#fffbeb" />
+          <ellipse cx="20.4" cy="21.0" rx="1.05" ry="0.58" transform="rotate(-16 20.4 21.0)" fill="#fffbeb" />
+        </>
+      );
+
+    case 'saltimbocca_bun':
+      return (
+        <>
+          {/* Saltimbocca napoletani: elongated flat wood-fired artisan pizza-dough panini with flour & char blisters */}
+          <ellipse cx="20" cy="33.0" rx="13.2" ry="2.0" fill="#451a03" opacity="0.16" />
+          {/* Back artisan flat saltimbocca roll */}
+          <g transform="rotate(-16 17 15.5)">
+            <rect
+              x="5.8"
+              y="10.4"
+              width="22.8"
+              height="9.4"
+              rx="4.6"
+              fill="#eab308"
+              stroke="#92400e"
+              strokeWidth="0.9"
+            />
+            <rect x="7.0" y="11.4" width="20.4" height="5.4" rx="2.7" fill="#fde68a" />
+            <ellipse cx="12.2" cy="13.8" rx="1.6" ry="0.9" fill="#78350f" opacity="0.7" />
+            <ellipse cx="22.8" cy="13.2" rx="1.3" ry="0.75" fill="#78350f" opacity="0.65" />
+          </g>
+          {/* Front split wood-fired saltimbocca roll showing crisp open seam & blistered crust */}
+          <g transform="rotate(-14 21.5 25)">
+            <rect
+              x="8.2"
+              y="19.6"
+              width="25.6"
+              height="10.8"
+              rx="5.2"
+              fill="#d97706"
+              stroke="#78350f"
+              strokeWidth="0.95"
+            />
+            <rect x="9.4" y="20.6" width="23.2" height="5.8" rx="2.9" fill="#fcd34d" />
+            {/* Horizontal split pocket line with soft floury crumb */}
+            <path d="M10.4 25.8 Q21.0 27.0 31.6 25.6" stroke="#fef3c7" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+            <path d="M10.6 25.9 Q21.0 27.1 31.4 25.7" stroke="#92400e" strokeWidth="0.7" strokeLinecap="round" fill="none" opacity="0.6" />
+            {/* Wood-fired oven char blisters ("leopardo") */}
+            <ellipse cx="14.2" cy="22.6" rx="1.7" ry="0.95" fill="#451a03" opacity="0.78" />
+            <ellipse cx="21.8" cy="21.8" rx="1.3" ry="0.8" fill="#78350f" opacity="0.7" />
+            <ellipse cx="28.0" cy="23.0" rx="1.6" ry="0.9" fill="#451a03" opacity="0.75" />
+            {/* Pale semolina flour dusting */}
+            <circle cx="17.8" cy="23.2" r="0.7" fill="#fffbeb" opacity="0.85" />
+            <circle cx="24.6" cy="23.4" r="0.65" fill="#fffbeb" opacity="0.8" />
+          </g>
         </>
       );
 
@@ -4986,18 +5329,106 @@ function renderArtVector(
         </>
       );
 
-    case 'tape':
+    case 'masking_tape':
       return (
         <>
-          {/* Scotch / masking / adhesive tape roll with peeled sticky tail */}
-          <path d="M18 29.5 L34.5 29.5 L33 25 L22 25 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.1" strokeLinejoin="round" />
-          <circle cx="18" cy="19.5" r="11.2" fill="#facc15" stroke="#ca8a04" strokeWidth="1.2" />
-          <circle cx="18" cy="19.5" r="9.4" fill="#fef08a" />
-          <circle cx="18" cy="19.5" r="5" fill="#d97706" />
-          <circle cx="18" cy="19.5" r="3.4" fill="#f8fafc" stroke="#b45309" strokeWidth="0.9" />
+          {/* Wide cream crepe-paper painter's masking tape roll with torn paper tail */}
+          {/* Peeled paper tail with jagged torn right edge */}
+          <path
+            d="M17.5 29.2 L33.8 29.2 L32.7 27.6 L34.2 26 L32.9 24.4 L21 24.4 Z"
+            fill="#fef3c7"
+            stroke="#b45309"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          {/* Subtle crepe-paper width bands / 3D cylinder rim */}
+          <ellipse cx="18.6" cy="19.2" rx="11.2" ry="11.2" fill="#e7d3a8" stroke="#b45309" strokeWidth="1.15" />
+          <circle cx="17.2" cy="19.2" r="10.8" fill="#fef3c7" stroke="#b45309" strokeWidth="1.15" />
+          {/* Paper roll concentric lines */}
+          <circle cx="17.2" cy="19.2" r="8.4" fill="none" stroke="#e5cfa0" strokeWidth="0.85" />
+          {/* Warm kraft cardboard core */}
+          <circle cx="17.2" cy="19.2" r="5.1" fill="#c27832" stroke="#92400e" strokeWidth="0.9" />
+          <circle cx="17.2" cy="19.2" r="3.4" fill="#fffbeb" stroke="#92400e" strokeWidth="0.85" />
+          {/* Matte paper grain highlight */}
+          <path d="M10.8 14.5 C12.4 12.2 14.8 11.2 17.6 11.2" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" fill="none" />
+        </>
+      );
+
+    case 'electrical_tape':
+      return (
+        <>
+          {/* Sleek black PVC electrical insulation tape roll + safety lightning spark */}
+          {/* Peeled black vinyl strip */}
+          <path d="M17.5 29.6 L33.6 29.6 L32.2 25.4 L20.5 25.4 Z" fill="#18181b" stroke="#64748b" strokeWidth="1.1" strokeLinejoin="round" />
+          {/* Subtle inner black tape sheen on tail */}
+          <path d="M23 27.4 L31.2 27.4" stroke="#475569" strokeWidth="1.1" strokeLinecap="round" />
+          {/* Outer glossy black vinyl roll */}
+          <circle cx="17.5" cy="19.6" r="10.8" fill="#18181b" stroke="#94a3b8" strokeWidth="1.2" />
+          <circle cx="17.5" cy="19.6" r="8.5" fill="#27272a" />
+          {/* High-contrast inner plastic core + center hole */}
+          <circle cx="17.5" cy="19.6" r="4.9" fill="#dc2626" stroke="#991b1b" strokeWidth="0.8" />
+          <circle cx="17.5" cy="19.6" r="3.2" fill="#f8fafc" stroke="#475569" strokeWidth="0.85" />
+          {/* Glossy PVC vinyl reflection arcs */}
+          <path d="M10.8 14.6 C12.5 11.8 15.6 10.6 18.8 11" stroke="#cbd5e1" strokeWidth="1.5" strokeLinecap="round" opacity="0.8" fill="none" />
+          <path d="M21.8 25.6 C23.6 24.4 25 22.4 25.4 20.2" stroke="#64748b" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" fill="none" />
+          {/* Electrical safety bolt badge */}
+          <path
+            d="M32.4 6.8 L28 13.4 H31.2 L29.8 18.6 L35.2 11.6 H32 Z"
+            fill="#facc15"
+            stroke="#a16207"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+
+    case 'tape': {
+      const isPackingTape = /\b(pacch[io]|imballagg\w*|marron\w*|avana)\b/.test(combinedNorm);
+      const isDuctTape = /\b(americano|telato|grigi\w*|argent\w*)\b/.test(combinedNorm);
+      const isDoubleSided = /\b(biadesiv\w*)\b/.test(combinedNorm);
+      const isClearTape = /\b(trasparent\w*|ufficio)\b/.test(combinedNorm);
+
+      const rollOuter = isPackingTape
+        ? '#b45309'
+        : isDuctTape
+          ? '#64748b'
+          : isDoubleSided
+            ? '#dc2626'
+            : isClearTape
+              ? '#bae6fd'
+              : '#facc15';
+      const rollInner = isPackingTape
+        ? '#d97706'
+        : isDuctTape
+          ? '#94a3b8'
+          : isDoubleSided
+            ? '#f8fafc'
+            : isClearTape
+              ? '#e0f2fe'
+              : '#fef08a';
+      const rollStroke = isPackingTape
+        ? '#78350f'
+        : isDuctTape
+          ? '#475569'
+          : isDoubleSided
+            ? '#b91c1c'
+            : isClearTape
+              ? '#0284c7'
+              : '#ca8a04';
+      const coreFill = isDuctTape ? '#334155' : isClearTape ? '#0284c7' : '#d97706';
+
+      return (
+        <>
+          {/* Adhesive tape roll with peeled sticky tail */}
+          <path d="M18 29.5 L34.5 29.5 L33 25 L22 25 Z" fill={rollInner} stroke={rollStroke} strokeWidth="1.1" strokeLinejoin="round" />
+          <circle cx="18" cy="19.5" r="11.2" fill={rollOuter} stroke={rollStroke} strokeWidth="1.2" />
+          <circle cx="18" cy="19.5" r="9.4" fill={rollInner} />
+          <circle cx="18" cy="19.5" r="5" fill={coreFill} />
+          <circle cx="18" cy="19.5" r="3.4" fill="#f8fafc" stroke={rollStroke} strokeWidth="0.9" />
           <path d="M11.5 15 C13 12.5 15.5 11.5 18.5 11.5" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" fill="none" />
         </>
       );
+    }
 
     case 'glue':
       return (
@@ -5829,10 +6260,27 @@ function renderArtVector(
     case 'plant_milk':
       return (
         <>
-          <path d="M13 12 L20 6 L27 12 L27 33 C27 34 26.2 34.5 25 34.5 L15 34.5 C13.8 34.5 13 34 13 33 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.4" />
-          <path d="M13 12 L27 12 L24 8 L16 8 Z" fill="#10b981" />
-          <rect x="13.5" y="18.5" width="13" height="9" fill="#34d399" />
-          <path d="M17.5 25 C17.5 21.5 20.5 20 23 20.5 C22.5 23.5 20.5 25.5 17.5 25 Z" fill="#ffffff" />
+          <ellipse cx="20" cy="34.8" rx="9.8" ry="1.8" fill="#064e3b" opacity="0.16" />
+          <path
+            d="M10.5 14.5 L15.5 7.2 L23.5 7.2 L29.5 13.8 L29.5 32.2 C29.5 33.4 28.6 34.2 27.4 34.2 L12.6 34.2 C11.4 34.2 10.5 33.4 10.5 32.2 Z"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <path d="M23.2 14.5 L29.5 13.8 L29.5 32.2 C29.5 33.4 28.6 34.2 27.4 34.2 L23.2 34.2 Z" fill="#e2e8f0" />
+          <path d="M12 16 L13.8 16 L13.8 32.5 L12 32.5 Z" fill="#ffffff" opacity="0.9" />
+          <path d="M10.8 14.5 L15.6 8.2 L23.2 8.2 L23.2 14.5 Z" fill="#34d399" />
+          <path d="M23.2 8.2 L29.2 13.8 L23.2 14.5 Z" fill="#059669" />
+          <rect x="15" y="6.2" width="9" height="2.2" rx="1" fill="#047857" />
+          <ellipse cx="19.6" cy="11.2" rx="2.6" ry="1.4" fill="#047857" />
+          <rect x="17" y="9.4" width="5.2" height="1.8" rx="0.9" fill="#059669" stroke="#047857" strokeWidth="0.6" />
+          <ellipse cx="19.6" cy="9.4" rx="2.4" ry="1.1" fill="#6ee7b7" />
+          <rect x="11.0" y="18.2" width="12.2" height="11.2" fill="#10b981" />
+          <rect x="23.2" y="18.2" width="5.8" height="11.2" fill="#047857" opacity="0.88" />
+          <path d="M11.2 18.8 L23.0 18.8" stroke="#6ee7b7" strokeWidth="1.0" opacity="0.8" />
+          <path d="M14.2 26.2 C14.2 22.0 17.6 20.2 20.4 20.8 C19.8 24.4 17.6 26.8 14.2 26.2 Z" fill="#ffffff" />
+          <path d="M14.8 25.8 L18.4 22.2" stroke="#10b981" strokeWidth="0.9" strokeLinecap="round" />
         </>
       );
 
@@ -7388,6 +7836,88 @@ function renderArtVector(
           <rect x="15" y="19" width="10" height="8" rx="1.5" fill="#ffffff" />
         </>
       );
+
+    case 'perfume': {
+      const isLavender =
+        /\b(lavand\w*|lilla|iris|viola|violett\w*|orchide\w*)\b/.test(combinedNorm);
+      const isFloralRose =
+        /\b(ros[ae]|peoni\w*|fior\w*|cilieg\w*|vanigli\w*|muschio\s+bianco|talc\w*|cotone)\b/.test(
+          combinedNorm
+        );
+      const isFreshAqua =
+        /\b(mare|marin\w*|fresc\w*|ocean\w*|brezza|blu|acqua|bergamotto)\b/.test(combinedNorm);
+
+      const glassFill = isLavender
+        ? '#f5f3ff'
+        : isFloralRose
+          ? '#fff1f2'
+          : isFreshAqua
+            ? '#f0f9ff'
+            : '#fffbeb';
+      const liquidFill = isLavender
+        ? '#a855f7'
+        : isFloralRose
+          ? '#f43f5e'
+          : isFreshAqua
+            ? '#0ea5e9'
+            : '#f59e0b';
+      const liquidTop = isLavender
+        ? '#c084fc'
+        : isFloralRose
+          ? '#fb7185'
+          : isFreshAqua
+            ? '#38bdf8'
+            : '#fbbf24';
+      const strokeColor = isLavender
+        ? '#7e22ce'
+        : isFloralRose
+          ? '#be123c'
+          : isFreshAqua
+            ? '#0369a1'
+            : '#b45309';
+      const mistColor = isLavender
+        ? '#c084fc'
+        : isFloralRose
+          ? '#fda4af'
+          : isFreshAqua
+            ? '#7dd3fc'
+            : '#fcd34d';
+
+      return (
+        <>
+          <rect x="15.8" y="6.8" width="8.4" height="4.8" rx="1.3" fill="#fbbf24" stroke="#b45309" strokeWidth="1.1" />
+          <rect x="17.2" y="11.6" width="5.6" height="2.6" rx="0.6" fill="#e2e8f0" stroke="#64748b" strokeWidth="1" />
+          <circle cx="27" cy="9" r="1.05" fill={mistColor} />
+          <circle cx="30" cy="7.4" r="0.85" fill={mistColor} />
+          <circle cx="30.4" cy="10.8" r="0.85" fill={mistColor} />
+          <path
+            d="M16 14.2 H24 L27.8 17.5 C28.6 18.2 29 19.2 29 20.3 V31.4 C29 33 27.7 34.2 26.1 34.2 H13.9 C12.3 34.2 11 33 11 31.4 V20.3 C11 19.2 11.4 18.2 12.2 17.5 Z"
+            fill={glassFill}
+            stroke={strokeColor}
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M12.2 21.8 H27.8 V31.2 C27.8 32.2 27 33 26 33 H14 C13 33 12.2 32.2 12.2 31.2 Z"
+            fill={liquidFill}
+          />
+          <ellipse cx="20" cy="21.8" rx="7.8" ry="1.3" fill={liquidTop} />
+          <rect
+            x="14.8"
+            y="23.5"
+            width="10.4"
+            height="6.2"
+            rx="1.3"
+            fill="#ffffff"
+            opacity="0.93"
+            stroke={strokeColor}
+            strokeWidth="0.8"
+          />
+          <line x1="17" y1="26.6" x2="23" y2="26.6" stroke={strokeColor} strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M13.4 18.4 V29.4" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" opacity="0.78" />
+        </>
+      );
+    }
 
     case 'wax_strips':
       return (

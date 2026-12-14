@@ -8,6 +8,7 @@ import {
   Calendar,
   Car,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -73,6 +74,7 @@ import {
   isCarRelatedReminder,
 } from '../utils/crossModuleSync';
 import { triggerHaptic } from '../utils/haptics';
+import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { resolveDocumentDisplayFileName } from '../utils/vaultCrypto';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -108,28 +110,6 @@ export interface ReminderUndoToast {
 }
 
 type MobileRemindersLayoutMode = 'list' | 'grid';
-
-const REMINDERS_MOBILE_LAYOUT_KEY = 'myhome_reminders_mobile_layout_v1';
-const REMINDERS_MOBILE_GROUPED_KEY = 'myhome_reminders_mobile_grouped_v1';
-
-function readStoredRemindersLayout(): MobileRemindersLayoutMode {
-  if (typeof window === 'undefined') return 'list';
-  try {
-    return window.localStorage.getItem(REMINDERS_MOBILE_LAYOUT_KEY) === 'grid' ? 'grid' : 'list';
-  } catch {
-    return 'list';
-  }
-}
-
-function readStoredRemindersGrouped(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const raw = window.localStorage.getItem(REMINDERS_MOBILE_GROUPED_KEY);
-    return raw === 'false' ? false : true;
-  } catch {
-    return true;
-  }
-}
 
 export const REMINDER_SORT_OPTIONS: Array<{
   key: ReminderMobileSortKey;
@@ -344,7 +324,6 @@ interface RemindersMobileViewProps {
   onOpenActionsSheet: (entry: EnrichedReminderEntry) => void;
   onAddQuickReminder: (payload: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onQuickAddPreset: (preset: ReminderTemplatePreset) => void | Promise<void>;
-  onCompleteQuickToday: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onSnoozeQuickOneHour: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onPostponeMonths: (
     item: HomeReminderRecord,
@@ -407,7 +386,6 @@ export function RemindersMobileView({
   onOpenActionsSheet,
   onAddQuickReminder,
   onQuickAddPreset: _onQuickAddPreset,
-  onCompleteQuickToday,
   onSnoozeQuickOneHour,
   onPostponeMonths,
   onOpenPostponeModal: _onOpenPostponeModal,
@@ -430,15 +408,29 @@ export function RemindersMobileView({
   onVerifyWhatsappBot,
   onClearWhatsappBotAlert,
 }: RemindersMobileViewProps) {
-  const [layoutMode, setLayoutMode] = useState<MobileRemindersLayoutMode>(() =>
-    readStoredRemindersLayout()
+  const [layoutMode, setLayoutMode] = useState<MobileRemindersLayoutMode>(
+    () => getAppSettings().remindersLayoutMode
   );
-  const [groupByUrgency, setGroupByUrgency] = useState<boolean>(() =>
-    readStoredRemindersGrouped()
+  const [groupByUrgency, setGroupByUrgency] = useState<boolean>(
+    () => getAppSettings().remindersGroupByUrgency
   );
-  const [completedGroupOpen, setCompletedGroupOpen] = useState(false);
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const groupByUrgencyRef = useRef(groupByUrgency);
+  groupByUrgencyRef.current = groupByUrgency;
+  useEffect(() => {
+    return subscribeAppSettings((nextSettings) => {
+      if (nextSettings.remindersLayoutMode !== layoutModeRef.current) {
+        setLayoutMode(nextSettings.remindersLayoutMode);
+      }
+      if (nextSettings.remindersGroupByUrgency !== groupByUrgencyRef.current) {
+        setGroupByUrgency(nextSettings.remindersGroupByUrgency);
+      }
+    });
+  }, []);
 
   const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
+  const [completedExpanded, setCompletedExpanded] = useState(false);
   const [activePicker, setActivePicker] = useState<'category' | 'settings' | 'presets' | null>(null);
   const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | ReminderPresetGroup>('all');
   const [presetSearch, setPresetSearch] = useState('');
@@ -504,24 +496,18 @@ export function RemindersMobileView({
   const changeLayoutMode = (next: MobileRemindersLayoutMode) => {
     triggerHaptic('light');
     setLayoutMode(next);
-    try {
-      window.localStorage.setItem(REMINDERS_MOBILE_LAYOUT_KEY, next);
-    } catch {
-      // ignore
+    if (getAppSettings().remindersLayoutMode !== next) {
+      updateAppSettings({ remindersLayoutMode: next });
     }
   };
 
   const toggleGroupByUrgency = () => {
     triggerHaptic('light');
-    setGroupByUrgency((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(REMINDERS_MOBILE_GROUPED_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = !groupByUrgencyRef.current;
+    setGroupByUrgency(next);
+    if (getAppSettings().remindersGroupByUrgency !== next) {
+      updateAppSettings({ remindersGroupByUrgency: next });
+    }
   };
 
   function clearLongPress() {
@@ -1056,7 +1042,10 @@ export function RemindersMobileView({
     return set;
   }, [pinnedReminderIds, reminders, carDocuments, allDocuments]);
 
-  const favoriteCount = effectivePinnedReminderIds.size;
+  const favoriteCount = useMemo(
+    () => reminders.filter((r) => !r.completed && effectivePinnedReminderIds.has(r.id)).length,
+    [reminders, effectivePinnedReminderIds]
+  );
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ReminderCategory, number> = {
@@ -1076,6 +1065,11 @@ export function RemindersMobileView({
   const mobileFilteredItems = useMemo(() => {
     const q = drawerOpen ? '' : drawerQuery.trim().toLowerCase();
     const filtered = enrichedReminders.filter(({ reminder, lifecycle }) => {
+      if (filterCategory === 'completati') {
+        if (!reminder.completed) return false;
+      } else if (reminder.completed) {
+        return false;
+      }
       if (
         filterCategory === 'in_scadenza' &&
         !(lifecycle.isInWarningWindow || lifecycle.isOverdue || lifecycle.isQuickTriggered)
@@ -1085,10 +1079,7 @@ export function RemindersMobileView({
       if (filterCategory === 'preferiti' && !effectivePinnedReminderIds.has(reminder.id)) {
         return false;
       }
-      if (filterCategory === 'rapidi' && (!reminder.isQuick || reminder.completed)) {
-        return false;
-      }
-      if (filterCategory === 'completati' && !reminder.completed) {
+      if (filterCategory === 'rapidi' && !reminder.isQuick) {
         return false;
       }
       if (
@@ -1097,7 +1088,7 @@ export function RemindersMobileView({
         filterCategory !== 'preferiti' &&
         filterCategory !== 'rapidi' &&
         filterCategory !== 'completati' &&
-        (reminder.category !== filterCategory || reminder.completed)
+        reminder.category !== filterCategory
       ) {
         return false;
       }
@@ -1187,17 +1178,45 @@ export function RemindersMobileView({
     [mobileFilteredItems]
   );
 
-  const completedGroupItems = useMemo(
-    () => mobileFilteredItems.filter(({ reminder }) => reminder.completed),
-    [mobileFilteredItems]
-  );
+  const mobileCompletedItems = useMemo(() => {
+    const q = drawerOpen ? '' : drawerQuery.trim().toLowerCase();
+    const list = enrichedReminders.filter(({ reminder, lifecycle }) => {
+      if (!reminder.completed) return false;
+      if (q) {
+        const catLabel = REMINDER_CATEGORY_META[reminder.category]?.label || '';
+        const haystack = [
+          reminder.title,
+          reminder.notes,
+          catLabel,
+          effectivePinnedReminderIds.has(reminder.id) ? 'preferito preferiti' : '',
+          reminder.isQuick ? 'promemoria rapido' : '',
+          ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
+          formatIsoToItDate(lifecycle.dueDateIso),
+          lifecycle.remainingHumanLabel,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      const dA = a.reminder.completedDate || '';
+      const dB = b.reminder.completedDate || '';
+      if (dA !== dB) return dB.localeCompare(dA);
+      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
+    });
+  }, [enrichedReminders, drawerOpen, drawerQuery, effectivePinnedReminderIds]);
 
   // Live search matches inside the bottom drawer when typing
   const drawerSearchMatches = useMemo(() => {
     const q = drawerQuery.trim().toLowerCase();
     if (!q) return [];
+    const wantCompleted = filterCategory === 'completati';
     return enrichedReminders
       .filter(({ reminder, lifecycle }) => {
+        if (wantCompleted ? !reminder.completed : reminder.completed) return false;
         const haystack = [
           reminder.title,
           reminder.notes,
@@ -1212,7 +1231,7 @@ export function RemindersMobileView({
         return haystack.includes(q);
       })
       .slice(0, 6);
-  }, [drawerQuery, enrichedReminders, effectivePinnedReminderIds]);
+  }, [drawerQuery, enrichedReminders, effectivePinnedReminderIds, filterCategory]);
 
   // Primary 1-tap action with confirmation & undo toast
   async function handleOneTapPrimary(reminder: HomeReminderRecord, e: React.MouseEvent) {
@@ -1226,10 +1245,10 @@ export function RemindersMobileView({
     const snapshot = { ...reminder };
     triggerHaptic('light');
 
-    if (reminder.isQuick && reminder.repeatDaily && !reminder.completed) {
-      await onCompleteQuickToday(reminder, () => {
+    if (reminder.completed) {
+      await onToggleCompleted(reminder, () => {
         triggerHaptic('success');
-        triggerUndoToast(`"${reminder.title}" fatto oggi`, snapshot);
+        triggerUndoToast(`"${reminder.title}" riaperto`, snapshot);
       });
       return;
     }
@@ -1241,12 +1260,20 @@ export function RemindersMobileView({
       });
       return;
     }
+    if (typeof reminder.postponeMonths === 'number' && reminder.postponeMonths > 0) {
+      const cleanM = Math.max(1, Math.min(60, Math.round(reminder.postponeMonths)));
+      await onPostponeMonths(reminder, cleanM, () => {
+        triggerHaptic('success');
+        triggerUndoToast(
+          `"${reminder.title}" spostato a +${cleanM} ${cleanM === 1 ? 'mese' : 'mesi'}`,
+          snapshot
+        );
+      });
+      return;
+    }
     await onToggleCompleted(reminder, () => {
       triggerHaptic('success');
-      triggerUndoToast(
-        reminder.completed ? `"${reminder.title}" riaperto` : `"${reminder.title}" completato`,
-        snapshot
-      );
+      triggerUndoToast(`"${reminder.title}" completato`, snapshot);
     });
   }
 
@@ -1285,12 +1312,6 @@ export function RemindersMobileView({
     if (filterCategory === 'completati') return 'Completati';
     return REMINDER_CATEGORY_META[filterCategory]?.shortLabel || 'Categoria';
   }, [filterCategory]);
-
-  const activeSettingsCount =
-    (filterCategory !== 'all' ? 1 : 0) +
-    (sort.key !== 'urgency' || sort.dir !== 'asc' ? 1 : 0) +
-    (layoutMode !== 'list' ? 1 : 0) +
-    (!groupByUrgency ? 1 : 0);
 
   const renderGroupHeader = (label: string, count: number, accentClass: string) => (
     <div className="flex items-center gap-2 pt-1 pb-0.5 px-0.5">
@@ -1361,14 +1382,20 @@ export function RemindersMobileView({
             : 'bg-emerald-500';
 
     const renewMeta = getReminderRenewButtonMeta(reminder);
-    const primaryBtnLabel =
-      reminder.isQuick && reminder.repeatDaily && !reminder.completed
-        ? 'Fatto'
-        : reminder.renewable
-          ? renewMeta.shortLabel
-          : reminder.completed
-            ? 'Riapri'
-            : 'Fatto';
+    const hasPostponeRecurrence =
+      !reminder.completed &&
+      !reminder.renewable &&
+      typeof reminder.postponeMonths === 'number' &&
+      reminder.postponeMonths > 0;
+    const primaryBtnLabel = reminder.completed
+      ? reminder.renewable
+        ? renewMeta.shortLabel
+        : 'Riapri'
+      : reminder.renewable
+        ? renewMeta.shortLabel
+        : hasPostponeRecurrence
+          ? `Fatto +${reminder.postponeMonths}m`
+          : 'Fatto';
 
     return (
       <article
@@ -1459,7 +1486,7 @@ export function RemindersMobileView({
               className={`w-full min-h-[34px] px-2.5 rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-transform ${
                 reminder.completed
                   ? 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
-                  : reminder.renewable || (reminder.isQuick && reminder.repeatDaily)
+                  : reminder.renewable || hasPostponeRecurrence
                     ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 shadow-xs'
                     : isOverdue
                       ? 'bg-rose-600 dark:bg-rose-500 text-white dark:text-stone-950 shadow-xs'
@@ -1470,6 +1497,8 @@ export function RemindersMobileView({
                 <RotateCcw className="w-3 h-3 shrink-0" />
               ) : reminder.renewable ? (
                 <RefreshCw className="w-3 h-3 shrink-0" />
+              ) : hasPostponeRecurrence ? (
+                <FastForward className="w-3 h-3 shrink-0" />
               ) : (
                 <Check className="w-3 h-3 shrink-0" />
               )}
@@ -1525,14 +1554,20 @@ export function RemindersMobileView({
           : 'text-slate-700 dark:text-stone-200';
 
     const renewMeta = getReminderRenewButtonMeta(reminder);
-    const primaryBtnLabel =
-      reminder.isQuick && reminder.repeatDaily && !reminder.completed
-        ? 'Fatto'
-        : reminder.renewable
-          ? renewMeta.shortLabel
-          : reminder.completed
-            ? 'Riapri'
-            : 'Fatto';
+    const hasPostponeRecurrence =
+      !reminder.completed &&
+      !reminder.renewable &&
+      typeof reminder.postponeMonths === 'number' &&
+      reminder.postponeMonths > 0;
+    const primaryBtnLabel = reminder.completed
+      ? reminder.renewable
+        ? renewMeta.shortLabel
+        : 'Riapri'
+      : reminder.renewable
+        ? renewMeta.shortLabel
+        : hasPostponeRecurrence
+          ? `Fatto +${reminder.postponeMonths}m`
+          : 'Fatto';
 
     const qMeta = resolveReminderQuietanza(reminder, carDocuments, allDocuments);
     const isInsuranceRem = isCarInsuranceReminder(reminder);
@@ -1911,21 +1946,24 @@ export function RemindersMobileView({
 
               {!readOnly && (
                 <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                  {reminder.postponeMonths && reminder.postponeMonths > 0 && !reminder.completed && (
-                    <button
-                      type="button"
-                      data-no-longpress="true"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) =>
-                        void handleOneTapPostponeMonths(reminder, reminder.postponeMonths!, e)
-                      }
-                      aria-label={`Posticipa ${reminder.title} di ${reminder.postponeMonths} mesi`}
-                      className="min-w-[46px] min-h-[40px] px-2.5 inline-flex items-center justify-center gap-1 text-xs font-bold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 rounded-xl active:scale-95"
-                    >
-                      <FastForward className="w-3 h-3 shrink-0" />
-                      <span>+{reminder.postponeMonths}m</span>
-                    </button>
-                  )}
+                  {reminder.renewable &&
+                    reminder.postponeMonths &&
+                    reminder.postponeMonths > 0 &&
+                    !reminder.completed && (
+                      <button
+                        type="button"
+                        data-no-longpress="true"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) =>
+                          void handleOneTapPostponeMonths(reminder, reminder.postponeMonths!, e)
+                        }
+                        aria-label={`Posticipa ${reminder.title} di ${reminder.postponeMonths} mesi`}
+                        className="min-w-[46px] min-h-[40px] px-2.5 inline-flex items-center justify-center gap-1 text-xs font-bold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 rounded-xl active:scale-95"
+                      >
+                        <FastForward className="w-3 h-3 shrink-0" />
+                        <span>+{reminder.postponeMonths}m</span>
+                      </button>
+                    )}
                   {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                     <button
                       type="button"
@@ -1947,7 +1985,7 @@ export function RemindersMobileView({
                     className={`min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold rounded-xl active:scale-95 transition-transform ${
                       reminder.completed
                         ? 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
-                        : reminder.renewable || (reminder.isQuick && reminder.repeatDaily)
+                        : reminder.renewable || hasPostponeRecurrence
                           ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 shadow-xs'
                           : isOverdue
                             ? 'bg-rose-600 dark:bg-rose-500 text-white dark:text-stone-950 shadow-xs'
@@ -1958,6 +1996,8 @@ export function RemindersMobileView({
                       <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     ) : reminder.renewable ? (
                       <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    ) : hasPostponeRecurrence ? (
+                      <FastForward className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <Check className="w-3.5 h-3.5 shrink-0" />
                     )}
@@ -2196,7 +2236,7 @@ export function RemindersMobileView({
                     <span className="text-[11px] font-mono tabular-nums font-medium text-slate-600 dark:text-stone-300">
                       {qAlertStartDate === todayIso ? 'Oggi' : formatIsoToItDate(qAlertStartDate)}
                       {qDueTime ? ` · ${qDueTime}` : ''}
-                      {qRepeatDaily ? ' · Ogni giorno' : ''}
+                      {qRepeatDaily ? ' · Avvisa ogni giorno' : ''}
                       {qPostponeEnabled
                         ? ` · +${Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}m`
                         : ''}
@@ -2871,21 +2911,6 @@ export function RemindersMobileView({
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activePicker === 'settings' && activeSettingsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onChangeFilterCategory('all');
-                setSort({ key: 'urgency', dir: 'asc' });
-                changeLayoutMode('list');
-                if (!groupByUrgency) toggleGroupByUrgency();
-              }}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
-            >
-              Azzera
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setActivePicker(null)}
@@ -2905,7 +2930,7 @@ export function RemindersMobileView({
               </div>
               {(
                 [
-                  { id: 'all' as const, label: 'Tutti i promemoria', count: reminders.length },
+                  { id: 'all' as const, label: 'Tutti i promemoria', count: activeCount },
                   {
                     id: 'in_scadenza' as const,
                     label: 'In scadenza / urgenti',
@@ -3067,7 +3092,7 @@ export function RemindersMobileView({
                         Formato promemoria
                       </div>
                       <div className="text-xs text-slate-500 dark:text-stone-400">
-                        Elenco dettagliato o griglia compatta
+                        Griglia compatta o elenco dettagliato
                       </div>
                     </div>
                   </div>
@@ -3077,19 +3102,6 @@ export function RemindersMobileView({
                     role="group"
                     aria-label="Formato visualizzazione promemoria"
                   >
-                    <button
-                      type="button"
-                      onClick={() => changeLayoutMode('list')}
-                      aria-pressed={layoutMode === 'list'}
-                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                        layoutMode === 'list'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-stone-300'
-                      }`}
-                    >
-                      <List className="w-4 h-4 shrink-0" />
-                      <span>Elenco</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => changeLayoutMode('grid')}
@@ -3102,6 +3114,19 @@ export function RemindersMobileView({
                     >
                       <LayoutGrid className="w-4 h-4 shrink-0" />
                       <span>Griglia</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => changeLayoutMode('list')}
+                      aria-pressed={layoutMode === 'list'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'list'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <List className="w-4 h-4 shrink-0" />
+                      <span>Elenco</span>
                     </button>
                   </div>
                 </div>
@@ -3128,7 +3153,7 @@ export function RemindersMobileView({
                         Raggruppa per urgenza
                       </div>
                       <div className="text-xs text-slate-500 dark:text-stone-400">
-                        Separa scadenze vicine, attivi e completati
+                        Separa scadenze vicine e promemoria attivi
                       </div>
                     </div>
                   </div>
@@ -3390,14 +3415,9 @@ export function RemindersMobileView({
                 setActivePicker('settings');
               }}
               aria-label="Impostazioni Promemoria"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
             >
               <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-                  {activeSettingsCount}
-                </span>
-              )}
             </button>
           </div>
         </div>
@@ -3540,18 +3560,6 @@ export function RemindersMobileView({
                 </div>
                 {!readOnly && (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {reminder.postponeMonths && reminder.postponeMonths > 0 && !reminder.completed && (
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          void handleOneTapPostponeMonths(reminder, reminder.postponeMonths!, e)
-                        }
-                        className="min-h-[38px] px-2.5 text-xs font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 rounded-xl active:scale-95 inline-flex items-center gap-1"
-                      >
-                        <FastForward className="w-3 h-3 shrink-0" />
-                        <span>+{reminder.postponeMonths}m</span>
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={(e) => void handleOneTapSnooze(reminder, e)}
@@ -3564,8 +3572,17 @@ export function RemindersMobileView({
                       onClick={(e) => void handleOneTapPrimary(reminder, e)}
                       className="min-h-[38px] px-3 text-xs font-bold text-white dark:text-stone-950 bg-emerald-600 dark:bg-emerald-500 rounded-xl inline-flex items-center gap-1 active:scale-95"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{reminder.repeatDaily ? 'Fatto' : 'Ok'}</span>
+                      {reminder.postponeMonths && reminder.postponeMonths > 0 ? (
+                        <>
+                          <FastForward className="w-3.5 h-3.5" />
+                          <span>Fatto +{reminder.postponeMonths}m</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Fatto</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 )}
@@ -3584,7 +3601,7 @@ export function RemindersMobileView({
               Nessun promemoria in questa vista.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {filterCategory !== 'all' && (
+              {filterCategory !== 'all' ? (
                 <button
                   type="button"
                   onClick={() => onChangeFilterCategory('all')}
@@ -3592,6 +3609,16 @@ export function RemindersMobileView({
                 >
                   Mostra tutti
                 </button>
+              ) : (
+                completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeFilterCategory('completati')}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 text-xs font-semibold"
+                  >
+                    Vedi completati ({completedCount})
+                  </button>
+                )
               )}
               {!readOnly && (
                 <button
@@ -3632,34 +3659,41 @@ export function RemindersMobileView({
                 {renderCardsBlock(regularActiveGroupItems)}
               </div>
             )}
-
-            {completedGroupItems.length > 0 && (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setCompletedGroupOpen((v) => !v);
-                  }}
-                  aria-expanded={completedGroupOpen}
-                  className="w-full flex items-center gap-2 py-1 px-0.5 text-left"
-                >
-                  <span className="text-[11.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
-                    Completati ({completedGroupItems.length})
-                  </span>
-                  <span className="h-px flex-1 bg-slate-200/80 dark:bg-spesa-subtle" aria-hidden="true" />
-                  {completedGroupOpen ? (
-                    <ChevronUp className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
-                  )}
-                </button>
-                {completedGroupOpen && renderCardsBlock(completedGroupItems)}
-              </div>
-            )}
           </div>
         ) : (
           renderCardsBlock(mobileFilteredItems)
+        )}
+
+        {filterCategory === 'all' && mobileCompletedItems.length > 0 && (
+          <div className="pt-1 space-y-2">
+            <div className="h-px bg-slate-200/90 dark:bg-spesa-subtle" role="separator" />
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setCompletedExpanded((prev) => !prev);
+              }}
+              aria-expanded={completedExpanded}
+              className="w-full min-h-[44px] px-0.5 py-1.5 flex items-center justify-between gap-2 text-left active:opacity-75 transition-opacity"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0 transition-transform duration-200 ${
+                    completedExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-700 dark:text-stone-200 truncate tabular-nums">
+                  Promemoria completati ({mobileCompletedItems.length})
+                </h2>
+              </div>
+              <span className="text-xs font-medium text-slate-500 dark:text-stone-400 shrink-0">
+                {completedExpanded ? 'Chiudi' : 'Mostra'}
+              </span>
+            </button>
+
+            {completedExpanded && renderCardsBlock(mobileCompletedItems)}
+          </div>
         )}
       </section>
 

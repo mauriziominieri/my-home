@@ -8,6 +8,8 @@ export type DefaultStartSection = NavSection | 'remember_last';
 export type AppSpesaVariantDisplayMode = 'grouped' | 'separate';
 export type AppSpesaMobileLayoutMode = 'grid' | 'list';
 export type AppSpesaSortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
+export type AppRemindersLayoutMode = 'grid' | 'list';
+export type AppRemindersSortKey = 'urgency' | 'due_date' | 'progress' | 'title';
 
 export const DEFAULT_DARK_BG_COLOR = '#23211e';
 export const DEFAULT_LIGHT_BG_COLOR = '#f5f5f4';
@@ -52,6 +54,10 @@ export interface AppSettings {
   spesaHideCartAndVouchers: boolean;
   spesaSortKey: AppSpesaSortKey;
   spesaSortDir: 'asc' | 'desc';
+  remindersLayoutMode: AppRemindersLayoutMode;
+  remindersGroupByUrgency: boolean;
+  remindersSortKey: AppRemindersSortKey;
+  remindersSortDir: 'asc' | 'desc';
   sectionOrders: Record<string, string[]>;
 }
 
@@ -64,6 +70,10 @@ export const SYSTEM_ROOM_APP_SETTINGS = '__app_settings__';
 const LEGACY_MOBILE_LAYOUT_KEY = 'myhome_grocery_mobile_layout_v1';
 const LEGACY_MOBILE_GROUPED_KEY = 'myhome_grocery_mobile_grouped_v4';
 const LEGACY_GROCERY_SORT_KEY = 'myhome_grocery_sort_v1';
+const LEGACY_REMINDERS_VIEW_MODE_KEY = 'myhome_reminders_view_mode_v1';
+const LEGACY_REMINDERS_MOBILE_LAYOUT_KEY = 'myhome_reminders_mobile_layout_v1';
+const LEGACY_REMINDERS_MOBILE_GROUPED_KEY = 'myhome_reminders_mobile_grouped_v1';
+const LEGACY_REMINDERS_SORT_KEY = 'myhome_reminders_sort_v1';
 const SETTINGS_META_SCHEMA_VERSION = 3;
 
 interface AppSettingsSyncMeta {
@@ -90,6 +100,10 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   spesaHideCartAndVouchers: false,
   spesaSortKey: 'name',
   spesaSortDir: 'asc',
+  remindersLayoutMode: 'grid',
+  remindersGroupByUrgency: true,
+  remindersSortKey: 'urgency',
+  remindersSortDir: 'asc',
   sectionOrders: {},
 };
 
@@ -128,6 +142,13 @@ const VALID_SPESA_SORT_KEYS: readonly AppSpesaSortKey[] = [
   'md',
   'conad',
   'saving',
+];
+
+const VALID_REMINDERS_SORT_KEYS: readonly AppRemindersSortKey[] = [
+  'urgency',
+  'due_date',
+  'progress',
+  'title',
 ];
 
 export function sanitizeBackendApiUrl(raw?: unknown): string {
@@ -272,6 +293,22 @@ function sanitizeSettings(raw: unknown): AppSettings {
 
   const spesaSortDir: 'asc' | 'desc' = obj.spesaSortDir === 'desc' ? 'desc' : 'asc';
 
+  const remindersLayoutMode: AppRemindersLayoutMode =
+    obj.remindersLayoutMode === 'list' ? 'list' : 'grid';
+
+  const remindersGroupByUrgency =
+    typeof obj.remindersGroupByUrgency === 'boolean'
+      ? obj.remindersGroupByUrgency
+      : DEFAULT_APP_SETTINGS.remindersGroupByUrgency;
+
+  const remindersSortKey: AppRemindersSortKey = VALID_REMINDERS_SORT_KEYS.includes(
+    obj.remindersSortKey as AppRemindersSortKey
+  )
+    ? (obj.remindersSortKey as AppRemindersSortKey)
+    : DEFAULT_APP_SETTINGS.remindersSortKey;
+
+  const remindersSortDir: 'asc' | 'desc' = obj.remindersSortDir === 'desc' ? 'desc' : 'asc';
+
   return {
     theme,
     accentPalette,
@@ -298,6 +335,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
     spesaHideCartAndVouchers,
     spesaSortKey,
     spesaSortDir,
+    remindersLayoutMode,
+    remindersGroupByUrgency,
+    remindersSortKey,
+    remindersSortDir,
     sectionOrders: sanitizeSectionOrders(obj.sectionOrders),
   };
 }
@@ -320,6 +361,10 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.spesaHideCartAndVouchers === b.spesaHideCartAndVouchers &&
     a.spesaSortKey === b.spesaSortKey &&
     a.spesaSortDir === b.spesaSortDir &&
+    a.remindersLayoutMode === b.remindersLayoutMode &&
+    a.remindersGroupByUrgency === b.remindersGroupByUrgency &&
+    a.remindersSortKey === b.remindersSortKey &&
+    a.remindersSortDir === b.remindersSortDir &&
     areSectionOrdersEqual(a.sectionOrders, b.sectionOrders)
   );
 }
@@ -354,6 +399,16 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
       LEGACY_GROCERY_SORT_KEY,
       JSON.stringify({ key: settings.spesaSortKey, dir: settings.spesaSortDir })
     );
+    window.localStorage.setItem(LEGACY_REMINDERS_VIEW_MODE_KEY, settings.remindersLayoutMode);
+    window.localStorage.setItem(LEGACY_REMINDERS_MOBILE_LAYOUT_KEY, settings.remindersLayoutMode);
+    window.localStorage.setItem(
+      LEGACY_REMINDERS_MOBILE_GROUPED_KEY,
+      settings.remindersGroupByUrgency ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
+      LEGACY_REMINDERS_SORT_KEY,
+      JSON.stringify({ key: settings.remindersSortKey, dir: settings.remindersSortDir })
+    );
     for (const [storageKey, order] of Object.entries(settings.sectionOrders)) {
       if (storageKey && Array.isArray(order) && order.length > 0) {
         window.localStorage.setItem(storageKey, JSON.stringify(order));
@@ -373,6 +428,9 @@ export function loadAppSettings(): AppSettings {
   let legacyGrouped = DEFAULT_APP_SETTINGS.spesaMobileGroupByCategory;
   let legacySortKey: AppSpesaSortKey = DEFAULT_APP_SETTINGS.spesaSortKey;
   let legacySortDir: 'asc' | 'desc' = DEFAULT_APP_SETTINGS.spesaSortDir;
+  let legacyRemindersGrouped = DEFAULT_APP_SETTINGS.remindersGroupByUrgency;
+  let legacyRemindersSortKey: AppRemindersSortKey = DEFAULT_APP_SETTINGS.remindersSortKey;
+  let legacyRemindersSortDir: 'asc' | 'desc' = DEFAULT_APP_SETTINGS.remindersSortDir;
 
   try {
     const rawLayout = window.localStorage.getItem(LEGACY_MOBILE_LAYOUT_KEY);
@@ -389,6 +447,21 @@ export function loadAppSettings(): AppSettings {
         legacySortDir = parsedSort.dir;
       }
     }
+    const rawRemGrouped = window.localStorage.getItem(LEGACY_REMINDERS_MOBILE_GROUPED_KEY);
+    if (rawRemGrouped === 'false') legacyRemindersGrouped = false;
+    const rawRemSort = window.localStorage.getItem(LEGACY_REMINDERS_SORT_KEY);
+    if (rawRemSort) {
+      const parsedRemSort = JSON.parse(rawRemSort) as { key?: string; dir?: string };
+      if (
+        parsedRemSort.key &&
+        VALID_REMINDERS_SORT_KEYS.includes(parsedRemSort.key as AppRemindersSortKey)
+      ) {
+        legacyRemindersSortKey = parsedRemSort.key as AppRemindersSortKey;
+      }
+      if (parsedRemSort.dir === 'asc' || parsedRemSort.dir === 'desc') {
+        legacyRemindersSortDir = parsedRemSort.dir;
+      }
+    }
   } catch {
     // ignore storage read error
   }
@@ -403,6 +476,9 @@ export function loadAppSettings(): AppSettings {
         spesaMobileGroupByCategory: legacyGrouped,
         spesaSortKey: legacySortKey,
         spesaSortDir: legacySortDir,
+        remindersGroupByUrgency: legacyRemindersGrouped,
+        remindersSortKey: legacyRemindersSortKey,
+        remindersSortDir: legacyRemindersSortDir,
         sectionOrders: {},
       };
     }
@@ -421,6 +497,13 @@ export function loadAppSettings(): AppSettings {
       hydrated.spesaSortKey = legacySortKey;
       hydrated.spesaSortDir = legacySortDir;
     }
+    if (hydrated.remindersGroupByUrgency === undefined) {
+      hydrated.remindersGroupByUrgency = legacyRemindersGrouped;
+    }
+    if (hydrated.remindersSortKey === undefined) {
+      hydrated.remindersSortKey = legacyRemindersSortKey;
+      hydrated.remindersSortDir = legacyRemindersSortDir;
+    }
     return sanitizeSettings(hydrated);
   } catch {
     return {
@@ -430,6 +513,9 @@ export function loadAppSettings(): AppSettings {
       spesaMobileGroupByCategory: legacyGrouped,
       spesaSortKey: legacySortKey,
       spesaSortDir: legacySortDir,
+      remindersGroupByUrgency: legacyRemindersGrouped,
+      remindersSortKey: legacyRemindersSortKey,
+      remindersSortDir: legacyRemindersSortDir,
       sectionOrders: {},
     };
   }

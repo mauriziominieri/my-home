@@ -2032,12 +2032,319 @@ export function sanitizeGroceryProductFormats(
   return sortGroceryProductFormats(out);
 }
 
+export type ClassicVariantLabel = 'Classico' | 'Classica' | 'Classici' | 'Classiche';
+
+export function isClassicVariantLabel(label?: string | null): boolean {
+  const norm = (label || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    norm === 'classico' ||
+    norm === 'classica' ||
+    norm === 'classici' ||
+    norm === 'classiche'
+  );
+}
+
+export function isDefaultPlainVariantLabel(label?: string | null): boolean {
+  if (isClassicVariantLabel(label)) return true;
+  const norm = (label || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    norm === 'originale' ||
+    norm === 'originali' ||
+    norm === 'tradizionale' ||
+    norm === 'tradizionali' ||
+    norm === 'normale' ||
+    norm === 'normali' ||
+    norm === 'naturale' ||
+    norm === 'naturali' ||
+    norm === 'semplice' ||
+    norm === 'semplici' ||
+    norm === 'base' ||
+    norm === 'standard'
+  );
+}
+
+const CLASSIC_FEMININE_PLURAL_NOUNS = new Set([
+  'uova',
+  'noci',
+  'alici',
+  'arachidi',
+  'chips',
+  'brioches',
+  'capsule',
+  'cialde',
+  'pastiglie',
+  'salviette',
+  'spugne',
+  'patatine',
+  'gocciole',
+  'macine',
+  'campagnole',
+  'tenerezze',
+  'crostatine',
+  'merendine',
+  'sottilette',
+  'fette',
+]);
+
+const CLASSIC_MASCULINE_PLURAL_NOUNS = new Set([
+  'biscotti',
+  'cereali',
+  'cracker',
+  'crackers',
+  'wafer',
+  'wafers',
+  'grissini',
+  'taralli',
+  'savoiardi',
+  'pavesini',
+  'ritornelli',
+  'abbracci',
+  'baiocchi',
+  'tarallucci',
+  'galletti',
+  'nascondini',
+  'ringo',
+  'togo',
+  'mikado',
+  'oreo',
+  'grisbi',
+  'filipinos',
+  'macarons',
+  'cornetti',
+  'flauti',
+  'panini',
+  'salatini',
+  'pistacchi',
+  'anacardi',
+  'pinoli',
+  'datteri',
+  'ceci',
+  'fagioli',
+  'piselli',
+  'pomodori',
+  'peperoni',
+  'limoni',
+  'mirtilli',
+  'lamponi',
+  'fichi',
+  'spaghetti',
+  'rigatoni',
+  'fusilli',
+  'maccheroni',
+  'bucatini',
+  'tortellini',
+  'tortelloni',
+  'ravioli',
+  'gnocchi',
+  'tovaglioli',
+  'fazzoletti',
+  'sacchetti',
+  'guanti',
+  'cerotti',
+  'spazzolini',
+  'kiwi',
+]);
+
+const CLASSIC_FEMININE_SINGULAR_NOUNS = new Set([
+  'carne',
+  'maionese',
+  'senape',
+  'noce',
+  'polvere',
+  'lozione',
+  'mousse',
+  'pasta',
+  'pizza',
+  'focaccia',
+  'piadina',
+  'marmellata',
+  'confettura',
+  'nutella',
+  'passata',
+  'polpa',
+  'crema',
+  'panna',
+  'ricotta',
+  'mozzarella',
+  'burrata',
+  'scamorza',
+  'provola',
+  'feta',
+  'acqua',
+  'birra',
+  'coca',
+  'cola',
+  'aranciata',
+  'limonata',
+  'farina',
+  'semola',
+  'polenta',
+  'avena',
+  'quinoa',
+  'colla',
+  'carta',
+  'spugna',
+  'candeggina',
+  'brioche',
+]);
+
+const CLASSIC_MASCULINE_SINGULAR_NOUNS = new Set([
+  'latte',
+  'pane',
+  'pepe',
+  'sale',
+  'miele',
+  'pesce',
+  'salame',
+  'the',
+  'te',
+  'cafe',
+  'caffe',
+  'gorgonzola',
+  'grana',
+  'mascarpone',
+  'provolone',
+  'parmigiano',
+  'stracchino',
+  'pecorino',
+  'bagnoschiuma',
+  'docciaschiuma',
+  'bagnodoccia',
+  'pigiama',
+  'aroma',
+  'yogurt',
+  'kefir',
+  'skyr',
+  'burger',
+  'hamburger',
+  'wurstel',
+  'toast',
+  'plumcake',
+  'muffin',
+  'croissant',
+  'ketchup',
+  'bacon',
+  'speck',
+  'seitan',
+  'tofu',
+  'surimi',
+  'couscous',
+  'brie',
+  'camembert',
+  'roquefort',
+  'cheddar',
+  'edamer',
+  'emmental',
+  'limone',
+  'melone',
+  'panettone',
+  'pandoro',
+  'torrone',
+  'sgrassatore',
+  'profumatore',
+  'ammorbidente',
+  'detergente',
+  'deodorante',
+  'sapone',
+  'detersivo',
+  'shampoo',
+  'olio',
+  'aceto',
+  'vino',
+  'succo',
+  'brodo',
+  'riso',
+  'zucchero',
+  'burro',
+  'formaggio',
+  'pollo',
+  'tonno',
+]);
+
+export function getDefaultClassicVariantLabel(
+  productName?: string | null
+): ClassicVariantLabel {
+  const norm = (productName || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`\-_./,;:()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return 'Classico';
+
+  if (norm === 'pan di stelle' || norm === 'oro saiwa' || norm === 'oro ciok') {
+    return 'Classici';
+  }
+
+  const rawWords = norm.split(' ').filter(Boolean);
+  const head =
+    rawWords.find(
+      (w) =>
+        !/^(il|lo|la|i|gli|le|un|uno|una)$/.test(w) && !/^\d+$/.test(w)
+    ) ?? rawWords[0];
+  if (!head) return 'Classico';
+
+  if (CLASSIC_FEMININE_PLURAL_NOUNS.has(head)) return 'Classiche';
+  if (CLASSIC_MASCULINE_PLURAL_NOUNS.has(head)) return 'Classici';
+  if (CLASSIC_FEMININE_SINGULAR_NOUNS.has(head)) return 'Classica';
+  if (CLASSIC_MASCULINE_SINGULAR_NOUNS.has(head)) return 'Classico';
+
+  if (
+    head.length >= 5 &&
+    /(?:one|ore|iere|ante|ente|ame|ume|ale|ile)$/.test(head)
+  ) {
+    return 'Classico';
+  }
+
+  if (head.endsWith('o')) return 'Classico';
+  if (head.endsWith('a')) return 'Classica';
+  if (head.endsWith('e')) return 'Classiche';
+  if (head.endsWith('i')) return 'Classici';
+
+  return 'Classico';
+}
+
+export function normalizeClassicVariantLabelForProduct(
+  productName: string | undefined,
+  variantLabel: string
+): string {
+  const clean = variantLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!clean) return '';
+  if (productName && isClassicVariantLabel(clean)) {
+    return getDefaultClassicVariantLabel(productName);
+  }
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+export function findClassicVariantForProduct(
+  product: Pick<GroceryProduct, 'variants' | 'activeVariantId'>
+): GroceryProductVariant | undefined {
+  const variants = product.variants ?? [];
+  if (variants.length === 0) return undefined;
+  return (
+    variants.find((v) => isClassicVariantLabel(v.label)) ??
+    variants.find((v) => isDefaultPlainVariantLabel(v.label))
+  );
+}
+
 export function sanitizeGroceryProductVariants(
   raw: unknown,
   nonFood?: boolean,
   loose?: boolean,
   fallbackUnit = '1 kg',
-  validFormatIds?: Set<string> | null
+  validFormatIds?: Set<string> | null,
+  productName?: string
 ): GroceryProductVariant[] {
   if (!Array.isArray(raw)) return [];
   const usedIds = new Set<string>();
@@ -2049,7 +2356,7 @@ export function sanitizeGroceryProductVariants(
     const obj = entry as Partial<GroceryProductVariant>;
     const rawLabel = typeof obj.label === 'string' ? obj.label.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if (!rawLabel) continue;
-    const cleanLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+    const cleanLabel = normalizeClassicVariantLabelForProduct(productName, rawLabel);
     const labelKey = cleanLabel.toLowerCase();
     if (seenLabels.has(labelKey)) continue;
     seenLabels.add(labelKey);
@@ -2724,7 +3031,8 @@ function parseGroceryManualExtract(
   raw: unknown,
   nonFood?: boolean,
   loose?: boolean,
-  unit = '1 kg'
+  unit = '1 kg',
+  productName?: string
 ): ParsedGroceryManualExtract {
   if (typeof raw !== 'string') return {};
   const trimmed = raw.trim();
@@ -2754,7 +3062,8 @@ function parseGroceryManualExtract(
       nonFood,
       loose,
       unit,
-      validFormatIds
+      validFormatIds,
+      productName
     );
     const activeVariantId =
       variants.length > 0 &&
@@ -2828,7 +3137,13 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
       ? sanitizePackKg(kv.PACK) ?? (allThreeParsedSame ? parsedStoreVals[0] : null)
       : null;
 
-  const extra = parseGroceryManualExtract(article.manualExtractText, nonFood, loose, unit);
+  const extra = parseGroceryManualExtract(
+    article.manualExtractText,
+    nonFood,
+    loose,
+    unit,
+    article.name
+  );
 
   return {
     id: article.id,
@@ -2879,7 +3194,8 @@ export function groceryProductToArticlePayload(
     item.nonFood,
     item.loose,
     unitStr,
-    validFormatIds
+    validFormatIds,
+    item.name
   );
   const hasPerVariantFormats =
     cleanVariantsRaw.length > 0 && cleanVariantsRaw.some((v) => Array.isArray(v.formats));
@@ -4306,7 +4622,11 @@ export function standaloneProductToGroceryVariant(
   variantLabel: string,
   existingVariantIds: Iterable<string> = []
 ): GroceryProductVariant {
-  const capLabel = capitalizeFirstChar(variantLabel).slice(0, 40) || 'Classica';
+  const capLabel =
+    normalizeClassicVariantLabelForProduct(
+      source.name,
+      capitalizeFirstChar(variantLabel).slice(0, 40) || getDefaultClassicVariantLabel(source.name)
+    ) || getDefaultClassicVariantLabel(source.name);
   const id = createGroceryVariantId(capLabel, existingVariantIds);
   const unitStr = (source.unit || '1 kg').trim().slice(0, 80);
   const cleanNotes =
@@ -4926,8 +5246,11 @@ export function buildSeparateModeGroupMergePlan(params: {
     if (cSuffix && inSuffix && cSuffix.toLowerCase() === inSuffix.toLowerCase()) continue;
 
     const bothSuffixed = Boolean(cSuffix && inSuffix);
-    const candLabel = capitalizeFirstChar(cSuffix || 'Classica');
-    const inLabel = capitalizeFirstChar(inSuffix || 'Classica');
+    const defaultClassicLabel = getDefaultClassicVariantLabel(
+      cWords.slice(0, prefixLen).join(' ')
+    );
+    const candLabel = capitalizeFirstChar(cSuffix || defaultClassicLabel);
+    const inLabel = capitalizeFirstChar(inSuffix || defaultClassicLabel);
     if (candLabel.toLowerCase() === inLabel.toLowerCase()) continue;
 
     const candidateMatch: StandalonePrefixMatch = {
@@ -4954,6 +5277,7 @@ export function buildSeparateModeGroupMergePlan(params: {
 
   const baseNormTokens = bestMatch.baseWords.map((w) => foldSeparateGroupToken(w));
   const baseName = capitalizeFirstChar(bestMatch.baseWords.join(' ')).slice(0, 80);
+  const defaultBaseClassicLabel = getDefaultClassicVariantLabel(baseName);
 
   // Collect all standalone siblings sharing this exact base prefix
   const siblings: Array<{ product: GroceryProduct; label: string }> = [];
@@ -4979,7 +5303,7 @@ export function buildSeparateModeGroupMergePlan(params: {
     if (suffix.length > 40) continue;
     siblings.push({
       product: prod,
-      label: capitalizeFirstChar(suffix || 'Classica'),
+      label: capitalizeFirstChar(suffix || defaultBaseClassicLabel),
     });
   }
 

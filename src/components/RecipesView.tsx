@@ -1075,7 +1075,7 @@ export function RecipesView({
                 className="group cursor-pointer rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white/95 hover:bg-white dark:bg-white/[0.04] dark:hover:bg-white/[0.07] overflow-hidden flex flex-col transition-all"
               >
                 {/* Photo Cover / Clean Fallback */}
-                <div className="relative aspect-[16/10] bg-stone-100 dark:bg-white/[0.04] overflow-hidden shrink-0">
+                <div className="relative aspect-square bg-stone-100 dark:bg-white/[0.04] overflow-hidden shrink-0">
                   {displayCoverUrl ? (
                     <FramedRecipePhoto
                       src={displayCoverUrl}
@@ -1283,7 +1283,7 @@ export function RecipesView({
                   return null;
                 }
                 return (
-                  <div className="w-full h-44 rounded-2xl overflow-hidden border border-stone-200/80 dark:border-white/[0.08]">
+                  <div className="w-full max-w-[300px] sm:max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden border border-stone-200/80 dark:border-white/[0.08]">
                     <RecipeDishCoverArt
                       title={selectedRecipe.title}
                       category={selectedRecipe.category}
@@ -1296,7 +1296,7 @@ export function RecipesView({
                 <button
                   type="button"
                   onClick={() => setLightboxImageUrl(detailCoverUrl)}
-                  className="block w-full h-60 sm:h-72 rounded-2xl overflow-hidden bg-stone-100 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/[0.08] group"
+                  className="block w-full max-w-[300px] sm:max-w-[340px] mx-auto aspect-square rounded-2xl overflow-hidden bg-stone-100 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/[0.08] group"
                 >
                   <FramedRecipePhoto
                     src={detailCoverUrl}
@@ -1742,25 +1742,27 @@ export function RecipesView({
 
               {activeFormPhotoPreview ? (
                 <div className="rounded-xl border border-stone-200 dark:border-white/[0.1] overflow-hidden bg-stone-100 dark:bg-white/[0.04]">
-                  <FramedRecipePhoto
-                    src={activeFormPhotoPreview}
-                    alt="Anteprima ricetta"
-                    framing={photoFraming}
-                    interactive
-                    onChangeFraming={setPhotoFraming}
-                    className="w-full h-44 sm:h-48"
-                    onError={() => {
-                      if (isUsingAutoOnlinePreview && effectiveFormOnlineUrl) {
-                        if (selectedOnlinePhotoUrl === effectiveFormOnlineUrl) {
-                          setSelectedOnlinePhotoUrl(null);
+                  <div className="p-3 sm:p-4 flex justify-center bg-stone-100/85 dark:bg-slate-950/50">
+                    <FramedRecipePhoto
+                      src={activeFormPhotoPreview}
+                      alt="Anteprima ricetta"
+                      framing={photoFraming}
+                      interactive
+                      onChangeFraming={setPhotoFraming}
+                      className="w-56 sm:w-64 aspect-square rounded-xl border border-stone-200/80 dark:border-white/[0.1] shadow-xs"
+                      onError={() => {
+                        if (isUsingAutoOnlinePreview && effectiveFormOnlineUrl) {
+                          if (selectedOnlinePhotoUrl === effectiveFormOnlineUrl) {
+                            setSelectedOnlinePhotoUrl(null);
+                          }
+                          setBrokenPhotoUrls((prev) => ({
+                            ...prev,
+                            [effectiveFormOnlineUrl]: true,
+                          }));
                         }
-                        setBrokenPhotoUrls((prev) => ({
-                          ...prev,
-                          [effectiveFormOnlineUrl]: true,
-                        }));
-                      }
-                    }}
-                  />
+                      }}
+                    />
+                  </div>
 
                   {/* Zoom & Center Controls */}
                   <div className="px-2.5 py-1.5 flex items-center gap-2 bg-stone-50/90 dark:bg-slate-950/60 border-t border-stone-200/70 dark:border-white/[0.07]">
@@ -1885,7 +1887,7 @@ export function RecipesView({
                                 aria-pressed={selected}
                                 onClick={() => handleSelectOnlinePhoto(cand)}
                                 className={`relative rounded-lg overflow-hidden border transition-all shrink-0 ${
-                                  showOnlineGalleryGrid ? 'aspect-[4/3] w-full' : 'w-20 h-14'
+                                  showOnlineGalleryGrid ? 'aspect-square w-full' : 'w-16 h-16'
                                 } ${
                                   selected
                                     ? 'border-brand-600 dark:border-brand-400 ring-2 ring-brand-500/45 opacity-100'
@@ -1950,20 +1952,22 @@ export function RecipesView({
                 </div>
               ) : title.trim() ? (
                 <div className="rounded-xl border border-stone-200 dark:border-white/[0.1] overflow-hidden bg-stone-100 dark:bg-white/[0.04]">
-                  {!removeExistingPhoto && loadingOnlineCandidates ? (
-                    <div className="w-full h-36 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-stone-400">
-                      <Loader2 className="w-5 h-5 animate-spin text-amber-500" />
-                      <span className="text-xs font-medium">Cerco foto del piatto...</span>
-                    </div>
-                  ) : (
-                    <div className="w-full h-36">
-                      <RecipeDishCoverArt
-                        title={title}
-                        category={category}
-                        ingredients={parsedIngredientsPreview}
-                      />
-                    </div>
-                  )}
+                  <div className="p-3 sm:p-4 flex justify-center bg-stone-100/85 dark:bg-slate-950/50">
+                    {!removeExistingPhoto && loadingOnlineCandidates ? (
+                      <div className="w-56 sm:w-64 aspect-square rounded-xl border border-stone-200/80 dark:border-white/[0.1] bg-white/60 dark:bg-slate-900/50 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-stone-400">
+                        <Loader2 className="w-5 h-5 animate-spin text-amber-500" />
+                        <span className="text-xs font-medium">Cerco foto del piatto...</span>
+                      </div>
+                    ) : (
+                      <div className="w-56 sm:w-64 aspect-square rounded-xl overflow-hidden border border-stone-200/80 dark:border-white/[0.1] shadow-xs">
+                        <RecipeDishCoverArt
+                          title={title}
+                          category={category}
+                          ingredients={parsedIngredientsPreview}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <div className="px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 bg-white/95 dark:bg-slate-900/90 border-t border-stone-200/80 dark:border-white/[0.08]">
                     <span className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                       {removeExistingPhoto

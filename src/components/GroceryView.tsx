@@ -61,11 +61,13 @@ import {
   createDefaultGroceryMeatFishState,
   createGroceryVariantId,
   findBestPackKgForPrice,
+  findClassicVariantForProduct,
   findProductOptionEntry,
   formatCustomUnit,
   formatPackWeightLabel,
   formatProductVariantDisplayName,
   getCatalogCartStatus,
+  getDefaultClassicVariantLabel,
   getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
   getProductTotalOptionCount,
@@ -76,6 +78,7 @@ import {
   GroceryVariantDisplayMode,
   hasExplicitCheckoutPackPrice,
   isCartLineCheckoutPriceUnknown,
+  isClassicVariantLabel,
   isDefaultKgUnit,
   isDefaultMeasureUnit,
   isGroceryProductKgPriceIncomplete,
@@ -3542,7 +3545,8 @@ export function GroceryView({
         nonFood,
         snap.isLooseTarget,
         snap.nextUnit,
-        null
+        null,
+        name.trim()
       );
       return { variants: cleanVariants, formats: [] };
     }
@@ -3846,7 +3850,7 @@ export function GroceryView({
     if (mergedVariants.length === 0) {
       if (
         !hasCurrentPrices ||
-        formattedLabel.toLowerCase() === 'classico' ||
+        isClassicVariantLabel(formattedLabel) ||
         (isFlourProd && formattedLabel === '00')
       ) {
         const onlyVar: GroceryProductVariant = {
@@ -3859,7 +3863,9 @@ export function GroceryView({
           [onlyVar],
           nonFood,
           snap.isLooseTarget,
-          onlyVar.unit || snap.nextUnit
+          onlyVar.unit || snap.nextUnit,
+          undefined,
+          name.trim()
         );
         const createdOnlyVar = cleanList[0] ?? onlyVar;
         setFormVariants(cleanList);
@@ -3877,7 +3883,7 @@ export function GroceryView({
         ? 'Cioccolato'
         : isFlourProd
           ? '00'
-          : 'Classico';
+          : getDefaultClassicVariantLabel(name);
       const firstId = createGroceryVariantId(firstLabel);
       const firstVar: GroceryProductVariant = {
         id: firstId,
@@ -3899,7 +3905,9 @@ export function GroceryView({
         [firstVar, secondVar],
         nonFood,
         snap.isLooseTarget,
-        snap.nextUnit
+        snap.nextUnit,
+        undefined,
+        name.trim()
       );
       const targetAdded =
         cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ??
@@ -3937,7 +3945,8 @@ export function GroceryView({
       nonFood,
       snap.isLooseTarget,
       snap.nextUnit,
-      null
+      null,
+      name.trim()
     );
     const addedVar =
       cleanList.find((v) => v.label.toLowerCase() === formattedLabel.toLowerCase()) ??
@@ -4053,7 +4062,8 @@ export function GroceryView({
       defaultNonFood,
       item.loose,
       item.unit,
-      validRootFormatIds
+      validRootFormatIds,
+      item.name
     );
     const existingVariants: GroceryProductVariant[] = rawVariants.map((v) =>
       Array.isArray(v.formats)
@@ -6612,7 +6622,12 @@ export function GroceryView({
         guessedCategory: 'Dispensa',
       };
     }
-    const res = runSmartGrocerySearch(catalogProductsForDisplay, localList.quickItems, raw);
+    const res = runSmartGrocerySearch(
+      catalogProductsForDisplay,
+      localList.quickItems,
+      raw,
+      variantDisplayMode === 'separate' ? originByDisplayId : undefined
+    );
     return {
       matches: res.catalogMatches.slice(0, 8).map((entry) => entry.product),
       suggestions: res.suggestions.slice(0, 10),
@@ -6620,7 +6635,13 @@ export function GroceryView({
       exactQuickMatch: res.exactQuickMatch,
       guessedCategory: inferGroceryCategory(raw) || 'Casa & Altro',
     };
-  }, [catalogProductsForDisplay, localList.quickItems, quickAddText]);
+  }, [
+    catalogProductsForDisplay,
+    localList.quickItems,
+    quickAddText,
+    variantDisplayMode,
+    originByDisplayId,
+  ]);
 
   function ensureInShoppingList(rawItem: GroceryProduct) {
     if (readOnly) return;
@@ -6801,7 +6822,19 @@ export function GroceryView({
       variantDisplayMode === 'separate' ? catalogProductsForDisplay : effectiveProducts;
     const matchedCatalog =
       displayMatchPool.find((p) => normalizeQuickNameKey(p.name) === qNorm) ||
-      displayMatchPool.find((p) => areGroceryNamesEquivalent(p.name, formatted));
+      displayMatchPool.find((p) => areGroceryNamesEquivalent(p.name, formatted)) ||
+      (variantDisplayMode === 'separate'
+        ? catalogProductsForDisplay.find((p) => {
+            const sep = originByDisplayId.get(p.id);
+            if (!sep) return false;
+            const baseMatch =
+              normalizeQuickNameKey(sep.baseProduct.name) === qNorm ||
+              areGroceryNamesEquivalent(sep.baseProduct.name, formatted);
+            if (!baseMatch) return false;
+            const classicVar = findClassicVariantForProduct(sep.baseProduct);
+            return Boolean(classicVar && sep.entry.variantId === classicVar.id);
+          })
+        : undefined);
     if (matchedCatalog) {
       const sepOrigin = originByDisplayId.get(matchedCatalog.id);
       if (sepOrigin) {
@@ -6835,50 +6868,85 @@ export function GroceryView({
       return true;
     }
 
-    const matchedOption =
-      variantDisplayMode !== 'separate'
-        ? findExactCatalogProductOptionMatch(effectiveProducts, formatted)
-        : null;
+    const matchedOption = findExactCatalogProductOptionMatch(effectiveProducts, formatted);
     if (matchedOption) {
-      if (matchedOption.variantId) {
-        const tok = buildOptionSelectionToken(matchedOption.variantId, null);
-        const entry = tok ? findProductOptionEntry(matchedOption.product, tok) : undefined;
-        if (entry) {
-          const currentSel = sanitizeShoppingListIds(
-            localListRef.current.variantSelections?.[matchedOption.product.id] ?? []
-          );
-          const alreadySelected = currentSel.some(
-            (existingTok) =>
-              existingTok === entry.token ||
-              findProductOptionEntry(matchedOption.product, existingTok)?.token === entry.token
-          );
-          if (alreadySelected) {
-            notifyQuick(`${entry.fullDisplayName} è già in lista`);
-          } else if (
-            !hideCartAndVouchersRef.current &&
-            isOptionTokenInCart(
-              matchedOption.product,
-              entry.token,
-              localListRef.current.cartItems
-            )
-          ) {
-            notifyQuick(`${entry.fullDisplayName} è già nel carrello`);
-            return false;
-          } else {
-            toggleVariantShoppingList(matchedOption.product, entry.token, { moveToCart: false });
+      const resolvedOptVariantId =
+        matchedOption.variantId ??
+        findClassicVariantForProduct(matchedOption.product)?.id;
+      if (variantDisplayMode === 'separate') {
+        if (resolvedOptVariantId) {
+          const matchedSepDisplay = catalogProductsForDisplay.find((p) => {
+            const sep = originByDisplayId.get(p.id);
+            return (
+              sep &&
+              sep.baseProduct.id === matchedOption.product.id &&
+              sep.entry.variantId === resolvedOptVariantId
+            );
+          });
+          const sepOrigin = matchedSepDisplay
+            ? originByDisplayId.get(matchedSepDisplay.id)
+            : undefined;
+          if (matchedSepDisplay && sepOrigin) {
+            if (matchedSepDisplay.inShoppingList) {
+              notifyQuick(`${matchedSepDisplay.name} è già in lista`);
+              return true;
+            }
+            if (
+              !hideCartAndVouchersRef.current &&
+              getCatalogCartStatus(
+                sepOrigin.baseProduct,
+                localListRef.current.cartItems,
+                sepOrigin
+              ).isFullyInCart
+            ) {
+              notifyQuick(`${matchedSepDisplay.name} è già nel carrello`);
+              return false;
+            }
+            ensureVariantInShoppingList(sepOrigin.baseProduct, sepOrigin.entry.token);
+            return true;
           }
-          return true;
         }
+      } else {
+        if (matchedOption.variantId) {
+          const tok = buildOptionSelectionToken(matchedOption.variantId, null);
+          const entry = tok ? findProductOptionEntry(matchedOption.product, tok) : undefined;
+          if (entry) {
+            const currentSel = sanitizeShoppingListIds(
+              localListRef.current.variantSelections?.[matchedOption.product.id] ?? []
+            );
+            const alreadySelected = currentSel.some(
+              (existingTok) =>
+                existingTok === entry.token ||
+                findProductOptionEntry(matchedOption.product, existingTok)?.token === entry.token
+            );
+            if (alreadySelected) {
+              notifyQuick(`${entry.fullDisplayName} è già in lista`);
+            } else if (
+              !hideCartAndVouchersRef.current &&
+              isOptionTokenInCart(
+                matchedOption.product,
+                entry.token,
+                localListRef.current.cartItems
+              )
+            ) {
+              notifyQuick(`${entry.fullDisplayName} è già nel carrello`);
+              return false;
+            } else {
+              toggleVariantShoppingList(matchedOption.product, entry.token, { moveToCart: false });
+            }
+            return true;
+          }
+        }
+        if (
+          !hideCartAndVouchersRef.current &&
+          getCatalogCartStatus(matchedOption.product, localListRef.current.cartItems).isFullyInCart
+        ) {
+          notifyQuick(`${matchedOption.product.name} è già nel carrello`);
+          return false;
+        }
+        ensureInShoppingList(matchedOption.product);
+        return true;
       }
-      if (
-        !hideCartAndVouchersRef.current &&
-        getCatalogCartStatus(matchedOption.product, localListRef.current.cartItems).isFullyInCart
-      ) {
-        notifyQuick(`${matchedOption.product.name} è già nel carrello`);
-        return false;
-      }
-      ensureInShoppingList(matchedOption.product);
-      return true;
     }
 
     const existingQuick =
@@ -7734,7 +7802,12 @@ export function GroceryView({
   const desktopSmartSearch = useMemo(() => {
     const q = searchQuery.trim();
     if (!q) return null;
-    const res = runSmartGrocerySearch(catalogProductsForDisplay, localList.quickItems, q);
+    const res = runSmartGrocerySearch(
+      catalogProductsForDisplay,
+      localList.quickItems,
+      q,
+      variantDisplayMode === 'separate' ? originByDisplayId : undefined
+    );
     const matchScoreById = new Map<string, number>();
     const matchMetaById = new Map<string, SmartSearchMatchMeta>();
     for (const entry of res.catalogMatches) {
@@ -7754,7 +7827,14 @@ export function GroceryView({
       exactQuickMatch: res.exactQuickMatch,
       guessedCategory: inferGroceryCategory(q) || 'Casa & Altro',
     };
-  }, [catalogProductsForDisplay, localList.quickItems, searchQuery, selectedCategory]);
+  }, [
+    catalogProductsForDisplay,
+    localList.quickItems,
+    searchQuery,
+    selectedCategory,
+    variantDisplayMode,
+    originByDisplayId,
+  ]);
 
   const filteredProducts = useMemo(() => {
     return catalogProductsForDisplay
