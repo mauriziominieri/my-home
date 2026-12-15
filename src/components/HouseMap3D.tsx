@@ -11,6 +11,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
+  DEFAULT_DOOR_LEAF_THICKNESS_M,
+  DEFAULT_VETRATA_CORNICE_M,
+  EXTERIOR_WALL_THICKNESS_M,
   FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_FURNITURE,
   FLOORPLAN_NO_GO_ZONES,
@@ -19,14 +22,19 @@ import {
   FLOORPLAN_ROBOT_PATH,
   FLOORPLAN_ROBOT_POSITION,
   FLOORPLAN_RUG,
+  FloorDoorway,
   FloorPlanRoomId,
   FloorPoint,
+  INTERIOR_WALL_THICKNESS_M,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
   findMatchingPolygonEdgeIndex,
   formatCentimeters,
   formatMeters,
+  getDoorDefaultFinishStyle,
+  getDoorEffectiveLeafThicknessM,
   getPolygonEdgeNormal,
+  getWallThicknessM,
   isDoorOnRoomBoundary,
   mapTo3dX,
   mapTo3dZ,
@@ -931,14 +939,24 @@ export function HouseMap3D({
     const snackCounterMat = new THREE.MeshStandardMaterial({ color: 0xd6b48c, roughness: 0.45, metalness: 0.06 });
     const snackLegMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.75 });
     const doorLeafMat = new THREE.MeshStandardMaterial({
-      color: 0xc29b70,
-      roughness: 0.48,
-      metalness: 0.05,
+      color: 0xf5f5f4,
+      roughness: 0.42,
+      metalness: 0.04,
+    });
+    const doorWhiteCasingMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.38,
+      metalness: 0.04,
+    });
+    const doorBeigeBrownMat = new THREE.MeshStandardMaterial({
+      color: 0xa38568,
+      roughness: 0.46,
+      metalness: 0.06,
     });
     const doorTrackMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.35,
-      metalness: 0.65,
+      color: 0x64748b,
+      roughness: 0.32,
+      metalness: 0.72,
     });
     const doorFrameMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
@@ -946,14 +964,24 @@ export function HouseMap3D({
       metalness: 0.55,
     });
     const doorCasingMat = new THREE.MeshStandardMaterial({
-      color: 0x9f754d,
-      roughness: 0.5,
+      color: 0xf8fafc,
+      roughness: 0.4,
       metalness: 0.04,
     });
     const doorHandleMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
-      roughness: 0.24,
-      metalness: 0.85,
+      roughness: 0.22,
+      metalness: 0.88,
+    });
+    const doorKeyMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.16,
+      metalness: 0.92,
+    });
+    const keyholeDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.72,
+      metalness: 0.2,
     });
     const vetrataGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0xbae6fd,
@@ -1243,7 +1271,7 @@ export function HouseMap3D({
 
     function updateGizmoFromSelection() {
       if (activeDrag) return;
-      if (readOnlyRef.current || !onUpdateRoomPolygonRef.current) {
+      if (readOnlyRef.current || !onUpdateRoomPolygonRef.current || selectedDoorIdRef.current) {
         gizmoGroup.visible = false;
         return;
       }
@@ -1330,6 +1358,7 @@ export function HouseMap3D({
       string,
       { body: THREE.Mesh; cap?: THREE.Mesh; isParapet: boolean }
     >();
+    const lintelMeshMap = new Map<string, THREE.Mesh>();
     const openBoundaryMeshEntries: {
       roomIds: FloorPlanRoomId[];
       edgeIdx?: number;
@@ -1467,6 +1496,10 @@ export function HouseMap3D({
         }
       }
 
+      for (const [dId, lintelMesh] of lintelMeshMap.entries()) {
+        lintelMesh.material = dId === selDoor ? wallSelectedMat : wallMat;
+      }
+
       for (const entry of openBoundaryMeshEntries) {
         const isSel =
           !selWall &&
@@ -1501,6 +1534,7 @@ export function HouseMap3D({
       hitMeshes = [];
       roomHighlightMeshes.clear();
       wallMeshMap.clear();
+      lintelMeshMap.clear();
       openBoundaryMeshEntries.length = 0;
 
       // 1. Rooms (using clippedRects for zero Z-fighting!)
@@ -1651,8 +1685,44 @@ export function HouseMap3D({
 
       // 2. Interior & Exterior Full-Height Walls (scaled to ceilingHeight = 2.70 m) + Terrace Parapets (1.05 m)
       const WALL_UNIT_HEIGHT = 1.0;
-      const WALL_THICK = 0.12;
-      const WALL_EXT_THICK = 0.15;
+
+      // Precompute orthogonal wall endpoints for flush L-corner joinery (H extends +tV/2, V retracts -tH/2)
+      const orthoWallEndpoints: { x1: number; y1: number; x2: number; y2: number; isH: boolean; isV: boolean; thick: number }[] = [];
+      for (const ow of currentPlan.walls) {
+        if (ow.kind === 'parapet') continue;
+        const isH = Math.abs(ow.y1 - ow.y2) < 0.015;
+        const isV = Math.abs(ow.x1 - ow.x2) < 0.015;
+        if (isH || isV) {
+          orthoWallEndpoints.push({
+            x1: ow.x1,
+            y1: ow.y1,
+            x2: ow.x2,
+            y2: ow.y2,
+            isH,
+            isV,
+            thick: getWallThicknessM(ow),
+          });
+        }
+      }
+      const getLCornerEndpointExt = (
+        px: number,
+        py: number,
+        isH: boolean,
+        isV: boolean
+      ): number => {
+        if (!isH && !isV) return 0;
+        for (const other of orthoWallEndpoints) {
+          if (isH && !other.isV) continue;
+          if (isV && !other.isH) continue;
+          const matchesEnd =
+            Math.hypot(px - other.x1, py - other.y1) < 0.02 ||
+            Math.hypot(px - other.x2, py - other.y2) < 0.02;
+          if (matchesEnd) {
+            return isH ? other.thick / 2 : -other.thick / 2;
+          }
+        }
+        return 0;
+      };
 
       for (const w of currentPlan.walls) {
         const dx = w.x2 - w.x1;
@@ -1704,16 +1774,23 @@ export function HouseMap3D({
           continue;
         }
 
-        const thick = w.exterior ? WALL_EXT_THICK : WALL_THICK;
+        const thick = getWallThicknessM(w);
+        const isH = Math.abs(dz) < 0.015;
+        const isV = Math.abs(dx) < 0.015;
+        const ext1 = getLCornerEndpointExt(w.x1, w.y1, isH, isV);
+        const ext2 = getLCornerEndpointExt(w.x2, w.y2, isH, isV);
+        const finalLen = Math.max(0.02, len + ext1 + ext2);
+        const centerShift = (ext2 - ext1) / 2;
+
         const wallUnit = new THREE.Group();
         wallUnit.position.set(midX, 0, midZ);
         wallUnit.rotation.y = angle;
 
         const body = new THREE.Mesh(
-          new THREE.BoxGeometry(len + thick * 0.45, WALL_UNIT_HEIGHT, thick),
+          new THREE.BoxGeometry(finalLen, WALL_UNIT_HEIGHT, thick),
           wallMat
         );
-        body.position.y = WALL_UNIT_HEIGHT / 2;
+        body.position.set(centerShift, WALL_UNIT_HEIGHT / 2, 0);
         body.castShadow = true;
         body.receiveShadow = true;
         body.layers.enable(1);
@@ -1722,10 +1799,10 @@ export function HouseMap3D({
         hitMeshes.push(body);
 
         const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(len + thick * 0.46, 0.025, thick + 0.012),
+          new THREE.BoxGeometry(finalLen, 0.025, thick + 0.008),
           wallCapMat
         );
-        cap.position.y = WALL_UNIT_HEIGHT + 0.01;
+        cap.position.set(centerShift, WALL_UNIT_HEIGHT + 0.01, 0);
         cap.layers.enable(1);
         cap.userData.wallId = w.id;
         wallUnit.add(cap);
@@ -1808,8 +1885,218 @@ export function HouseMap3D({
         }
       }
 
-      // 4. Interactive Architectural Doors, Bathroom Windows, Sliders & 2.40 m Glass Vetrate
+      // 4. Interactive Architectural Doors, Bathroom Windows, Sliders & Glass Vetrate
       const ceilingH = currentPlan.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M;
+      const resolveDoorFinishMaterials = (door: FloorDoorway) => {
+        const style = getDoorDefaultFinishStyle(door);
+        if (style === 'beige_brown') {
+          return {
+            frameMat: doorBeigeBrownMat,
+            casingMat: doorBeigeBrownMat,
+            leafMat: doorBeigeBrownMat,
+          };
+        }
+        if (style === 'dark_slate') {
+          return {
+            frameMat: doorFrameMat,
+            casingMat: doorFrameMat,
+            leafMat: doorFrameMat,
+          };
+        }
+        return {
+          frameMat: doorWhiteCasingMat,
+          casingMat: doorWhiteCasingMat,
+          leafMat: doorLeafMat,
+        };
+      };
+
+      const buildDoorHandleAndLockGroup = (
+        orientation: 'v' | 'h',
+        leafThick: number,
+        leverDirSign: 1 | -1,
+        keyFaceSign: 1 | -1
+      ) => {
+        const g = new THREE.Group();
+        const halfThick = leafThick / 2;
+        const handleY = 1.02;
+        const lockY = 0.935; // ~5 cm clear gap below handle rose
+
+        ([-1, 1] as const).forEach((faceSign) => {
+          const faceOffset = faceSign * (halfThick + 0.004);
+          // Silver square rose under lever handle
+          const rose = new THREE.Mesh(
+            orientation === 'v'
+              ? new THREE.BoxGeometry(0.008, 0.048, 0.048)
+              : new THREE.BoxGeometry(0.048, 0.048, 0.008),
+            doorHandleMat
+          );
+          rose.position.set(
+            orientation === 'v' ? faceOffset : 0,
+            handleY,
+            orientation === 'h' ? faceOffset : 0
+          );
+          g.add(rose);
+
+          // Handle spindle neck
+          const neck = new THREE.Mesh(
+            orientation === 'v'
+              ? new THREE.BoxGeometry(0.028, 0.016, 0.016)
+              : new THREE.BoxGeometry(0.016, 0.016, 0.028),
+            doorHandleMat
+          );
+          neck.position.set(
+            orientation === 'v' ? faceSign * (halfThick + 0.018) : 0,
+            handleY,
+            orientation === 'h' ? faceSign * (halfThick + 0.018) : 0
+          );
+          g.add(neck);
+
+          // Horizontal brushed-silver lever bar extending toward hinge side
+          const leverShift = leverDirSign * 0.048;
+          const lever = new THREE.Mesh(
+            orientation === 'v'
+              ? new THREE.BoxGeometry(0.016, 0.015, 0.112)
+              : new THREE.BoxGeometry(0.112, 0.015, 0.016),
+            doorHandleMat
+          );
+          lever.position.set(
+            orientation === 'v' ? faceSign * (halfThick + 0.032) : leverShift,
+            handleY,
+            orientation === 'h' ? faceSign * (halfThick + 0.032) : leverShift
+          );
+          g.add(lever);
+
+          // 5 cm below handle: silver square escutcheon plate with keyhole
+          const lockPlate = new THREE.Mesh(
+            orientation === 'v'
+              ? new THREE.BoxGeometry(0.007, 0.048, 0.048)
+              : new THREE.BoxGeometry(0.048, 0.048, 0.007),
+            doorHandleMat
+          );
+          lockPlate.position.set(
+            orientation === 'v' ? faceSign * (halfThick + 0.0035) : 0,
+            lockY,
+            orientation === 'h' ? faceSign * (halfThick + 0.0035) : 0
+          );
+          g.add(lockPlate);
+
+          const keyhole = new THREE.Mesh(
+            orientation === 'v'
+              ? new THREE.BoxGeometry(0.004, 0.02, 0.006)
+              : new THREE.BoxGeometry(0.006, 0.02, 0.004),
+            keyholeDarkMat
+          );
+          keyhole.position.set(
+            orientation === 'v' ? faceSign * (halfThick + 0.007) : 0,
+            lockY,
+            orientation === 'h' ? faceSign * (halfThick + 0.007) : 0
+          );
+          g.add(keyhole);
+        });
+
+        // Protruding silver key inside the lock on the room side
+        const keyShaft = new THREE.Mesh(
+          orientation === 'v'
+            ? new THREE.BoxGeometry(0.032, 0.006, 0.006)
+            : new THREE.BoxGeometry(0.006, 0.006, 0.032),
+          doorKeyMat
+        );
+        keyShaft.position.set(
+          orientation === 'v' ? keyFaceSign * (halfThick + 0.02) : 0,
+          lockY + 0.003,
+          orientation === 'h' ? keyFaceSign * (halfThick + 0.02) : 0
+        );
+        g.add(keyShaft);
+
+        const keyBow = new THREE.Mesh(
+          orientation === 'v'
+            ? new THREE.BoxGeometry(0.022, 0.026, 0.004)
+            : new THREE.BoxGeometry(0.004, 0.026, 0.022),
+          doorKeyMat
+        );
+        keyBow.position.set(
+          orientation === 'v' ? keyFaceSign * (halfThick + 0.042) : 0,
+          lockY - 0.001,
+          orientation === 'h' ? keyFaceSign * (halfThick + 0.042) : 0
+        );
+        g.add(keyBow);
+
+        return g;
+      };
+
+      const renderDoorCornice = (
+        door: FloorDoorway,
+        casingMat: THREE.Material,
+        doorH: number,
+        len: number,
+        midCoord: number,
+        sillH = 0
+      ) => {
+        const frameTop =
+          door.frameTopM ??
+          (door.isFrenchDoor
+            ? DEFAULT_VETRATA_CORNICE_M
+            : !door.isWidePassage && !door.isWindow
+              ? 0.045
+              : 0);
+        const frameSide =
+          door.frameSideM ??
+          (door.isFrenchDoor
+            ? DEFAULT_VETRATA_CORNICE_M
+            : !door.isWidePassage && !door.isWindow
+              ? 0.045
+              : 0);
+        if (frameTop <= 0 && frameSide <= 0) return;
+
+        const casingDepth = door.id === 'd_ingresso' ? 0.175 : 0.162;
+        const totalCasingSpan = len + frameSide * 2;
+        const clampedTopH =
+          frameTop > 0 ? Math.max(0.01, Math.min(frameTop, Math.max(0.01, ceilingH - doorH))) : 0;
+
+        if (clampedTopH > 0) {
+          const topCornice = new THREE.Mesh(
+            door.orientation === 'v'
+              ? new THREE.BoxGeometry(casingDepth, clampedTopH, totalCasingSpan)
+              : new THREE.BoxGeometry(totalCasingSpan, clampedTopH, casingDepth),
+            casingMat
+          );
+          topCornice.position.set(
+            mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
+            doorH + clampedTopH / 2,
+            mapTo3dZ(door.orientation === 'v' ? midCoord : door.pos)
+          );
+          topCornice.castShadow = true;
+          topCornice.receiveShadow = true;
+          topCornice.layers.enable(1);
+          topCornice.userData.doorId = door.id;
+          doorsPivot.add(topCornice);
+          hitMeshes.push(topCornice);
+        }
+
+        if (frameSide > 0) {
+          const sideHeight = Math.max(0.25, doorH - sillH);
+          const sideCenterY = sillH + sideHeight / 2;
+          const sideGeo =
+            door.orientation === 'v'
+              ? new THREE.BoxGeometry(casingDepth, sideHeight, frameSide)
+              : new THREE.BoxGeometry(frameSide, sideHeight, casingDepth);
+          [door.start - frameSide / 2, door.end + frameSide / 2].forEach((coord) => {
+            const sideMesh = new THREE.Mesh(sideGeo, casingMat);
+            sideMesh.position.set(
+              mapTo3dX(door.orientation === 'v' ? door.pos : coord),
+              sideCenterY,
+              mapTo3dZ(door.orientation === 'v' ? coord : door.pos)
+            );
+            sideMesh.castShadow = true;
+            sideMesh.receiveShadow = true;
+            sideMesh.layers.enable(1);
+            sideMesh.userData.doorId = door.id;
+            doorsPivot.add(sideMesh);
+            hitMeshes.push(sideMesh);
+          });
+        }
+      };
+
       const buildGlazedLeafGroup = (
         doorId: string,
         orientation: 'v' | 'h',
@@ -1818,10 +2105,11 @@ export function HouseMap3D({
         centerOffsetAlong: number,
         baseCenterY: number,
         handleOffsetAlong: number,
-        handleY: number
+        handleY: number,
+        sashFrameMat: THREE.Material
       ) => {
         const g = new THREE.Group();
-        const stileThick = 0.036;
+        const stileThick = 0.042;
         const paneSize = Math.max(0.14, leafWidth - stileThick * 1.8);
         const paneHeight = Math.max(0.24, leafHeight - stileThick * 1.8);
 
@@ -1844,19 +2132,19 @@ export function HouseMap3D({
         // Perimeter stiles & rails
         const stileGeo =
           orientation === 'v'
-            ? new THREE.BoxGeometry(0.038, leafHeight, stileThick)
-            : new THREE.BoxGeometry(stileThick, leafHeight, 0.038);
+            ? new THREE.BoxGeometry(0.044, leafHeight, stileThick)
+            : new THREE.BoxGeometry(stileThick, leafHeight, 0.044);
         const railGeo =
           orientation === 'v'
-            ? new THREE.BoxGeometry(0.038, stileThick, leafWidth)
-            : new THREE.BoxGeometry(leafWidth, stileThick, 0.038);
+            ? new THREE.BoxGeometry(0.044, stileThick, leafWidth)
+            : new THREE.BoxGeometry(leafWidth, stileThick, 0.044);
 
         const stileSign = centerOffsetAlong >= 0 ? 1 : -1;
         const innerOffset = centerOffsetAlong - stileSign * (leafWidth / 2 - stileThick / 2);
         const outerOffset = centerOffsetAlong + stileSign * (leafWidth / 2 - stileThick / 2);
 
         [innerOffset, outerOffset].forEach((offset) => {
-          const stile = new THREE.Mesh(stileGeo, doorFrameMat);
+          const stile = new THREE.Mesh(stileGeo, sashFrameMat);
           stile.position.set(
             orientation === 'h' ? offset : 0,
             baseCenterY,
@@ -1868,7 +2156,7 @@ export function HouseMap3D({
 
         [baseCenterY - leafHeight / 2 + stileThick / 2, baseCenterY + leafHeight / 2 - stileThick / 2].forEach(
           (ry) => {
-            const rail = new THREE.Mesh(railGeo, doorFrameMat);
+            const rail = new THREE.Mesh(railGeo, sashFrameMat);
             rail.position.set(
               orientation === 'h' ? centerOffsetAlong : 0,
               ry,
@@ -1906,13 +2194,31 @@ export function HouseMap3D({
         const lintelH = Math.max(0, ceilingH - doorH);
         const midCoord = (door.start + door.end) / 2;
         const doorLabel = door.label || (door.isWindow ? 'Finestra' : 'Porta');
+        const leafThick = getDoorEffectiveLeafThicknessM(
+          door,
+          currentPlan.defaultDoorLeafThicknessM ?? DEFAULT_DOOR_LEAF_THICKNESS_M
+        );
+        const { frameMat, casingMat, leafMat } = resolveDoorFinishMaterials(door);
 
-        // Overhead lintel above door/window (visible when high walls are active)
+        const matchedDoorWall = currentPlan.walls.find(
+          (w) =>
+            w.kind !== 'parapet' &&
+            w.orientation === door.orientation &&
+            Math.abs((w.orientation === 'v' ? w.x1 : w.y1) - door.pos) < 0.06
+        );
+        const doorThick =
+          matchedDoorWall
+            ? getWallThicknessM(matchedDoorWall)
+            : door.isWindow || door.isFrenchDoor || door.id === 'd_ingresso'
+              ? EXTERIOR_WALL_THICKNESS_M
+              : INTERIOR_WALL_THICKNESS_M;
+
+        // Overhead lintel above door/window (visible when high walls are active & clickable in 3D)
         if (lintelH > 0.04) {
           const lintelGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.14, lintelH, len + 0.02)
-              : new THREE.BoxGeometry(len + 0.02, lintelH, 0.14);
+              ? new THREE.BoxGeometry(doorThick, lintelH, len)
+              : new THREE.BoxGeometry(len, lintelH, doorThick);
           const lintelMesh = new THREE.Mesh(lintelGeo, wallMat);
           lintelMesh.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -1921,7 +2227,11 @@ export function HouseMap3D({
           );
           lintelMesh.castShadow = true;
           lintelMesh.receiveShadow = true;
+          lintelMesh.layers.enable(1);
+          lintelMesh.userData.lintelDoorId = door.id;
           lintelGroup.add(lintelMesh);
+          hitMeshes.push(lintelMesh);
+          lintelMeshMap.set(door.id, lintelMesh);
         }
 
         const isSlidingVetrata = Boolean(
@@ -1949,13 +2259,16 @@ export function HouseMap3D({
         doorsPivot.add(hitMesh);
         hitMeshes.push(hitMesh);
 
+        // Perimeter outer cornice (white for doors, warm brownish-beige for vetrate & windows)
+        renderDoorCornice(door, casingMat, doorH, len, midCoord, sillH);
+
         if (door.isWindow) {
           // Bathroom / exterior window with solid masonry wall below sill (0..sillH) & inward-opening glazed sash
-          const frameThick = 0.04;
+          const frameThick = Math.max(0.036, Math.min(0.08, door.frameSideM ?? 0.045));
           const apronGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.15, sillH, len + 0.02)
-              : new THREE.BoxGeometry(len + 0.02, sillH, 0.15);
+              ? new THREE.BoxGeometry(doorThick, sillH, len)
+              : new THREE.BoxGeometry(len, sillH, doorThick);
           const apronMesh = new THREE.Mesh(apronGeo, wallMat);
           apronMesh.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -1981,9 +2294,9 @@ export function HouseMap3D({
           // Window frame jambs & top header
           const topBar = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.1),
-            doorFrameMat
+              ? new THREE.BoxGeometry(0.115, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, 0.115),
+            frameMat
           );
           topBar.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -1994,9 +2307,9 @@ export function HouseMap3D({
 
           const bottomBar = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.1),
-            doorFrameMat
+              ? new THREE.BoxGeometry(0.115, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, 0.115),
+            frameMat
           );
           bottomBar.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -2007,10 +2320,10 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, openingH, frameThick)
-              : new THREE.BoxGeometry(frameThick, openingH, 0.1);
+              ? new THREE.BoxGeometry(0.115, openingH, frameThick)
+              : new THREE.BoxGeometry(frameThick, openingH, 0.115);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
-            const j = new THREE.Mesh(jambGeo, doorFrameMat);
+            const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
               mapTo3dX(door.orientation === 'v' ? door.pos : coord),
               hitCenterY,
@@ -2037,7 +2350,8 @@ export function HouseMap3D({
               sashLen / 2,
               hitCenterY,
               sashLen - 0.07,
-              hitCenterY
+              hitCenterY,
+              frameMat
             );
             pivotGroup.add(sashLeaf);
             openRotY = swingSide * openAngle;
@@ -2061,7 +2375,8 @@ export function HouseMap3D({
               sashLen / 2,
               hitCenterY,
               sashLen - 0.07,
-              hitCenterY
+              hitCenterY,
+              frameMat
             );
             pivotGroup.add(sashLeaf);
             openRotY = -swingSide * openAngle;
@@ -2096,16 +2411,16 @@ export function HouseMap3D({
             openRotY,
           });
         } else if (isSlidingVetrata) {
-          // 2.40 m Double-Pane Sliding Glass Vetrata (Matrimoniale, Terrazza Ovest, Terrazza Est)
-          const frameThick = 0.045;
+          // Double-Pane Sliding Glass Vetrata with Beige-Brown Frame & Cornice
+          const frameThick = Math.max(0.045, Math.min(0.085, door.frameSideM ?? DEFAULT_VETRATA_CORNICE_M));
           const leafLen = len / 2 + 0.02;
-          const glassH = Math.max(0.4, doorH - 0.08);
+          const glassH = Math.max(0.4, doorH - 0.09);
 
           const topFrame = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.1),
-            doorFrameMat
+              ? new THREE.BoxGeometry(0.115, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, 0.115),
+            frameMat
           );
           topFrame.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -2116,10 +2431,10 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, doorH, frameThick)
-              : new THREE.BoxGeometry(frameThick, doorH, 0.1);
+              ? new THREE.BoxGeometry(0.115, doorH, frameThick)
+              : new THREE.BoxGeometry(frameThick, doorH, 0.115);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
-            const j = new THREE.Mesh(jambGeo, doorFrameMat);
+            const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
               mapTo3dX(door.orientation === 'v' ? door.pos : coord),
               doorH / 2,
@@ -2131,8 +2446,8 @@ export function HouseMap3D({
 
           const sill = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.09, 0.016, len)
-              : new THREE.BoxGeometry(len, 0.016, 0.09),
+              ? new THREE.BoxGeometry(0.1, 0.016, len)
+              : new THREE.BoxGeometry(len, 0.016, 0.1),
             doorTrackMat
           );
           sill.position.set(
@@ -2160,13 +2475,13 @@ export function HouseMap3D({
             fixedGlass.renderOrder = 2;
             fixedGroup.add(fixedGlass);
             const fixedBarN = new THREE.Mesh(
-              new THREE.BoxGeometry(0.03, doorH - 0.02, 0.032),
-              doorFrameMat
+              new THREE.BoxGeometry(0.036, doorH - 0.02, 0.04),
+              frameMat
             );
             fixedBarN.position.set(0, doorH / 2, -leafLen / 2 + 0.02);
             const fixedBarS = new THREE.Mesh(
-              new THREE.BoxGeometry(0.03, doorH - 0.02, 0.032),
-              doorFrameMat
+              new THREE.BoxGeometry(0.036, doorH - 0.02, 0.04),
+              frameMat
             );
             fixedBarS.position.set(0, doorH / 2, leafLen / 2 - 0.02);
             fixedGroup.add(fixedBarN, fixedBarS);
@@ -2192,13 +2507,13 @@ export function HouseMap3D({
             hitMeshes.push(slideGlass);
 
             const sBarN = new THREE.Mesh(
-              new THREE.BoxGeometry(0.032, doorH - 0.02, 0.034),
-              doorFrameMat
+              new THREE.BoxGeometry(0.038, doorH - 0.02, 0.042),
+              frameMat
             );
             sBarN.position.set(0, doorH / 2, -leafLen / 2 + 0.02);
             const sBarS = new THREE.Mesh(
-              new THREE.BoxGeometry(0.032, doorH - 0.02, 0.034),
-              doorFrameMat
+              new THREE.BoxGeometry(0.038, doorH - 0.02, 0.042),
+              frameMat
             );
             sBarS.position.set(0, doorH / 2, leafLen / 2 - 0.02);
             const sHandle = new THREE.Mesh(
@@ -2244,13 +2559,13 @@ export function HouseMap3D({
             fixedGlass.renderOrder = 2;
             fixedGroup.add(fixedGlass);
             const fixedBarW = new THREE.Mesh(
-              new THREE.BoxGeometry(0.032, doorH - 0.02, 0.03),
-              doorFrameMat
+              new THREE.BoxGeometry(0.04, doorH - 0.02, 0.036),
+              frameMat
             );
             fixedBarW.position.set(-leafLen / 2 + 0.02, doorH / 2, 0);
             const fixedBarE = new THREE.Mesh(
-              new THREE.BoxGeometry(0.032, doorH - 0.02, 0.03),
-              doorFrameMat
+              new THREE.BoxGeometry(0.04, doorH - 0.02, 0.036),
+              frameMat
             );
             fixedBarE.position.set(leafLen / 2 - 0.02, doorH / 2, 0);
             fixedGroup.add(fixedBarW, fixedBarE);
@@ -2276,13 +2591,13 @@ export function HouseMap3D({
             hitMeshes.push(slideGlass);
 
             const sBarW = new THREE.Mesh(
-              new THREE.BoxGeometry(0.034, doorH - 0.02, 0.032),
-              doorFrameMat
+              new THREE.BoxGeometry(0.042, doorH - 0.02, 0.038),
+              frameMat
             );
             sBarW.position.set(-leafLen / 2 + 0.02, doorH / 2, 0);
             const sBarE = new THREE.Mesh(
-              new THREE.BoxGeometry(0.034, doorH - 0.02, 0.032),
-              doorFrameMat
+              new THREE.BoxGeometry(0.042, doorH - 0.02, 0.038),
+              frameMat
             );
             sBarE.position.set(leafLen / 2 - 0.02, doorH / 2, 0);
             const sHandle = new THREE.Mesh(
@@ -2312,8 +2627,8 @@ export function HouseMap3D({
             });
           }
         } else if (door.isFrenchDoor) {
-          // 2.40 m Inward-Opening Hinged Glass Vetrata (Camera Roberta & Camera Maurizio)
-          const frameThick = 0.045;
+          // Inward-Opening Hinged Glass Vetrata (Camera Roberta & Camera Maurizio) with Beige-Brown Cornice
+          const frameThick = Math.max(0.045, Math.min(0.085, door.frameSideM ?? DEFAULT_VETRATA_CORNICE_M));
           const swingSide = door.swingSide ?? 1;
           const openAngle = Math.PI * 0.38;
           const isDoubleLeaf = len >= 1.05;
@@ -2323,9 +2638,9 @@ export function HouseMap3D({
 
           const topFrame = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.1),
-            doorFrameMat
+              ? new THREE.BoxGeometry(0.115, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, 0.115),
+            frameMat
           );
           topFrame.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -2336,10 +2651,10 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, doorH, frameThick)
-              : new THREE.BoxGeometry(frameThick, doorH, 0.1);
+              ? new THREE.BoxGeometry(0.115, doorH, frameThick)
+              : new THREE.BoxGeometry(frameThick, doorH, 0.115);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
-            const j = new THREE.Mesh(jambGeo, doorFrameMat);
+            const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
               mapTo3dX(door.orientation === 'v' ? door.pos : coord),
               doorH / 2,
@@ -2351,8 +2666,8 @@ export function HouseMap3D({
 
           const sill = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.09, 0.016, len)
-              : new THREE.BoxGeometry(len, 0.016, 0.09),
+              ? new THREE.BoxGeometry(0.1, 0.016, len)
+              : new THREE.BoxGeometry(len, 0.016, 0.1),
             doorTrackMat
           );
           sill.position.set(
@@ -2380,7 +2695,8 @@ export function HouseMap3D({
                 leafWidth / 2,
                 leafHeight / 2,
                 leafWidth - 0.08,
-                1.05
+                1.05,
+                frameMat
               )
             );
             openRotY1 = swingSide * openAngle;
@@ -2407,7 +2723,8 @@ export function HouseMap3D({
                   -leafWidth / 2,
                   leafHeight / 2,
                   -(leafWidth - 0.08),
-                  1.05
+                  1.05,
+                  frameMat
                 )
               );
               openRotY2 = -swingSide * openAngle;
@@ -2433,7 +2750,8 @@ export function HouseMap3D({
                 leafWidth / 2,
                 leafHeight / 2,
                 leafWidth - 0.08,
-                1.05
+                1.05,
+                frameMat
               )
             );
             openRotY1 = -swingSide * openAngle;
@@ -2460,7 +2778,8 @@ export function HouseMap3D({
                   -leafWidth / 2,
                   leafHeight / 2,
                   -(leafWidth - 0.08),
-                  1.05
+                  1.05,
+                  frameMat
                 )
               );
               openRotY2 = swingSide * openAngle;
@@ -2530,7 +2849,7 @@ export function HouseMap3D({
               0,
               mapTo3dZ(trackYPos)
             );
-            const leaf = new THREE.Mesh(new THREE.BoxGeometry(len, doorH, 0.04), doorLeafMat);
+            const leaf = new THREE.Mesh(new THREE.BoxGeometry(len, doorH, leafThick), leafMat);
             leaf.position.y = doorH / 2;
             leaf.castShadow = true;
             leaf.layers.enable(1);
@@ -2538,12 +2857,23 @@ export function HouseMap3D({
             leafGroup.add(leaf);
             hitMeshes.push(leaf);
 
+            const pullX = isWest ? len / 2 - 0.09 : -len / 2 + 0.09;
             const pull = new THREE.Mesh(
-              new THREE.BoxGeometry(0.04, 0.16, 0.055),
+              new THREE.BoxGeometry(0.038, 0.14, leafThick + 0.016),
               doorHandleMat
             );
-            pull.position.set(isWest ? len / 2 - 0.09 : -len / 2 + 0.09, 1.0, 0);
-            leafGroup.add(pull);
+            pull.position.set(pullX, 1.02, 0);
+            const lockPlate = new THREE.Mesh(
+              new THREE.BoxGeometry(0.046, 0.046, leafThick + 0.012),
+              doorHandleMat
+            );
+            lockPlate.position.set(pullX, 0.915, 0);
+            const keyhole = new THREE.Mesh(
+              new THREE.BoxGeometry(0.006, 0.018, leafThick + 0.015),
+              keyholeDarkMat
+            );
+            keyhole.position.set(pullX, 0.915, 0);
+            leafGroup.add(pull, lockPlate, keyhole);
             doorsPivot.add(leafGroup);
 
             const aFromX = isWest ? door.end - 0.14 : door.start + 0.14;
@@ -2596,7 +2926,7 @@ export function HouseMap3D({
               0,
               THREE.MathUtils.lerp(closedZ, openZ, progress)
             );
-            const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.04, doorH, len), doorLeafMat);
+            const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafThick, doorH, len), leafMat);
             leaf.position.y = doorH / 2;
             leaf.castShadow = true;
             leaf.layers.enable(1);
@@ -2604,12 +2934,23 @@ export function HouseMap3D({
             leafGroup.add(leaf);
             hitMeshes.push(leaf);
 
+            const pullZ = isNorth ? len / 2 - 0.09 : -len / 2 + 0.09;
             const pull = new THREE.Mesh(
-              new THREE.BoxGeometry(0.055, 0.16, 0.04),
+              new THREE.BoxGeometry(leafThick + 0.016, 0.14, 0.038),
               doorHandleMat
             );
-            pull.position.set(0, 1.0, isNorth ? len / 2 - 0.09 : -len / 2 + 0.09);
-            leafGroup.add(pull);
+            pull.position.set(0, 1.02, pullZ);
+            const lockPlate = new THREE.Mesh(
+              new THREE.BoxGeometry(leafThick + 0.012, 0.046, 0.046),
+              doorHandleMat
+            );
+            lockPlate.position.set(0, 0.915, pullZ);
+            const keyhole = new THREE.Mesh(
+              new THREE.BoxGeometry(leafThick + 0.015, 0.018, 0.006),
+              keyholeDarkMat
+            );
+            keyhole.position.set(0, 0.915, pullZ);
+            leafGroup.add(pull, lockPlate, keyhole);
             doorsPivot.add(leafGroup);
 
             const aX = door.pos - 0.16;
@@ -2642,32 +2983,45 @@ export function HouseMap3D({
             });
           }
         } else {
-          // Hinged Door (Interior doors + Ripostiglio + Main Entrance d_ingresso)
+          // Hinged Door (Interior white doors 4.5 cm + silver lever + 5 cm lower square lock/key)
           const swingSide = door.swingSide ?? -1;
           const openAngle = Math.PI * 0.42;
           const pivotGroup = new THREE.Group();
           const arcPts: THREE.Vector3[] = [];
           let openRotY: number;
 
-          if (door.id === 'd_ingresso') {
-            const frameThick = 0.045;
-            const topFrame = new THREE.Mesh(
-              new THREE.BoxGeometry(len, frameThick, 0.14),
-              doorFrameMat
+          // Inner jamb reveal for clean white frame
+          const innerJambThick = 0.022;
+          const innerJambDepth = door.id === 'd_ingresso' ? 0.145 : 0.135;
+          const topInnerJamb = new THREE.Mesh(
+            door.orientation === 'v'
+              ? new THREE.BoxGeometry(innerJambDepth, innerJambThick, len)
+              : new THREE.BoxGeometry(len, innerJambThick, innerJambDepth),
+            frameMat
+          );
+          topInnerJamb.position.set(
+            mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
+            doorH - innerJambThick / 2,
+            mapTo3dZ(door.orientation === 'v' ? midCoord : door.pos)
+          );
+          doorsPivot.add(topInnerJamb);
+
+          const sideInnerGeo =
+            door.orientation === 'v'
+              ? new THREE.BoxGeometry(innerJambDepth, doorH, innerJambThick)
+              : new THREE.BoxGeometry(innerJambThick, doorH, innerJambDepth);
+          [door.start + innerJambThick / 2, door.end - innerJambThick / 2].forEach((coord) => {
+            const j = new THREE.Mesh(sideInnerGeo, frameMat);
+            j.position.set(
+              mapTo3dX(door.orientation === 'v' ? door.pos : coord),
+              doorH / 2,
+              mapTo3dZ(door.orientation === 'v' ? coord : door.pos)
             );
-            topFrame.position.set(mapTo3dX(midCoord), doorH - frameThick / 2, mapTo3dZ(door.pos));
-            doorsPivot.add(topFrame);
+            j.castShadow = true;
+            doorsPivot.add(j);
+          });
 
-            [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
-              const j = new THREE.Mesh(
-                new THREE.BoxGeometry(frameThick, doorH, 0.14),
-                doorFrameMat
-              );
-              j.position.set(mapTo3dX(coord), doorH / 2, mapTo3dZ(door.pos));
-              j.castShadow = true;
-              doorsPivot.add(j);
-            });
-
+          if (door.id === 'd_ingresso') {
             const sill = new THREE.Mesh(
               new THREE.BoxGeometry(len, 0.018, 0.14),
               doorTrackMat
@@ -2676,72 +3030,25 @@ export function HouseMap3D({
             dynamicDoorsFloorGroup.add(sill);
           }
 
-          const frameTop = door.frameTopM ?? 0;
-          const frameSide = door.frameSideM ?? 0;
-          if (frameTop > 0 || frameSide > 0) {
-            const casingDepth = door.id === 'd_ingresso' ? 0.175 : 0.165;
-            const totalCasingSpan = len + frameSide * 2;
-            const clampedTopH =
-              frameTop > 0 ? Math.max(0.01, Math.min(frameTop, Math.max(0.01, ceilingH - doorH))) : 0;
-
-            if (clampedTopH > 0) {
-              const topCornice = new THREE.Mesh(
-                door.orientation === 'v'
-                  ? new THREE.BoxGeometry(casingDepth, clampedTopH, totalCasingSpan)
-                  : new THREE.BoxGeometry(totalCasingSpan, clampedTopH, casingDepth),
-                doorCasingMat
-              );
-              topCornice.position.set(
-                mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
-                doorH + clampedTopH / 2,
-                mapTo3dZ(door.orientation === 'v' ? midCoord : door.pos)
-              );
-              topCornice.castShadow = true;
-              topCornice.receiveShadow = true;
-              topCornice.layers.enable(1);
-              topCornice.userData.doorId = door.id;
-              doorsPivot.add(topCornice);
-              hitMeshes.push(topCornice);
-            }
-
-            if (frameSide > 0) {
-              const sideGeo =
-                door.orientation === 'v'
-                  ? new THREE.BoxGeometry(casingDepth, doorH, frameSide)
-                  : new THREE.BoxGeometry(frameSide, doorH, casingDepth);
-              [door.start - frameSide / 2, door.end + frameSide / 2].forEach((coord) => {
-                const sideMesh = new THREE.Mesh(sideGeo, doorCasingMat);
-                sideMesh.position.set(
-                  mapTo3dX(door.orientation === 'v' ? door.pos : coord),
-                  doorH / 2,
-                  mapTo3dZ(door.orientation === 'v' ? coord : door.pos)
-                );
-                sideMesh.castShadow = true;
-                sideMesh.receiveShadow = true;
-                sideMesh.layers.enable(1);
-                sideMesh.userData.doorId = door.id;
-                doorsPivot.add(sideMesh);
-                hitMeshes.push(sideMesh);
-              });
-            }
-          }
-
           if (door.orientation === 'v') {
             pivotGroup.position.set(mapTo3dX(door.pos), 0, mapTo3dZ(door.start));
-            const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.042, doorH, len), doorLeafMat);
+            const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafThick, doorH, len), leafMat);
             leaf.position.set(0, doorH / 2, len / 2);
             leaf.castShadow = true;
+            leaf.receiveShadow = true;
             leaf.layers.enable(1);
             leaf.userData.doorId = door.id;
             pivotGroup.add(leaf);
             hitMeshes.push(leaf);
 
-            const handle = new THREE.Mesh(
-              new THREE.BoxGeometry(0.095, 0.03, 0.09),
-              doorHandleMat
+            const hardware = buildDoorHandleAndLockGroup(
+              'v',
+              leafThick,
+              -1,
+              swingSide >= 0 ? 1 : -1
             );
-            handle.position.set(0, 1.0, len - 0.1);
-            pivotGroup.add(handle);
+            hardware.position.set(0, 0, Math.max(0.08, len - 0.095));
+            pivotGroup.add(hardware);
 
             openRotY = swingSide * openAngle;
             for (let s = 0; s <= 14; s++) {
@@ -2756,20 +3063,23 @@ export function HouseMap3D({
             }
           } else {
             pivotGroup.position.set(mapTo3dX(door.start), 0, mapTo3dZ(door.pos));
-            const leaf = new THREE.Mesh(new THREE.BoxGeometry(len, doorH, 0.042), doorLeafMat);
+            const leaf = new THREE.Mesh(new THREE.BoxGeometry(len, doorH, leafThick), leafMat);
             leaf.position.set(len / 2, doorH / 2, 0);
             leaf.castShadow = true;
+            leaf.receiveShadow = true;
             leaf.layers.enable(1);
             leaf.userData.doorId = door.id;
             pivotGroup.add(leaf);
             hitMeshes.push(leaf);
 
-            const handle = new THREE.Mesh(
-              new THREE.BoxGeometry(0.09, 0.03, 0.095),
-              doorHandleMat
+            const hardware = buildDoorHandleAndLockGroup(
+              'h',
+              leafThick,
+              -1,
+              swingSide >= 0 ? 1 : -1
             );
-            handle.position.set(len - 0.1, 1.0, 0);
-            pivotGroup.add(handle);
+            hardware.position.set(Math.max(0.08, len - 0.095), 0, 0);
+            pivotGroup.add(hardware);
 
             openRotY = -swingSide * openAngle;
             for (let s = 0; s <= 14; s++) {
@@ -3088,10 +3398,18 @@ export function HouseMap3D({
           const dz = d.orientation === 'v' ? mid : d.pos;
           const dH = d.heightM ?? (d.isFrenchDoor ? 2.4 : d.isWindow ? 2.25 : 2.1);
           const dTop = Math.min(wallTopY, dH);
+          const lintelH = Math.max(
+            0,
+            (currentPlan.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M) - dH
+          );
           const fTop = d.frameTopM ?? 0;
           const fSide = d.frameSideM ?? 0;
           const hasCornice = fTop > 0 || fSide > 0;
           const corniceTopExtra = fTop > 0 ? `+${formatCentimeters(fTop)} cornice` : '';
+          const sopraportaPart =
+            lintelH > 0.04 && highWallsRef.current
+              ? ` · Sopraporta ${formatCentimeters(dLen)} × ${formatCentimeters(lintelH)}`
+              : '';
           _projVec.set(mapTo3dX(dx), dTop * (highWallsRef.current ? 1 : 0.42) + 0.25, mapTo3dZ(dz));
           _projVec.project(camera);
           const visible = _projVec.z >= -1 && _projVec.z <= 1;
@@ -3101,8 +3419,8 @@ export function HouseMap3D({
               ? `${d.label || 'Porta'}: L ${formatCentimeters(dLen)} · H ${formatMeters(dH)}${fTop > 0 ? ` (${corniceTopExtra})` : ''}`
               : `${d.label || 'Apertura'}: ${formatMeters(dLen)} (${formatCentimeters(dLen)})`,
             sublabel: hasCornice
-              ? `Tot. H ${formatMeters(dH + fTop)} · Lati ${formatCentimeters(fSide)} · Clicca per aprire/chiudere`
-              : 'Clicca per aprire o chiudere',
+              ? `Tot. H ${formatMeters(dH + fTop)} · Lati ${formatCentimeters(fSide)}${sopraportaPart}`
+              : `Clicca per aprire/chiudere${sopraportaPart}`,
             x: ((_projVec.x + 1) / 2) * width,
             y: ((-_projVec.y + 1) / 2) * height,
             visible,
@@ -3675,6 +3993,15 @@ export function HouseMap3D({
       }
     };
 
+    const isObjectHierarchyVisible = (obj: THREE.Object3D | null): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) {
         downPt = null;
@@ -3690,11 +4017,15 @@ export function HouseMap3D({
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hits = raycaster
+        .intersectObjects(hitMeshes, false)
+        .filter((h) => isObjectHierarchyVisible(h.object));
       const hitDoorId = hits[0]?.object?.userData?.doorId as string | undefined;
-      const hitWallId = !hitDoorId
-        ? (hits[0]?.object?.userData?.wallId as string | undefined)
-        : undefined;
+      const hitLintelDoorId = hits[0]?.object?.userData?.lintelDoorId as string | undefined;
+      const hitWallId =
+        !hitDoorId && !hitLintelDoorId
+          ? (hits[0]?.object?.userData?.wallId as string | undefined)
+          : undefined;
       if (hitWallId) {
         longPressTimerId = window.setTimeout(() => {
           longPressTimerId = null;
@@ -3733,8 +4064,18 @@ export function HouseMap3D({
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hits = raycaster
+        .intersectObjects(hitMeshes, false)
+        .filter((h) => isObjectHierarchyVisible(h.object));
       if (hits.length > 0) {
+        const hitLintelDoorId = hits[0].object.userData.lintelDoorId as string | undefined;
+        if (hitLintelDoorId) {
+          triggerHaptic('selection');
+          onSelectDoorRef.current?.(
+            selectedDoorIdRef.current === hitLintelDoorId ? null : hitLintelDoorId
+          );
+          return;
+        }
         const hitDoorId = hits[0].object.userData.doorId as string | undefined;
         if (hitDoorId) {
           onSelectDoorRef.current?.(hitDoorId);
@@ -3890,10 +4231,14 @@ export function HouseMap3D({
       selectedEdgeMat.dispose();
       selectedDoorMat.dispose();
       doorLeafMat.dispose();
+      doorWhiteCasingMat.dispose();
+      doorBeigeBrownMat.dispose();
       doorTrackMat.dispose();
       doorFrameMat.dispose();
       doorCasingMat.dispose();
       doorHandleMat.dispose();
+      doorKeyMat.dispose();
+      keyholeDarkMat.dispose();
       vetrataGlassMat.dispose();
       doorHitMat.dispose();
       doorSwingLineMat.dispose();
