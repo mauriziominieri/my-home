@@ -101,6 +101,8 @@ import {
   CarProfile,
   ClimateAutopilotConfig,
   ClimateMode,
+  ClimateRoomTempMap,
+  ClimateScheduleKind,
   ClimateSession,
   DEFAULT_HOME_CONFIG,
   EnergyReading,
@@ -697,7 +699,13 @@ import {
   getLocalTodayIso,
   SYSTEM_ROOM_CLIMATE_AUTO,
 } from './utils/climateAutopilot';
-import { formatTimeSlotString, getDayEffectiveSlots } from './utils/climateTime';
+import {
+  formatTimeSlotString,
+  getDayEffectiveSlots,
+  getSessionRoomTempMaps,
+  isPresenceScheduleSession,
+  roomTempMapsSignature,
+} from './utils/climateTime';
 import {
   MIGRATION_DONE_DOC_ID,
   migrateFromLegacyProject,
@@ -1338,16 +1346,43 @@ function mapRawHomeConfig(docs: RawDocEntry[], ownerUid: string): HomeSystemConf
   };
 }
 
+function parseRawRoomTempMap(raw: unknown): ClimateRoomTempMap | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const validIds: RoomId[] = [
+    'salone',
+    'roberta',
+    'bagno1',
+    'matrimoniale',
+    'bagno2',
+    'maurizio',
+  ];
+  const out: ClimateRoomTempMap = {};
+  let hasAny = false;
+  for (const id of validIds) {
+    const val = src[id];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 14 && val <= 30) {
+      out[id] = Math.round(val * 2) / 2;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
 function mapRawClimateLogs(docs: RawDocEntry[], ownerUid: string): ClimateSession[] {
   const byId = new Map<string, ClimateSession>();
   for (const d of docs) {
     if (!d.data?.date) continue;
     const data = d.data;
+    const rawKind = data.scheduleKind;
+    const scheduleKind: ClimateScheduleKind | undefined =
+      rawKind === 'presenza_assenza' || rawKind === 'legacy' ? rawKind : undefined;
     byId.set(d.id, {
       id: d.id,
       ownerId: String(data.ownerId || ownerUid),
       date: String(data.date || ''),
       mode: (data.mode as ClimateMode) || 'riscaldamento',
+      scheduleKind,
       startTime: String(data.startTime || '09:00'),
       endTime: String(data.endTime || '20:00'),
       timeSlots: Array.isArray(data.timeSlots)
@@ -1355,6 +1390,8 @@ function mapRawClimateLogs(docs: RawDocEntry[], ownerUid: string): ClimateSessio
         : undefined,
       vmcMax: typeof data.vmcMax === 'boolean' ? data.vmcMax : undefined,
       targetTemp: typeof data.targetTemp === 'number' ? data.targetTemp : 21,
+      presenceRoomTemps: parseRawRoomTempMap(data.presenceRoomTemps),
+      absenceRoomTemps: parseRawRoomTempMap(data.absenceRoomTemps),
       rooms: Array.isArray(data.rooms) ? (data.rooms as RoomId[]) : [],
       notes: data.notes ? String(data.notes) : undefined,
     });
@@ -4899,14 +4936,21 @@ export default function App() {
         climateAutopilot?.active && climateAutopilot.startDate <= todayIso
           ? climateAutopilot.startDate
           : todayIso;
+      const isPA = isPresenceScheduleSession(primary);
+      const paMaps = isPA
+        ? getSessionRoomTempMaps({ ...primary, rooms: effectiveRooms })
+        : null;
       nextCfg = {
         active: true,
         mode: primary.mode,
+        scheduleKind: isPA ? 'presenza_assenza' : undefined,
         startTime: firstSlot.startTime,
         endTime: lastSlot.endTime,
         timeSlots: slots,
         vmcMax: resolvedVmc,
         targetTemp: primary.targetTemp,
+        presenceRoomTemps: paMaps?.presenceRoomTemps,
+        absenceRoomTemps: paMaps?.absenceRoomTemps,
         rooms: effectiveRooms,
         startDate,
         lastAppliedDate: todayIso,
@@ -4943,6 +4987,14 @@ export default function App() {
     if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
 
     const slotsKey = getAutopilotSlots(nextCfg).map(formatTimeSlotString).join(',');
+    const paSig = isPresenceScheduleSession(nextCfg)
+      ? `|PA:${roomTempMapsSignature(
+          nextCfg.rooms,
+          nextCfg.presenceRoomTemps,
+          nextCfg.absenceRoomTemps,
+          nextCfg.targetTemp
+        )}`
+      : '';
     return {
       cfg: nextCfg,
       artPayload,
@@ -4950,7 +5002,7 @@ export default function App() {
       statePath: `users/${uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`,
       syncKey: `${uid}:${todayIso}:${nextCfg.startDate}:0:${nextCfg.mode}:${slotsKey}:${
         nextCfg.vmcMax ? 1 : 0
-      }:${nextCfg.targetTemp}`,
+      }:${nextCfg.targetTemp}${paSig}`,
     };
   }
 
@@ -4960,6 +5012,8 @@ export default function App() {
     if (!user || !dataOwnerUid) return;
     const basePath = `users/${dataOwnerUid}/climateLogs`;
     const docId = `log_${session.date.replace(/-/g, '')}_${Date.now()}`;
+    const isPA = isPresenceScheduleSession(session);
+    const paMaps = isPA ? getSessionRoomTempMaps(session) : null;
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
       date: session.date,
@@ -4971,6 +5025,11 @@ export default function App() {
       rooms: session.rooms,
       createdAt: serverTimestamp(),
     };
+    if (isPA && paMaps) {
+      payload.scheduleKind = 'presenza_assenza';
+      payload.presenceRoomTemps = paMaps.presenceRoomTemps;
+      payload.absenceRoomTemps = paMaps.absenceRoomTemps;
+    }
     if (Array.isArray(session.timeSlots) && session.timeSlots.length > 1) {
       payload.timeSlots = session.timeSlots.slice(0, 6);
     }
@@ -4989,6 +5048,13 @@ export default function App() {
       id: docId,
       ownerId: dataOwnerUid,
       ...session,
+      ...(isPA && paMaps
+        ? {
+            scheduleKind: 'presenza_assenza' as const,
+            presenceRoomTemps: paMaps.presenceRoomTemps,
+            absenceRoomTemps: paMaps.absenceRoomTemps,
+          }
+        : {}),
     };
     const coupled =
       session.date === todayIso
@@ -5007,7 +5073,7 @@ export default function App() {
         changedDetails: [
           `Modalità: ${session.mode}`,
           `Orario: ${session.startTime}–${session.endTime}`,
-          `Target: ${session.targetTemp}°C`,
+          isPA ? 'Profilo: Presenza / Assenza per stanza' : `Target: ${session.targetTemp}°C`,
         ],
       });
 
@@ -5066,10 +5132,19 @@ export default function App() {
     if (!user || !dataOwnerUid) return;
     const path = `users/${dataOwnerUid}/climateLogs/${id}`;
     const prevLog = climateLogs.find((l) => l.id === id);
+    const isPA = isPresenceScheduleSession(session);
+    const paMaps = isPA ? getSessionRoomTempMaps(session) : null;
+    const normalizedSession: Omit<ClimateSession, 'id' | 'ownerId'> = {
+      ...session,
+      scheduleKind: isPA ? 'presenza_assenza' : undefined,
+      presenceRoomTemps: isPA && paMaps ? paMaps.presenceRoomTemps : undefined,
+      absenceRoomTemps: isPA && paMaps ? paMaps.absenceRoomTemps : undefined,
+    };
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
       date: session.date,
       mode: session.mode,
+      scheduleKind: isPA ? 'presenza_assenza' : deleteField(),
       startTime: session.startTime,
       endTime: session.endTime,
       timeSlots:
@@ -5078,6 +5153,8 @@ export default function App() {
           : deleteField(),
       vmcMax: Boolean(session.vmcMax),
       targetTemp: session.targetTemp,
+      presenceRoomTemps: isPA && paMaps ? paMaps.presenceRoomTemps : deleteField(),
+      absenceRoomTemps: isPA && paMaps ? paMaps.absenceRoomTemps : deleteField(),
       rooms: session.rooms,
       notes: session.notes && session.notes.trim() ? session.notes.trim().slice(0, 240) : deleteField(),
     };
@@ -5092,9 +5169,13 @@ export default function App() {
         climateFields.push('time');
         climateDetails.push(`Orario: ${session.startTime}–${session.endTime}`);
       }
-      if (prevLog.targetTemp !== session.targetTemp) {
+      if (prevLog.targetTemp !== session.targetTemp || isPA !== isPresenceScheduleSession(prevLog)) {
         climateFields.push('targetTemp');
-        climateDetails.push(`Target: ${prevLog.targetTemp}°C → ${session.targetTemp}°C`);
+        climateDetails.push(
+          isPA
+            ? 'Profilo stanze Presenza / Assenza aggiornato'
+            : `Target: ${prevLog.targetTemp}°C → ${session.targetTemp}°C`
+        );
       }
       if (Boolean(prevLog.vmcMax) !== Boolean(session.vmcMax)) {
         climateFields.push('vmcMax');
@@ -5114,7 +5195,7 @@ export default function App() {
       ? [
           ...climateLogs.filter((l) => l.id !== id && l.date === todayIso),
           ...(session.date === todayIso
-            ? [{ id, ownerId: dataOwnerUid, ...session }]
+            ? [{ id, ownerId: dataOwnerUid, ...normalizedSession }]
             : []),
         ]
       : [];
@@ -5158,7 +5239,7 @@ export default function App() {
 
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setClimateLogs((prev) =>
-          prev.map((log) => (log.id === id ? { ...log, ...session } : log))
+          prev.map((log) => (log.id === id ? { ...log, ...normalizedSession } : log))
         );
         if (shouldWriteVmc) {
           setVmcDays((prev) => {
@@ -9868,14 +9949,28 @@ export default function App() {
     const lastAppliedDate =
       datesToApply.length > 0 ? datesToApply[datesToApply.length - 1] : addDaysIso(input.startDate, -1);
 
+    const isPA = isPresenceScheduleSession(input);
+    const paMaps = isPA
+      ? getSessionRoomTempMaps({
+          mode: input.mode,
+          rooms: input.rooms,
+          targetTemp: input.targetTemp,
+          presenceRoomTemps: input.presenceRoomTemps,
+          absenceRoomTemps: input.absenceRoomTemps,
+        })
+      : null;
+
     const nextCfg: ClimateAutopilotConfig = {
       active: true,
       mode: input.mode,
+      scheduleKind: isPA ? 'presenza_assenza' : undefined,
       startTime: input.startTime,
       endTime: input.endTime,
       timeSlots: input.timeSlots,
       vmcMax: input.vmcMax,
       targetTemp: input.targetTemp,
+      presenceRoomTemps: paMaps?.presenceRoomTemps,
+      absenceRoomTemps: paMaps?.absenceRoomTemps,
       rooms: input.rooms,
       startDate: input.startDate,
       lastAppliedDate,
@@ -9887,6 +9982,7 @@ export default function App() {
     const applyDateSet = new Set(datesToApply);
     for (const dateIso of datesToApply) {
       const session = buildAutopilotSessionForDate(dateIso, nextCfg, dataOwnerUid);
+      const sessionIsPA = isPresenceScheduleSession(session);
       const logPayload: Record<string, unknown> = {
         ownerId: dataOwnerUid,
         date: session.date,
@@ -9898,6 +9994,11 @@ export default function App() {
         rooms: session.rooms,
         createdAt: serverTimestamp(),
       };
+      if (sessionIsPA && session.presenceRoomTemps && session.absenceRoomTemps) {
+        logPayload.scheduleKind = 'presenza_assenza';
+        logPayload.presenceRoomTemps = session.presenceRoomTemps;
+        logPayload.absenceRoomTemps = session.absenceRoomTemps;
+      }
       if (Array.isArray(session.timeSlots) && session.timeSlots.length > 1) {
         logPayload.timeSlots = session.timeSlots.slice(0, 6);
       }
@@ -9944,8 +10045,16 @@ export default function App() {
     batch.set(doc(db, statePath), statePayload);
 
     const slotsKey = getAutopilotSlots(nextCfg).map(formatTimeSlotString).join(',');
+    const paSig = isPA
+      ? `|PA:${roomTempMapsSignature(
+          nextCfg.rooms,
+          nextCfg.presenceRoomTemps,
+          nextCfg.absenceRoomTemps,
+          nextCfg.targetTemp
+        )}`
+      : '';
     try {
-      lastAutopilotSyncKeyRef.current = `${dataOwnerUid}:${todayIso}:${nextCfg.startDate}:${nextCfg.mode}:${slotsKey}:${nextCfg.vmcMax ? 1 : 0}:${nextCfg.targetTemp}`;
+      lastAutopilotSyncKeyRef.current = `${dataOwnerUid}:${todayIso}:${nextCfg.startDate}:${nextCfg.mode}:${slotsKey}:${nextCfg.vmcMax ? 1 : 0}:${nextCfg.targetTemp}${paSig}`;
       await batch.commit();
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) => {
@@ -10038,7 +10147,15 @@ export default function App() {
     if (missingDates.length === 0 && !needsStateAdvance) return;
 
     const slotsKey = getAutopilotSlots(climateAutopilot).map(formatTimeSlotString).join(',');
-    const syncKey = `${dataOwnerUid}:${todayIso}:${climateAutopilot.startDate}:${missingDates.length}:${climateAutopilot.mode}:${slotsKey}:${climateAutopilot.vmcMax ? 1 : 0}:${climateAutopilot.targetTemp}`;
+    const paSig = isPresenceScheduleSession(climateAutopilot)
+      ? `|PA:${roomTempMapsSignature(
+          climateAutopilot.rooms,
+          climateAutopilot.presenceRoomTemps,
+          climateAutopilot.absenceRoomTemps,
+          climateAutopilot.targetTemp
+        )}`
+      : '';
+    const syncKey = `${dataOwnerUid}:${todayIso}:${climateAutopilot.startDate}:${missingDates.length}:${climateAutopilot.mode}:${slotsKey}:${climateAutopilot.vmcMax ? 1 : 0}:${climateAutopilot.targetTemp}${paSig}`;
     if (lastAutopilotSyncKeyRef.current === syncKey) return;
     lastAutopilotSyncKeyRef.current = syncKey;
     autopilotSyncInFlightRef.current = true;
@@ -10052,6 +10169,7 @@ export default function App() {
     const logsPath = `users/${dataOwnerUid}/climateLogs`;
     for (const dateIso of missingDates) {
       const session = buildAutopilotSessionForDate(dateIso, updatedCfg, dataOwnerUid);
+      const sessionIsPA = isPresenceScheduleSession(session);
       const logPayload: Record<string, unknown> = {
         ownerId: dataOwnerUid,
         date: session.date,
@@ -10063,6 +10181,11 @@ export default function App() {
         rooms: session.rooms,
         createdAt: serverTimestamp(),
       };
+      if (sessionIsPA && session.presenceRoomTemps && session.absenceRoomTemps) {
+        logPayload.scheduleKind = 'presenza_assenza';
+        logPayload.presenceRoomTemps = session.presenceRoomTemps;
+        logPayload.absenceRoomTemps = session.absenceRoomTemps;
+      }
       if (Array.isArray(session.timeSlots) && session.timeSlots.length > 1) {
         logPayload.timeSlots = session.timeSlots.slice(0, 6);
       }

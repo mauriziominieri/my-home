@@ -157,6 +157,10 @@ export const HOME_ROOMS: { id: RoomId; label: string }[] = [
   { id: 'maurizio', label: 'Maurizio' },
 ];
 
+export type ClimateScheduleKind = 'legacy' | 'presenza_assenza';
+
+export type ClimateRoomTempMap = Partial<Record<RoomId, number>>;
+
 export interface ClimateTimeSlot {
   startTime: string; // e.g. "09:00"
   endTime: string; // e.g. "12:00"
@@ -167,11 +171,14 @@ export interface ClimateSession {
   ownerId: string;
   date: string; // YYYY-MM-DD
   mode: ClimateMode;
+  scheduleKind?: ClimateScheduleKind;
   startTime: string; // e.g. "09:00"
-  endTime: string; // e.g. "20:00" (or "24:00" / "00:00" when all day)
+  endTime: string; // e.g. "20:00" (or "24:00" / "00:00" when all day, or "ASSENZA" for 24h assenza)
   timeSlots?: string[]; // e.g. ["09:00-12:00", "15:00-20:00"]
   vmcMax?: boolean;
-  targetTemp: number; // °C
+  targetTemp: number; // °C (legacy target or weighted/summary target in presenza_assenza)
+  presenceRoomTemps?: ClimateRoomTempMap;
+  absenceRoomTemps?: ClimateRoomTempMap;
   rooms: RoomId[];
   notes?: string;
 }
@@ -564,11 +571,14 @@ export interface HomeDocumentRecord {
 export interface ClimateAutopilotConfig {
   active: boolean;
   mode: ClimateMode;
+  scheduleKind?: ClimateScheduleKind;
   startTime: string;
   endTime: string;
   timeSlots?: ClimateTimeSlot[];
   vmcMax?: boolean;
   targetTemp: number;
+  presenceRoomTemps?: ClimateRoomTempMap;
+  absenceRoomTemps?: ClimateRoomTempMap;
   rooms: RoomId[];
   startDate: string; // YYYY-MM-DD
   lastAppliedDate: string; // YYYY-MM-DD

@@ -35,10 +35,14 @@ import {
 import { formatReadingDate } from '../utils/edistribuzioneCsv';
 import {
   formatDurationCompact,
+  formatRoomTempGroupsCompact,
   formatSlotsSummary,
+  getAbsenceDurationHours,
   getSessionTimeSlots,
   getTotalSlotsDurationHours,
+  isAbsenceOnlySlots,
   isAllDaySlots,
+  isPresenceScheduleSession,
   isVmcMaxForDate,
 } from '../utils/climateTime';
 import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
@@ -46,6 +50,8 @@ import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ClimateAutopilotCard, ClimateAutopilotInput } from './ClimateAutopilotCard';
+import { RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
+import { NeaSmartGuideNote } from './NeaSmartGuideNote';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -702,8 +708,16 @@ export function DomoticsMobileView({
         ? 'border-emerald-400/45 dark:border-emerald-400/35 bg-emerald-500/18 text-emerald-800 dark:text-emerald-200'
         : 'border-slate-300/70 dark:border-spesa-border-strong bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-300',
       title: 'Autopilot',
-      value: isAutopilotOn ? `${climateAutopilot!.targetTemp.toFixed(1)}` : 'Off',
-      unit: isAutopilotOn ? '°C' : '',
+      value: isAutopilotOn
+        ? isPresenceScheduleSession(climateAutopilot!)
+          ? 'Pres./Ass.'
+          : `${climateAutopilot!.targetTemp.toFixed(1)}`
+        : 'Off',
+      unit: isAutopilotOn
+        ? isPresenceScheduleSession(climateAutopilot!)
+          ? `~${climateAutopilot!.targetTemp.toFixed(1)} °C`
+          : '°C'
+        : '',
       sub:
         todaySessions.length > 0
           ? `${todaySessions.length} sessione oggi`
@@ -872,10 +886,14 @@ export function DomoticsMobileView({
                           <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate tabular-nums">
                             {formatReadingDate(log.date)} ·{' '}
                             {log.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} ·{' '}
-                            {log.targetTemp.toFixed(1)} °C
+                            {isPresenceScheduleSession(log)
+                              ? `Pres./Ass. (~${log.targetTemp.toFixed(1)}°)`
+                              : `${log.targetTemp.toFixed(1)} °C`}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
-                            {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                            {isPresenceScheduleSession(log)
+                              ? formatRoomTempGroupsCompact(log, true)
+                              : log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
                           </div>
                         </div>
                         {dayReading && (
@@ -1167,7 +1185,9 @@ export function DomoticsMobileView({
             }`}
           >
             {isAutopilotOn
-              ? `Autopilot ${climateAutopilot!.targetTemp.toFixed(1)} °C`
+              ? isPresenceScheduleSession(climateAutopilot!)
+                ? `Autopilot Pres./Ass. (~${climateAutopilot!.targetTemp.toFixed(1)} °C)`
+                : `Autopilot ${climateAutopilot!.targetTemp.toFixed(1)} °C`
               : 'Autopilot spento'}
           </span>
           <span aria-hidden="true">·</span>
@@ -1429,6 +1449,9 @@ export function DomoticsMobileView({
                 const durationStr = formatDurationCompact(getTotalSlotsDurationHours(slots));
                 const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
                 const isHeat = log.mode === 'riscaldamento';
+                const isPA = isPresenceScheduleSession(log);
+                const isAbsOnly = isAbsenceOnlySlots(slots);
+                const absDurationStr = formatDurationCompact(getAbsenceDurationHours(slots));
 
                 return (
                   <article
@@ -1474,8 +1497,15 @@ export function DomoticsMobileView({
                           )}
                         </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-                            {formatReadingDate(log.date)}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+                              {formatReadingDate(log.date)}
+                            </span>
+                            {isPA && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                Presenza / Assenza
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-stone-400">
                             {isHeat ? 'Riscaldamento' : 'Raffrescamento'}
@@ -1507,16 +1537,30 @@ export function DomoticsMobileView({
 
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs pt-0.5">
                       <span className="text-base font-mono font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-                        {log.targetTemp > 0 ? `${log.targetTemp.toFixed(1)} °C` : '? °C'}
+                        {isPA
+                          ? `~${log.targetTemp.toFixed(1)} °C`
+                          : log.targetTemp > 0
+                            ? `${log.targetTemp.toFixed(1)} °C`
+                            : '? °C'}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-stone-600">
                         ·
                       </span>
                       <span className="inline-flex items-center gap-1 font-mono text-slate-700 dark:text-stone-300 tabular-nums">
                         <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 shrink-0" />
-                        {isAllDaySlots(slots)
-                          ? '24h (tutto il giorno)'
-                          : `${formatSlotsSummary(slots)}${durationStr ? ` · ${durationStr}` : ''}`}
+                        {isAbsOnly
+                          ? 'Solo Assenza · 24h'
+                          : isAllDaySlots(slots)
+                            ? isPA
+                              ? 'Presenza · 24h'
+                              : '24h (tutto il giorno)'
+                            : `${isPA ? 'Presenza ' : ''}${formatSlotsSummary(slots)}${
+                                durationStr
+                                  ? isPA
+                                    ? ` (${durationStr} pres. / ${absDurationStr} ass.)`
+                                    : ` · ${durationStr}`
+                                  : ''
+                              }`}
                       </span>
                       {rowVmcMax && (
                         <>
@@ -1531,8 +1575,19 @@ export function DomoticsMobileView({
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
-                      {log.rooms.map((r) => ROOM_LABELS[r] || r).join(' · ')}
+                    <div className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed space-y-1">
+                      {isPA ? (
+                        <RoomTempGroupsSummary
+                          mode={log.mode}
+                          rooms={log.rooms}
+                          presenceRoomTemps={log.presenceRoomTemps}
+                          absenceRoomTemps={log.absenceRoomTemps}
+                          fallbackTemp={log.targetTemp}
+                          compact
+                        />
+                      ) : (
+                        <div>{log.rooms.map((r) => ROOM_LABELS[r] || r).join(' · ')}</div>
+                      )}
                       {log.notes && (
                         <div className="text-[11px] text-slate-500 dark:text-stone-400 mt-0.5">
                           {log.notes}
@@ -1544,6 +1599,8 @@ export function DomoticsMobileView({
               })}
             </div>
           )}
+
+          <NeaSmartGuideNote compact />
         </div>
       )}
 
@@ -1787,6 +1844,10 @@ export function DomoticsMobileView({
         </section>
       )}
 
+      {activeTab === 'neasmart' && (
+        <NeaSmartGuideNote compact defaultOpen />
+      )}
+
       {/* ==================== TAB 4: CONSUMI & CORRELAZIONE ==================== */}
       {activeTab === 'consumi' && (
         <div className="space-y-3">
@@ -1865,8 +1926,9 @@ export function DomoticsMobileView({
                           {rowVmc ? ' · VMC' : ''}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate tabular-nums">
-                          {log.targetTemp.toFixed(1)} °C ·{' '}
-                          {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                          {isPresenceScheduleSession(log)
+                            ? `Pres./Ass. (~${log.targetTemp.toFixed(1)}°) · ${formatRoomTempGroupsCompact(log, true)}`
+                            : `${log.targetTemp.toFixed(1)} °C · ${log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}`}
                         </div>
                       </div>
                       <div className="text-right font-mono tabular-nums shrink-0">
@@ -1909,9 +1971,15 @@ export function DomoticsMobileView({
               {liveActionSession.mode === 'riscaldamento' ? 'Riscaldamento' : 'Raffrescamento'}
             </div>
             <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 tabular-nums">
-              {liveActionSession.targetTemp.toFixed(1)} °C ·{' '}
-              {formatSlotsSummary(getSessionTimeSlots(liveActionSession))} ·{' '}
-              {liveActionSession.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+              {isPresenceScheduleSession(liveActionSession)
+                ? `${
+                    isAbsenceOnlySlots(getSessionTimeSlots(liveActionSession))
+                      ? 'Solo Assenza 24h'
+                      : formatSlotsSummary(getSessionTimeSlots(liveActionSession))
+                  } · ${formatRoomTempGroupsCompact(liveActionSession, true)}`
+                : `${liveActionSession.targetTemp.toFixed(1)} °C · ${formatSlotsSummary(
+                    getSessionTimeSlots(liveActionSession)
+                  )} · ${liveActionSession.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}`}
             </div>
           </div>
 

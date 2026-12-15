@@ -1,6 +1,8 @@
 import {
   ClimateAutopilotConfig,
   ClimateMode,
+  ClimateRoomTempMap,
+  ClimateScheduleKind,
   ClimateSession,
   ClimateTimeSlot,
   HOME_ROOMS,
@@ -8,20 +10,104 @@ import {
   RoomId,
 } from '../types/home';
 import {
+  clampClimateTemp,
+  computePresenceScheduleSummaryTemp,
   formatDurationCompact,
+  formatRoomTempGroupsCompact,
   formatSlotsCompact,
   formatSlotsSummary,
   formatTimeSlotString,
+  getAbsenceDurationHours,
+  getDefaultRoomTempProfiles,
   getTotalSlotsDurationHours,
+  hasRoomTempMap,
+  isAbsenceOnlySlots,
   isAllDaySlots,
+  isPresenceScheduleDate,
+  isPresenceScheduleSession,
   normalizeTimeSlots,
   parseTimeSlotString,
+  sanitizeRoomTempMap,
 } from './climateTime';
 
 export const SYSTEM_ROOM_CLIMATE_AUTO = '__clima_auto__';
 export const CLIMATE_AUTOPILOT_DOC_ID = 'climate_autopilot_state';
 
 const VALID_ROOM_IDS = new Set<RoomId>(HOME_ROOMS.map((r) => r.id));
+
+const ROOM_TO_CODE: Record<RoomId, string> = {
+  salone: 's',
+  roberta: 'r',
+  bagno1: 'b',
+  matrimoniale: 'm',
+  bagno2: 'd',
+  maurizio: 'z',
+};
+
+const CODE_TO_ROOM: Record<string, RoomId> = {
+  s: 'salone',
+  r: 'roberta',
+  b: 'bagno1',
+  m: 'matrimoniale',
+  d: 'bagno2',
+  z: 'maurizio',
+};
+
+function fmtCompactTemp(t: number): string {
+  const clean = clampClimateTemp(t, 20);
+  return Number.isInteger(clean) ? String(clean) : clean.toFixed(1);
+}
+
+function encodeRoomProfilesSerial(
+  rooms: RoomId[],
+  presenceRoomTemps?: ClimateRoomTempMap,
+  absenceRoomTemps?: ClimateRoomTempMap,
+  fallback = 20
+): string {
+  const activeSet = new Set(rooms);
+  const ordered = HOME_ROOMS.map((r) => r.id).filter((id) => activeSet.has(id));
+  const items = ordered.map((id) => {
+    const code = ROOM_TO_CODE[id];
+    const p = clampClimateTemp(presenceRoomTemps?.[id] ?? fallback, fallback);
+    const a = clampClimateTemp(absenceRoomTemps?.[id] ?? p, p);
+    return Math.abs(p - a) < 0.05
+      ? `${code}:${fmtCompactTemp(p)}`
+      : `${code}:${fmtCompactTemp(p)}/${fmtCompactTemp(a)}`;
+  });
+  return `pa|${items.join(',')}`.slice(0, 80);
+}
+
+function decodeRoomProfilesSerial(raw: string): {
+  rooms: RoomId[];
+  presenceRoomTemps: ClimateRoomTempMap;
+  absenceRoomTemps: ClimateRoomTempMap;
+} | null {
+  if (!raw.startsWith('pa|')) return null;
+  const body = raw.slice(3).trim();
+  if (!body) return null;
+  const rooms: RoomId[] = [];
+  const presenceRoomTemps: ClimateRoomTempMap = {};
+  const absenceRoomTemps: ClimateRoomTempMap = {};
+  for (const part of body.split(',')) {
+    const [code, temps] = part.split(':');
+    const roomId = CODE_TO_ROOM[(code || '').trim()];
+    if (!roomId || !temps) continue;
+    const [rawP, rawA] = temps.split('/');
+    const pNum = Number.parseFloat(rawP);
+    if (!Number.isFinite(pNum) || pNum < 14 || pNum > 30) continue;
+    const aNum = rawA !== undefined ? Number.parseFloat(rawA) : pNum;
+    const safeP = clampClimateTemp(pNum, 20);
+    const safeA =
+      Number.isFinite(aNum) && aNum >= 14 && aNum <= 30 ? clampClimateTemp(aNum, safeP) : safeP;
+    if (!rooms.includes(roomId)) {
+      rooms.push(roomId);
+    }
+    presenceRoomTemps[roomId] = safeP;
+    absenceRoomTemps[roomId] = safeA;
+  }
+  if (rooms.length === 0) return null;
+  return { rooms, presenceRoomTemps, absenceRoomTemps };
+}
 
 export function getLocalTodayIso(now: Date = new Date()): string {
   const y = now.getFullYear();
@@ -74,6 +160,9 @@ export function getAutopilotSlots(cfg: {
     const clean = normalizeTimeSlots(cfg.timeSlots);
     if (clean.length > 0) return clean;
   }
+  if ((cfg.startTime || '').toUpperCase() === 'ASSENZA') {
+    return [{ startTime: 'ASSENZA', endTime: '24H' }];
+  }
   return [{ startTime: cfg.startTime || '09:00', endTime: cfg.endTime || '20:00' }];
 }
 
@@ -88,8 +177,9 @@ export function articleToClimateAutopilot(
   let slots: ClimateTimeSlot[] = [];
   let rawTemp = '21';
   let vmcMax = false;
+  let explicitScheduleKind: ClimateScheduleKind | undefined;
 
-  // Format v2: "09:00-12:00,15:00-20:00|20.0" or "09:00-12:00,15:00-20:00|20.0|vmc"
+  // Format v2: "09:00-12:00,15:00-20:00|20.0" or "...|20.0|vmc" or "...|19.4|std|pa"
   if (parts[0]?.includes('-')) {
     slots = parts[0]
       .split(',')
@@ -97,6 +187,9 @@ export function articleToClimateAutopilot(
       .filter((s): s is ClimateTimeSlot => Boolean(s));
     rawTemp = parts[1] || '21';
     vmcMax = parts[2] === 'vmc';
+    if (parts[3] === 'pa') {
+      explicitScheduleKind = 'presenza_assenza';
+    }
   } else {
     // Legacy v1: "09:00|20:00|21.0" (+ optional "|vmc")
     const rawStart = parts[0];
@@ -119,12 +212,25 @@ export function articleToClimateAutopilot(
       ? Math.round(parsedTemp * 10) / 10
       : 21;
 
-  const parsedRooms = (article.serialNumber || '')
-    .split(',')
-    .map((s) => s.trim() as RoomId)
-    .filter((id) => VALID_ROOM_IDS.has(id));
-  const rooms: RoomId[] =
-    parsedRooms.length > 0 ? parsedRooms : ['salone', 'roberta', 'matrimoniale', 'maurizio'];
+  const decodedPA = decodeRoomProfilesSerial(article.serialNumber || '');
+  let rooms: RoomId[];
+  let presenceRoomTemps: ClimateRoomTempMap | undefined;
+  let absenceRoomTemps: ClimateRoomTempMap | undefined;
+  let scheduleKind: ClimateScheduleKind | undefined = explicitScheduleKind;
+
+  if (decodedPA) {
+    rooms = decodedPA.rooms;
+    presenceRoomTemps = decodedPA.presenceRoomTemps;
+    absenceRoomTemps = decodedPA.absenceRoomTemps;
+    scheduleKind = 'presenza_assenza';
+  } else {
+    const parsedRooms = (article.serialNumber || '')
+      .split(',')
+      .map((s) => s.trim() as RoomId)
+      .filter((id) => VALID_ROOM_IDS.has(id));
+    rooms =
+      parsedRooms.length > 0 ? parsedRooms : ['salone', 'roberta', 'matrimoniale', 'maurizio'];
+  }
 
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(article.purchaseDate || '')
     ? String(article.purchaseDate)
@@ -133,14 +239,23 @@ export function articleToClimateAutopilot(
     ? String(article.warrantyEnd)
     : startDate;
 
+  if (scheduleKind === 'presenza_assenza' && (!presenceRoomTemps || !absenceRoomTemps)) {
+    const def = getDefaultRoomTempProfiles(mode, rooms);
+    presenceRoomTemps = presenceRoomTemps ?? def.presenceRoomTemps;
+    absenceRoomTemps = absenceRoomTemps ?? def.absenceRoomTemps;
+  }
+
   return {
     active: Boolean(article.familyWarranty),
     mode,
+    scheduleKind,
     startTime,
     endTime,
     timeSlots: normalizedSlots,
     vmcMax,
     targetTemp,
+    presenceRoomTemps,
+    absenceRoomTemps,
     rooms,
     startDate,
     lastAppliedDate,
@@ -154,10 +269,32 @@ export function climateAutopilotToArticlePayload(
   const modeLabel = cfg.mode === 'riscaldamento' ? 'Riscaldamento' : 'Raffrescamento';
   const slots = getAutopilotSlots(cfg);
   const slotsEncoded = slots.map(formatTimeSlotString).join(',');
-  const scheduleStr = cfg.vmcMax
-    ? `${slotsEncoded}|${cfg.targetTemp.toFixed(1)}|vmc`
-    : `${slotsEncoded}|${cfg.targetTemp.toFixed(1)}`;
-  const roomsStr = cfg.rooms.join(',');
+  const isPA = isPresenceScheduleSession(cfg);
+  const vmcToken = cfg.vmcMax ? 'vmc' : 'std';
+  const scheduleStr = isPA
+    ? `${slotsEncoded}|${cfg.targetTemp.toFixed(1)}|${vmcToken}|pa`
+    : cfg.vmcMax
+      ? `${slotsEncoded}|${cfg.targetTemp.toFixed(1)}|vmc`
+      : `${slotsEncoded}|${cfg.targetTemp.toFixed(1)}`;
+  const roomsStr = isPA
+    ? encodeRoomProfilesSerial(
+        cfg.rooms,
+        cfg.presenceRoomTemps,
+        cfg.absenceRoomTemps,
+        cfg.targetTemp
+      )
+    : cfg.rooms.join(',');
+  const specsStr = isPA
+    ? `${modeLabel} · Pres. ${formatSlotsCompact(slots)} · ${formatRoomTempGroupsCompact({
+        mode: cfg.mode,
+        rooms: cfg.rooms,
+        targetTemp: cfg.targetTemp,
+        presenceRoomTemps: cfg.presenceRoomTemps,
+        absenceRoomTemps: cfg.absenceRoomTemps,
+      })}${cfg.vmcMax ? ' · VMC Max' : ''}`
+    : `${modeLabel} · ${formatSlotsCompact(slots)} · ${cfg.targetTemp.toFixed(1)}°C${
+        cfg.vmcMax ? ' · VMC Max' : ''
+      }`;
   return {
     name: cfg.active ? `Clima Attivo (${modeLabel})` : 'Clima Spento',
     brand: cfg.mode,
@@ -168,9 +305,7 @@ export function climateAutopilotToArticlePayload(
     purchaseDate: cfg.startDate.slice(0, 20),
     warrantyEnd: cfg.lastAppliedDate.slice(0, 20),
     serialNumber: roomsStr.slice(0, 80),
-    specs: `${modeLabel} · ${formatSlotsCompact(slots)} · ${cfg.targetTemp.toFixed(1)}°C${
-      cfg.vmcMax ? ' · VMC Max' : ''
-    }`.slice(0, 240),
+    specs: specsStr.slice(0, 240),
     notes: cfg.notes ? cfg.notes.trim().slice(0, 240) : undefined,
   };
 }
@@ -183,6 +318,53 @@ export function buildAutopilotSessionForDate(
   const slots = getAutopilotSlots(cfg);
   const first = slots[0];
   const last = slots[slots.length - 1];
+  const isPA =
+    isPresenceScheduleDate(dateIso) &&
+    (cfg.scheduleKind === 'presenza_assenza' ||
+      hasRoomTempMap(cfg.presenceRoomTemps) ||
+      hasRoomTempMap(cfg.absenceRoomTemps));
+
+  if (isPA) {
+    const defaults = getDefaultRoomTempProfiles(cfg.mode, cfg.rooms);
+    const presenceRoomTemps = sanitizeRoomTempMap(
+      cfg.presenceRoomTemps,
+      cfg.rooms,
+      defaults.presenceRoomTemps,
+      cfg.targetTemp
+    );
+    const absenceRoomTemps = sanitizeRoomTempMap(
+      cfg.absenceRoomTemps,
+      cfg.rooms,
+      defaults.absenceRoomTemps,
+      cfg.targetTemp
+    );
+    const summaryTemp = computePresenceScheduleSummaryTemp(
+      cfg.rooms,
+      presenceRoomTemps,
+      absenceRoomTemps,
+      slots,
+      cfg.targetTemp
+    );
+    return {
+      id: getAutoClimateDocId(dateIso),
+      ownerId,
+      date: dateIso,
+      mode: cfg.mode,
+      scheduleKind: 'presenza_assenza',
+      startTime: first.startTime,
+      endTime: last.endTime,
+      timeSlots: slots.length > 1 ? slots.map(formatTimeSlotString) : undefined,
+      vmcMax: Boolean(cfg.vmcMax),
+      targetTemp: summaryTemp,
+      presenceRoomTemps,
+      absenceRoomTemps,
+      rooms: [...cfg.rooms],
+      notes: cfg.notes
+        ? `Auto · ${cfg.notes}`.slice(0, 240)
+        : 'Combinazione automatica giornaliera',
+    };
+  }
+
   return {
     id: getAutoClimateDocId(dateIso),
     ownerId,
@@ -203,11 +385,33 @@ export function buildAutopilotSessionForDate(
 export function formatAutopilotSummary(cfg: ClimateAutopilotConfig): string {
   const modeStr = cfg.mode === 'riscaldamento' ? 'Riscaldamento' : 'Raffrescamento';
   const slots = getAutopilotSlots(cfg);
+  const vmcStr = cfg.vmcMax ? ' · VMC Max' : '';
+
+  if (isPresenceScheduleSession(cfg)) {
+    const presHours = formatDurationCompact(getTotalSlotsDurationHours(slots));
+    const absHours = formatDurationCompact(getAbsenceDurationHours(slots));
+    const fasciaStr = isAbsenceOnlySlots(slots)
+      ? 'Solo Assenza (24h)'
+      : isAllDaySlots(slots)
+        ? 'Presenza 24h'
+        : `Presenza ${formatSlotsSummary(slots)}${presHours ? ` (${presHours})` : ''} · Assenza ${absHours}`;
+    const tempsStr = formatRoomTempGroupsCompact(
+      {
+        mode: cfg.mode,
+        rooms: cfg.rooms,
+        targetTemp: cfg.targetTemp,
+        presenceRoomTemps: cfg.presenceRoomTemps,
+        absenceRoomTemps: cfg.absenceRoomTemps,
+      },
+      true
+    );
+    return `${modeStr} · ${fasciaStr} · ${tempsStr}${vmcStr}`;
+  }
+
   const durationLabel = formatDurationCompact(getTotalSlotsDurationHours(slots));
   const timeStr = isAllDaySlots(slots)
     ? 'Tutto il giorno (24h)'
     : `${formatSlotsSummary(slots)}${durationLabel ? ` (${durationLabel})` : ''}`;
   const tempStr = cfg.targetTemp > 0 ? `${cfg.targetTemp.toFixed(1)} °C` : 'Temp. auto';
-  const vmcStr = cfg.vmcMax ? ' · VMC Max' : '';
   return `${modeStr} · ${timeStr} · ${tempStr}${vmcStr}`;
 }

@@ -38,6 +38,8 @@ import {
 import {
   ClimateAutopilotConfig,
   ClimateMode,
+  ClimateRoomTempMap,
+  ClimateScheduleKind,
   ClimateSession,
   ClimateTimeSlot,
   EnergyReading,
@@ -50,6 +52,7 @@ import {
   ClimateAutopilotCard,
   ClimateAutopilotInput,
 } from './ClimateAutopilotCard';
+import { ClimateRoomTempsEditor, RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
 import { getLocalTodayIso } from '../utils/climateAutopilot';
 import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
 import {
@@ -60,18 +63,30 @@ import {
   summarizeReadings,
 } from '../utils/edistribuzioneCsv';
 import {
+  clampClimateTemp,
   computeLiveClimateStatus,
+  computePresenceScheduleSummaryTemp,
+  DEFAULT_PRESENCE_ROOMS,
+  DEFAULT_PRESENCE_SLOTS,
   formatDurationCompact,
+  formatRoomTempGroupsCompact,
   formatSlotsCompact,
   formatSlotsSummary,
   formatTimeSlotString,
+  getAbsenceDurationHours,
   getDayComboKey,
   getDayEffectiveSlots,
+  getDefaultRoomTempProfiles,
+  getSessionRoomTempMaps,
   getSessionTimeSlots,
   getTotalSlotsDurationHours,
+  isAbsenceOnlySlots,
   isAllDaySlots,
+  isPresenceScheduleDate,
+  isPresenceScheduleSession,
   isVmcMaxForDate,
   normalizeTimeSlots,
+  sanitizeRoomTempMap,
 } from '../utils/climateTime';
 import {
   compareSortValues,
@@ -324,6 +339,9 @@ export function EnergyDatabaseView({
     vmcMax: boolean;
     targetTemp: number;
     rooms: RoomId[];
+    scheduleKind?: ClimateScheduleKind;
+    presenceRoomTemps?: ClimateRoomTempMap;
+    absenceRoomTemps?: ClimateRoomTempMap;
     notes?: string;
     sourceDate: string;
   } | null>(null);
@@ -340,8 +358,18 @@ export function EnergyDatabaseView({
     'matrimoniale',
     'maurizio',
   ]);
+  const [inlinePresenceRoomTemps, setInlinePresenceRoomTemps] = useState<ClimateRoomTempMap>(
+    () => getDefaultRoomTempProfiles('riscaldamento').presenceRoomTemps
+  );
+  const [inlineAbsenceRoomTemps, setInlineAbsenceRoomTemps] = useState<ClimateRoomTempMap>(
+    () => getDefaultRoomTempProfiles('riscaldamento').absenceRoomTemps
+  );
   const [inlineNotes, setInlineNotes] = useState('');
   const [inlineSaving, setInlineSaving] = useState(false);
+
+  const isInlinePresenceMode = Boolean(
+    selectedDayIso && isPresenceScheduleDate(selectedDayIso)
+  );
 
   const formatTargetTemp = (temp: number, compact = false) =>
     temp > 0
@@ -412,12 +440,20 @@ export function EnergyDatabaseView({
 
   function openNewInlineForm(iso: string) {
     const defaultMode = getDefaultModeForIso(iso);
+    const presenceSchedule = isPresenceScheduleDate(iso);
     setEditingLogId(null);
     setInlineMode(defaultMode);
-    setInlineTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+    setInlineTimeSlots(
+      presenceSchedule
+        ? DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s }))
+        : [{ startTime: '09:00', endTime: '20:00' }]
+    );
     setInlineVmcMax(isVmcMaxForDate(iso, vmcDaysMap, climateByDate.get(iso)));
     setInlineTargetTemp(defaultMode === 'raffrescamento' ? '25.0' : '21.0');
-    setInlineRooms(['salone', 'roberta', 'matrimoniale', 'maurizio']);
+    setInlineRooms([...DEFAULT_PRESENCE_ROOMS]);
+    const defaults = getDefaultRoomTempProfiles(defaultMode);
+    setInlinePresenceRoomTemps(defaults.presenceRoomTemps);
+    setInlineAbsenceRoomTemps(defaults.absenceRoomTemps);
     setInlineNotes('');
     setShowInlineForm(true);
   }
@@ -429,8 +465,22 @@ export function EnergyDatabaseView({
     setInlineVmcMax(isVmcMaxForDate(log.date, vmcDaysMap, [log]));
     setInlineTargetTemp(log.targetTemp > 0 ? log.targetTemp.toFixed(1) : '0');
     setInlineRooms([...log.rooms]);
+    const defaults = getDefaultRoomTempProfiles(log.mode);
+    const maps = getSessionRoomTempMaps(log);
+    setInlinePresenceRoomTemps({ ...defaults.presenceRoomTemps, ...maps.presenceRoomTemps });
+    setInlineAbsenceRoomTemps({ ...defaults.absenceRoomTemps, ...maps.absenceRoomTemps });
     setInlineNotes(log.notes || '');
     setShowInlineForm(true);
+  }
+
+  function handleSelectInlineMode(nextMode: ClimateMode) {
+    setInlineMode(nextMode);
+    if (!editingLogId) {
+      setInlineTargetTemp(nextMode === 'raffrescamento' ? '25.0' : '21.0');
+      const defaults = getDefaultRoomTempProfiles(nextMode);
+      setInlinePresenceRoomTemps(defaults.presenceRoomTemps);
+      setInlineAbsenceRoomTemps(defaults.absenceRoomTemps);
+    }
   }
 
   function updateInlineSlot(idx: number, patch: Partial<ClimateTimeSlot>) {
@@ -471,23 +521,60 @@ export function EnergyDatabaseView({
     const last = cleanedSlots[cleanedSlots.length - 1];
     setInlineSaving(true);
     try {
-      const payload: Omit<ClimateSession, 'id' | 'ownerId'> = {
-        date: selectedDayIso,
-        mode: inlineMode,
-        startTime: first.startTime,
-        endTime: last.endTime,
-        timeSlots:
-          cleanedSlots.length > 1
-            ? cleanedSlots.map(formatTimeSlotString)
-            : undefined,
-        vmcMax: inlineVmcMax,
-        targetTemp:
-          inlineTargetTemp === '0'
-            ? 0
-            : Math.max(14, Math.min(30, Number(inlineTargetTemp) || 21)),
-        rooms: inlineRooms,
-        notes: inlineNotes.trim() || undefined,
-      };
+      let payload: Omit<ClimateSession, 'id' | 'ownerId'>;
+      if (isInlinePresenceMode) {
+        const defaults = getDefaultRoomTempProfiles(inlineMode, inlineRooms);
+        const sanitizedPres = sanitizeRoomTempMap(
+          inlinePresenceRoomTemps,
+          inlineRooms,
+          defaults.presenceRoomTemps
+        );
+        const sanitizedAbs = sanitizeRoomTempMap(
+          inlineAbsenceRoomTemps,
+          inlineRooms,
+          defaults.absenceRoomTemps
+        );
+        payload = {
+          date: selectedDayIso,
+          mode: inlineMode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: inlineVmcMax,
+          targetTemp: computePresenceScheduleSummaryTemp(
+            inlineRooms,
+            sanitizedPres,
+            sanitizedAbs,
+            cleanedSlots
+          ),
+          rooms: inlineRooms,
+          scheduleKind: 'presenza_assenza',
+          presenceRoomTemps: sanitizedPres,
+          absenceRoomTemps: sanitizedAbs,
+          notes: inlineNotes.trim() || undefined,
+        };
+      } else {
+        payload = {
+          date: selectedDayIso,
+          mode: inlineMode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: inlineVmcMax,
+          targetTemp:
+            inlineTargetTemp === '0'
+              ? 0
+              : Math.max(14, Math.min(30, Number(inlineTargetTemp) || 21)),
+          rooms: inlineRooms,
+          notes: inlineNotes.trim() || undefined,
+        };
+      }
       if (editingLogId) {
         await onUpdateClimateLog(editingLogId, payload);
       } else {
@@ -535,12 +622,17 @@ export function EnergyDatabaseView({
   }
 
   function copySessionFromLog(log: ClimateSession) {
+    const isPA = isPresenceScheduleSession(log);
+    const maps = isPA ? getSessionRoomTempMaps(log) : null;
     setCopiedSession({
       mode: log.mode,
       timeSlots: getSessionTimeSlots(log),
       vmcMax: isVmcMaxForDate(log.date, vmcDaysMap, [log]),
       targetTemp: log.targetTemp,
       rooms: [...log.rooms],
+      scheduleKind: isPA ? 'presenza_assenza' : undefined,
+      presenceRoomTemps: maps?.presenceRoomTemps,
+      absenceRoomTemps: maps?.absenceRoomTemps,
       notes: log.notes,
       sourceDate: log.date,
     });
@@ -551,25 +643,69 @@ export function EnergyDatabaseView({
 
   async function pasteSessionToDays(targetIsos: string[]) {
     if (!copiedSession || targetIsos.length === 0) return;
-    const cleanedSlots = normalizeTimeSlots(copiedSession.timeSlots);
-    const first = cleanedSlots[0] || { startTime: '09:00', endTime: '20:00' };
-    const last = cleanedSlots[cleanedSlots.length - 1] || first;
+    const rawSlots = normalizeTimeSlots(copiedSession.timeSlots);
     for (const targetIso of targetIsos) {
       const existingLogs = climateByDate.get(targetIso) || [];
-      const payload: Omit<ClimateSession, 'id' | 'ownerId'> = {
-        date: targetIso,
-        mode: copiedSession.mode,
-        startTime: first.startTime,
-        endTime: last.endTime,
-        timeSlots:
-          cleanedSlots.length > 1
-            ? cleanedSlots.map(formatTimeSlotString)
-            : undefined,
-        vmcMax: copiedSession.vmcMax,
-        targetTemp: copiedSession.targetTemp,
-        rooms: [...copiedSession.rooms],
-        notes: copiedSession.notes,
-      };
+      const targetPresence = isPresenceScheduleDate(targetIso);
+      const cleanedSlots =
+        !targetPresence && isAbsenceOnlySlots(rawSlots)
+          ? [{ startTime: '09:00', endTime: '20:00' }]
+          : rawSlots.length > 0
+            ? rawSlots
+            : [{ startTime: '09:00', endTime: '20:00' }];
+      const first = cleanedSlots[0];
+      const last = cleanedSlots[cleanedSlots.length - 1] || first;
+
+      let payload: Omit<ClimateSession, 'id' | 'ownerId'>;
+      if (targetPresence) {
+        const rooms = [...copiedSession.rooms];
+        const fallbackUniform = clampClimateTemp(
+          copiedSession.targetTemp > 0
+            ? copiedSession.targetTemp
+            : copiedSession.mode === 'raffrescamento'
+              ? 25.0
+              : 19.5,
+          19.5
+        );
+        const pres = copiedSession.presenceRoomTemps
+          ? sanitizeRoomTempMap(copiedSession.presenceRoomTemps, rooms, undefined, fallbackUniform)
+          : sanitizeRoomTempMap(undefined, rooms, undefined, fallbackUniform);
+        const abs = copiedSession.absenceRoomTemps
+          ? sanitizeRoomTempMap(copiedSession.absenceRoomTemps, rooms, undefined, fallbackUniform)
+          : sanitizeRoomTempMap(undefined, rooms, undefined, fallbackUniform);
+        payload = {
+          date: targetIso,
+          mode: copiedSession.mode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: copiedSession.vmcMax,
+          targetTemp: computePresenceScheduleSummaryTemp(rooms, pres, abs, cleanedSlots),
+          rooms,
+          scheduleKind: 'presenza_assenza',
+          presenceRoomTemps: pres,
+          absenceRoomTemps: abs,
+          notes: copiedSession.notes,
+        };
+      } else {
+        payload = {
+          date: targetIso,
+          mode: copiedSession.mode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: copiedSession.vmcMax,
+          targetTemp: copiedSession.targetTemp,
+          rooms: [...copiedSession.rooms],
+          notes: copiedSession.notes,
+        };
+      }
       if (existingLogs.length > 0) {
         await onUpdateClimateLog(existingLogs[0].id, payload);
       } else {
@@ -821,8 +957,11 @@ export function EnergyDatabaseView({
       startTime: string;
       endTime: string;
       isAllDay: boolean;
+      isPresenceSchedule: boolean;
       targetTemp: number;
       rooms: RoomId[];
+      presenceRoomTemps?: ClimateRoomTempMap;
+      absenceRoomTemps?: ClimateRoomTempMap;
       totalKwh: number;
       totalCostEur: number;
       daysCount: number;
@@ -848,6 +987,11 @@ export function EnergyDatabaseView({
       const last = slots[slots.length - 1] || first;
       const key = getDayComboKey(dayLogs);
       const allDay = isAllDaySlots(slots);
+      const isPresence = dayLogs.some((l) => isPresenceScheduleSession(l));
+      const presenceSource = dayLogs.find((l) => isPresenceScheduleSession(l)) || primary;
+      const roomMaps = isPresence
+        ? getSessionRoomTempMaps({ ...presenceSource, rooms: sortedRooms })
+        : null;
       const mIdx = Number(date.slice(5, 7)) - 1;
       const mLabel = MONTHS_SHORT_IT[mIdx] || '';
       const phase = phaseByDate.get(date);
@@ -873,8 +1017,11 @@ export function EnergyDatabaseView({
           startTime: first.startTime,
           endTime: last.endTime,
           isAllDay: allDay,
+          isPresenceSchedule: isPresence,
           targetTemp: primary.targetTemp,
           rooms: sortedRooms,
+          presenceRoomTemps: roomMaps?.presenceRoomTemps,
+          absenceRoomTemps: roomMaps?.absenceRoomTemps,
           totalKwh: reading.totalKwh,
           totalCostEur: reading.estimatedCostEur,
           daysCount: 1,
@@ -927,8 +1074,16 @@ export function EnergyDatabaseView({
           return compareSortValues(a.mode, b.mode, comboSort.dir);
         case 'time':
           return compareSortValues(
-            a.isAllDay ? '00:00-24:00' : formatSlotsCompact(a.slots),
-            b.isAllDay ? '00:00-24:00' : formatSlotsCompact(b.slots),
+            isAbsenceOnlySlots(a.slots)
+              ? 'ASSENZA-24H'
+              : a.isAllDay
+                ? '00:00-24:00'
+                : formatSlotsCompact(a.slots),
+            isAbsenceOnlySlots(b.slots)
+              ? 'ASSENZA-24H'
+              : b.isAllDay
+                ? '00:00-24:00'
+                : formatSlotsCompact(b.slots),
             comboSort.dir
           );
         case 'targetTemp':
@@ -1605,7 +1760,9 @@ export function EnergyDatabaseView({
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
             {bestCombo
-              ? `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · ${formatTargetTemp(bestCombo.targetTemp, true)} · ${bestCombo.isAllDay ? '24h' : formatSlotsCompact(bestCombo.slots)}`
+              ? bestCombo.isPresenceSchedule
+                ? `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · Pres. ${isAbsenceOnlySlots(bestCombo.slots) ? 'Assenza 24h' : formatSlotsCompact(bestCombo.slots)} · ~${bestCombo.targetTemp.toFixed(1)}°`
+                : `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · ${formatTargetTemp(bestCombo.targetTemp, true)} · ${bestCombo.isAllDay ? '24h' : formatSlotsCompact(bestCombo.slots)}`
               : 'Nessuna combinazione'}
           </div>
         </button>
@@ -2838,11 +2995,25 @@ export function EnergyDatabaseView({
 
             {(() => {
               const allDayInline = isAllDaySlots(inlineTimeSlots);
+              const absenceOnlyInline = isAbsenceOnlySlots(inlineTimeSlots);
+              const presenceHoursInline = getTotalSlotsDurationHours(inlineTimeSlots);
+              const absenceHoursInline = getAbsenceDurationHours(inlineTimeSlots);
               const inlineFormElement = (
                 <form
                   onSubmit={handleSaveInlineClimate}
                   className="bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-700/80 rounded-lg p-3.5 space-y-3"
                 >
+                  {isInlinePresenceMode && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-800 dark:text-emerald-200">
+                      <span className="font-semibold">
+                        Logica Presenza / Assenza attiva (dal 14/12/2026)
+                      </span>
+                      <span>
+                        In fascia oraria vale Presenza; nelle altre ore Assenza continua
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="space-y-1">
                       <label className="block text-[11px] text-slate-600 dark:text-slate-400">
@@ -2851,7 +3022,7 @@ export function EnergyDatabaseView({
                       <div className="inline-flex rounded-xl md:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
                         <button
                           type="button"
-                          onClick={() => setInlineMode('riscaldamento')}
+                          onClick={() => handleSelectInlineMode('riscaldamento')}
                           className={`min-h-[42px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2.5 text-xs font-medium rounded-lg md:rounded-md transition-colors ${
                             inlineMode === 'riscaldamento'
                               ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold'
@@ -2863,7 +3034,7 @@ export function EnergyDatabaseView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setInlineMode('raffrescamento')}
+                          onClick={() => handleSelectInlineMode('raffrescamento')}
                           className={`min-h-[42px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2.5 text-xs font-medium rounded-lg md:rounded-md transition-colors ${
                             inlineMode === 'raffrescamento'
                               ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
@@ -2876,26 +3047,28 @@ export function EnergyDatabaseView({
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="block text-[11px] text-slate-600 dark:text-slate-400">
-                        Temp. (°C)
-                      </label>
-                      <select
-                        value={inlineTargetTemp}
-                        onChange={(e) => setInlineTargetTemp(e.target.value)}
-                        className="w-32 h-11 md:h-9 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-1.5 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                      >
-                        <option value="0">? °C (N/D)</option>
-                        {Array.from({ length: 31 }, (_, i) => {
-                          const val = (15 + i * 0.5).toFixed(1);
-                          return (
-                            <option key={val} value={val}>
-                              {val} °C
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
+                    {!isInlinePresenceMode && (
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400">
+                          Temp. (°C)
+                        </label>
+                        <select
+                          value={inlineTargetTemp}
+                          onChange={(e) => setInlineTargetTemp(e.target.value)}
+                          className="w-32 h-11 md:h-9 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-1.5 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        >
+                          <option value="0">? °C (N/D)</option>
+                          {Array.from({ length: 31 }, (_, i) => {
+                            const val = (15 + i * 0.5).toFixed(1);
+                            return (
+                              <option key={val} value={val}>
+                                {val} °C
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <label className="block text-[11px] text-slate-600 dark:text-slate-400">
@@ -2933,14 +3106,50 @@ export function EnergyDatabaseView({
                   <div className="space-y-2 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-[11px] text-slate-600 dark:text-slate-400">
-                        Fasce Orarie (aggiungi più fasce se l&apos;impianto è stato acceso in momenti diversi, es. 09:00–12:00 e 15:00–20:00)
+                        {isInlinePresenceMode ? (
+                          <span>
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              Fascia Oraria Presenza
+                            </strong>
+                            {absenceOnlyInline
+                              ? ' · Modalità Assenza attiva 24h su 24'
+                              : allDayInline
+                                ? ' · Modalità Presenza attiva 24h su 24'
+                                : ` · Presenza ${formatDurationCompact(presenceHoursInline)} · Assenza ${formatDurationCompact(absenceHoursInline)}`}
+                          </span>
+                        ) : (
+                          "Fasce Orarie (aggiungi più fasce se l'impianto è stato acceso in momenti diversi, es. 09:00–12:00 e 15:00–20:00)"
+                        )}
                       </label>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isInlinePresenceMode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (absenceOnlyInline) {
+                                setInlineTimeSlots(DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s })));
+                              } else {
+                                setInlineTimeSlots([{ startTime: 'ASSENZA', endTime: '24H' }]);
+                              }
+                            }}
+                            className={`min-h-[38px] md:min-h-0 px-2.5 py-1.5 md:px-2 md:py-0.5 text-xs md:text-[10px] rounded-lg md:rounded border font-medium transition-colors ${
+                              absenceOnlyInline
+                                ? 'bg-slate-800 dark:bg-slate-200 border-slate-800 dark:border-slate-200 text-white dark:text-slate-950'
+                                : 'bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {absenceOnlyInline ? '✓ Solo Assenza 24h' : 'Solo Assenza 24h'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
                             if (allDayInline) {
-                              setInlineTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+                              setInlineTimeSlots(
+                                isInlinePresenceMode
+                                  ? DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s }))
+                                  : [{ startTime: '09:00', endTime: '20:00' }]
+                              );
                             } else {
                               setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                             }
@@ -2952,10 +3161,14 @@ export function EnergyDatabaseView({
                           }`}
                         >
                           {allDayInline
-                            ? '✓ Tutto il giorno (24h)'
-                            : 'Tutto il giorno (24h)'}
+                            ? isInlinePresenceMode
+                              ? '✓ Presenza 24h'
+                              : '✓ Tutto il giorno (24h)'
+                            : isInlinePresenceMode
+                              ? 'Presenza 24h'
+                              : 'Tutto il giorno (24h)'}
                         </button>
-                        {!allDayInline && inlineTimeSlots.length < 6 && (
+                        {!allDayInline && !absenceOnlyInline && inlineTimeSlots.length < 6 && (
                           <button
                             type="button"
                             onClick={addInlineExtraSlot}
@@ -2968,10 +3181,19 @@ export function EnergyDatabaseView({
                       </div>
                     </div>
 
-                    {allDayInline ? (
+                    {absenceOnlyInline && isInlinePresenceMode ? (
+                      <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Modalità Assenza attiva 24h su 24 (nessuna fascia Presenza)</span>
+                      </div>
+                    ) : allDayInline ? (
                       <div className="flex items-center gap-2 bg-sky-500/10 border border-sky-500/30 rounded-lg px-3 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span>Acceso tutto il giorno (24h)</span>
+                        <span>
+                          {isInlinePresenceMode
+                            ? 'Modalità Presenza attiva 24h su 24'
+                            : 'Acceso tutto il giorno (24h)'}
+                        </span>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
@@ -3018,71 +3240,109 @@ export function EnergyDatabaseView({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">
-                        Stanze:
-                      </span>
-                      {HOME_ROOMS.map((room) => {
-                        const active = inlineRooms.includes(room.id);
-                        return (
-                          <button
-                            key={room.id}
-                            type="button"
-                            onClick={() => toggleInlineRoom(room.id)}
-                            className={`min-h-[40px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 text-xs rounded-lg md:rounded-md border transition-colors ${
-                              active
-                                ? inlineMode === 'riscaldamento'
-                                  ? 'bg-amber-500/15 dark:bg-amber-500/20 border-amber-500 dark:border-amber-400 text-amber-800 dark:text-amber-200 font-medium'
-                                  : 'bg-sky-500/15 dark:bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-700 dark:text-sky-200 font-medium'
-                                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            {room.label}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInlineRooms(
-                            inlineRooms.length === HOME_ROOMS.length
-                              ? []
-                              : HOME_ROOMS.map((r) => r.id)
-                          )
-                        }
-                        className="min-h-[40px] md:min-h-0 px-2.5 py-1.5 md:px-2 md:py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 underline"
-                      >
-                        {inlineRooms.length === HOME_ROOMS.length
-                          ? 'Nessuna'
-                          : 'Tutte'}
-                      </button>
+                  {isInlinePresenceMode ? (
+                    <div className="space-y-3 pt-1">
+                      <ClimateRoomTempsEditor
+                        mode={inlineMode}
+                        rooms={inlineRooms}
+                        presenceRoomTemps={inlinePresenceRoomTemps}
+                        absenceRoomTemps={inlineAbsenceRoomTemps}
+                        onChangeRooms={setInlineRooms}
+                        onChangePresenceTemps={setInlinePresenceRoomTemps}
+                        onChangeAbsenceTemps={setInlineAbsenceRoomTemps}
+                        compact
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowInlineForm(false);
+                            setEditingLogId(null);
+                          }}
+                          className="min-h-[44px] md:min-h-0 px-4 py-2 md:px-3 md:py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl md:rounded-lg"
+                        >
+                          Annulla
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={inlineSaving || inlineRooms.length === 0}
+                          className="min-h-[44px] md:min-h-0 px-4 py-2 md:px-3.5 md:py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-xl md:rounded-lg transition-colors"
+                        >
+                          {inlineSaving
+                            ? 'Salvataggio...'
+                            : editingLogId
+                              ? 'Aggiorna programma'
+                              : 'Salva programma'}
+                        </button>
+                      </div>
                     </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">
+                          Stanze:
+                        </span>
+                        {HOME_ROOMS.map((room) => {
+                          const active = inlineRooms.includes(room.id);
+                          return (
+                            <button
+                              key={room.id}
+                              type="button"
+                              onClick={() => toggleInlineRoom(room.id)}
+                              className={`min-h-[40px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 text-xs rounded-lg md:rounded-md border transition-colors ${
+                                active
+                                  ? inlineMode === 'riscaldamento'
+                                    ? 'bg-amber-500/15 dark:bg-amber-500/20 border-amber-500 dark:border-amber-400 text-amber-800 dark:text-amber-200 font-medium'
+                                    : 'bg-sky-500/15 dark:bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-700 dark:text-sky-200 font-medium'
+                                  : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                              }`}
+                            >
+                              {room.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInlineRooms(
+                              inlineRooms.length === HOME_ROOMS.length
+                                ? []
+                                : HOME_ROOMS.map((r) => r.id)
+                            )
+                          }
+                          className="min-h-[40px] md:min-h-0 px-2.5 py-1.5 md:px-2 md:py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 underline"
+                        >
+                          {inlineRooms.length === HOME_ROOMS.length
+                            ? 'Nessuna'
+                            : 'Tutte'}
+                        </button>
+                      </div>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowInlineForm(false);
-                          setEditingLogId(null);
-                        }}
-                        className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3 md:py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl md:rounded-lg"
-                      >
-                        Annulla
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={inlineSaving || inlineRooms.length === 0}
-                        className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3.5 md:py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-xl md:rounded-lg transition-colors"
-                      >
-                        {inlineSaving
-                          ? 'Salvataggio...'
-                          : editingLogId
-                            ? 'Aggiorna accensione'
-                            : 'Salva accensione'}
-                      </button>
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowInlineForm(false);
+                            setEditingLogId(null);
+                          }}
+                          className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3 md:py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl md:rounded-lg"
+                        >
+                          Annulla
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={inlineSaving || inlineRooms.length === 0}
+                          className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3.5 md:py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-xl md:rounded-lg transition-colors"
+                        >
+                          {inlineSaving
+                            ? 'Salvataggio...'
+                            : editingLogId
+                              ? 'Aggiorna accensione'
+                              : 'Salva accensione'}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </form>
               );
 
@@ -3092,8 +3352,13 @@ export function EnergyDatabaseView({
                     <div className="space-y-2">
                       {(climateByDate.get(selectedDayIso) || []).map((log) => {
                         const slots = getSessionTimeSlots(log);
+                        const isPA = isPresenceScheduleSession(log);
+                        const isAbsOnly = isAbsenceOnlySlots(slots);
                         const durationStr = formatDurationCompact(
                           getTotalSlotsDurationHours(slots)
+                        );
+                        const absDurationStr = formatDurationCompact(
+                          getAbsenceDurationHours(slots)
                         );
                         const rowVmcMax = isVmcMaxForDate(
                           selectedDayIso,
@@ -3107,7 +3372,7 @@ export function EnergyDatabaseView({
                             key={log.id}
                             className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs"
                           >
-                            <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="flex flex-wrap items-center gap-2">
                               {log.mode === 'riscaldamento' ? (
                                 <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
                                   <Flame className="w-3.5 h-3.5" />
@@ -3119,25 +3384,45 @@ export function EnergyDatabaseView({
                                   Raffrescamento
                                 </span>
                               )}
-                              {isAllDaySlots(slots) ? (
+                              {isPA && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                  Presenza / Assenza
+                                </span>
+                              )}
+                              {isAbsOnly ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium">
+                                  <Clock className="w-3 h-3" />
+                                  Solo Assenza · 24h
+                                </span>
+                              ) : isAllDaySlots(slots) ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 text-[11px] font-medium">
                                   <Clock className="w-3 h-3" />
-                                  Tutto il giorno · 24h
+                                  {isPA ? 'Presenza · 24h' : 'Tutto il giorno · 24h'}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1.5 font-mono text-slate-800 dark:text-slate-200">
-                                  <span>{formatSlotsSummary(slots)}</span>
+                                  <span>
+                                    {isPA
+                                      ? `Presenza ${formatSlotsSummary(slots)}`
+                                      : formatSlotsSummary(slots)}
+                                  </span>
                                   {durationStr && (
                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                                      {durationStr}
+                                      {isPA
+                                        ? `${durationStr} pres. / ${absDurationStr} ass.`
+                                        : durationStr}
                                     </span>
                                   )}
                                 </span>
                               )}
-                              <span className="text-slate-400 dark:text-slate-600">·</span>
-                              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                                {formatTargetTemp(log.targetTemp)}
-                              </span>
+                              {!isPA && (
+                                <>
+                                  <span className="text-slate-400 dark:text-slate-600">·</span>
+                                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                                    {formatTargetTemp(log.targetTemp)}
+                                  </span>
+                                </>
+                              )}
                               {rowVmcMax && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 dark:bg-fuchsia-500/20 border border-fuchsia-500/40 dark:border-fuchsia-400/50 text-fuchsia-700 dark:text-fuchsia-200 text-[10px] font-semibold">
                                   <Wind className="w-3 h-3" />
@@ -3145,9 +3430,20 @@ export function EnergyDatabaseView({
                                 </span>
                               )}
                               <span className="text-slate-400 dark:text-slate-600">·</span>
-                              <span className="text-slate-700 dark:text-slate-300">
-                                {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                              </span>
+                              {isPA ? (
+                                <RoomTempGroupsSummary
+                                  mode={log.mode}
+                                  rooms={log.rooms}
+                                  presenceRoomTemps={log.presenceRoomTemps}
+                                  absenceRoomTemps={log.absenceRoomTemps}
+                                  fallbackTemp={log.targetTemp}
+                                  compact
+                                />
+                              ) : (
+                                <span className="text-slate-700 dark:text-slate-300">
+                                  {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                                </span>
+                              )}
                               {phaseByDate.get(selectedDayIso) && (
                                 <>
                                   <span className="text-slate-400 dark:text-slate-600">·</span>
@@ -3472,28 +3768,51 @@ export function EnergyDatabaseView({
 
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {formatTargetTemp(combo.targetTemp)}
+                      {combo.isPresenceSchedule
+                        ? `Pres./Ass. (~${combo.targetTemp.toFixed(1)}°)`
+                        : formatTargetTemp(combo.targetTemp)}
                     </span>
                     <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                       ·
                     </span>
                     <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                      {combo.isAllDay
-                        ? 'Tutto il giorno (24h)'
-                        : `${formatSlotsSummary(combo.slots)}${durationLabel ? ` (${durationLabel})` : ''}`}
+                      {isAbsenceOnlySlots(combo.slots)
+                        ? 'Solo Assenza (24h)'
+                        : combo.isAllDay
+                          ? combo.isPresenceSchedule
+                            ? 'Presenza 24h'
+                            : 'Tutto il giorno (24h)'
+                          : `${combo.isPresenceSchedule ? 'Pres. ' : ''}${formatSlotsSummary(combo.slots)}${durationLabel ? ` (${durationLabel}${combo.isPresenceSchedule ? ` / ${formatDurationCompact(getAbsenceDurationHours(combo.slots))} ass.` : ''})` : ''}`}
                     </span>
                   </div>
 
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    <span>{combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}</span>
-                    <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
-                      ·
-                    </span>
-                    <span className="font-mono tabular-nums">
-                      {combo.monthsList.join(', ')} ({combo.daysCount}g
-                      {combo.realisticDaysCount > 0 ? `, ${combo.realisticDaysCount} a regime` : ''})
-                    </span>
-                  </div>
+                  {combo.isPresenceSchedule ? (
+                    <div className="space-y-1">
+                      <RoomTempGroupsSummary
+                        mode={combo.mode}
+                        rooms={combo.rooms}
+                        presenceRoomTemps={combo.presenceRoomTemps}
+                        absenceRoomTemps={combo.absenceRoomTemps}
+                        fallbackTemp={combo.targetTemp}
+                        compact
+                      />
+                      <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {combo.monthsList.join(', ')} ({combo.daysCount}g
+                        {combo.realisticDaysCount > 0 ? `, ${combo.realisticDaysCount} a regime` : ''})
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-600 dark:text-slate-400">
+                      <span>{combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}</span>
+                      <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {combo.monthsList.join(', ')} ({combo.daysCount}g
+                        {combo.realisticDaysCount > 0 ? `, ${combo.realisticDaysCount} a regime` : ''})
+                      </span>
+                    </div>
+                  )}
                 </button>
               );
             })
@@ -3738,28 +4057,59 @@ export function EnergyDatabaseView({
                         )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        {combo.isAllDay ? (
+                        {isAbsenceOnlySlots(combo.slots) ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-200/80 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium text-[11px]">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            Solo Assenza · 24h
+                          </span>
+                        ) : combo.isAllDay ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 font-medium text-[11px]">
                             <Clock className="w-3 h-3 shrink-0" />
-                            Tutto il giorno · 24h
+                            {combo.isPresenceSchedule ? 'Presenza · 24h' : 'Tutto il giorno · 24h'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 font-mono text-[11px] tabular-nums">
                             <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
-                            <span>{formatSlotsSummary(combo.slots)}</span>
+                            <span>
+                              {combo.isPresenceSchedule
+                                ? `Pres. ${formatSlotsSummary(combo.slots)}`
+                                : formatSlotsSummary(combo.slots)}
+                            </span>
                             {durationLabel && (
                               <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[10px]">
-                                {durationLabel}
+                                {combo.isPresenceSchedule
+                                  ? `${durationLabel} / ${formatDurationCompact(getAbsenceDurationHours(combo.slots))} ass.`
+                                  : durationLabel}
                               </span>
                             )}
                           </span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
-                        {formatTargetTemp(combo.targetTemp)}
+                        {combo.isPresenceSchedule ? (
+                          <div>
+                            <div>~{combo.targetTemp.toFixed(1)} °C</div>
+                            <div className="text-[10px] font-sans font-normal text-emerald-700 dark:text-emerald-300">
+                              Pres./Ass. (media 24h)
+                            </div>
+                          </div>
+                        ) : (
+                          formatTargetTemp(combo.targetTemp)
+                        )}
                       </td>
                       <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
-                        {combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                        {combo.isPresenceSchedule ? (
+                          <RoomTempGroupsSummary
+                            mode={combo.mode}
+                            rooms={combo.rooms}
+                            presenceRoomTemps={combo.presenceRoomTemps}
+                            absenceRoomTemps={combo.absenceRoomTemps}
+                            fallbackTemp={combo.targetTemp}
+                            compact
+                          />
+                        ) : (
+                          combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')
+                        )}
                       </td>
                       <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {combo.monthsList.join(', ')} ·{' '}
@@ -3889,6 +4239,7 @@ export function EnergyDatabaseView({
               const dayReading = readingsByDate.get(log.date);
               const phase = phaseByDate.get(log.date);
               const slots = getSessionTimeSlots(log);
+              const isPA = isPresenceScheduleSession(log);
               const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
               return (
                 <div
@@ -3935,13 +4286,19 @@ export function EnergyDatabaseView({
 
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {formatTargetTemp(log.targetTemp)}
+                      {isPA ? `Pres./Ass. (~${log.targetTemp.toFixed(1)}°)` : formatTargetTemp(log.targetTemp)}
                     </span>
                     <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                       ·
                     </span>
                     <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                      {isAllDaySlots(slots) ? 'Tutto il giorno (24h)' : formatSlotsSummary(slots)}
+                      {isAbsenceOnlySlots(slots)
+                        ? 'Solo Assenza (24h)'
+                        : isAllDaySlots(slots)
+                          ? isPA
+                            ? 'Presenza (24h)'
+                            : 'Tutto il giorno (24h)'
+                          : `${isPA ? 'Pres. ' : ''}${formatSlotsSummary(slots)}`}
                     </span>
                     {rowVmcMax && (
                       <>
@@ -3971,9 +4328,20 @@ export function EnergyDatabaseView({
                   </div>
 
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <span className="truncate">
-                      {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                    </span>
+                    {isPA ? (
+                      <RoomTempGroupsSummary
+                        mode={log.mode}
+                        rooms={log.rooms}
+                        presenceRoomTemps={log.presenceRoomTemps}
+                        absenceRoomTemps={log.absenceRoomTemps}
+                        fallbackTemp={log.targetTemp}
+                        compact
+                      />
+                    ) : (
+                      <span className="truncate">
+                        {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                      </span>
+                    )}
                     {!readOnly && (
                       <button
                         type="button"
@@ -4072,6 +4440,7 @@ export function EnergyDatabaseView({
                     const dayReading = readingsByDate.get(log.date);
                     const phase = phaseByDate.get(log.date);
                     const slots = getSessionTimeSlots(log);
+                    const isPA = isPresenceScheduleSession(log);
                     const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
                     return (
                       <tr
@@ -4097,13 +4466,17 @@ export function EnergyDatabaseView({
                         </td>
                         <td className="py-2.5 px-4 whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            {isAllDaySlots(slots) ? (
+                            {isAbsenceOnlySlots(slots) ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium">
+                                Solo Assenza · 24h
+                              </span>
+                            ) : isAllDaySlots(slots) ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 text-[11px] font-medium">
-                                Tutto il giorno · 24h
+                                {isPA ? 'Presenza · 24h' : 'Tutto il giorno · 24h'}
                               </span>
                             ) : (
                               <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                                {formatSlotsSummary(slots)}
+                                {isPA ? `Pres. ${formatSlotsSummary(slots)}` : formatSlotsSummary(slots)}
                               </span>
                             )}
                             {rowVmcMax && (
@@ -4114,11 +4487,31 @@ export function EnergyDatabaseView({
                             )}
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                          {formatTargetTemp(log.targetTemp)}
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                          {isPA ? (
+                            <div>
+                              <div>~{log.targetTemp.toFixed(1)} °C</div>
+                              <div className="text-[10px] font-sans font-normal text-emerald-700 dark:text-emerald-300">
+                                Pres./Ass.
+                              </div>
+                            </div>
+                          ) : (
+                            formatTargetTemp(log.targetTemp)
+                          )}
                         </td>
                         <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">
-                          {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                          {isPA ? (
+                            <RoomTempGroupsSummary
+                              mode={log.mode}
+                              rooms={log.rooms}
+                              presenceRoomTemps={log.presenceRoomTemps}
+                              absenceRoomTemps={log.absenceRoomTemps}
+                              fallbackTemp={log.targetTemp}
+                              compact
+                            />
+                          ) : (
+                            log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')
+                          )}
                         </td>
                         <td className="py-2.5 px-4 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                           {phase === 'prima_accensione'
@@ -4464,21 +4857,34 @@ export function EnergyDatabaseView({
                       {formatReadingDate(iso)}
                     </span>
                     {firstLog ? (
-                      <span
-                        className={`inline-flex items-center gap-1 font-medium ${
-                          firstLog.mode === 'riscaldamento'
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-sky-700 dark:text-sky-300'
-                        }`}
-                      >
-                        {firstLog.mode === 'riscaldamento' ? (
-                          <Flame className="w-3 h-3 shrink-0" />
-                        ) : (
-                          <Snowflake className="w-3 h-3 shrink-0" />
-                        )}
-                        {formatTargetTemp(firstLog.targetTemp, true)} ·{' '}
-                        {isAllDaySlots(slots) ? '24h' : formatSlotsCompact(slots)}
-                      </span>
+                      (() => {
+                        const firstPA = isPresenceScheduleSession(firstLog);
+                        const slotStr = isAbsenceOnlySlots(slots)
+                          ? 'Assenza 24h'
+                          : isAllDaySlots(slots)
+                            ? firstPA
+                              ? 'Presenza 24h'
+                              : '24h'
+                            : `${firstPA ? 'Pres. ' : ''}${formatSlotsCompact(slots)}`;
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium ${
+                              firstLog.mode === 'riscaldamento'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-sky-700 dark:text-sky-300'
+                            }`}
+                          >
+                            {firstLog.mode === 'riscaldamento' ? (
+                              <Flame className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Snowflake className="w-3 h-3 shrink-0" />
+                            )}
+                            {firstPA
+                              ? `${slotStr} · Pres./Ass. (~${firstLog.targetTemp.toFixed(1)}°)`
+                              : `${formatTargetTemp(firstLog.targetTemp, true)} · ${slotStr}`}
+                          </span>
+                        );
+                      })()
                     ) : dayVmc ? (
                       <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300 font-medium">
                         <Wind className="w-3 h-3 shrink-0" />
@@ -4632,6 +5038,7 @@ export function EnergyDatabaseView({
                         <div className="space-y-0.5">
                           {dayLogs.map((log) => {
                             const slots = getSessionTimeSlots(log);
+                            const isPA = isPresenceScheduleSession(log);
                             return (
                               <div key={log.id} className="flex items-center gap-1.5 whitespace-nowrap">
                                 {log.mode === 'riscaldamento' ? (
@@ -4640,13 +5047,19 @@ export function EnergyDatabaseView({
                                   <Snowflake className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                                 )}
                                 <span className="font-mono text-slate-800 dark:text-slate-200">
-                                  {isAllDaySlots(slots)
-                                    ? '24h (Tutto il giorno)'
-                                    : formatSlotsSummary(slots)}
+                                  {isAbsenceOnlySlots(slots)
+                                    ? 'Solo Assenza · 24h'
+                                    : isAllDaySlots(slots)
+                                      ? isPA
+                                        ? 'Presenza · 24h'
+                                        : '24h (Tutto il giorno)'
+                                      : `${isPA ? 'Pres. ' : ''}${formatSlotsSummary(slots)}`}
                                 </span>
                                 <span className="text-slate-400 dark:text-slate-500">·</span>
                                 <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-                                  {formatTargetTemp(log.targetTemp, true)}
+                                  {isPA
+                                    ? `~${log.targetTemp.toFixed(1)}°`
+                                    : formatTargetTemp(log.targetTemp, true)}
                                 </span>
                                 {dayVmc && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-500/15 dark:bg-fuchsia-500/20 border border-fuchsia-500/40 dark:border-fuchsia-400/50 text-fuchsia-700 dark:text-fuchsia-200 text-[10px] font-semibold">
@@ -4655,8 +5068,10 @@ export function EnergyDatabaseView({
                                   </span>
                                 )}
                                 <span className="text-slate-400 dark:text-slate-500">·</span>
-                                <span className="text-slate-500 dark:text-slate-400 truncate max-w-[200px]">
-                                  {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                                <span className="text-slate-500 dark:text-slate-400 truncate max-w-[260px]">
+                                  {isPA
+                                    ? formatRoomTempGroupsCompact(log, true)
+                                    : log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
                                 </span>
                                 {phaseByDate.get(iso) && (
                                   <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
@@ -4746,7 +5161,9 @@ export function EnergyDatabaseView({
                     {formatReadingDate(pendingDeleteLog.date)}
                   </span>{' '}
                   ({formatSlotsSummary(getSessionTimeSlots(pendingDeleteLog))} ·{' '}
-                  {formatTargetTemp(pendingDeleteLog.targetTemp)})?
+                  {isPresenceScheduleSession(pendingDeleteLog)
+                    ? formatRoomTempGroupsCompact(pendingDeleteLog, true)
+                    : formatTargetTemp(pendingDeleteLog.targetTemp)})?
                 </p>
               </div>
             </div>

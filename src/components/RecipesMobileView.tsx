@@ -261,13 +261,11 @@ export function RecipesMobileView({
   groupByCategory,
   onToggleGroupByCategory,
 }: RecipesMobileViewProps) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readerRecipeId, setReaderRecipeId] = useState<string | null>(null);
   const [actionRecipeId, setActionRecipeId] = useState<string | null>(null);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<RecipesMobileLayoutMode>(
     () => getAppSettings().recipesMobileLayout
@@ -294,13 +292,6 @@ export function RecipesMobileView({
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const readerPhotoInputRef = useRef<HTMLInputElement | null>(null);
-  const idleFormRef = useRef<HTMLFormElement | null>(null);
-  const resultsScrollRef = useRef<HTMLDivElement | null>(null);
-  const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
-  const lastTouchActivateRef = useRef(0);
-  const touchStartYRef = useRef<number | null>(null);
-  const touchStartTimeRef = useRef(0);
-  const dragAllowedRef = useRef(false);
 
   const readerRecipe = useMemo(
     () => (readerRecipeId ? recipes.find((r) => r.id === readerRecipeId) || null : null),
@@ -335,9 +326,9 @@ export function RecipesMobileView({
     updateAppSettings({ recipesMobileShowKpis: next });
   };
 
-  // Android back gesture closes open bottom sheets / search drawer
+  // Android back gesture closes open bottom sheets
   const overlayOpen = Boolean(
-    drawerOpen || showFilterSheet || settingsOpen || readerRecipe || actionRecipe
+    showFilterSheet || settingsOpen || readerRecipe || actionRecipe
   );
   const wasOverlayOpenRef = useRef(false);
   const closedByPopstateRef = useRef(false);
@@ -388,11 +379,6 @@ export function RecipesMobileView({
         setShowFilterSheet(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
-      } else if (drawerOpen) {
-        inputRef.current?.blur();
-        setDrawerOpen(false);
-        setDragOffsetY(0);
-        setIsDragging(false);
       }
       scheduleResetLockedMobileViewportScroll();
     };
@@ -406,7 +392,6 @@ export function RecipesMobileView({
     readerRecipe,
     showFilterSheet,
     settingsOpen,
-    drawerOpen,
   ]);
 
   // Long-press haptics
@@ -520,10 +505,10 @@ export function RecipesMobileView({
     );
   }
 
-  // VisualViewport rAF sync for iOS/Android soft keyboard
+  // VisualViewport rAF sync to keep floating search bar docked above iOS/Android keyboard
   useEffect(() => {
     const portalEl = portalRef.current;
-    if (!drawerOpen || typeof window === 'undefined' || !portalEl) {
+    if (!searchFocused || typeof window === 'undefined' || !portalEl) {
       if (portalEl) {
         portalEl.style.top = '';
         portalEl.style.height = '';
@@ -539,7 +524,7 @@ export function RecipesMobileView({
     const applyViewport = () => {
       rafId = null;
       const top = Math.max(0, Math.round(vv.offsetTop));
-      const height = Math.max(220, Math.round(vv.height));
+      const height = Math.max(180, Math.round(vv.height));
       portalEl.style.top = `${top}px`;
       portalEl.style.height = `${height}px`;
       portalEl.dataset.kb = window.innerHeight - vv.height > 100 ? '1' : '0';
@@ -565,129 +550,12 @@ export function RecipesMobileView({
       portalEl.style.height = '';
       delete portalEl.dataset.kb;
     };
-  }, [drawerOpen]);
-
-  // First-tap instant focus on iOS
-  useEffect(() => {
-    const formEl = idleFormRef.current;
-    if (!formEl || drawerOpen) return;
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      idleTapStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    };
-
-    const handleTouchEnd = (e: TouchEvent) => {
-      const start = idleTapStartRef.current;
-      idleTapStartRef.current = null;
-      if (!start || e.changedTouches.length === 0) return;
-      const touch = e.changedTouches[0];
-      const dx = touch.clientX - start.x;
-      const dy = touch.clientY - start.y;
-      if (dx * dx + dy * dy > 16 * 16) return;
-
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('button[data-bar-action="true"]')) return;
-
-      e.preventDefault();
-      lastTouchActivateRef.current = Date.now();
-      triggerHaptic('light');
-      setDrawerOpen(true);
-      inputRef.current?.focus({ preventScroll: true });
-    };
-
-    const handleTouchCancel = () => {
-      idleTapStartRef.current = null;
-    };
-
-    formEl.addEventListener('touchstart', handleTouchStart, { passive: true });
-    formEl.addEventListener('touchend', handleTouchEnd, { passive: false });
-    formEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
-    return () => {
-      formEl.removeEventListener('touchstart', handleTouchStart);
-      formEl.removeEventListener('touchend', handleTouchEnd);
-      formEl.removeEventListener('touchcancel', handleTouchCancel);
-    };
-  }, [drawerOpen]);
-
-  function activateDrawerFromClick(e: React.MouseEvent<HTMLFormElement>) {
-    if (drawerOpen) return;
-    if (Date.now() - lastTouchActivateRef.current < 450) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('button[data-bar-action="true"]')) return;
-    triggerHaptic('light');
-    setDrawerOpen(true);
-    inputRef.current?.focus({ preventScroll: true });
-  }
-
-  function closeDrawer() {
-    inputRef.current?.blur();
-    setDrawerOpen(false);
-    setDragOffsetY(0);
-    setIsDragging(false);
-    scheduleResetLockedMobileViewportScroll();
-  }
-
-  function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
-    if (e.touches.length !== 1) return;
-    if (
-      fromScrollContainer &&
-      resultsScrollRef.current &&
-      resultsScrollRef.current.scrollTop > 4
-    ) {
-      dragAllowedRef.current = false;
-      return;
-    }
-    dragAllowedRef.current = true;
-    touchStartYRef.current = e.touches[0].clientY;
-    touchStartTimeRef.current = Date.now();
-  }
-
-  function handleSwipeMove(e: React.TouchEvent, fromScrollContainer = false) {
-    if (!dragAllowedRef.current || touchStartYRef.current === null) return;
-    if (
-      fromScrollContainer &&
-      resultsScrollRef.current &&
-      resultsScrollRef.current.scrollTop > 4
-    ) {
-      dragAllowedRef.current = false;
-      setIsDragging(false);
-      setDragOffsetY(0);
-      return;
-    }
-    const delta = e.touches[0].clientY - touchStartYRef.current;
-    if (delta > 8) {
-      setIsDragging(true);
-      setDragOffsetY(Math.min(delta, 260));
-    } else if (dragOffsetY > 0) {
-      setDragOffsetY(0);
-    }
-  }
-
-  function handleSwipeEnd() {
-    if (!dragAllowedRef.current || touchStartYRef.current === null) {
-      setIsDragging(false);
-      setDragOffsetY(0);
-      return;
-    }
-    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
-    const velocity = dragOffsetY / elapsed;
-    const shouldClose = dragOffsetY > 44 || (dragOffsetY > 20 && velocity > 0.35);
-
-    touchStartYRef.current = null;
-    dragAllowedRef.current = false;
-    setIsDragging(false);
-
-    if (shouldClose) {
-      closeDrawer();
-    } else {
-      setDragOffsetY(0);
-    }
-  }
+  }, [searchFocused]);
 
   function handleSearchFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    closeDrawer();
+    inputRef.current?.blur();
+    scheduleResetLockedMobileViewportScroll();
   }
 
   const activeFilterCount =
@@ -708,11 +576,6 @@ export function RecipesMobileView({
     if (onlyQuick) return '≤30 min';
     return 'Filtri';
   }, [filterCat, onlyFavorites, onlyQuick]);
-
-  const drawerLiveResults = useMemo(() => {
-    if (!search.trim()) return [];
-    return filteredRecipes.slice(0, 8);
-  }, [search, filteredRecipes]);
 
   const activeCategoryCount = useMemo(
     () => RECIPE_CATEGORIES.filter((c) => (categoryCounts[c] || 0) > 0).length,
@@ -1880,321 +1743,119 @@ export function RecipesMobileView({
   const bottomDockPortalNode = (
     <div
       ref={portalRef}
-      className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
-        drawerOpen
-          ? 'top-0 z-[75]'
-          : 'z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))]'
+      className={`md:hidden fixed inset-x-0 bottom-0 z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] data-[kb=1]:pb-2 flex flex-col justify-end pointer-events-none ${
+        searchFocused ? 'top-0' : ''
       }`}
-      style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
+      style={!searchFocused ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
-      {drawerOpen && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Chiudi ricerca"
-          onTouchMove={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.stopPropagation();
-            closeDrawer();
-          }}
-          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
-        />
-      )}
-
-      <div
-        className={`pointer-events-auto touch-manipulation ${
-          drawerOpen
-            ? `relative z-10 max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
-                !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
-              }`
-            : 'contents'
-        }`}
-        style={{
-          transform:
-            drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
-          transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
-        }}
-      >
-        {drawerOpen && (
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <div
-              onTouchStart={(e) => handleSwipeStart(e, false)}
-              onTouchMove={(e) => handleSwipeMove(e, false)}
-              onTouchEnd={handleSwipeEnd}
-              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-spesa-border select-none touch-none shrink-0"
-            >
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-1.5" />
-              <div className="flex items-center justify-between gap-2 min-h-[28px]">
-                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-stone-400">
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span>Scorri giù per chiudere</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeDrawer}
-                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl shrink-0"
-                >
-                  Chiudi
-                </button>
-              </div>
-            </div>
-
-            <div
-              ref={resultsScrollRef}
-              onTouchStart={(e) => handleSwipeStart(e, true)}
-              onTouchMove={(e) => handleSwipeMove(e, true)}
-              onTouchEnd={handleSwipeEnd}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-3.5"
-            >
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    closeDrawer();
-                    onOpenNewForm();
-                  }}
-                  className="w-full min-h-[46px] px-4 py-2 rounded-2xl bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950 font-semibold text-xs flex items-center justify-center gap-2 active:scale-[0.98]"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>Nuova ricetta</span>
-                </button>
-              )}
-
-              {search.trim() ? (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between px-0.5">
-                    <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
-                      Risultati ({filteredRecipes.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={closeDrawer}
-                      className="min-h-[34px] px-2 text-xs font-semibold text-amber-700 dark:text-amber-300"
-                    >
-                      Mostra in pagina
-                    </button>
-                  </div>
-                  {drawerLiveResults.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 p-4 text-center text-xs text-slate-500 dark:text-stone-400">
-                      Nessuna ricetta trovata per &ldquo;{search.trim()}&rdquo;
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/75 dark:bg-spesa-canvas/65 divide-y divide-slate-200/75 dark:divide-spesa-border overflow-hidden">
-                      {drawerLiveResults.map((recipe) => {
-                        const tMin = getRecipeTotalMinutes(recipe);
-                        const ingCount = countRecipeIngredients(recipe.ingredients);
-                        return (
-                          <button
-                            key={`live-${recipe.id}`}
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('light');
-                              closeDrawer();
-                              setReaderRecipeId(recipe.id);
-                            }}
-                            className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
-                                {recipe.title}
-                              </div>
-                              <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
-                                {[
-                                  recipe.category,
-                                  tMin ? formatMinutesLabel(tMin) : '',
-                                  ingCount > 0 ? `${ingCount} ingr.` : '',
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </div>
-                            </div>
-                            {recipe.favorite && (
-                              <Star className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-slate-500 dark:text-stone-400 px-0.5">
-                    Accesso rapido
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        onResetFilters();
-                        closeDrawer();
-                      }}
-                      className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
-                        !hasActiveFilters
-                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
-                          : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
-                      }`}
-                    >
-                      <span>Tutte</span>
-                      <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
-                        {recipes.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        onToggleOnlyFavorites();
-                        closeDrawer();
-                      }}
-                      className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
-                        onlyFavorites
-                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
-                          : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
-                      }`}
-                    >
-                      <span>Preferite</span>
-                      <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
-                        {favoritesCount}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {drawerOpen ? (
+      <div className="pointer-events-auto touch-manipulation w-full max-w-lg mx-auto">
+        <div
+          className="w-full rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5 overflow-hidden"
+          style={{ transform: 'translate3d(0, 0, 0)' }}
+        >
           <form
-            ref={idleFormRef}
             onSubmit={handleSearchFormSubmit}
-            onTouchStart={(e) => handleSwipeStart(e, false)}
-            onTouchMove={(e) => handleSwipeMove(e, false)}
-            onTouchEnd={handleSwipeEnd}
-            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-spesa-border bg-white dark:bg-spesa-card"
+            onClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (
+                e.target !== inputRef.current &&
+                !target?.closest('button[data-bar-action="true"]')
+              ) {
+                inputRef.current?.focus({ preventScroll: true });
+              }
+            }}
+            className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation"
           >
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-slate-400 dark:text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={inputRef}
-                type="search"
-                enterKeyHint="search"
-                value={search}
-                onFocus={() => setDrawerOpen(true)}
-                onChange={(e) => onChangeSearch(e.target.value)}
-                placeholder="Cerca ricetta o ingrediente..."
-                className="w-full h-11 pl-10 pr-9 rounded-2xl bg-slate-100 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border-strong text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 font-normal focus:outline-none focus:border-amber-500"
-              />
-              {search && (
-                <button
-                  type="button"
-                  data-bar-action="true"
-                  aria-label="Svuota ricerca"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChangeSearch('');
-                    inputRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-xl shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </form>
-        ) : (
-          <div
-            className="w-full max-w-lg mx-auto pointer-events-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5 overflow-hidden"
-            style={{ transform: 'translate3d(0, 0, 0)' }}
-          >
-            <form
-              ref={idleFormRef}
-              onSubmit={handleSearchFormSubmit}
-              onClick={activateDrawerFromClick}
-              className="flex-1 min-w-0 min-h-[38px] pr-1 rounded-full flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+            <span
+              className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-amber-500/14 dark:bg-amber-400/20 border-amber-500/25 dark:border-amber-300/25 text-amber-700 dark:text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
+              aria-hidden="true"
             >
-              <span
-                className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-amber-500/14 dark:bg-amber-400/20 border-amber-500/25 dark:border-amber-300/25 text-amber-700 dark:text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
-                aria-hidden="true"
-              >
-                <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
-              </span>
+              <Search className="w-[15px] h-[15px]" strokeWidth={2.3} />
+            </span>
 
-              <input
-                ref={inputRef}
-                type="search"
-                size={1}
-                enterKeyHint="search"
-                value={search}
-                onFocus={() => setDrawerOpen(true)}
-                onChange={(e) => {
-                  if (!drawerOpen) setDrawerOpen(true);
-                  onChangeSearch(e.target.value);
-                }}
-                placeholder="Cerca..."
-                className="w-0 flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
-              />
-
-              {search && (
-                <button
-                  type="button"
-                  data-bar-action="true"
-                  aria-label="Svuota ricerca"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChangeSearch('');
-                  }}
-                  className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </form>
-
-            <button
-              type="button"
-              data-bar-action="true"
-              onClick={() => {
-                triggerHaptic('light');
-                setShowFilterSheet(true);
+            <input
+              ref={inputRef}
+              type="search"
+              size={1}
+              enterKeyHint="search"
+              aria-label="Cerca ricetta o ingrediente"
+              value={search}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => {
+                setSearchFocused(false);
+                scheduleResetLockedMobileViewportScroll();
               }}
-              aria-label="Filtra e ordina ricette"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                hasActiveFilters
-                  ? 'bg-amber-500/18 dark:bg-amber-400/20 border-amber-400/60 dark:border-amber-400/40 text-amber-900 dark:text-amber-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {hasActiveFilters ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">{bottomFilterLabel}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
+              onChange={(e) => onChangeSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  inputRef.current?.blur();
+                }
+              }}
+              placeholder={searchFocused ? 'Cerca ricetta o ingrediente...' : 'Cerca...'}
+              className="w-0 flex-1 min-w-0 min-h-[34px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-400 font-normal focus:outline-none"
+            />
 
-            {!readOnly && (
+            {search && (
+              <button
+                type="button"
+                data-bar-action="true"
+                aria-label="Svuota ricerca"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChangeSearch('');
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+                className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-400 dark:hover:text-stone-200 rounded-full shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          {!searchFocused && (
+            <>
               <button
                 type="button"
                 data-bar-action="true"
                 onClick={() => {
                   triggerHaptic('light');
-                  onOpenNewForm();
+                  setShowFilterSheet(true);
                 }}
-                aria-label="Aggiungi nuova ricetta"
-                title="Nuova ricetta"
-                className="shrink-0 w-9 h-9 rounded-full bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
+                aria-label="Filtra e ordina ricette"
+                className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
+                  hasActiveFilters
+                    ? 'bg-amber-500/18 dark:bg-amber-400/20 border-amber-400/60 dark:border-amber-400/40 text-amber-900 dark:text-amber-100'
+                    : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
+                }`}
               >
-                <Plus className="w-4 h-4" />
+                {hasActiveFilters ? (
+                  <Tag className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+                )}
+                <span className="truncate">{bottomFilterLabel}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
               </button>
-            )}
-          </div>
-        )}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenNewForm();
+                  }}
+                  aria-label="Aggiungi nuova ricetta"
+                  title="Nuova ricetta"
+                  className="shrink-0 w-9 h-9 rounded-full bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

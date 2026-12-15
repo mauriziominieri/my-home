@@ -40,6 +40,8 @@ import {
 import {
   ClimateAutopilotConfig,
   ClimateMode,
+  ClimateRoomTempMap,
+  ClimateScheduleKind,
   ClimateSession,
   ClimateTimeSlot,
   EnergyReading,
@@ -50,21 +52,34 @@ import {
 } from '../types/home';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ClimateAutopilotCard, ClimateAutopilotInput } from './ClimateAutopilotCard';
+import { ClimateRoomTempsEditor, RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
 import { SwipeableSheet } from './SwipeableSheet';
 import { getLocalTodayIso } from '../utils/climateAutopilot';
 import {
+  clampClimateTemp,
   computeLiveClimateStatus,
+  computePresenceScheduleSummaryTemp,
+  DEFAULT_PRESENCE_ROOMS,
+  DEFAULT_PRESENCE_SLOTS,
   formatDurationCompact,
+  formatRoomTempGroupsCompact,
   formatSlotsCompact,
   formatSlotsSummary,
   formatTimeSlotString,
+  getAbsenceDurationHours,
   getDayComboKey,
   getDayEffectiveSlots,
+  getDefaultRoomTempProfiles,
+  getSessionRoomTempMaps,
   getSessionTimeSlots,
   getTotalSlotsDurationHours,
+  isAbsenceOnlySlots,
   isAllDaySlots,
+  isPresenceScheduleDate,
+  isPresenceScheduleSession,
   isVmcMaxForDate,
   normalizeTimeSlots,
+  sanitizeRoomTempMap,
 } from '../utils/climateTime';
 import {
   formatReadingDate,
@@ -329,6 +344,9 @@ export function EnergyDatabaseMobileView({
     vmcMax: boolean;
     targetTemp: number;
     rooms: RoomId[];
+    scheduleKind?: ClimateScheduleKind;
+    presenceRoomTemps?: ClimateRoomTempMap;
+    absenceRoomTemps?: ClimateRoomTempMap;
     notes?: string;
     sourceDate: string;
   } | null>(null);
@@ -346,8 +364,21 @@ export function EnergyDatabaseMobileView({
     'matrimoniale',
     'maurizio',
   ]);
+  const [inlinePresenceRoomTemps, setInlinePresenceRoomTemps] = useState<ClimateRoomTempMap>(
+    () => getDefaultRoomTempProfiles('riscaldamento').presenceRoomTemps
+  );
+  const [inlineAbsenceRoomTemps, setInlineAbsenceRoomTemps] = useState<ClimateRoomTempMap>(
+    () => getDefaultRoomTempProfiles('riscaldamento').absenceRoomTemps
+  );
   const [inlineNotes, setInlineNotes] = useState('');
   const [inlineSaving, setInlineSaving] = useState(false);
+
+  const editingInlineLog = editingLogId
+    ? climateLogs.find((l) => l.id === editingLogId) || null
+    : null;
+  const isInlinePresenceMode = editingInlineLog
+    ? isPresenceScheduleSession(editingInlineLog)
+    : Boolean(selectedDayIso && isPresenceScheduleDate(selectedDayIso));
 
   // Android back button integration for sheets
   const sheetHistoryPushedRef = useRef(false);
@@ -599,8 +630,11 @@ export function EnergyDatabaseMobileView({
       mode: ClimateMode;
       slots: ClimateTimeSlot[];
       isAllDay: boolean;
+      isPresenceSchedule: boolean;
       targetTemp: number;
       rooms: RoomId[];
+      presenceRoomTemps?: ClimateRoomTempMap;
+      absenceRoomTemps?: ClimateRoomTempMap;
       totalKwh: number;
       totalCostEur: number;
       daysCount: number;
@@ -624,6 +658,11 @@ export function EnergyDatabaseMobileView({
       const slots = getDayEffectiveSlots(dayLogs);
       const key = getDayComboKey(dayLogs);
       const allDay = isAllDaySlots(slots);
+      const isPresence = dayLogs.some((l) => isPresenceScheduleSession(l));
+      const presenceSource = dayLogs.find((l) => isPresenceScheduleSession(l)) || primary;
+      const roomMaps = isPresence
+        ? getSessionRoomTempMaps({ ...presenceSource, rooms: sortedRooms })
+        : null;
       const mIdx = Number(date.slice(5, 7)) - 1;
       const mLabel = MONTHS_SHORT_IT[mIdx] || '';
       const phase = phaseByDate.get(date);
@@ -647,8 +686,11 @@ export function EnergyDatabaseMobileView({
           mode: primary.mode,
           slots,
           isAllDay: allDay,
+          isPresenceSchedule: isPresence,
           targetTemp: primary.targetTemp,
           rooms: sortedRooms,
+          presenceRoomTemps: roomMaps?.presenceRoomTemps,
+          absenceRoomTemps: roomMaps?.absenceRoomTemps,
           totalKwh: reading.totalKwh,
           totalCostEur: reading.estimatedCostEur,
           daysCount: 1,
@@ -815,12 +857,20 @@ export function EnergyDatabaseMobileView({
 
   function openNewInlineForm(iso: string) {
     const defaultMode = getDefaultModeForIso(iso);
+    const presenceSchedule = isPresenceScheduleDate(iso);
     setEditingLogId(null);
     setInlineMode(defaultMode);
-    setInlineTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+    setInlineTimeSlots(
+      presenceSchedule
+        ? DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s }))
+        : [{ startTime: '09:00', endTime: '20:00' }]
+    );
     setInlineVmcMax(isVmcMaxForDate(iso, vmcDaysMap, climateByDate.get(iso)));
     setInlineTargetTemp(defaultMode === 'raffrescamento' ? '25.0' : '21.0');
-    setInlineRooms(['salone', 'roberta', 'matrimoniale', 'maurizio']);
+    setInlineRooms([...DEFAULT_PRESENCE_ROOMS]);
+    const defaults = getDefaultRoomTempProfiles(defaultMode);
+    setInlinePresenceRoomTemps(defaults.presenceRoomTemps);
+    setInlineAbsenceRoomTemps(defaults.absenceRoomTemps);
     setInlineNotes('');
     setShowInlineForm(true);
   }
@@ -832,8 +882,22 @@ export function EnergyDatabaseMobileView({
     setInlineVmcMax(isVmcMaxForDate(log.date, vmcDaysMap, [log]));
     setInlineTargetTemp(log.targetTemp > 0 ? log.targetTemp.toFixed(1) : '0');
     setInlineRooms([...log.rooms]);
+    const defaults = getDefaultRoomTempProfiles(log.mode);
+    const maps = getSessionRoomTempMaps(log);
+    setInlinePresenceRoomTemps({ ...defaults.presenceRoomTemps, ...maps.presenceRoomTemps });
+    setInlineAbsenceRoomTemps({ ...defaults.absenceRoomTemps, ...maps.absenceRoomTemps });
     setInlineNotes(log.notes || '');
     setShowInlineForm(true);
+  }
+
+  function handleSelectInlineMode(nextMode: ClimateMode) {
+    setInlineMode(nextMode);
+    if (!editingLogId) {
+      setInlineTargetTemp(nextMode === 'raffrescamento' ? '25.0' : '21.0');
+      const defaults = getDefaultRoomTempProfiles(nextMode);
+      setInlinePresenceRoomTemps(defaults.presenceRoomTemps);
+      setInlineAbsenceRoomTemps(defaults.absenceRoomTemps);
+    }
   }
 
   function stepInlineTemp(delta: number) {
@@ -884,23 +948,60 @@ export function EnergyDatabaseMobileView({
     const last = cleanedSlots[cleanedSlots.length - 1];
     setInlineSaving(true);
     try {
-      const payload: Omit<ClimateSession, 'id' | 'ownerId'> = {
-        date: selectedDayIso,
-        mode: inlineMode,
-        startTime: first.startTime,
-        endTime: last.endTime,
-        timeSlots:
-          cleanedSlots.length > 1
-            ? cleanedSlots.map(formatTimeSlotString)
-            : undefined,
-        vmcMax: inlineVmcMax,
-        targetTemp:
-          inlineTargetTemp === '0'
-            ? 0
-            : Math.max(14, Math.min(30, Number(inlineTargetTemp) || 21)),
-        rooms: inlineRooms,
-        notes: inlineNotes.trim() || undefined,
-      };
+      let payload: Omit<ClimateSession, 'id' | 'ownerId'>;
+      if (isInlinePresenceMode) {
+        const defaults = getDefaultRoomTempProfiles(inlineMode, inlineRooms);
+        const sanitizedPres = sanitizeRoomTempMap(
+          inlinePresenceRoomTemps,
+          inlineRooms,
+          defaults.presenceRoomTemps
+        );
+        const sanitizedAbs = sanitizeRoomTempMap(
+          inlineAbsenceRoomTemps,
+          inlineRooms,
+          defaults.absenceRoomTemps
+        );
+        payload = {
+          date: selectedDayIso,
+          mode: inlineMode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: inlineVmcMax,
+          targetTemp: computePresenceScheduleSummaryTemp(
+            inlineRooms,
+            sanitizedPres,
+            sanitizedAbs,
+            cleanedSlots
+          ),
+          rooms: inlineRooms,
+          scheduleKind: 'presenza_assenza',
+          presenceRoomTemps: sanitizedPres,
+          absenceRoomTemps: sanitizedAbs,
+          notes: inlineNotes.trim() || undefined,
+        };
+      } else {
+        payload = {
+          date: selectedDayIso,
+          mode: inlineMode,
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots:
+            cleanedSlots.length > 1
+              ? cleanedSlots.map(formatTimeSlotString)
+              : undefined,
+          vmcMax: inlineVmcMax,
+          targetTemp:
+            inlineTargetTemp === '0'
+              ? 0
+              : Math.max(14, Math.min(30, Number(inlineTargetTemp) || 21)),
+          rooms: inlineRooms,
+          notes: inlineNotes.trim() || undefined,
+        };
+      }
       if (editingLogId) {
         await onUpdateClimateLog(editingLogId, payload);
       } else {
@@ -952,12 +1053,17 @@ export function EnergyDatabaseMobileView({
 
   function copySessionFromLog(log: ClimateSession) {
     triggerHaptic('light');
+    const isPA = isPresenceScheduleSession(log);
+    const maps = isPA ? getSessionRoomTempMaps(log) : null;
     setCopiedSession({
       mode: log.mode,
       timeSlots: getSessionTimeSlots(log),
       vmcMax: isVmcMaxForDate(log.date, vmcDaysMap, [log]),
       targetTemp: log.targetTemp,
       rooms: [...log.rooms],
+      scheduleKind: isPA ? 'presenza_assenza' : undefined,
+      presenceRoomTemps: maps?.presenceRoomTemps,
+      absenceRoomTemps: maps?.absenceRoomTemps,
       notes: log.notes,
       sourceDate: log.date,
     });
@@ -968,24 +1074,68 @@ export function EnergyDatabaseMobileView({
 
   async function pasteSessionToDay(targetIso: string) {
     if (!copiedSession) return;
-    const cleanedSlots = normalizeTimeSlots(copiedSession.timeSlots);
-    const first = cleanedSlots[0] || { startTime: '09:00', endTime: '20:00' };
+    const rawSlots = normalizeTimeSlots(copiedSession.timeSlots);
+    const targetPresence = isPresenceScheduleDate(targetIso);
+    const cleanedSlots =
+      !targetPresence && isAbsenceOnlySlots(rawSlots)
+        ? [{ startTime: '09:00', endTime: '20:00' }]
+        : rawSlots.length > 0
+          ? rawSlots
+          : [{ startTime: '09:00', endTime: '20:00' }];
+    const first = cleanedSlots[0];
     const last = cleanedSlots[cleanedSlots.length - 1] || first;
     const existingLogs = climateByDate.get(targetIso) || [];
-    const payload: Omit<ClimateSession, 'id' | 'ownerId'> = {
-      date: targetIso,
-      mode: copiedSession.mode,
-      startTime: first.startTime,
-      endTime: last.endTime,
-      timeSlots:
-        cleanedSlots.length > 1
-          ? cleanedSlots.map(formatTimeSlotString)
-          : undefined,
-      vmcMax: copiedSession.vmcMax,
-      targetTemp: copiedSession.targetTemp,
-      rooms: [...copiedSession.rooms],
-      notes: copiedSession.notes,
-    };
+
+    let payload: Omit<ClimateSession, 'id' | 'ownerId'>;
+    if (targetPresence) {
+      const rooms = [...copiedSession.rooms];
+      const fallbackUniform = clampClimateTemp(
+        copiedSession.targetTemp > 0
+          ? copiedSession.targetTemp
+          : copiedSession.mode === 'raffrescamento'
+            ? 25.0
+            : 19.5,
+        19.5
+      );
+      const pres = copiedSession.presenceRoomTemps
+        ? sanitizeRoomTempMap(copiedSession.presenceRoomTemps, rooms, undefined, fallbackUniform)
+        : sanitizeRoomTempMap(undefined, rooms, undefined, fallbackUniform);
+      const abs = copiedSession.absenceRoomTemps
+        ? sanitizeRoomTempMap(copiedSession.absenceRoomTemps, rooms, undefined, fallbackUniform)
+        : sanitizeRoomTempMap(undefined, rooms, undefined, fallbackUniform);
+      payload = {
+        date: targetIso,
+        mode: copiedSession.mode,
+        startTime: first.startTime,
+        endTime: last.endTime,
+        timeSlots:
+          cleanedSlots.length > 1
+            ? cleanedSlots.map(formatTimeSlotString)
+            : undefined,
+        vmcMax: copiedSession.vmcMax,
+        targetTemp: computePresenceScheduleSummaryTemp(rooms, pres, abs, cleanedSlots),
+        rooms,
+        scheduleKind: 'presenza_assenza',
+        presenceRoomTemps: pres,
+        absenceRoomTemps: abs,
+        notes: copiedSession.notes,
+      };
+    } else {
+      payload = {
+        date: targetIso,
+        mode: copiedSession.mode,
+        startTime: first.startTime,
+        endTime: last.endTime,
+        timeSlots:
+          cleanedSlots.length > 1
+            ? cleanedSlots.map(formatTimeSlotString)
+            : undefined,
+        vmcMax: copiedSession.vmcMax,
+        targetTemp: copiedSession.targetTemp,
+        rooms: [...copiedSession.rooms],
+        notes: copiedSession.notes,
+      };
+    }
     if (existingLogs.length > 0) {
       await onUpdateClimateLog(existingLogs[0].id, payload);
     } else {
@@ -1074,7 +1224,19 @@ export function EnergyDatabaseMobileView({
         : '—',
       unit: bestCombo ? 'kWh/g' : '',
       sub: bestCombo
-        ? `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · ${formatTargetTemp(bestCombo.targetTemp, true)} · ${bestCombo.isAllDay ? '24h' : formatSlotsCompact(bestCombo.slots)}`
+        ? `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · ${
+            bestCombo.isPresenceSchedule
+              ? `~${bestCombo.targetTemp.toFixed(1)}° · ${
+                  isAbsenceOnlySlots(bestCombo.slots)
+                    ? 'Assenza 24h'
+                    : bestCombo.isAllDay
+                      ? 'Pres. 24h'
+                      : `Pres. ${formatSlotsCompact(bestCombo.slots)}`
+                }`
+              : `${formatTargetTemp(bestCombo.targetTemp, true)} · ${
+                  bestCombo.isAllDay ? '24h' : formatSlotsCompact(bestCombo.slots)
+                }`
+          }`
         : 'Registra accensioni',
       surfaceClass: CARD_SURFACE_SKY,
       onClick: () => {
@@ -1593,6 +1755,9 @@ export function EnergyDatabaseMobileView({
         {/* Inline Add/Edit Climate Form */}
         {(() => {
           const allDayInline = isAllDaySlots(inlineTimeSlots);
+          const absenceOnlyInline = isAbsenceOnlySlots(inlineTimeSlots);
+          const presenceHoursInline = getTotalSlotsDurationHours(inlineTimeSlots);
+          const absenceHoursInline = getAbsenceDurationHours(inlineTimeSlots);
           const dayLogs = climateByDate.get(selectedDayIso) || [];
           const dayPhase = phaseByDate.get(selectedDayIso);
 
@@ -1605,11 +1770,20 @@ export function EnergyDatabaseMobileView({
                 {editingLogId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
               </div>
 
+              {isInlinePresenceMode && (
+                <div className="rounded-xl bg-emerald-500/12 border border-emerald-500/30 px-3 py-2 text-[11px] text-emerald-900 dark:text-emerald-100 space-y-0.5">
+                  <div className="font-bold">Logica Presenza / Assenza (dal 14/12/2026)</div>
+                  <div className="opacity-90">
+                    In fascia oraria vale Presenza; nelle altre ore Assenza continua.
+                  </div>
+                </div>
+              )}
+
               {/* Mode Segmented */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl">
                 <button
                   type="button"
-                  onClick={() => setInlineMode('riscaldamento')}
+                  onClick={() => handleSelectInlineMode('riscaldamento')}
                   className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors ${
                     inlineMode === 'riscaldamento'
                       ? 'bg-amber-500 text-stone-950 shadow-xs'
@@ -1621,7 +1795,7 @@ export function EnergyDatabaseMobileView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setInlineMode('raffrescamento')}
+                  onClick={() => handleSelectInlineMode('raffrescamento')}
                   className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors ${
                     inlineMode === 'raffrescamento'
                       ? 'bg-sky-600 text-white shadow-xs'
@@ -1633,45 +1807,47 @@ export function EnergyDatabaseMobileView({
                 </button>
               </div>
 
-              {/* Temperature Stepper + Select */}
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-stone-400">
-                  Temperatura target
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => stepInlineTemp(-0.5)}
-                    aria-label="Riduci temperatura di 0.5 gradi"
-                    className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <select
-                    value={inlineTargetTemp}
-                    onChange={(e) => setInlineTargetTemp(e.target.value)}
-                    className="flex-1 h-11 bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-xl px-3 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="0">? °C (N/D)</option>
-                    {Array.from({ length: 31 }, (_, i) => {
-                      const val = (15 + i * 0.5).toFixed(1);
-                      return (
-                        <option key={val} value={val}>
-                          {val} °C
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => stepInlineTemp(0.5)}
-                    aria-label="Aumenta temperatura di 0.5 gradi"
-                    className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
+              {/* Legacy Single Temperature Stepper + Select */}
+              {!isInlinePresenceMode && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-stone-400">
+                    Temperatura target
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stepInlineTemp(-0.5)}
+                      aria-label="Riduci temperatura di 0.5 gradi"
+                      className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <select
+                      value={inlineTargetTemp}
+                      onChange={(e) => setInlineTargetTemp(e.target.value)}
+                      className="flex-1 h-11 bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-xl px-3 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="0">? °C (N/D)</option>
+                      {Array.from({ length: 31 }, (_, i) => {
+                        const val = (15 + i * 0.5).toFixed(1);
+                        return (
+                          <option key={val} value={val}>
+                            {val} °C
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => stepInlineTemp(0.5)}
+                      aria-label="Aumenta temperatura di 0.5 gradi"
+                      className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* VMC Max switch */}
               <button
@@ -1706,14 +1882,50 @@ export function EnergyDatabaseMobileView({
               <div className="space-y-2 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border rounded-xl p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-slate-600 dark:text-stone-400">
-                    Fasce Orarie
+                    {isInlinePresenceMode ? (
+                      <>
+                        <strong className="text-slate-800 dark:text-stone-200">
+                          Fascia Oraria Presenza
+                        </strong>
+                        {absenceOnlyInline
+                          ? ' · Assenza 24h'
+                          : allDayInline
+                            ? ' · Presenza 24h'
+                            : ` · Pres. ${formatDurationCompact(presenceHoursInline)} / Ass. ${formatDurationCompact(absenceHoursInline)}`}
+                      </>
+                    ) : (
+                      'Fasce Orarie'
+                    )}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isInlinePresenceMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (absenceOnlyInline) {
+                            setInlineTimeSlots(DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s })));
+                          } else {
+                            setInlineTimeSlots([{ startTime: 'ASSENZA', endTime: '24H' }]);
+                          }
+                        }}
+                        className={`min-h-[38px] px-2.5 py-1 text-[11px] rounded-lg border font-semibold transition-colors ${
+                          absenceOnlyInline
+                            ? 'bg-slate-800 dark:bg-stone-200 border-slate-800 dark:border-stone-200 text-white dark:text-stone-950'
+                            : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
+                        }`}
+                      >
+                        {absenceOnlyInline ? '✓ Solo Assenza 24h' : 'Solo Assenza 24h'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
                         if (allDayInline) {
-                          setInlineTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+                          setInlineTimeSlots(
+                            isInlinePresenceMode
+                              ? DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s }))
+                              : [{ startTime: '09:00', endTime: '20:00' }]
+                          );
                         } else {
                           setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                         }
@@ -1724,9 +1936,15 @@ export function EnergyDatabaseMobileView({
                           : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
                       }`}
                     >
-                      {allDayInline ? '✓ 24h' : 'Tutto il giorno (24h)'}
+                      {allDayInline
+                        ? isInlinePresenceMode
+                          ? '✓ Presenza 24h'
+                          : '✓ 24h'
+                        : isInlinePresenceMode
+                          ? 'Presenza 24h'
+                          : 'Tutto il giorno (24h)'}
                     </button>
-                    {!allDayInline && inlineTimeSlots.length < 6 && (
+                    {!allDayInline && !absenceOnlyInline && inlineTimeSlots.length < 6 && (
                       <button
                         type="button"
                         onClick={addInlineExtraSlot}
@@ -1739,10 +1957,19 @@ export function EnergyDatabaseMobileView({
                   </div>
                 </div>
 
-                {allDayInline ? (
+                {absenceOnlyInline && isInlinePresenceMode ? (
+                  <div className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-spesa-subtle border border-slate-300 dark:border-spesa-border-strong rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Modalità Assenza attiva 24h su 24</span>
+                  </div>
+                ) : allDayInline ? (
                   <div className="flex items-center justify-center gap-2 bg-sky-500/10 border border-sky-500/30 rounded-lg px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Acceso tutto il giorno (24h)</span>
+                    <span>
+                      {isInlinePresenceMode
+                        ? 'Modalità Presenza attiva 24h su 24'
+                        : 'Acceso tutto il giorno (24h)'}
+                    </span>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1779,49 +2006,62 @@ export function EnergyDatabaseMobileView({
                 )}
               </div>
 
-              {/* Rooms grid */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-stone-400">
-                    Stanze ({inlineRooms.length}/6)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setInlineRooms(
-                        inlineRooms.length === HOME_ROOMS.length
-                          ? []
-                          : HOME_ROOMS.map((r) => r.id)
-                      )
-                    }
-                    className="min-h-[36px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
-                  >
-                    {inlineRooms.length === HOME_ROOMS.length ? 'Nessuna' : 'Tutte'}
-                  </button>
+              {/* Rooms & Temperatures */}
+              {isInlinePresenceMode ? (
+                <ClimateRoomTempsEditor
+                  mode={inlineMode}
+                  rooms={inlineRooms}
+                  presenceRoomTemps={inlinePresenceRoomTemps}
+                  absenceRoomTemps={inlineAbsenceRoomTemps}
+                  onChangeRooms={setInlineRooms}
+                  onChangePresenceTemps={setInlinePresenceRoomTemps}
+                  onChangeAbsenceTemps={setInlineAbsenceRoomTemps}
+                  compact
+                />
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-stone-400">
+                      Stanze ({inlineRooms.length}/6)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInlineRooms(
+                          inlineRooms.length === HOME_ROOMS.length
+                            ? []
+                            : HOME_ROOMS.map((r) => r.id)
+                        )
+                      }
+                      className="min-h-[36px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+                    >
+                      {inlineRooms.length === HOME_ROOMS.length ? 'Nessuna' : 'Tutte'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {HOME_ROOMS.map((room) => {
+                      const active = inlineRooms.includes(room.id);
+                      return (
+                        <button
+                          key={room.id}
+                          type="button"
+                          onClick={() => toggleInlineRoom(room.id)}
+                          className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
+                            active
+                              ? inlineMode === 'riscaldamento'
+                                ? 'bg-amber-500/15 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
+                                : 'bg-sky-500/15 border-sky-400 text-sky-900 dark:text-sky-200 font-semibold'
+                              : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
+                          }`}
+                        >
+                          <span className="truncate">{room.label}</span>
+                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {HOME_ROOMS.map((room) => {
-                    const active = inlineRooms.includes(room.id);
-                    return (
-                      <button
-                        key={room.id}
-                        type="button"
-                        onClick={() => toggleInlineRoom(room.id)}
-                        className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
-                          active
-                            ? inlineMode === 'riscaldamento'
-                              ? 'bg-amber-500/15 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
-                              : 'bg-sky-500/15 border-sky-400 text-sky-900 dark:text-sky-200 font-semibold'
-                            : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
-                        }`}
-                      >
-                        <span className="truncate">{room.label}</span>
-                        {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
               {/* Notes */}
               <div className="space-y-1">
@@ -1868,7 +2108,10 @@ export function EnergyDatabaseMobileView({
               {dayLogs.length > 0 ? (
                 dayLogs.map((log) => {
                   const slots = getSessionTimeSlots(log);
+                  const isPA = isPresenceScheduleSession(log);
+                  const isAbsOnly = isAbsenceOnlySlots(slots);
                   const durationStr = formatDurationCompact(getTotalSlotsDurationHours(slots));
+                  const absDurationStr = formatDurationCompact(getAbsenceDurationHours(slots));
                   const rowVmcMax = isVmcMaxForDate(selectedDayIso, vmcDaysMap, [log]);
                   return showInlineForm && editingLogId === log.id ? (
                     <div key={log.id}>{inlineFormElement}</div>
@@ -1878,7 +2121,7 @@ export function EnergyDatabaseMobileView({
                       className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-3.5 space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                           {log.mode === 'riscaldamento' ? (
                             <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
                               <Flame className="w-4 h-4 shrink-0" />
@@ -1890,9 +2133,15 @@ export function EnergyDatabaseMobileView({
                               Raffrescamento
                             </span>
                           )}
-                          <span className="font-mono font-bold text-slate-900 dark:text-stone-100">
-                            {formatTargetTemp(log.targetTemp)}
-                          </span>
+                          {isPA ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                              Presenza / Assenza
+                            </span>
+                          ) : (
+                            <span className="font-mono font-bold text-slate-900 dark:text-stone-100">
+                              {formatTargetTemp(log.targetTemp)}
+                            </span>
+                          )}
                         </div>
                         {dayPhase && (
                           <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
@@ -1905,13 +2154,23 @@ export function EnergyDatabaseMobileView({
                         )}
                       </div>
 
-                      <div className="text-xs text-slate-700 dark:text-stone-300 space-y-1">
+                      <div className="text-xs text-slate-700 dark:text-stone-300 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono">
                           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>
-                            {isAllDaySlots(slots)
-                              ? 'Tutto il giorno (24h)'
-                              : `${formatSlotsSummary(slots)}${durationStr ? ` (${durationStr})` : ''}`}
+                            {isAbsOnly
+                              ? 'Solo Assenza (24h)'
+                              : isAllDaySlots(slots)
+                                ? isPA
+                                  ? 'Presenza 24h'
+                                  : 'Tutto il giorno (24h)'
+                                : `${isPA ? 'Presenza ' : ''}${formatSlotsSummary(slots)}${
+                                    durationStr
+                                      ? isPA
+                                        ? ` (${durationStr} pres. / ${absDurationStr} ass.)`
+                                        : ` (${durationStr})`
+                                      : ''
+                                  }`}
                           </span>
                           {rowVmcMax && (
                             <span className="text-fuchsia-700 dark:text-fuchsia-300 font-sans font-semibold">
@@ -1919,9 +2178,20 @@ export function EnergyDatabaseMobileView({
                             </span>
                           )}
                         </div>
-                        <div className="text-slate-600 dark:text-stone-400">
-                          {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                        </div>
+                        {isPA ? (
+                          <RoomTempGroupsSummary
+                            mode={log.mode}
+                            rooms={log.rooms}
+                            presenceRoomTemps={log.presenceRoomTemps}
+                            absenceRoomTemps={log.absenceRoomTemps}
+                            fallbackTemp={log.targetTemp}
+                            compact
+                          />
+                        ) : (
+                          <div className="text-slate-600 dark:text-stone-400">
+                            {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                          </div>
+                        )}
                         {log.notes && (
                           <div className="italic text-slate-500 dark:text-stone-400">
                             {log.notes}
@@ -2026,8 +2296,10 @@ export function EnergyDatabaseMobileView({
             <span className="font-mono font-bold text-slate-900 dark:text-stone-100">
               {formatReadingDate(pendingDeleteLog.date)}
             </span>{' '}
-            ({formatSlotsSummary(getSessionTimeSlots(pendingDeleteLog))} ·{' '}
-            {formatTargetTemp(pendingDeleteLog.targetTemp)}).
+            ({isPresenceScheduleSession(pendingDeleteLog)
+              ? `${isAbsenceOnlySlots(getSessionTimeSlots(pendingDeleteLog)) ? 'Solo Assenza 24h' : formatSlotsSummary(getSessionTimeSlots(pendingDeleteLog))} · ${formatRoomTempGroupsCompact(pendingDeleteLog, true)}`
+              : `${formatSlotsSummary(getSessionTimeSlots(pendingDeleteLog))} · ${formatTargetTemp(pendingDeleteLog.targetTemp)}`}
+            ).
           </p>
         </div>
       </div>
@@ -3032,28 +3304,62 @@ export function EnergyDatabaseMobileView({
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                       <span className="font-mono font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-                        {formatTargetTemp(combo.targetTemp)}
+                        {combo.isPresenceSchedule
+                          ? `Pres./Ass. (~${combo.targetTemp.toFixed(1)}°)`
+                          : formatTargetTemp(combo.targetTemp)}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-stone-600">
                         ·
                       </span>
                       <span className="font-mono text-slate-700 dark:text-stone-300 tabular-nums">
-                        {combo.isAllDay
-                          ? '24h'
-                          : `${formatSlotsSummary(combo.slots)}${durationLabel ? ` (${durationLabel})` : ''}`}
+                        {isAbsenceOnlySlots(combo.slots)
+                          ? 'Solo Assenza (24h)'
+                          : combo.isAllDay
+                            ? combo.isPresenceSchedule
+                              ? 'Presenza 24h'
+                              : '24h'
+                            : `${combo.isPresenceSchedule ? 'Pres. ' : ''}${formatSlotsSummary(combo.slots)}${
+                                durationLabel
+                                  ? ` (${durationLabel}${
+                                      combo.isPresenceSchedule
+                                        ? ` / ${formatDurationCompact(getAbsenceDurationHours(combo.slots))} ass.`
+                                        : ''
+                                    })`
+                                  : ''
+                              }`}
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 dark:text-stone-400">
-                      {combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')} ·{' '}
-                      <span className="font-mono tabular-nums">
-                        {combo.monthsList.join(', ')} ({combo.daysCount}g
-                        {combo.realisticDaysCount > 0
-                          ? `, ${combo.realisticDaysCount} a regime`
-                          : ''}
-                        )
-                      </span>
-                    </div>
+                    {combo.isPresenceSchedule ? (
+                      <div className="space-y-1">
+                        <RoomTempGroupsSummary
+                          mode={combo.mode}
+                          rooms={combo.rooms}
+                          presenceRoomTemps={combo.presenceRoomTemps}
+                          absenceRoomTemps={combo.absenceRoomTemps}
+                          fallbackTemp={combo.targetTemp}
+                          compact
+                        />
+                        <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                          {combo.monthsList.join(', ')} ({combo.daysCount}g
+                          {combo.realisticDaysCount > 0
+                            ? `, ${combo.realisticDaysCount} a regime`
+                            : ''}
+                          )
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                        {combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')} ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {combo.monthsList.join(', ')} ({combo.daysCount}g
+                          {combo.realisticDaysCount > 0
+                            ? `, ${combo.realisticDaysCount} a regime`
+                            : ''}
+                          )
+                        </span>
+                      </div>
+                    )}
                   </button>
                 );
               })
@@ -3145,13 +3451,21 @@ export function EnergyDatabaseMobileView({
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                       <span className="font-mono font-bold text-slate-900 dark:text-stone-100 tabular-nums">
-                        {formatTargetTemp(log.targetTemp)}
+                        {isPresenceScheduleSession(log)
+                          ? `Pres./Ass. (~${log.targetTemp.toFixed(1)}°)`
+                          : formatTargetTemp(log.targetTemp)}
                       </span>
                       <span aria-hidden="true" className="text-slate-300 dark:text-stone-600">
                         ·
                       </span>
                       <span className="font-mono text-slate-700 dark:text-stone-300 tabular-nums">
-                        {isAllDaySlots(slots) ? '24h' : formatSlotsSummary(slots)}
+                        {isAbsenceOnlySlots(slots)
+                          ? 'Assenza 24h'
+                          : isAllDaySlots(slots)
+                            ? isPresenceScheduleSession(log)
+                              ? 'Pres. 24h'
+                              : '24h'
+                            : `${isPresenceScheduleSession(log) ? 'Pres. ' : ''}${formatSlotsSummary(slots)}`}
                       </span>
                       {rowVmcMax && (
                         <span className="text-fuchsia-700 dark:text-fuchsia-300 font-semibold">
@@ -3172,7 +3486,9 @@ export function EnergyDatabaseMobileView({
 
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-stone-400">
                       <span className="truncate">
-                        {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                        {isPresenceScheduleSession(log)
+                          ? formatRoomTempGroupsCompact(log, true)
+                          : log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
                       </span>
                       {!readOnly && (
                         <button
@@ -3333,8 +3649,17 @@ export function EnergyDatabaseMobileView({
                           ) : (
                             <Snowflake className="w-3 h-3 shrink-0" />
                           )}
-                          {formatTargetTemp(firstLog.targetTemp, true)} ·{' '}
-                          {isAllDaySlots(slots) ? '24h' : formatSlotsCompact(slots)}
+                          {isPresenceScheduleSession(firstLog)
+                            ? `Pres./Ass. · ${
+                                isAbsenceOnlySlots(slots)
+                                  ? 'Ass. 24h'
+                                  : isAllDaySlots(slots)
+                                    ? 'Pres. 24h'
+                                    : formatSlotsCompact(slots)
+                              }`
+                            : `${formatTargetTemp(firstLog.targetTemp, true)} · ${
+                                isAllDaySlots(slots) ? '24h' : formatSlotsCompact(slots)
+                              }`}
                         </span>
                       ) : dayVmc ? (
                         <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300 font-semibold">

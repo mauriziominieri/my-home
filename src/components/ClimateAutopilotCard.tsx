@@ -16,6 +16,8 @@ import {
 import {
   ClimateAutopilotConfig,
   ClimateMode,
+  ClimateRoomTempMap,
+  ClimateScheduleKind,
   ClimateSession,
   ClimateTimeSlot,
   HOME_ROOMS,
@@ -28,11 +30,24 @@ import {
 } from '../utils/climateAutopilot';
 import { formatReadingDate } from '../utils/edistribuzioneCsv';
 import {
+  computePresenceScheduleSummaryTemp,
+  DEFAULT_PRESENCE_ROOMS,
+  DEFAULT_PRESENCE_SLOTS,
+  formatDurationCompact,
   formatSlotsCompact,
+  getAbsenceDurationHours,
   getDayEffectiveSlots,
+  getDefaultRoomTempProfiles,
+  getSessionRoomTempMaps,
+  isAbsenceOnlySlots,
   isAllDaySlots,
+  isPresenceScheduleDate,
+  isPresenceScheduleSession,
   normalizeTimeSlots,
+  roomTempMapsSignature,
+  sanitizeRoomTempMap,
 } from '../utils/climateTime';
+import { ClimateRoomTempsEditor, RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
 import { SwipeableSheet } from './SwipeableSheet';
 
 const ROOM_LABELS: Record<RoomId, string> = {
@@ -46,11 +61,14 @@ const ROOM_LABELS: Record<RoomId, string> = {
 
 export interface ClimateAutopilotInput {
   mode: ClimateMode;
+  scheduleKind?: ClimateScheduleKind;
   startTime: string;
   endTime: string;
   timeSlots: ClimateTimeSlot[];
   vmcMax: boolean;
   targetTemp: number;
+  presenceRoomTemps?: ClimateRoomTempMap;
+  absenceRoomTemps?: ClimateRoomTempMap;
   rooms: RoomId[];
   startDate: string;
   notes?: string;
@@ -84,15 +102,23 @@ export function ClimateAutopilotCard({
     const mergedRooms = Array.from(new Set(todaySessions.flatMap((s) => s.rooms)));
     const firstSlot = slots[0] || { startTime: primary.startTime, endTime: primary.endTime };
     const lastSlot = slots[slots.length - 1] || firstSlot;
+    const effectiveRooms = mergedRooms.length > 0 ? mergedRooms : autopilot.rooms;
+    const isPA = isPresenceScheduleSession(primary);
+    const paMaps = isPA
+      ? getSessionRoomTempMaps({ ...primary, rooms: effectiveRooms })
+      : null;
     return {
       ...autopilot,
       mode: primary.mode,
+      scheduleKind: isPA ? 'presenza_assenza' : undefined,
       startTime: firstSlot.startTime,
       endTime: lastSlot.endTime,
       timeSlots: slots,
       vmcMax: Boolean(todayVmcMax || todaySessions.some((s) => s.vmcMax)),
       targetTemp: primary.targetTemp,
-      rooms: mergedRooms.length > 0 ? mergedRooms : autopilot.rooms,
+      presenceRoomTemps: paMaps?.presenceRoomTemps,
+      absenceRoomTemps: paMaps?.absenceRoomTemps,
+      rooms: effectiveRooms,
     };
   }, [autopilot, isActive, todaySessions, todayVmcMax]);
 
@@ -104,12 +130,31 @@ export function ClimateAutopilotCard({
     const todaySlots = formatSlotsCompact(getAutopilotSlots(effectiveTodayConfig));
     const autoRooms = [...autopilot.rooms].sort().join(',');
     const todayRooms = [...effectiveTodayConfig.rooms].sort().join(',');
+    const autoPA = isPresenceScheduleSession(autopilot);
+    const todayPA = isPresenceScheduleSession(effectiveTodayConfig);
+    const paChanged =
+      autoPA !== todayPA ||
+      (autoPA &&
+        todayPA &&
+        roomTempMapsSignature(
+          autopilot.rooms,
+          autopilot.presenceRoomTemps,
+          autopilot.absenceRoomTemps,
+          autopilot.targetTemp
+        ) !==
+          roomTempMapsSignature(
+            effectiveTodayConfig.rooms,
+            effectiveTodayConfig.presenceRoomTemps,
+            effectiveTodayConfig.absenceRoomTemps,
+            effectiveTodayConfig.targetTemp
+          ));
     return (
       autopilot.mode !== effectiveTodayConfig.mode ||
       autoSlots !== todaySlots ||
       Math.abs(autopilot.targetTemp - effectiveTodayConfig.targetTemp) >= 0.05 ||
       autoRooms !== todayRooms ||
-      Boolean(autopilot.vmcMax) !== Boolean(effectiveTodayConfig.vmcMax)
+      Boolean(autopilot.vmcMax) !== Boolean(effectiveTodayConfig.vmcMax) ||
+      paChanged
     );
   }, [isActive, autopilot, effectiveTodayConfig, todaySessions.length]);
 
@@ -119,7 +164,11 @@ export function ClimateAutopilotCard({
   const [mode, setMode] = useState<ClimateMode>(displayCfg?.mode || 'riscaldamento');
   const [startDate, setStartDate] = useState<string>(todayIso);
   const [timeSlots, setTimeSlots] = useState<ClimateTimeSlot[]>(
-    displayCfg ? getAutopilotSlots(displayCfg) : [{ startTime: '09:00', endTime: '20:00' }]
+    displayCfg
+      ? getAutopilotSlots(displayCfg)
+      : isPresenceScheduleDate(todayIso)
+        ? DEFAULT_PRESENCE_SLOTS
+        : [{ startTime: '09:00', endTime: '20:00' }]
   );
   const [vmcMax, setVmcMax] = useState<boolean>(Boolean(displayCfg?.vmcMax));
   const [targetTemp, setTargetTemp] = useState<string>(
@@ -128,12 +177,21 @@ export function ClimateAutopilotCard({
   const [rooms, setRooms] = useState<RoomId[]>(
     displayCfg?.rooms?.length
       ? displayCfg.rooms
-      : ['salone', 'roberta', 'matrimoniale', 'maurizio']
+      : [...DEFAULT_PRESENCE_ROOMS]
+  );
+  const initialProfiles = getDefaultRoomTempProfiles(displayCfg?.mode || 'riscaldamento');
+  const [presenceRoomTemps, setPresenceRoomTemps] = useState<ClimateRoomTempMap>(
+    displayCfg?.presenceRoomTemps || initialProfiles.presenceRoomTemps
+  );
+  const [absenceRoomTemps, setAbsenceRoomTemps] = useState<ClimateRoomTempMap>(
+    displayCfg?.absenceRoomTemps || initialProfiles.absenceRoomTemps
   );
   const [notes, setNotes] = useState<string>(displayCfg?.notes || '');
   const [saving, setSaving] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const isPresenceMode = isPresenceScheduleDate(startDate);
 
   useEffect(() => {
     if (!showEditor && displayCfg) {
@@ -142,6 +200,9 @@ export function ClimateAutopilotCard({
       setVmcMax(Boolean(displayCfg.vmcMax));
       setTargetTemp(displayCfg.targetTemp.toFixed(1));
       setRooms(displayCfg.rooms);
+      const defs = getDefaultRoomTempProfiles(displayCfg.mode);
+      setPresenceRoomTemps(displayCfg.presenceRoomTemps || defs.presenceRoomTemps);
+      setAbsenceRoomTemps(displayCfg.absenceRoomTemps || defs.absenceRoomTemps);
       setNotes(displayCfg.notes || '');
     }
   }, [displayCfg, showEditor]);
@@ -153,18 +214,33 @@ export function ClimateAutopilotCard({
       (new Date().getMonth() + 1 >= 5 && new Date().getMonth() + 1 <= 9
         ? 'raffrescamento'
         : 'riscaldamento');
+    const usePA = isPresenceScheduleDate(todayIso);
+    const baseIsPA = base ? isPresenceScheduleSession(base) : false;
     setMode(defaultMode);
     setStartDate(todayIso);
     setTimeSlots(
-      base ? getAutopilotSlots(base) : [{ startTime: '09:00', endTime: '20:00' }]
+      base && (!usePA || baseIsPA)
+        ? getAutopilotSlots(base)
+        : usePA
+          ? DEFAULT_PRESENCE_SLOTS
+          : [{ startTime: '09:00', endTime: '20:00' }]
     );
     setVmcMax(Boolean(base?.vmcMax));
     setTargetTemp(
       base ? base.targetTemp.toFixed(1) : defaultMode === 'raffrescamento' ? '25.0' : '20.0'
     );
     setRooms(
-      base?.rooms?.length ? base.rooms : ['salone', 'roberta', 'matrimoniale', 'maurizio']
+      base?.rooms?.length ? base.rooms : [...DEFAULT_PRESENCE_ROOMS]
     );
+    const defs = getDefaultRoomTempProfiles(defaultMode);
+    if (base && baseIsPA) {
+      const maps = getSessionRoomTempMaps(base);
+      setPresenceRoomTemps({ ...defs.presenceRoomTemps, ...maps.presenceRoomTemps });
+      setAbsenceRoomTemps({ ...defs.absenceRoomTemps, ...maps.absenceRoomTemps });
+    } else {
+      setPresenceRoomTemps(defs.presenceRoomTemps);
+      setAbsenceRoomTemps(defs.absenceRoomTemps);
+    }
     setNotes(base?.notes || '');
     setShowEditor(true);
     setFeedback(null);
@@ -207,11 +283,58 @@ export function ClimateAutopilotCard({
     if (rooms.length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return;
     const cleanedSlots = normalizeTimeSlots(timeSlots);
     if (cleanedSlots.length === 0) return;
-    const tempNum = Number.parseFloat(targetTemp.replace(',', '.'));
-    if (!Number.isFinite(tempNum) || tempNum < 14 || tempNum > 30) return;
 
     const first = cleanedSlots[0];
     const last = cleanedSlots[cleanedSlots.length - 1];
+
+    if (isPresenceMode) {
+      const defaults = getDefaultRoomTempProfiles(mode, rooms);
+      const cleanPresence = sanitizeRoomTempMap(
+        presenceRoomTemps,
+        rooms,
+        defaults.presenceRoomTemps
+      );
+      const cleanAbsence = sanitizeRoomTempMap(
+        absenceRoomTemps,
+        rooms,
+        defaults.absenceRoomTemps
+      );
+      const summaryTemp = computePresenceScheduleSummaryTemp(
+        rooms,
+        cleanPresence,
+        cleanAbsence,
+        cleanedSlots
+      );
+
+      setSaving(true);
+      setFeedback(null);
+      try {
+        await onActivateAutopilot({
+          mode,
+          scheduleKind: 'presenza_assenza',
+          startTime: first.startTime,
+          endTime: last.endTime,
+          timeSlots: cleanedSlots,
+          vmcMax,
+          targetTemp: summaryTemp,
+          presenceRoomTemps: cleanPresence,
+          absenceRoomTemps: cleanAbsence,
+          rooms,
+          startDate,
+          notes: notes.trim() || undefined,
+        });
+        setShowEditor(false);
+        setFeedback(
+          `Impianto acceso dal ${formatReadingDate(startDate)} con modalità Presenza / Assenza: verrà copiata ogni giorno finché non spegni o modifichi.`
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const tempNum = Number.parseFloat(targetTemp.replace(',', '.'));
+    if (!Number.isFinite(tempNum) || tempNum < 14 || tempNum > 30) return;
 
     setSaving(true);
     setFeedback(null);
@@ -239,16 +362,20 @@ export function ClimateAutopilotCard({
   async function handleSyncTodayToAutopilot() {
     if (!effectiveTodayConfig) return;
     const slots = getAutopilotSlots(effectiveTodayConfig);
+    const isPA = isPresenceScheduleSession(effectiveTodayConfig);
     setSaving(true);
     setFeedback(null);
     try {
       await onActivateAutopilot({
         mode: effectiveTodayConfig.mode,
+        scheduleKind: isPA ? 'presenza_assenza' : undefined,
         startTime: slots[0].startTime,
         endTime: slots[slots.length - 1].endTime,
         timeSlots: slots,
         vmcMax: Boolean(effectiveTodayConfig.vmcMax),
         targetTemp: effectiveTodayConfig.targetTemp,
+        presenceRoomTemps: isPA ? effectiveTodayConfig.presenceRoomTemps : undefined,
+        absenceRoomTemps: isPA ? effectiveTodayConfig.absenceRoomTemps : undefined,
         rooms: effectiveTodayConfig.rooms,
         startDate: todayIso,
         notes: effectiveTodayConfig.notes,
@@ -262,16 +389,20 @@ export function ClimateAutopilotCard({
   async function handleQuickReenable() {
     if (!autopilot) return;
     const slots = getAutopilotSlots(autopilot);
+    const isPA = isPresenceScheduleSession(autopilot);
     setSaving(true);
     setFeedback(null);
     try {
       await onActivateAutopilot({
         mode: autopilot.mode,
+        scheduleKind: isPA ? 'presenza_assenza' : undefined,
         startTime: slots[0].startTime,
         endTime: slots[slots.length - 1].endTime,
         timeSlots: slots,
         vmcMax: Boolean(autopilot.vmcMax),
         targetTemp: autopilot.targetTemp,
+        presenceRoomTemps: isPA ? autopilot.presenceRoomTemps : undefined,
+        absenceRoomTemps: isPA ? autopilot.absenceRoomTemps : undefined,
         rooms: autopilot.rooms,
         startDate: todayIso,
         notes: autopilot.notes,
@@ -301,6 +432,8 @@ export function ClimateAutopilotCard({
   }
 
   const allDayActive = isAllDaySlots(timeSlots);
+  const absenceOnlyActive = isAbsenceOnlySlots(timeSlots);
+  const absenceHoursLabel = formatDurationCompact(getAbsenceDurationHours(timeSlots));
 
   return (
     <>
@@ -365,16 +498,30 @@ export function ClimateAutopilotCard({
                   )}
                 </div>
 
+                {isPresenceScheduleSession(displayCfg) ? (
+                  <RoomTempGroupsSummary
+                    mode={displayCfg.mode}
+                    rooms={displayCfg.rooms}
+                    presenceRoomTemps={displayCfg.presenceRoomTemps}
+                    absenceRoomTemps={displayCfg.absenceRoomTemps}
+                    fallbackTemp={displayCfg.targetTemp}
+                  />
+                ) : null}
+
                 <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  <span>
-                    Stanze:{' '}
-                    <strong className="font-medium text-slate-900 dark:text-slate-100">
-                      {displayCfg.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                    </strong>
-                  </span>
-                  <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
-                    ·
-                  </span>
+                  {!isPresenceScheduleSession(displayCfg) && (
+                    <>
+                      <span>
+                        Stanze:{' '}
+                        <strong className="font-medium text-slate-900 dark:text-slate-100">
+                          {displayCfg.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                        </strong>
+                      </span>
+                      <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                        ·
+                      </span>
+                    </>
+                  )}
                   <span>
                     Attivo dal{' '}
                     <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
@@ -395,7 +542,11 @@ export function ClimateAutopilotCard({
                 {hasTodayMismatch && !readOnly && (
                   <div className="pt-1.5 flex flex-col sm:flex-row sm:items-center gap-2">
                     <span className="text-xs text-amber-800 dark:text-amber-200">
-                      Oggi ({formatReadingDate(todayIso)}) modificato rispetto alla copia automatica ({autopilot?.targetTemp.toFixed(1)} °C).
+                      Oggi ({formatReadingDate(todayIso)}) modificato rispetto alla copia automatica (
+                      {autopilot && isPresenceScheduleSession(autopilot)
+                        ? formatSlotsCompact(getAutopilotSlots(autopilot))
+                        : `${autopilot?.targetTemp.toFixed(1)} °C`}
+                      ).
                     </span>
                     <button
                       type="button"
@@ -462,8 +613,11 @@ export function ClimateAutopilotCard({
                     >
                       <Power className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
-                        Riaccendi ({formatSlotsCompact(getAutopilotSlots(autopilot))},{' '}
-                        {autopilot.targetTemp.toFixed(0)}°C)
+                        Riaccendi ({formatSlotsCompact(getAutopilotSlots(autopilot))}
+                        {isPresenceScheduleSession(autopilot)
+                          ? ' · Pres./Ass.'
+                          : `, ${autopilot.targetTemp.toFixed(0)}°C`}
+                        )
                       </span>
                     </button>
                   )}
@@ -542,6 +696,11 @@ export function ClimateAutopilotCard({
                     onClick={() => {
                       setMode('riscaldamento');
                       if (Number.parseFloat(targetTemp) > 23) setTargetTemp('20.0');
+                      if (isPresenceMode) {
+                        const heatDefs = getDefaultRoomTempProfiles('riscaldamento');
+                        setPresenceRoomTemps(heatDefs.presenceRoomTemps);
+                        setAbsenceRoomTemps(heatDefs.absenceRoomTemps);
+                      }
                     }}
                     className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
                       mode === 'riscaldamento'
@@ -557,6 +716,11 @@ export function ClimateAutopilotCard({
                     onClick={() => {
                       setMode('raffrescamento');
                       if (Number.parseFloat(targetTemp) < 23) setTargetTemp('25.0');
+                      if (isPresenceMode) {
+                        const coolDefs = getDefaultRoomTempProfiles('raffrescamento');
+                        setPresenceRoomTemps(coolDefs.presenceRoomTemps);
+                        setAbsenceRoomTemps(coolDefs.absenceRoomTemps);
+                      }
                     }}
                     className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
                       mode === 'raffrescamento'
@@ -570,8 +734,8 @@ export function ClimateAutopilotCard({
                 </div>
               </div>
 
-              {/* Start Date + Temperature Stepper + VMC */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Start Date + (Legacy Target Temp Stepper) */}
+              <div className={`grid grid-cols-1 ${isPresenceMode ? '' : 'sm:grid-cols-2'} gap-4`}>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Dal giorno (data inizio)
@@ -581,44 +745,60 @@ export function ClimateAutopilotCard({
                     required
                     value={startDate}
                     max={todayIso}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      const wasPA = isPresenceScheduleDate(startDate);
+                      const willBePA = isPresenceScheduleDate(nextDate);
+                      setStartDate(nextDate);
+                      if (!wasPA && willBePA && isAbsenceOnlySlots(timeSlots) === false) {
+                        if (
+                          timeSlots.length === 1 &&
+                          timeSlots[0].startTime === '09:00' &&
+                          timeSlots[0].endTime === '20:00'
+                        ) {
+                          setTimeSlots(DEFAULT_PRESENCE_SLOTS);
+                        }
+                      }
+                    }}
                     className="w-full h-11 md:h-9 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Temperatura target (°C)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => stepTemp(-0.5)}
-                      aria-label="Riduci temperatura di 0.5 gradi"
-                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="14"
-                      max="30"
-                      required
-                      value={targetTemp}
-                      onChange={(e) => setTargetTemp(e.target.value)}
-                      className="flex-1 min-w-0 h-11 md:h-9 px-3 text-center text-base md:text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => stepTemp(0.5)}
-                      aria-label="Aumenta temperatura di 0.5 gradi"
-                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
+                {!isPresenceMode && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Temperatura target (°C)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => stepTemp(-0.5)}
+                        aria-label="Riduci temperatura di 0.5 gradi"
+                        className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="14"
+                        max="30"
+                        required
+                        value={targetTemp}
+                        onChange={(e) => setTargetTemp(e.target.value)}
+                        className="flex-1 min-w-0 h-11 md:h-9 px-3 text-center text-base md:text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => stepTemp(0.5)}
+                        aria-label="Aumenta temperatura di 0.5 gradi"
+                        className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* VMC Max switch row */}
@@ -662,15 +842,49 @@ export function ClimateAutopilotCard({
               {/* Time slots */}
               <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Fasce orarie giornaliere
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+                      {isPresenceMode ? 'Fascia Oraria Presenza' : 'Fasce orarie giornaliere'}
+                    </span>
+                    {isPresenceMode && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                        {absenceOnlyActive
+                          ? 'Modalità Assenza attiva per tutte le 24 ore.'
+                          : allDayActive
+                            ? 'Modalità Presenza attiva per tutte le 24 ore.'
+                            : `In questa fascia vige Modalità Presenza; nelle restanti ${absenceHoursLabel} vige Modalità Assenza.`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isPresenceMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (absenceOnlyActive) {
+                            setTimeSlots(DEFAULT_PRESENCE_SLOTS);
+                          } else {
+                            setTimeSlots([{ startTime: 'ASSENZA', endTime: '24H' }]);
+                          }
+                        }}
+                        className={`min-h-[42px] md:min-h-[32px] px-2.5 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
+                          absenceOnlyActive
+                            ? 'bg-amber-100 dark:bg-amber-500/20 border-amber-400 text-amber-800 dark:text-amber-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {absenceOnlyActive ? '✓ Solo Assenza 24h' : 'Solo Assenza 24h'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
                         if (allDayActive) {
-                          setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+                          setTimeSlots(
+                            isPresenceMode
+                              ? DEFAULT_PRESENCE_SLOTS
+                              : [{ startTime: '09:00', endTime: '20:00' }]
+                          );
                         } else {
                           setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                         }
@@ -681,9 +895,15 @@ export function ClimateAutopilotCard({
                           : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                       }`}
                     >
-                      {allDayActive ? '✓ Tutto il giorno (24h)' : 'Tutto il giorno (24h)'}
+                      {allDayActive
+                        ? isPresenceMode
+                          ? '✓ Presenza 24h'
+                          : '✓ Tutto il giorno (24h)'
+                        : isPresenceMode
+                          ? 'Presenza 24h'
+                          : 'Tutto il giorno (24h)'}
                     </button>
-                    {!allDayActive && timeSlots.length < 6 && (
+                    {!allDayActive && !absenceOnlyActive && timeSlots.length < 6 && (
                       <button
                         type="button"
                         onClick={addExtraSlot}
@@ -696,9 +916,15 @@ export function ClimateAutopilotCard({
                   </div>
                 </div>
 
-                {allDayActive ? (
+                {absenceOnlyActive ? (
+                  <div className="px-3 py-3 text-xs text-center text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl font-medium">
+                    Nessuna fascia Presenza: l&apos;impianto mantiene le temperature di Assenza per tutte le 24 ore.
+                  </div>
+                ) : allDayActive ? (
                   <div className="px-3 py-3 text-xs text-center text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-xl font-medium">
-                    Impianto acceso tutto il giorno (24h)
+                    {isPresenceMode
+                      ? 'Modalità Presenza attiva tutto il giorno (24h)'
+                      : 'Impianto acceso tutto il giorno (24h)'}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -741,47 +967,59 @@ export function ClimateAutopilotCard({
                 )}
               </div>
 
-              {/* Rooms */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Stanze attive ({rooms.length} / 6)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRooms(
-                        rooms.length === HOME_ROOMS.length ? [] : HOME_ROOMS.map((r) => r.id)
-                      )
-                    }
-                    className="min-h-[40px] px-2.5 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
-                  >
-                    {rooms.length === HOME_ROOMS.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
-                  </button>
+              {/* Rooms & Per-Room Temps (if >= 2026-12-14) or Legacy Room Toggles */}
+              {isPresenceMode ? (
+                <ClimateRoomTempsEditor
+                  mode={mode}
+                  rooms={rooms}
+                  presenceRoomTemps={presenceRoomTemps}
+                  absenceRoomTemps={absenceRoomTemps}
+                  onChangeRooms={setRooms}
+                  onChangePresenceTemps={setPresenceRoomTemps}
+                  onChangeAbsenceTemps={setAbsenceRoomTemps}
+                />
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Stanze attive ({rooms.length} / 6)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRooms(
+                          rooms.length === HOME_ROOMS.length ? [] : HOME_ROOMS.map((r) => r.id)
+                        )
+                      }
+                      className="min-h-[40px] px-2.5 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                    >
+                      {rooms.length === HOME_ROOMS.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {HOME_ROOMS.map((r) => {
+                      const selected = rooms.includes(r.id);
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => toggleRoom(r.id)}
+                          className={`min-h-[44px] md:min-h-[38px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors active:scale-[0.98] ${
+                            selected
+                              ? mode === 'raffrescamento'
+                                ? 'bg-sky-50 dark:bg-sky-500/20 border-sky-400 text-sky-800 dark:text-sky-200 font-semibold'
+                                : 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <span className="truncate">{r.label}</span>
+                          {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {HOME_ROOMS.map((r) => {
-                    const selected = rooms.includes(r.id);
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => toggleRoom(r.id)}
-                        className={`min-h-[44px] md:min-h-[38px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors active:scale-[0.98] ${
-                          selected
-                            ? mode === 'raffrescamento'
-                              ? 'bg-sky-50 dark:bg-sky-500/20 border-sky-400 text-sky-800 dark:text-sky-200 font-semibold'
-                              : 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        <span className="truncate">{r.label}</span>
-                        {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
               {/* Notes */}
               <div className="space-y-1.5">
