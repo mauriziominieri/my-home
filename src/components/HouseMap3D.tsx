@@ -27,17 +27,21 @@ import {
   FloorPoint,
   FurnitureOverride,
   INTERIOR_WALL_THICKNESS_M,
+  MultiSelectTarget,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
   describeDoorKind,
   findAdjacentDoorForWall,
+  findDoorRoomAndEdge,
   findMatchingPolygonEdgeIndex,
   formatCentimeters,
   formatMeters,
   getDoorDefaultFinishStyle,
   getDoorEffectiveLeafThicknessM,
+  getDoorWallBounds,
   getPolygonEdgeNormal,
   getWallThicknessM,
+  getWallVisibleLengthM,
   isDoorFieldLocked,
   isDoorOnRoomBoundary,
   isPointInPolygon,
@@ -59,11 +63,13 @@ interface HouseMap3DProps {
   selectedDoorId?: string | null;
   selectedEdgeIndex?: number | null;
   selectedFurnitureId?: string | null;
+  multiSelection?: MultiSelectTarget[];
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
   onSelectWall: (wallId: string | null) => void;
   onSelectDoor?: (doorId: string | null) => void;
   onSelectEdge?: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
   onSelectFurniture?: (furnitureId: string | null) => void;
+  onCtrlSelectTarget?: (target: MultiSelectTarget) => void;
   showFurniture: boolean;
   showLabels: boolean;
   showMeasurements: boolean;
@@ -71,7 +77,15 @@ interface HouseMap3DProps {
   readOnly?: boolean;
   canQuickEditSegments?: boolean;
   allowEditLocked?: boolean;
+  autoSafeWallIds?: string[];
+  validateRoomPolygonChange?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => string[];
   onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  onUpdateDoorRange?: (doorId: string, nextStart: number, nextEnd: number) => void;
+  validateDoorRangeChange?: (doorId: string, nextStart: number, nextEnd: number) => string[];
+  onMoveDoorPerpendicular?: (doorId: string, deltaPerpM: number) => void;
+  validateMoveDoorPerpendicular?: (doorId: string, deltaPerpM: number) => string[];
+  onMoveMultiSelection?: (dx: number, dy: number) => void;
+  validateMoveMultiSelection?: (dx: number, dy: number) => string[];
   onUpdateFurniture?: (furnitureId: string, patch: Partial<FurnitureOverride>) => void;
   onLongPressWall?: (wallId: string) => void;
   focusRequest?: { roomId: FloorPlanRoomId; nonce: number } | null;
@@ -802,6 +816,7 @@ interface ProjectedLabel {
   y: number;
   visible: boolean;
   kind: 'room' | 'wall' | 'measure' | 'compass';
+  blocked?: boolean;
 }
 
 export function HouseMap3D({
@@ -811,11 +826,13 @@ export function HouseMap3D({
   selectedDoorId = null,
   selectedEdgeIndex = null,
   selectedFurnitureId = null,
+  multiSelection = [],
   onSelectRoom,
   onSelectWall,
   onSelectDoor,
   onSelectEdge,
   onSelectFurniture,
+  onCtrlSelectTarget,
   showFurniture,
   showLabels,
   showMeasurements,
@@ -823,7 +840,15 @@ export function HouseMap3D({
   readOnly = false,
   canQuickEditSegments = !readOnly,
   allowEditLocked = false,
+  autoSafeWallIds = [],
+  validateRoomPolygonChange,
   onUpdateRoomPolygon,
+  onUpdateDoorRange,
+  validateDoorRangeChange,
+  onMoveDoorPerpendicular,
+  validateMoveDoorPerpendicular,
+  onMoveMultiSelection,
+  validateMoveMultiSelection,
   onUpdateFurniture,
   onLongPressWall,
   focusRequest,
@@ -853,6 +878,8 @@ export function HouseMap3D({
   selectedEdgeIndexRef.current = selectedEdgeIndex;
   const selectedFurnitureIdRef = useRef<string | null>(selectedFurnitureId);
   selectedFurnitureIdRef.current = selectedFurnitureId;
+  const multiSelectionRef = useRef<MultiSelectTarget[]>(multiSelection);
+  multiSelectionRef.current = multiSelection;
   const showFurnitureRef = useRef(showFurniture);
   showFurnitureRef.current = showFurniture;
   const showLabelsRef = useRef(showLabels);
@@ -871,6 +898,10 @@ export function HouseMap3D({
   canQuickEditSegmentsRef.current = canQuickEditSegments;
   const allowEditLockedRef = useRef(allowEditLocked);
   allowEditLockedRef.current = allowEditLocked;
+  const autoSafeWallIdsRef = useRef<string[]>(autoSafeWallIds);
+  autoSafeWallIdsRef.current = autoSafeWallIds;
+  const validateRoomPolygonChangeRef = useRef(validateRoomPolygonChange);
+  validateRoomPolygonChangeRef.current = validateRoomPolygonChange;
   const onSelectRoomRef = useRef(onSelectRoom);
   onSelectRoomRef.current = onSelectRoom;
   const onSelectWallRef = useRef(onSelectWall);
@@ -881,8 +912,22 @@ export function HouseMap3D({
   onSelectEdgeRef.current = onSelectEdge;
   const onSelectFurnitureRef = useRef(onSelectFurniture);
   onSelectFurnitureRef.current = onSelectFurniture;
+  const onCtrlSelectTargetRef = useRef(onCtrlSelectTarget);
+  onCtrlSelectTargetRef.current = onCtrlSelectTarget;
   const onUpdateRoomPolygonRef = useRef(onUpdateRoomPolygon);
   onUpdateRoomPolygonRef.current = onUpdateRoomPolygon;
+  const onUpdateDoorRangeRef = useRef(onUpdateDoorRange);
+  onUpdateDoorRangeRef.current = onUpdateDoorRange;
+  const validateDoorRangeChangeRef = useRef(validateDoorRangeChange);
+  validateDoorRangeChangeRef.current = validateDoorRangeChange;
+  const onMoveDoorPerpendicularRef = useRef(onMoveDoorPerpendicular);
+  onMoveDoorPerpendicularRef.current = onMoveDoorPerpendicular;
+  const validateMoveDoorPerpendicularRef = useRef(validateMoveDoorPerpendicular);
+  validateMoveDoorPerpendicularRef.current = validateMoveDoorPerpendicular;
+  const onMoveMultiSelectionRef = useRef(onMoveMultiSelection);
+  onMoveMultiSelectionRef.current = onMoveMultiSelection;
+  const validateMoveMultiSelectionRef = useRef(validateMoveMultiSelection);
+  validateMoveMultiSelectionRef.current = validateMoveMultiSelection;
   const onUpdateFurnitureRef = useRef(onUpdateFurniture);
   onUpdateFurnitureRef.current = onUpdateFurniture;
   const onLongPressWallRef = useRef(onLongPressWall);
@@ -1018,6 +1063,20 @@ export function HouseMap3D({
     const slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85, metalness: 0.05 });
     const terraceSlabMat = new THREE.MeshStandardMaterial({ color: 0xb6a997, roughness: 0.88, metalness: 0.04 });
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02 });
+    const wallLockedMat = new THREE.MeshStandardMaterial({
+      color: 0xa7f3d0,
+      emissive: 0x059669,
+      emissiveIntensity: 0.24,
+      roughness: 0.62,
+      metalness: 0.04,
+    });
+    const wallAutoSafeMat = new THREE.MeshStandardMaterial({
+      color: 0xa5f3fc,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.2,
+      roughness: 0.64,
+      metalness: 0.04,
+    });
     const wallSelectedMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
@@ -1026,6 +1085,8 @@ export function HouseMap3D({
       metalness: 0.1,
     });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.1 });
+    const wallCapLockedMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.5, metalness: 0.14 });
+    const wallCapAutoSafeMat = new THREE.MeshStandardMaterial({ color: 0x0891b2, roughness: 0.5, metalness: 0.14 });
     const wallCapSelectedMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, metalness: 0.2 });
     const columnMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, metalness: 0.05 });
     const columnCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.15 });
@@ -1037,6 +1098,20 @@ export function HouseMap3D({
 
     const parapetCurbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75, metalness: 0.08 });
     const parapetRailMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 });
+    const parapetLockedMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x059669,
+      emissiveIntensity: 0.28,
+      roughness: 0.45,
+      metalness: 0.18,
+    });
+    const parapetAutoSafeMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.24,
+      roughness: 0.45,
+      metalness: 0.18,
+    });
     const parapetGlassMat = new THREE.MeshStandardMaterial({
       color: 0x93c5fd,
       transparent: true,
@@ -1295,6 +1370,24 @@ export function HouseMap3D({
       opacity: 0.55,
       depthWrite: false,
     });
+    const ghostBlockedFloorMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ghostBlockedBorderMat = new THREE.LineBasicMaterial({
+      color: 0xf87171,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const ghostBlockedEdgeBarMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    });
     const selectedEdgeGroup = new THREE.Group();
     selectedEdgeGroup.visible = false;
     scene.add(selectedEdgeGroup);
@@ -1333,6 +1426,47 @@ export function HouseMap3D({
       previewMidX: number;
       previewMidY: number;
       hasChanged: boolean;
+      blockedBy: string[];
+      lastCheckedSig: string;
+    };
+
+    type ActiveDoor3dDragState = {
+      pointerId: number;
+      kind: 'start' | 'end' | 'offset';
+      subMode: 'resize_start' | 'resize_end' | 'slide' | 'perp';
+      door: FloorDoorway;
+      boundsMin: number;
+      boundsMax: number;
+      origStart: number;
+      origEnd: number;
+      origPos: number;
+      tx: number;
+      ty: number;
+      nx: number;
+      ny: number;
+      startWorldX: number;
+      startWorldZ: number;
+      previewStart: number;
+      previewEnd: number;
+      previewPos: number;
+      previewPerpDelta: number;
+      hasChanged: boolean;
+      blockedBy: string[];
+      lastCheckedSig: string;
+    };
+
+    type ActiveMulti3dDragState = {
+      pointerId: number;
+      items: MultiSelectTarget[];
+      centroidX: number;
+      centroidY: number;
+      startWorldX: number;
+      startWorldZ: number;
+      dx: number;
+      dy: number;
+      hasChanged: boolean;
+      blockedBy: string[];
+      lastCheckedSig: string;
     };
 
     type ActiveFurniture3dDragState = {
@@ -1352,6 +1486,8 @@ export function HouseMap3D({
     };
 
     let activeDrag: Active3dDragState | null = null;
+    let activeDoorDrag: ActiveDoor3dDragState | null = null;
+    let activeMultiDrag: ActiveMulti3dDragState | null = null;
     let activeFurnitureDrag: ActiveFurniture3dDragState | null = null;
     let hoveredGizmoKind: 'start' | 'end' | 'offset' | null = null;
     let hoveredFurnitureGizmoKind: 'move' | 'rotate' | null = null;
@@ -1511,19 +1647,210 @@ export function HouseMap3D({
     >();
     let updateFurnitureGizmoFromSelection = () => {};
 
+    function getMultiSelectionCentroid(
+      currentPlan: ResolvedFloorPlanState,
+      items: readonly MultiSelectTarget[]
+    ): { x: number; y: number } | null {
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+      for (const it of items) {
+        if (it.kind === 'wall') {
+          const w = currentPlan.walls.find((seg) => seg.id === it.id);
+          if (w) {
+            sumX += (w.x1 + w.x2) / 2;
+            sumY += (w.y1 + w.y2) / 2;
+            count += 1;
+          }
+        } else if (it.kind === 'door') {
+          const d = currentPlan.doors.find((item) => item.id === it.id);
+          if (d) {
+            const mid = (d.start + d.end) / 2;
+            sumX += d.orientation === 'v' ? d.pos : mid;
+            sumY += d.orientation === 'v' ? mid : d.pos;
+            count += 1;
+          }
+        } else if (it.kind === 'edge' && it.roomId && it.edgeIndex !== undefined) {
+          const rm = currentPlan.rooms.find((r) => r.id === it.roomId);
+          if (rm && it.edgeIndex >= 0 && it.edgeIndex < rm.polygon.length) {
+            const a = rm.polygon[it.edgeIndex];
+            const b = rm.polygon[(it.edgeIndex + 1) % rm.polygon.length];
+            sumX += (a.x + b.x) / 2;
+            sumY += (a.y + b.y) / 2;
+            count += 1;
+          }
+        }
+      }
+      if (count === 0) return null;
+      return { x: sumX / count, y: sumY / count };
+    }
+
+    function updateDoorDragGhost(
+      door: FloorDoorway,
+      pos: number,
+      start: number,
+      end: number,
+      blocked = false
+    ) {
+      disposeGroupGeometries(dragGhostGroup);
+      const len = Math.max(0.05, end - start);
+      const mid = (start + end) / 2;
+      const cx = door.orientation === 'v' ? pos : mid;
+      const cy = door.orientation === 'v' ? mid : pos;
+      const h = Math.min(planRef.current.ceilingHeight, door.heightM ?? (door.isFrenchDoor ? 2.4 : door.isWindow ? 2.25 : 2.1));
+      const box = new THREE.Mesh(
+        door.orientation === 'v'
+          ? new THREE.BoxGeometry(0.18, h, len)
+          : new THREE.BoxGeometry(len, h, 0.18),
+        blocked ? ghostBlockedEdgeBarMat : ghostEdgeBarMat
+      );
+      box.position.set(mapTo3dX(cx), h / 2, mapTo3dZ(cy));
+      dragGhostGroup.add(box);
+      dragGhostGroup.visible = true;
+    }
+
+    function updateMultiDragGhost(
+      currentPlan: ResolvedFloorPlanState,
+      items: readonly MultiSelectTarget[],
+      dx: number,
+      dy: number,
+      blocked = false
+    ) {
+      disposeGroupGeometries(dragGhostGroup);
+      const barMat = blocked ? ghostBlockedEdgeBarMat : ghostEdgeBarMat;
+      const borderMat = blocked ? ghostBlockedBorderMat : ghostBorderMat;
+
+      for (const it of items) {
+        let x1 = 0;
+        let y1 = 0;
+        let x2 = 0;
+        let y2 = 0;
+        let height = FLOORPLAN_PARAPET_HEIGHT_M;
+        let ok = false;
+
+        if (it.kind === 'wall') {
+          const w = currentPlan.walls.find((seg) => seg.id === it.id);
+          if (w) {
+            x1 = w.x1 + dx;
+            y1 = w.y1 + dy;
+            x2 = w.x2 + dx;
+            y2 = w.y2 + dy;
+            height = w.kind === 'parapet' ? FLOORPLAN_PARAPET_HEIGHT_M : Math.min(currentPlan.ceilingHeight, 1.5);
+            ok = true;
+          }
+        } else if (it.kind === 'door') {
+          const d = currentPlan.doors.find((item) => item.id === it.id);
+          if (d) {
+            x1 = (d.orientation === 'v' ? d.pos : d.start) + dx;
+            y1 = (d.orientation === 'v' ? d.start : d.pos) + dy;
+            x2 = (d.orientation === 'v' ? d.pos : d.end) + dx;
+            y2 = (d.orientation === 'v' ? d.end : d.pos) + dy;
+            height = 1.5;
+            ok = true;
+          }
+        } else if (it.kind === 'edge' && it.roomId && it.edgeIndex !== undefined) {
+          const rm = currentPlan.rooms.find((r) => r.id === it.roomId);
+          if (rm && it.edgeIndex >= 0 && it.edgeIndex < rm.polygon.length) {
+            const a = rm.polygon[it.edgeIndex];
+            const b = rm.polygon[(it.edgeIndex + 1) % rm.polygon.length];
+            x1 = a.x + dx;
+            y1 = a.y + dy;
+            x2 = b.x + dx;
+            y2 = b.y + dy;
+            ok = true;
+          }
+        }
+
+        if (!ok) continue;
+        const edx = x2 - x1;
+        const edy = y2 - y1;
+        const elen = Math.hypot(edx, edy);
+        if (elen < 0.03) continue;
+
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(elen + 0.06, height, 0.14), barMat);
+        bar.position.set(mapTo3dX((x1 + x2) / 2), height / 2, mapTo3dZ((y1 + y2) / 2));
+        bar.rotation.y = -Math.atan2(edy, edx);
+        dragGhostGroup.add(bar);
+
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(mapTo3dX(x1), 0.04, mapTo3dZ(y1)),
+            new THREE.Vector3(mapTo3dX(x2), 0.04, mapTo3dZ(y2)),
+          ]),
+          borderMat
+        );
+        dragGhostGroup.add(line);
+      }
+
+      dragGhostGroup.visible = true;
+    }
+
     function updateGizmoFromSelection() {
-      if (activeDrag) return;
+      if (activeDrag || activeDoorDrag || activeMultiDrag) return;
       if (
         readOnlyRef.current ||
         !canQuickEditSegmentsRef.current ||
-        !onUpdateRoomPolygonRef.current ||
-        selectedDoorIdRef.current ||
         selectedFurnitureIdRef.current
       ) {
         gizmoGroup.visible = false;
         return;
       }
+
       const currentPlan = planRef.current;
+      const multiItems = multiSelectionRef.current;
+
+      // 1. Multi-Selection Group Move Gizmo (single yellow diamond at centroid)
+      if (multiItems.length > 0 && onMoveMultiSelectionRef.current) {
+        const centroid = getMultiSelectionCentroid(currentPlan, multiItems);
+        if (!centroid) {
+          gizmoGroup.visible = false;
+          return;
+        }
+        startHandle.container.visible = false;
+        endHandle.container.visible = false;
+        gizmoAxisLine.visible = false;
+        offsetHandle.container.visible = true;
+        offsetHandle.container.position.set(
+          mapTo3dX(centroid.x),
+          GIZMO_Y + 0.08,
+          mapTo3dZ(centroid.y)
+        );
+        gizmoGroup.visible = true;
+        return;
+      }
+
+      // 2. Door / Window 3D Gizmos (blue end spheres + yellow diamond)
+      const selDoorId = selectedDoorIdRef.current;
+      if (selDoorId) {
+        if (!onUpdateDoorRangeRef.current) {
+          gizmoGroup.visible = false;
+          return;
+        }
+        const door = currentPlan.doors.find((d) => d.id === selDoorId);
+        if (!door || (door.locked && !allowEditLockedRef.current)) {
+          gizmoGroup.visible = false;
+          return;
+        }
+        const ax = door.orientation === 'v' ? door.pos : door.start;
+        const ay = door.orientation === 'v' ? door.start : door.pos;
+        const bx = door.orientation === 'v' ? door.pos : door.end;
+        const by = door.orientation === 'v' ? door.end : door.pos;
+
+        const widthBlocked = !allowEditLockedRef.current && isDoorFieldLocked(door, 'width');
+        startHandle.container.visible = !widthBlocked;
+        endHandle.container.visible = !widthBlocked;
+        gizmoAxisLine.visible = true;
+        offsetHandle.container.visible = true;
+        positionGizmoEndpoints(ax, ay, bx, by, (ax + bx) / 2, (ay + by) / 2);
+        gizmoGroup.visible = true;
+        return;
+      }
+
+      // 3. Single Wall / Polygon Edge Gizmo
+      if (!onUpdateRoomPolygonRef.current) {
+        gizmoGroup.visible = false;
+        return;
+      }
       const activeEdge = resolveActiveEdge(currentPlan);
       if (!activeEdge || (!allowEditLockedRef.current && isSelectionLocked(currentPlan, activeEdge))) {
         gizmoGroup.visible = false;
@@ -1532,14 +1859,19 @@ export function HouseMap3D({
       const poly = activeEdge.room.polygon;
       const a = poly[activeEdge.edgeIdx];
       const b = poly[(activeEdge.edgeIdx + 1) % poly.length];
+      startHandle.container.visible = true;
+      endHandle.container.visible = true;
+      gizmoAxisLine.visible = true;
+      offsetHandle.container.visible = true;
       positionGizmoEndpoints(a.x, a.y, b.x, b.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
       gizmoGroup.visible = true;
     }
 
     function syncHoverVisuals() {
-      const hoverStart = hoveredGizmoKind === 'start' || activeDrag?.kind === 'start';
-      const hoverEnd = hoveredGizmoKind === 'end' || activeDrag?.kind === 'end';
-      const hoverOffset = hoveredGizmoKind === 'offset' || activeDrag?.kind === 'offset';
+      const activeKind = activeDrag?.kind ?? activeDoorDrag?.kind ?? (activeMultiDrag ? 'offset' : null);
+      const hoverStart = hoveredGizmoKind === 'start' || activeKind === 'start';
+      const hoverEnd = hoveredGizmoKind === 'end' || activeKind === 'end';
+      const hoverOffset = hoveredGizmoKind === 'offset' || activeKind === 'offset';
 
       startHandle.vis.material = hoverStart ? gizmoEndHoverMat : gizmoEndMat;
       startHandle.vis.scale.setScalar(hoverStart ? 1.24 : 1);
@@ -1556,7 +1888,12 @@ export function HouseMap3D({
       furnRotateVis.scale.setScalar(hoverRot ? 1.24 : 1);
     }
 
-    function updateDragGhost(poly: FloorPoint[], edgeStart: FloorPoint, edgeEnd: FloorPoint) {
+    function updateDragGhost(
+      poly: FloorPoint[],
+      edgeStart: FloorPoint,
+      edgeEnd: FloorPoint,
+      blocked = false
+    ) {
       disposeGroupGeometries(dragGhostGroup);
       if (poly.length < 3) {
         dragGhostGroup.visible = false;
@@ -1573,7 +1910,10 @@ export function HouseMap3D({
       shape.closePath();
 
       const floorGeo = new THREE.ShapeGeometry(shape);
-      const floorMesh = new THREE.Mesh(floorGeo, ghostFloorMat);
+      const floorMesh = new THREE.Mesh(
+        floorGeo,
+        blocked ? ghostBlockedFloorMat : ghostFloorMat
+      );
       floorMesh.rotation.x = -Math.PI / 2;
       floorMesh.position.set(0, 0.018, 0);
       dragGhostGroup.add(floorMesh);
@@ -1583,7 +1923,7 @@ export function HouseMap3D({
       );
       const borderLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(borderPts),
-        ghostBorderMat
+        blocked ? ghostBlockedBorderMat : ghostBorderMat
       );
       dragGhostGroup.add(borderLine);
 
@@ -1593,7 +1933,7 @@ export function HouseMap3D({
       if (elen >= 0.05) {
         const bar = new THREE.Mesh(
           new THREE.BoxGeometry(elen + 0.08, FLOORPLAN_PARAPET_HEIGHT_M, 0.14),
-          ghostEdgeBarMat
+          blocked ? ghostBlockedEdgeBarMat : ghostEdgeBarMat
         );
         bar.position.set(
           mapTo3dX((edgeStart.x + edgeEnd.x) / 2),
@@ -1642,82 +1982,108 @@ export function HouseMap3D({
 
     function updateSelectedEdgeStrip(
       activeEdge: ReturnType<typeof resolveActiveEdge>,
-      currentPlan: ResolvedFloorPlanState
+      currentPlan: ResolvedFloorPlanState,
+      multiItems: readonly MultiSelectTarget[]
     ) {
       disposeGroupGeometries(selectedEdgeGroup);
       const selWallId = selectedWallIdRef.current;
       const selDoorId = selectedDoorIdRef.current;
 
-      let a: { x: number; y: number } | null = null;
-      let b: { x: number; y: number } | null = null;
-      if (selWallId) {
+      const pairs: { a: { x: number; y: number }; b: { x: number; y: number } }[] = [];
+      if (multiItems.length > 0) {
+        for (const it of multiItems) {
+          if (it.kind === 'wall') {
+            const w = currentPlan.walls.find((seg) => seg.id === it.id);
+            if (w) pairs.push({ a: { x: w.x1, y: w.y1 }, b: { x: w.x2, y: w.y2 } });
+          } else if (it.kind === 'edge' && it.roomId && it.edgeIndex !== undefined) {
+            const rm = currentPlan.rooms.find((r) => r.id === it.roomId);
+            if (rm && it.edgeIndex >= 0 && it.edgeIndex < rm.polygon.length) {
+              const pa = rm.polygon[it.edgeIndex];
+              const pb = rm.polygon[(it.edgeIndex + 1) % rm.polygon.length];
+              if (pa && pb) pairs.push({ a: pa, b: pb });
+            }
+          }
+        }
+      } else if (selWallId) {
         const w = currentPlan.walls.find((seg) => seg.id === selWallId);
         if (w) {
-          a = { x: w.x1, y: w.y1 };
-          b = { x: w.x2, y: w.y2 };
+          pairs.push({ a: { x: w.x1, y: w.y1 }, b: { x: w.x2, y: w.y2 } });
         }
       } else if (!selDoorId && activeEdge) {
         const poly = activeEdge.room.polygon;
-        a = poly[activeEdge.edgeIdx] || null;
-        b = poly[(activeEdge.edgeIdx + 1) % poly.length] || null;
+        const pa = poly[activeEdge.edgeIdx];
+        const pb = poly[(activeEdge.edgeIdx + 1) % poly.length];
+        if (pa && pb) pairs.push({ a: pa, b: pb });
       }
 
-      if (!a || !b) {
-        selectedEdgeGroup.visible = false;
-        return;
-      }
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy);
-      if (len < 0.015) {
+      if (pairs.length === 0) {
         selectedEdgeGroup.visible = false;
         return;
       }
 
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.026, 0.22), selectedEdgeMat);
-      bar.position.set(mapTo3dX((a.x + b.x) / 2), 0.024, mapTo3dZ((a.y + b.y) / 2));
-      bar.rotation.y = -Math.atan2(dy, dx);
-      selectedEdgeGroup.add(bar);
+      for (const { a, b } of pairs) {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.015) continue;
 
-      const dotRadius = len < 0.35 ? 0.07 : 0.11;
-      const dotGeo = new THREE.CylinderGeometry(dotRadius, dotRadius, 0.032, 16);
-      const startDot = new THREE.Mesh(dotGeo, selectedEdgeMat);
-      startDot.position.set(mapTo3dX(a.x), 0.028, mapTo3dZ(a.y));
-      selectedEdgeGroup.add(startDot);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.026, 0.22), selectedEdgeMat);
+        bar.position.set(mapTo3dX((a.x + b.x) / 2), 0.024, mapTo3dZ((a.y + b.y) / 2));
+        bar.rotation.y = -Math.atan2(dy, dx);
+        selectedEdgeGroup.add(bar);
 
-      const endDot = new THREE.Mesh(dotGeo.clone(), selectedEdgeMat);
-      endDot.position.set(mapTo3dX(b.x), 0.028, mapTo3dZ(b.y));
-      selectedEdgeGroup.add(endDot);
+        const dotRadius = len < 0.35 ? 0.07 : 0.11;
+        const dotGeo = new THREE.CylinderGeometry(dotRadius, dotRadius, 0.032, 16);
+        const startDot = new THREE.Mesh(dotGeo, selectedEdgeMat);
+        startDot.position.set(mapTo3dX(a.x), 0.028, mapTo3dZ(a.y));
+        selectedEdgeGroup.add(startDot);
+
+        const endDot = new THREE.Mesh(dotGeo.clone(), selectedEdgeMat);
+        endDot.position.set(mapTo3dX(b.x), 0.028, mapTo3dZ(b.y));
+        selectedEdgeGroup.add(endDot);
+      }
 
       selectedEdgeGroup.visible = true;
     }
 
-    function updateSelectedDoorStrip(currentPlan: ResolvedFloorPlanState) {
+    function updateSelectedDoorStrip(
+      currentPlan: ResolvedFloorPlanState,
+      multiDoorIds: Set<string>
+    ) {
       disposeGroupGeometries(selectedDoorGroup);
       const selDoorId = selectedDoorIdRef.current;
-      const door = selDoorId ? currentPlan.doors.find((d) => d.id === selDoorId) : null;
-      if (!door) {
+      const targetIds =
+        multiDoorIds.size > 0
+          ? Array.from(multiDoorIds)
+          : selDoorId
+            ? [selDoorId]
+            : [];
+      if (targetIds.length === 0) {
         selectedDoorGroup.visible = false;
         return;
       }
-      const len = door.end - door.start;
-      if (len < 0.05) {
-        selectedDoorGroup.visible = false;
-        return;
+
+      let added = 0;
+      for (const id of targetIds) {
+        const door = currentPlan.doors.find((d) => d.id === id);
+        if (!door) continue;
+        const len = door.end - door.start;
+        if (len < 0.05) continue;
+        const mid = (door.start + door.end) / 2;
+        const barGeo =
+          door.orientation === 'v'
+            ? new THREE.BoxGeometry(0.26, 0.032, len)
+            : new THREE.BoxGeometry(len, 0.032, 0.26);
+        const bar = new THREE.Mesh(barGeo, selectedDoorMat);
+        bar.position.set(
+          mapTo3dX(door.orientation === 'v' ? door.pos : mid),
+          0.032,
+          mapTo3dZ(door.orientation === 'v' ? mid : door.pos)
+        );
+        selectedDoorGroup.add(bar);
+        added += 1;
       }
-      const mid = (door.start + door.end) / 2;
-      const barGeo =
-        door.orientation === 'v'
-          ? new THREE.BoxGeometry(0.26, 0.032, len)
-          : new THREE.BoxGeometry(len, 0.032, 0.26);
-      const bar = new THREE.Mesh(barGeo, selectedDoorMat);
-      bar.position.set(
-        mapTo3dX(door.orientation === 'v' ? door.pos : mid),
-        0.032,
-        mapTo3dZ(door.orientation === 'v' ? mid : door.pos)
-      );
-      selectedDoorGroup.add(bar);
-      selectedDoorGroup.visible = true;
+      selectedDoorGroup.visible = added > 0;
     }
 
     function syncSelectionVisuals() {
@@ -1725,6 +2091,7 @@ export function HouseMap3D({
       const selRoom = selectedRoomIdRef.current;
       const selWall = selectedWallIdRef.current;
       const selDoor = selectedDoorIdRef.current;
+      const multiItems = multiSelectionRef.current;
       const activeEdge = resolveActiveEdge(currentPlan);
 
       for (const [id, objs] of roomHighlightMeshes.entries()) {
@@ -1733,7 +2100,18 @@ export function HouseMap3D({
       }
 
       const highlightedWallIds = new Set<string>();
-      if (selWall) {
+      const multiDoorIds = new Set<string>();
+      const multiEdges: { roomId: FloorPlanRoomId; edgeIdx: number }[] = [];
+
+      if (multiItems.length > 0) {
+        for (const it of multiItems) {
+          if (it.kind === 'wall') highlightedWallIds.add(it.id);
+          else if (it.kind === 'door') multiDoorIds.add(it.id);
+          else if (it.kind === 'edge' && it.roomId && it.edgeIndex !== undefined) {
+            multiEdges.push({ roomId: it.roomId, edgeIdx: it.edgeIndex });
+          }
+        }
+      } else if (selWall) {
         highlightedWallIds.add(selWall);
       } else if (!selDoor && activeEdge) {
         for (const w of currentPlan.walls) {
@@ -1746,37 +2124,75 @@ export function HouseMap3D({
         }
       }
 
+      const lockedWallSet = new Set(currentPlan.lockedWallIds || []);
+      const autoSafeSet = new Set(autoSafeWallIdsRef.current || []);
+
       for (const [wId, entry] of wallMeshMap.entries()) {
         const isSel = highlightedWallIds.has(wId);
+        const isLocked = lockedWallSet.has(wId);
+        const isAutoSafe = !isLocked && autoSafeSet.has(wId);
         if (entry.isParapet) {
-          entry.body.material = isSel ? parapetSelectedMat : parapetCurbMat;
-          if (entry.cap) entry.cap.material = isSel ? parapetSelectedMat : parapetRailMat;
+          entry.body.material = isSel
+            ? parapetSelectedMat
+            : isLocked
+              ? parapetLockedMat
+              : isAutoSafe
+                ? parapetAutoSafeMat
+                : parapetCurbMat;
+          if (entry.cap) {
+            entry.cap.material = isSel
+              ? parapetSelectedMat
+              : isLocked
+                ? parapetLockedMat
+                : isAutoSafe
+                  ? parapetAutoSafeMat
+                  : parapetRailMat;
+          }
         } else {
-          entry.body.material = isSel ? wallSelectedMat : wallMat;
-          if (entry.cap) entry.cap.material = isSel ? wallCapSelectedMat : wallCapMat;
+          entry.body.material = isSel
+            ? wallSelectedMat
+            : isLocked
+              ? wallLockedMat
+              : isAutoSafe
+                ? wallAutoSafeMat
+                : wallMat;
+          if (entry.cap) {
+            entry.cap.material = isSel
+              ? wallCapSelectedMat
+              : isLocked
+                ? wallCapLockedMat
+                : isAutoSafe
+                  ? wallCapAutoSafeMat
+                  : wallCapMat;
+          }
           if (entry.selBody) entry.selBody.visible = isSel;
           if (entry.selCap) entry.selCap.visible = isSel;
         }
       }
 
       for (const [dId, lintelMesh] of lintelMeshMap.entries()) {
-        lintelMesh.material = dId === selDoor ? wallSelectedMat : wallMat;
+        const isDoorSel = multiDoorIds.size > 0 ? multiDoorIds.has(dId) : dId === selDoor;
+        lintelMesh.material = isDoorSel ? wallSelectedMat : wallMat;
       }
 
       for (const entry of openBoundaryMeshEntries) {
         const isSel =
-          !selWall &&
-          !selDoor &&
-          activeEdge !== null &&
-          entry.roomIds.includes(activeEdge.room.id) &&
-          entry.edgeIdx === activeEdge.edgeIdx;
+          multiEdges.length > 0
+            ? multiEdges.some(
+                (me) => entry.roomIds.includes(me.roomId) && entry.edgeIdx === me.edgeIdx
+              )
+            : !selWall &&
+              !selDoor &&
+              activeEdge !== null &&
+              entry.roomIds.includes(activeEdge.room.id) &&
+              entry.edgeIdx === activeEdge.edgeIdx;
         for (const dash of entry.dashes) {
           dash.material = isSel ? openBoundarySelectedMat : openBoundaryMat;
         }
       }
 
-      updateSelectedEdgeStrip(activeEdge, currentPlan);
-      updateSelectedDoorStrip(currentPlan);
+      updateSelectedEdgeStrip(activeEdge, currentPlan, multiItems);
+      updateSelectedDoorStrip(currentPlan, multiDoorIds);
       updateGizmoFromSelection();
       updateFurnitureGizmoFromSelection();
       syncHoverVisuals();
@@ -3884,6 +4300,7 @@ export function HouseMap3D({
       const selRoom = selectedRoomIdRef.current;
 
       const selFurnId = showFurnitureRef.current ? selectedFurnitureIdRef.current : null;
+      const multiItems = multiSelectionRef.current;
       const hasDoorFeedback = Boolean(
         doorFeedbackState && performance.now() < doorFeedbackState.until
       );
@@ -3892,11 +4309,14 @@ export function HouseMap3D({
         !showLbl &&
         !showMeas &&
         !activeDrag &&
+        !activeDoorDrag &&
+        !activeMultiDrag &&
         !activeFurnitureDrag &&
         !hasDoorFeedback &&
         !selDoorId &&
         !selWall &&
-        !selFurnId
+        !selFurnId &&
+        multiItems.length === 0
       ) {
         setProjectedLabels((prev) => (prev.length === 0 ? prev : []));
         return;
@@ -3928,15 +4348,16 @@ export function HouseMap3D({
         ? currentPlan.rooms.find((r) => r.id === selRoom) || null
         : null;
 
-      if (showMeas && !activeDrag && !activeFurnitureDrag) {
+      if (showMeas && !activeDrag && !activeDoorDrag && !activeMultiDrag && !activeFurnitureDrag) {
         for (const w of currentPlan.walls) {
           if (w.id === selWall) continue;
+          const visLen = getWallVisibleLengthM(w, selRoom);
           const isParapet = w.kind === 'parapet';
           const isRoomMatch = Boolean(selRoom && w.roomIds.includes(selRoom));
           const shouldShow =
-            (isParapet && w.length >= 0.15) ||
-            (isRoomMatch && w.length >= 0.02) ||
-            (w.exterior && w.length >= 1.8);
+            (isParapet && visLen >= 0.15) ||
+            (isRoomMatch && visLen >= 0.02) ||
+            (w.exterior && visLen >= 1.8);
           if (!shouldShow) continue;
 
           const yPos = isParapet ? FLOORPLAN_PARAPET_HEIGHT_M + 0.16 : wallTopY + 0.14;
@@ -3946,7 +4367,7 @@ export function HouseMap3D({
           if (!visible) continue;
           next.push({
             id: `m:${w.id}`,
-            label: w.length < 0.48 ? formatCentimeters(w.length) : formatMeters(w.length),
+            label: visLen < 0.48 ? formatCentimeters(visLen) : formatMeters(visLen),
             x: ((_projVec.x + 1) / 2) * width,
             y: ((-_projVec.y + 1) / 2) * height,
             visible: true,
@@ -4014,6 +4435,71 @@ export function HouseMap3D({
           visible,
           kind: 'wall',
         });
+      } else if (activeMultiDrag) {
+        _projVec.set(
+          mapTo3dX(activeMultiDrag.centroidX + activeMultiDrag.dx),
+          FLOORPLAN_PARAPET_HEIGHT_M + 0.45,
+          mapTo3dZ(activeMultiDrag.centroidY + activeMultiDrag.dy)
+        );
+        _projVec.project(camera);
+        const visible = _projVec.z >= -1 && _projVec.z <= 1;
+        const isBlocked = activeMultiDrag.blockedBy.length > 0;
+        const sx = activeMultiDrag.dx >= 0 ? '+' : '';
+        const sy = activeMultiDrag.dy >= 0 ? '+' : '';
+        next.push({
+          id: 'multi:drag-preview',
+          label: isBlocked
+            ? `Bloccato (${activeMultiDrag.blockedBy.join(', ')})`
+            : `Sposta gruppo (${activeMultiDrag.items.length})`,
+          sublabel: isBlocked
+            ? 'Operazione non consentita: modifica una misura sicura'
+            : `${sx}${formatCentimeters(activeMultiDrag.dx)} X · ${sy}${formatCentimeters(activeMultiDrag.dy)} Y`,
+          x: ((_projVec.x + 1) / 2) * width,
+          y: ((-_projVec.y + 1) / 2) * height,
+          visible,
+          kind: 'wall',
+          blocked: isBlocked,
+        });
+      } else if (activeDoorDrag) {
+        const mid = (activeDoorDrag.previewStart + activeDoorDrag.previewEnd) / 2;
+        const mx = activeDoorDrag.door.orientation === 'v' ? activeDoorDrag.previewPos : mid;
+        const my = activeDoorDrag.door.orientation === 'v' ? mid : activeDoorDrag.previewPos;
+        _projVec.set(mapTo3dX(mx), FLOORPLAN_PARAPET_HEIGHT_M + 0.45, mapTo3dZ(my));
+        _projVec.project(camera);
+        const visible = _projVec.z >= -1 && _projVec.z <= 1;
+        const isBlocked = activeDoorDrag.blockedBy.length > 0;
+        const origW = activeDoorDrag.origEnd - activeDoorDrag.origStart;
+        const curW = activeDoorDrag.previewEnd - activeDoorDrag.previewStart;
+        const deltaW = curW - origW;
+        const sDelta = deltaW >= 0 ? '+' : '';
+        const spBeforeLabel = activeDoorDrag.door.orientation === 'h' ? 'Sx' : 'N';
+        const spAfterLabel = activeDoorDrag.door.orientation === 'h' ? 'Dx' : 'S';
+        let label = '';
+        let sublabel = '';
+        if (isBlocked) {
+          label = `Bloccato (${activeDoorDrag.blockedBy.join(', ')})`;
+          sublabel = 'Operazione non consentita: modifica una misura sicura';
+        } else if (activeDoorDrag.subMode === 'perp') {
+          const pSign = activeDoorDrag.previewPerpDelta >= 0 ? '+' : '';
+          label = `Sposta parete: ${pSign}${formatMeters(activeDoorDrag.previewPerpDelta)}`;
+          sublabel = activeDoorDrag.door.label || describeDoorKind(activeDoorDrag.door);
+        } else if (activeDoorDrag.subMode === 'slide') {
+          label = `Scorri: ${spBeforeLabel} ${formatCentimeters(Math.max(0, activeDoorDrag.previewStart - activeDoorDrag.boundsMin))} · ${spAfterLabel} ${formatCentimeters(Math.max(0, activeDoorDrag.boundsMax - activeDoorDrag.previewEnd))}`;
+          sublabel = `Larghezza: ${formatCentimeters(curW)}`;
+        } else {
+          label = `${formatMeters(origW)} → ${formatMeters(curW)}`;
+          sublabel = `${sDelta}${formatCentimeters(deltaW)} (${spBeforeLabel} ${formatCentimeters(Math.max(0, activeDoorDrag.previewStart - activeDoorDrag.boundsMin))} · ${spAfterLabel} ${formatCentimeters(Math.max(0, activeDoorDrag.boundsMax - activeDoorDrag.previewEnd))})`;
+        }
+        next.push({
+          id: 'door:drag-preview',
+          label,
+          sublabel,
+          x: ((_projVec.x + 1) / 2) * width,
+          y: ((-_projVec.y + 1) / 2) * height,
+          visible,
+          kind: 'wall',
+          blocked: isBlocked,
+        });
       } else if (activeDrag) {
         _projVec.set(
           mapTo3dX(activeDrag.previewMidX),
@@ -4022,13 +4508,16 @@ export function HouseMap3D({
         );
         _projVec.project(camera);
         const visible = _projVec.z >= -1 && _projVec.z <= 1;
+        const isBlocked = activeDrag.blockedBy.length > 0;
         const deltaSign = activeDrag.previewDelta >= 0 ? '+' : '';
-        const label =
-          activeDrag.kind === 'offset'
+        const label = isBlocked
+          ? `Bloccato (${activeDrag.blockedBy.join(', ')})`
+          : activeDrag.kind === 'offset'
             ? `Sposta lato: ${deltaSign}${formatMeters(activeDrag.previewDelta)}`
             : `${formatMeters(activeDrag.origLen)} → ${formatMeters(activeDrag.previewLen)}`;
-        const sublabel =
-          activeDrag.kind === 'offset'
+        const sublabel = isBlocked
+          ? 'Operazione non consentita: modifica una misura sicura'
+          : activeDrag.kind === 'offset'
             ? `Lunghezza: ${formatMeters(activeDrag.previewLen)} (${formatCentimeters(activeDrag.previewLen)})`
             : `${deltaSign}${formatCentimeters(activeDrag.previewDelta)} (${formatCentimeters(activeDrag.previewLen)})`;
         next.push({
@@ -4039,7 +4528,24 @@ export function HouseMap3D({
           y: ((-_projVec.y + 1) / 2) * height,
           visible,
           kind: 'wall',
+          blocked: isBlocked,
         });
+      } else if (multiItems.length > 0) {
+        const centroid = getMultiSelectionCentroid(currentPlan, multiItems);
+        if (centroid) {
+          _projVec.set(mapTo3dX(centroid.x), wallTopY + 0.4, mapTo3dZ(centroid.y));
+          _projVec.project(camera);
+          const visible = _projVec.z >= -1 && _projVec.z <= 1;
+          next.push({
+            id: 'multi:selected',
+            label: `${multiItems.length} componenti selezionati`,
+            sublabel: 'Trascina il rombo giallo o Ctrl+clicca altri elementi',
+            x: ((_projVec.x + 1) / 2) * width,
+            y: ((-_projVec.y + 1) / 2) * height,
+            visible,
+            kind: 'wall',
+          });
+        }
       } else if (selFurnId) {
         const furn = currentPlan.furniture.find((f) => f.id === selFurnId);
         if (furn) {
@@ -4490,22 +4996,132 @@ export function HouseMap3D({
         }
       }
 
-      // 2. Check Wall Segment Gizmo
+      // 2. Check Group / Door / Wall Segment Gizmo
       if (
         !gizmoGroup.visible ||
         readOnlyRef.current ||
-        !canQuickEditSegmentsRef.current ||
-        !onUpdateRoomPolygonRef.current
+        !canQuickEditSegmentsRef.current
       )
         return;
 
       const hits = gizmoRaycaster.intersectObjects(gizmoHitMeshes, false);
-      if (hits.length === 0) return;
+      const visibleHit = hits.find((h) => h.object.parent?.visible !== false);
+      if (!visibleHit) return;
 
-      const kind = hits[0].object.userData.gizmoKind as 'start' | 'end' | 'offset' | undefined;
+      const kind = visibleHit.object.userData.gizmoKind as 'start' | 'end' | 'offset' | undefined;
       if (!kind) return;
 
       const currentPlan = planRef.current;
+      const multiItems = multiSelectionRef.current;
+
+      // 2a. Multi-selection Group Move Gizmo
+      if (multiItems.length > 0 && kind === 'offset' && onMoveMultiSelectionRef.current) {
+        const centroid = getMultiSelectionCentroid(currentPlan, multiItems);
+        if (!centroid) return;
+        if (
+          !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+          dragPlaneHit.distanceTo(camera.position) > 80
+        ) {
+          return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        controls.enabled = false;
+        cameraAnim.active = false;
+        try {
+          renderer.domElement.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        activeMultiDrag = {
+          pointerId: e.pointerId,
+          items: multiItems.map((it) => ({ ...it })),
+          centroidX: centroid.x,
+          centroidY: centroid.y,
+          startWorldX: dragPlaneHit.x,
+          startWorldZ: dragPlaneHit.z,
+          dx: 0,
+          dy: 0,
+          hasChanged: false,
+          blockedBy: [],
+          lastCheckedSig: '0.000,0.000',
+        };
+        hoveredGizmoKind = 'offset';
+        renderer.domElement.style.cursor = 'grabbing';
+        setIsDraggingSegment(true);
+        triggerHaptic('selection');
+        syncHoverVisuals();
+        updateMultiDragGhost(currentPlan, activeMultiDrag.items, 0, 0, false);
+        requestRender();
+        return;
+      }
+
+      // 2b. Single Door / Window Gizmo
+      const selDoorId = selectedDoorIdRef.current;
+      if (selDoorId && onUpdateDoorRangeRef.current) {
+        const door = currentPlan.doors.find((d) => d.id === selDoorId);
+        if (!door || (door.locked && !allowEditLockedRef.current)) return;
+        if (kind !== 'offset' && !allowEditLockedRef.current && isDoorFieldLocked(door, 'width')) {
+          return;
+        }
+        if (
+          !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+          dragPlaneHit.distanceTo(camera.position) > 80
+        ) {
+          return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        controls.enabled = false;
+        cameraAnim.active = false;
+        try {
+          renderer.domElement.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        const bounds = getDoorWallBounds(door, currentPlan.rooms, currentPlan.walls);
+        const tx = door.orientation === 'h' ? 1 : 0;
+        const ty = door.orientation === 'v' ? 1 : 0;
+        const nx = door.orientation === 'h' ? 0 : 1;
+        const ny = door.orientation === 'v' ? 0 : 1;
+        const subMode: ActiveDoor3dDragState['subMode'] =
+          kind === 'start' ? 'resize_start' : kind === 'end' ? 'resize_end' : 'slide';
+        activeDoorDrag = {
+          pointerId: e.pointerId,
+          kind,
+          subMode,
+          door,
+          boundsMin: bounds.min,
+          boundsMax: bounds.max,
+          origStart: door.start,
+          origEnd: door.end,
+          origPos: door.pos,
+          tx,
+          ty,
+          nx,
+          ny,
+          startWorldX: dragPlaneHit.x,
+          startWorldZ: dragPlaneHit.z,
+          previewStart: door.start,
+          previewEnd: door.end,
+          previewPos: door.pos,
+          previewPerpDelta: 0,
+          hasChanged: false,
+          blockedBy: [],
+          lastCheckedSig: `s:${door.start.toFixed(3)}:${door.end.toFixed(3)}`,
+        };
+        hoveredGizmoKind = kind;
+        renderer.domElement.style.cursor = 'grabbing';
+        setIsDraggingSegment(true);
+        triggerHaptic('selection');
+        syncHoverVisuals();
+        updateDoorDragGhost(door, door.pos, door.start, door.end, false);
+        requestRender();
+        return;
+      }
+
+      // 2c. Single Wall / Edge Gizmo
+      if (!onUpdateRoomPolygonRef.current) return;
       const activeEdge = resolveActiveEdge(currentPlan);
       if (!activeEdge) return;
       if (!allowEditLockedRef.current && isSelectionLocked(currentPlan, activeEdge)) return;
@@ -4552,6 +5168,8 @@ export function HouseMap3D({
         previewMidX: (a.x + b.x) / 2,
         previewMidY: (a.y + b.y) / 2,
         hasChanged: false,
+        blockedBy: [],
+        lastCheckedSig: origPoly.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join('|'),
       };
       hoveredGizmoKind = kind;
       renderer.domElement.style.cursor = 'grabbing';
@@ -4612,6 +5230,163 @@ export function HouseMap3D({
           model.rotation.y = nextRotY;
           furnSelectionGroup.rotation.y = nextRotY;
         }
+        requestRender();
+        return;
+      }
+
+      if (activeMultiDrag && e.pointerId === activeMultiDrag.pointerId) {
+        e.stopPropagation();
+        gizmoRaycaster.setFromCamera(pointerNdc, camera);
+        if (
+          !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+          dragPlaneHit.distanceTo(camera.position) > 80
+        ) {
+          return;
+        }
+        let dx = snapMetric(dragPlaneHit.x - activeMultiDrag.startWorldX, 0.01);
+        let dy = snapMetric(dragPlaneHit.z - activeMultiDrag.startWorldZ, 0.01);
+        if (e.shiftKey) {
+          if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
+        const sig = `${dx.toFixed(3)},${dy.toFixed(3)}`;
+        const hasChanged = Math.abs(dx) >= 0.005 || Math.abs(dy) >= 0.005;
+        if (sig !== activeMultiDrag.lastCheckedSig) {
+          activeMultiDrag.lastCheckedSig = sig;
+          activeMultiDrag.blockedBy =
+            hasChanged && !allowEditLockedRef.current && validateMoveMultiSelectionRef.current
+              ? validateMoveMultiSelectionRef.current(dx, dy)
+              : [];
+        }
+        activeMultiDrag.dx = dx;
+        activeMultiDrag.dy = dy;
+        activeMultiDrag.hasChanged = hasChanged;
+
+        offsetHandle.container.position.set(
+          mapTo3dX(activeMultiDrag.centroidX + dx),
+          GIZMO_Y + 0.08,
+          mapTo3dZ(activeMultiDrag.centroidY + dy)
+        );
+        updateMultiDragGhost(
+          planRef.current,
+          activeMultiDrag.items,
+          dx,
+          dy,
+          activeMultiDrag.blockedBy.length > 0
+        );
+        requestRender();
+        return;
+      }
+
+      if (activeDoorDrag && e.pointerId === activeDoorDrag.pointerId) {
+        e.stopPropagation();
+        gizmoRaycaster.setFromCamera(pointerNdc, camera);
+        if (
+          !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+          dragPlaneHit.distanceTo(camera.position) > 80
+        ) {
+          return;
+        }
+        const dX = dragPlaneHit.x - activeDoorDrag.startWorldX;
+        const dY = dragPlaneHit.z - activeDoorDrag.startWorldZ;
+        const projAlong = dX * activeDoorDrag.tx + dY * activeDoorDrag.ty;
+        const projPerp = dX * activeDoorDrag.nx + dY * activeDoorDrag.ny;
+
+        let nextStart = activeDoorDrag.origStart;
+        let nextEnd = activeDoorDrag.origEnd;
+        let nextPos = activeDoorDrag.origPos;
+        let perpDelta = 0;
+        let subMode: ActiveDoor3dDragState['subMode'] = activeDoorDrag.subMode;
+
+        if (activeDoorDrag.kind === 'start') {
+          subMode = 'resize_start';
+          const delta = snapMetric(projAlong, 0.01);
+          const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.origEnd - 0.3);
+          nextStart = Math.max(
+            activeDoorDrag.boundsMin,
+            Math.min(maxStart, Number((activeDoorDrag.origStart + delta).toFixed(3)))
+          );
+        } else if (activeDoorDrag.kind === 'end') {
+          subMode = 'resize_end';
+          const delta = snapMetric(projAlong, 0.01);
+          const minEnd = Math.min(activeDoorDrag.boundsMax, activeDoorDrag.origStart + 0.3);
+          nextEnd = Math.min(
+            activeDoorDrag.boundsMax,
+            Math.max(minEnd, Number((activeDoorDrag.origEnd + delta).toFixed(3)))
+          );
+        } else {
+          const canMovePerp =
+            Boolean(onMoveDoorPerpendicularRef.current) &&
+            Boolean(findDoorRoomAndEdge(activeDoorDrag.door, planRef.current.rooms));
+          if (canMovePerp && Math.abs(projPerp) > Math.max(0.06, Math.abs(projAlong) * 1.35)) {
+            subMode = 'perp';
+            perpDelta = snapMetric(projPerp, 0.01);
+            nextPos = Number((activeDoorDrag.origPos + perpDelta).toFixed(3));
+          } else {
+            subMode = 'slide';
+            const delta = snapMetric(projAlong, 0.01);
+            const doorW = Math.max(0.3, activeDoorDrag.origEnd - activeDoorDrag.origStart);
+            const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.boundsMax - doorW);
+            nextStart = Math.max(
+              activeDoorDrag.boundsMin,
+              Math.min(maxStart, Number((activeDoorDrag.origStart + delta).toFixed(3)))
+            );
+            nextEnd = Math.min(activeDoorDrag.boundsMax, Number((nextStart + doorW).toFixed(3)));
+          }
+        }
+
+        const hasChanged =
+          subMode === 'perp'
+            ? Math.abs(perpDelta) >= 0.005
+            : Math.abs(nextStart - activeDoorDrag.origStart) >= 0.005 ||
+              Math.abs(nextEnd - activeDoorDrag.origEnd) >= 0.005;
+
+        const sig =
+          subMode === 'perp'
+            ? `p:${perpDelta.toFixed(3)}`
+            : `s:${nextStart.toFixed(3)}:${nextEnd.toFixed(3)}`;
+        if (sig !== activeDoorDrag.lastCheckedSig) {
+          activeDoorDrag.lastCheckedSig = sig;
+          if (hasChanged && !allowEditLockedRef.current) {
+            if (subMode === 'perp' && validateMoveDoorPerpendicularRef.current) {
+              activeDoorDrag.blockedBy = validateMoveDoorPerpendicularRef.current(
+                activeDoorDrag.door.id,
+                perpDelta
+              );
+            } else if (subMode !== 'perp' && validateDoorRangeChangeRef.current) {
+              activeDoorDrag.blockedBy = validateDoorRangeChangeRef.current(
+                activeDoorDrag.door.id,
+                nextStart,
+                nextEnd
+              );
+            } else {
+              activeDoorDrag.blockedBy = [];
+            }
+          } else {
+            activeDoorDrag.blockedBy = [];
+          }
+        }
+
+        activeDoorDrag.subMode = subMode;
+        activeDoorDrag.previewStart = nextStart;
+        activeDoorDrag.previewEnd = nextEnd;
+        activeDoorDrag.previewPos = nextPos;
+        activeDoorDrag.previewPerpDelta = perpDelta;
+        activeDoorDrag.hasChanged = hasChanged;
+
+        const isV = activeDoorDrag.door.orientation === 'v';
+        const ax = isV ? nextPos : nextStart;
+        const ay = isV ? nextStart : nextPos;
+        const bx = isV ? nextPos : nextEnd;
+        const by = isV ? nextEnd : nextPos;
+        positionGizmoEndpoints(ax, ay, bx, by, (ax + bx) / 2, (ay + by) / 2);
+        updateDoorDragGhost(
+          activeDoorDrag.door,
+          nextPos,
+          nextStart,
+          nextEnd,
+          activeDoorDrag.blockedBy.length > 0
+        );
         requestRender();
         return;
       }
@@ -4677,13 +5452,22 @@ export function HouseMap3D({
           expectedMidY
         );
 
+        const sig = nextPoly.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join('|');
+        const hasChanged = sig !== activeDrag.origPoly.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join('|');
+        if (sig !== activeDrag.lastCheckedSig) {
+          activeDrag.lastCheckedSig = sig;
+          activeDrag.blockedBy =
+            hasChanged && !allowEditLockedRef.current && validateRoomPolygonChangeRef.current
+              ? validateRoomPolygonChangeRef.current(activeDrag.roomId, nextPoly)
+              : [];
+        }
+
         activeDrag.previewPoly = nextPoly;
         activeDrag.previewLen = matched.len;
         activeDrag.previewDelta = previewDelta;
         activeDrag.previewMidX = matched.midX;
         activeDrag.previewMidY = matched.midY;
-        activeDrag.hasChanged =
-          JSON.stringify(nextPoly) !== JSON.stringify(activeDrag.origPoly);
+        activeDrag.hasChanged = hasChanged;
 
         positionGizmoEndpoints(
           matched.a.x,
@@ -4693,12 +5477,12 @@ export function HouseMap3D({
           matched.midX,
           matched.midY
         );
-        updateDragGhost(nextPoly, matched.a, matched.b);
+        updateDragGhost(nextPoly, matched.a, matched.b, activeDrag.blockedBy.length > 0);
         requestRender();
         return;
       }
 
-      // Hover feedback on furniture & wall gizmo handles
+      // Hover feedback on furniture & wall/door/group gizmo handles
       let nextFurnHover: 'move' | 'rotate' | null = null;
       if (
         furnSelectionGroup.visible &&
@@ -4721,14 +5505,14 @@ export function HouseMap3D({
         !nextFurnHover &&
         gizmoGroup.visible &&
         !readOnlyRef.current &&
-        canQuickEditSegmentsRef.current &&
-        onUpdateRoomPolygonRef.current
+        canQuickEditSegmentsRef.current
       ) {
         gizmoRaycaster.setFromCamera(pointerNdc, camera);
         const hits = gizmoRaycaster.intersectObjects(gizmoHitMeshes, false);
+        const visHit = hits.find((h) => h.object.parent?.visible !== false);
         nextWallHover =
-          hits.length > 0
-            ? ((hits[0].object.userData.gizmoKind as 'start' | 'end' | 'offset') ?? null)
+          visHit
+            ? ((visHit.object.userData.gizmoKind as 'start' | 'end' | 'offset') ?? null)
             : null;
       }
 
@@ -4787,6 +5571,81 @@ export function HouseMap3D({
         return;
       }
 
+      if (activeMultiDrag && e.pointerId === activeMultiDrag.pointerId) {
+        e.stopPropagation();
+        try {
+          if (renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+            renderer.domElement.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
+        }
+        const completedMulti = activeMultiDrag;
+        activeMultiDrag = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = hoveredGizmoKind ? 'grab' : 'auto';
+        dragGhostGroup.visible = false;
+        disposeGroupGeometries(dragGhostGroup);
+        setIsDraggingSegment(false);
+
+        if (
+          commit &&
+          completedMulti.hasChanged &&
+          completedMulti.blockedBy.length === 0 &&
+          onMoveMultiSelectionRef.current
+        ) {
+          triggerHaptic('success');
+          onMoveMultiSelectionRef.current(completedMulti.dx, completedMulti.dy);
+        } else {
+          updateGizmoFromSelection();
+        }
+        syncHoverVisuals();
+        requestRender();
+        return;
+      }
+
+      if (activeDoorDrag && e.pointerId === activeDoorDrag.pointerId) {
+        e.stopPropagation();
+        try {
+          if (renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+            renderer.domElement.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
+        }
+        const completedDoor = activeDoorDrag;
+        activeDoorDrag = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = hoveredGizmoKind ? 'grab' : 'auto';
+        dragGhostGroup.visible = false;
+        disposeGroupGeometries(dragGhostGroup);
+        setIsDraggingSegment(false);
+
+        if (commit && completedDoor.hasChanged && completedDoor.blockedBy.length === 0) {
+          if (completedDoor.subMode === 'perp' && onMoveDoorPerpendicularRef.current) {
+            triggerHaptic('success');
+            onMoveDoorPerpendicularRef.current(
+              completedDoor.door.id,
+              completedDoor.previewPerpDelta
+            );
+          } else if (completedDoor.subMode !== 'perp' && onUpdateDoorRangeRef.current) {
+            triggerHaptic('success');
+            onUpdateDoorRangeRef.current(
+              completedDoor.door.id,
+              completedDoor.previewStart,
+              completedDoor.previewEnd
+            );
+          } else {
+            updateGizmoFromSelection();
+          }
+        } else {
+          updateGizmoFromSelection();
+        }
+        syncHoverVisuals();
+        requestRender();
+        return;
+      }
+
       if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
       e.stopPropagation();
       try {
@@ -4804,7 +5663,12 @@ export function HouseMap3D({
       disposeGroupGeometries(dragGhostGroup);
       setIsDraggingSegment(false);
 
-      if (commit && completed.hasChanged && onUpdateRoomPolygonRef.current) {
+      if (
+        commit &&
+        completed.hasChanged &&
+        completed.blockedBy.length === 0 &&
+        onUpdateRoomPolygonRef.current
+      ) {
         triggerHaptic('success');
         onUpdateRoomPolygonRef.current(completed.roomId, completed.previewPoly);
       } else {
@@ -4906,9 +5770,11 @@ export function HouseMap3D({
       const hits = raycaster
         .intersectObjects(targets, false)
         .filter((h) => isObjectHierarchyVisible(h.object));
+      const isAdditive = Boolean(e.ctrlKey || e.metaKey);
+
       if (hits.length > 0) {
         const hitFurnitureId = hits[0].object.userData.furnitureId as string | undefined;
-        if (hitFurnitureId && showFurnitureRef.current) {
+        if (hitFurnitureId && showFurnitureRef.current && !isAdditive) {
           triggerHaptic('selection');
           onSelectFurnitureRef.current?.(
             selectedFurnitureIdRef.current === hitFurnitureId ? null : hitFurnitureId
@@ -4918,6 +5784,10 @@ export function HouseMap3D({
         const hitLintelDoorId = hits[0].object.userData.lintelDoorId as string | undefined;
         if (hitLintelDoorId) {
           triggerHaptic('selection');
+          if (isAdditive && onCtrlSelectTargetRef.current) {
+            onCtrlSelectTargetRef.current({ kind: 'door', id: hitLintelDoorId });
+            return;
+          }
           onSelectDoorRef.current?.(
             selectedDoorIdRef.current === hitLintelDoorId ? null : hitLintelDoorId
           );
@@ -4925,6 +5795,11 @@ export function HouseMap3D({
         }
         const hitDoorId = hits[0].object.userData.doorId as string | undefined;
         if (hitDoorId) {
+          if (isAdditive && onCtrlSelectTargetRef.current) {
+            triggerHaptic('selection');
+            onCtrlSelectTargetRef.current({ kind: 'door', id: hitDoorId });
+            return;
+          }
           onSelectDoorRef.current?.(hitDoorId);
           const entry = doorAnimEntries.find((d) => d.id === hitDoorId);
           if (entry) {
@@ -4959,6 +5834,10 @@ export function HouseMap3D({
         const hitWallId = hits[0].object.userData.wallId as string | undefined;
         if (hitWallId) {
           triggerHaptic('selection');
+          if (isAdditive && onCtrlSelectTargetRef.current) {
+            onCtrlSelectTargetRef.current({ kind: 'wall', id: hitWallId });
+            return;
+          }
           onSelectWallRef.current(selectedWallIdRef.current === hitWallId ? null : hitWallId);
           return;
         }
@@ -4966,6 +5845,15 @@ export function HouseMap3D({
         const openEdgeIndex = hits[0].object.userData.openEdgeIndex as number | undefined;
         if (openEdgeRoomId) {
           triggerHaptic('selection');
+          if (isAdditive && typeof openEdgeIndex === 'number' && onCtrlSelectTargetRef.current) {
+            onCtrlSelectTargetRef.current({
+              kind: 'edge',
+              id: `open_${openEdgeRoomId}_e${openEdgeIndex}`,
+              roomId: openEdgeRoomId,
+              edgeIndex: openEdgeIndex,
+            });
+            return;
+          }
           if (typeof openEdgeIndex === 'number' && onSelectEdgeRef.current) {
             onSelectEdgeRef.current(openEdgeRoomId, openEdgeIndex);
           } else {
@@ -4975,12 +5863,12 @@ export function HouseMap3D({
           return;
         }
         const hitRoomId = hits[0].object.userData.roomId as FloorPlanRoomId | undefined;
-        if (hitRoomId) {
+        if (hitRoomId && !isAdditive) {
           triggerHaptic('selection');
           onSelectWallRef.current(null);
           onSelectRoomRef.current(selectedRoomIdRef.current === hitRoomId ? null : hitRoomId);
         }
-      } else if (selectedFurnitureIdRef.current) {
+      } else if (selectedFurnitureIdRef.current && !isAdditive) {
         onSelectFurnitureRef.current?.(null);
       }
     };
@@ -5065,8 +5953,14 @@ export function HouseMap3D({
       });
       unifiedRoomHlMat.dispose();
       unifiedRoomHlBorderMat.dispose();
+      wallLockedMat.dispose();
+      wallAutoSafeMat.dispose();
       wallSelectedMat.dispose();
+      wallCapLockedMat.dispose();
+      wallCapAutoSafeMat.dispose();
       wallCapSelectedMat.dispose();
+      parapetLockedMat.dispose();
+      parapetAutoSafeMat.dispose();
       parapetSelectedMat.dispose();
       battiscopaMat.dispose();
       gizmoEndMat.dispose();
@@ -5078,6 +5972,9 @@ export function HouseMap3D({
       ghostFloorMat.dispose();
       ghostBorderMat.dispose();
       ghostEdgeBarMat.dispose();
+      ghostBlockedFloorMat.dispose();
+      ghostBlockedBorderMat.dispose();
+      ghostBlockedEdgeBarMat.dispose();
       furnOutlineFillMat.dispose();
       furnOutlineBorderMat.dispose();
       rugMat.dispose();
@@ -5131,9 +6028,11 @@ export function HouseMap3D({
     selectedDoorId,
     selectedEdgeIndex,
     selectedFurnitureId,
+    multiSelection,
     readOnly,
     canQuickEditSegments,
     allowEditLocked,
+    autoSafeWallIds,
   ]);
 
   useEffect(() => {
@@ -5163,7 +6062,7 @@ export function HouseMap3D({
       <div ref={canvasMountRef} className="absolute inset-0" />
 
       {/* Cardinal Orientation & Height Badge (Top Left, solid surface, zero backdrop-blur) */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
         <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-bold text-slate-700 dark:text-stone-200 flex items-center gap-1.5">
           <span>N↑</span>
           <span className="text-amber-700 dark:text-amber-300">O←</span>
@@ -5171,6 +6070,22 @@ export function HouseMap3D({
           <span className="text-slate-400">·</span>
           <span>H {formatMeters(plan.ceilingHeight)}</span>
         </div>
+        {(plan.lockedWallIds.length > 0 || autoSafeWallIds.length > 0) && (
+          <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-semibold text-slate-700 dark:text-stone-200 flex items-center gap-2">
+            {plan.lockedWallIds.length > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 dark:bg-emerald-400 inline-block" />
+                <span>Sicure</span>
+              </span>
+            )}
+            {autoSafeWallIds.length > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-cyan-600 dark:bg-cyan-400 inline-block" />
+                <span>Dedotte</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Semantic Projected Room Labels & Measurement Callouts (no backdrop-filter over WebGL) */}
@@ -5187,7 +6102,11 @@ export function HouseMap3D({
                   style={{
                     transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -100%)`,
                   }}
-                  className="absolute top-0 left-0 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap border shadow-md bg-brand-600 text-white border-brand-400/80 dark:bg-brand-500 dark:text-white dark:border-brand-300/70 z-10"
+                  className={`absolute top-0 left-0 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap border shadow-md z-10 ${
+                    lbl.blocked
+                      ? 'bg-rose-600 text-white border-rose-400'
+                      : 'bg-brand-600 text-white border-brand-400/80 dark:bg-brand-500 dark:text-white dark:border-brand-300/70'
+                  }`}
                 >
                   <div>{lbl.label}</div>
                   {lbl.sublabel && (

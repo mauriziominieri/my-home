@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   AlertTriangle,
   Armchair,
   Box,
@@ -12,6 +16,7 @@ import {
   Lock,
   Map as MapIcon,
   Minus,
+  Move,
   Plus,
   RotateCcw,
   RotateCw,
@@ -48,14 +53,17 @@ import {
   FloorPoint,
   FurnitureOverride,
   HouseFloorplanCustomization,
+  MultiSelectTarget,
   ResolvedFloorPlanRoom,
   ResolvedFloorPlanState,
   ResolvedWallSegment,
   applyDoorAndSpalleAdaptation,
+  computeDeducedSafeWalls,
   describeDoorKind,
   describeFurnitureKind,
   describePolygonEdgeAnchorLabels,
-  findAdjacentDoorForWall,
+  doesWallMatchRoomEdgeForLock,
+  findAdjacentDoorSpallaForWall,
   findDoorRoomAndEdge,
   findMatchingPolygonEdgeIndex,
   formatHumanMeasurement,
@@ -65,10 +73,13 @@ import {
   getDoorWallBounds,
   getPolygonEdgeNormal,
   getWallThicknessM,
+  getWallVisibleLengthM,
   inspectDoorWallAdaptation,
   inspectEdgeResizeAdaptation,
   isDoorFieldLocked,
   isDoorOnRoomBoundary,
+  lockWallsInCustomization,
+  moveSelectedComponentsGroup,
   normalizeFurnitureRotationDeg,
   parseFloorplanCustomizationFromArticles,
   readLocalFloorplanCustomization,
@@ -78,6 +89,9 @@ import {
   round2,
   round3,
   sanitizeFloorplanCustomization,
+  validateCustomizationPreservesLocks,
+  validateGroupMovePreservesLocks,
+  validateRoomPolygonPreservesLocks,
   writeLocalFloorplanCustomization,
 } from '../utils/houseFloorplan';
 import { formatEuroIt } from '../utils/researchHelpers';
@@ -194,6 +208,9 @@ export function HouseMapView({
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
   const [selectedCustomSegmentId, setSelectedCustomSegmentId] = useState<string | null>(null);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
+  const [multiSelection, setMultiSelection] = useState<MultiSelectTarget[]>([]);
+  const multiSelectionRef = useRef<MultiSelectTarget[]>(multiSelection);
+  multiSelectionRef.current = multiSelection;
 
   const [toolMode, setToolMode] = useState<Map2DToolMode>('select');
 
@@ -346,6 +363,7 @@ export function HouseMapView({
     setSelectedEdgeIndex(null);
     setSelectedCustomSegmentId(null);
     setSelectedFurnitureId(null);
+    setMultiSelection([]);
   }
 
   function commitCustomization(
@@ -409,6 +427,11 @@ export function HouseMapView({
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
         handleDeleteKeyRef.current(e);
+        return;
+      }
+
+      if (e.key === 'Escape' && multiSelectionRef.current.length > 0) {
+        setMultiSelection([]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -450,6 +473,16 @@ export function HouseMapView({
 
   const plan = useMemo(() => resolveFloorPlanState(customization), [customization]);
 
+  const deducedSafe = useMemo(
+    () => computeDeducedSafeWalls(plan, customization),
+    [plan, customization]
+  );
+
+  const autoSafeWallIdSet = useMemo(
+    () => new Set(deducedSafe.autoSafeWallIds),
+    [deducedSafe.autoSafeWallIds]
+  );
+
   useEffect(() => {
     onFurnitureChange?.(plan.furniture);
   }, [onFurnitureChange, plan.furniture]);
@@ -462,11 +495,6 @@ export function HouseMapView({
   const selectedWall = useMemo(
     () => (selectedWallId ? plan.walls.find((w) => w.id === selectedWallId) || null : null),
     [plan.walls, selectedWallId]
-  );
-
-  const selectedWallAdjacentDoor = useMemo(
-    () => (selectedWall ? findAdjacentDoorForWall(selectedWall, plan.doors) : null),
-    [plan.doors, selectedWall]
   );
 
   const selectedDoor = useMemo(
@@ -507,6 +535,7 @@ export function HouseMapView({
     setSelectedDoorId(null);
     setSelectedEdgeIndex(null);
     setSelectedCustomSegmentId(null);
+    setMultiSelection([]);
     if (target) {
       setSelectedFurnitureId(target.id);
       if (target.roomId) {
@@ -516,7 +545,7 @@ export function HouseMapView({
     onConsumeFocusFurniture?.();
   }, [focusFurnitureRequest, onConsumeFocusFurniture, plan.furniture]);
 
-  // Pick the room matching the clicked wall whose polygon edge length is closest to the wall length
+  // Pick the room matching the clicked wall whose polygon edge matches/fits the wall best
   const activeEditableRoom = useMemo<ResolvedFloorPlanRoom | null>(() => {
     if (selectedWall && selectedWall.roomIds.length > 0) {
       let bestRoom: ResolvedFloorPlanRoom | null = null;
@@ -527,7 +556,11 @@ export function HouseMapView({
         const ei = findMatchingPolygonEdgeIndex(rm.polygon, selectedWall);
         if (ei !== null) {
           const edgeLen = getPolygonEdgeNormal(rm.polygon, ei).length;
-          const diff = Math.abs(edgeLen - selectedWall.length) + (rId === selectedRoomId ? -0.005 : 0);
+          const matchesForEdit = doesWallMatchRoomEdgeForLock(selectedWall, rm, ei);
+          const diff =
+            Math.abs(edgeLen - selectedWall.length) +
+            (matchesForEdit ? -0.35 : 0) +
+            (rId === selectedRoomId ? -0.005 : 0);
           if (diff < bestDiff) {
             bestDiff = diff;
             bestRoom = rm;
@@ -543,6 +576,19 @@ export function HouseMapView({
     }
     return selectedRoom;
   }, [plan.rooms, selectedRoom, selectedRoomId, selectedWall]);
+
+  const selectedWallAdjacentDoor = useMemo(
+    () =>
+      selectedWall
+        ? findAdjacentDoorSpallaForWall(
+            selectedWall,
+            plan.doors,
+            plan.rooms,
+            activeEditableRoom?.id
+          )
+        : null,
+    [activeEditableRoom?.id, plan.doors, plan.rooms, selectedWall]
+  );
 
   const activeEdgeIndex = useMemo<number | null>(() => {
     if (selectedWall && activeEditableRoom) {
@@ -579,7 +625,48 @@ export function HouseMapView({
     );
   }, [activeEdgeIndex, plan.openBoundaries, selectedDoor, selectedRoom, selectedWall]);
 
+  function isSameMultiTarget(a: MultiSelectTarget, b: MultiSelectTarget): boolean {
+    if (a.kind !== b.kind) return false;
+    if (a.kind === 'edge') {
+      return (
+        a.id === b.id ||
+        (a.roomId !== undefined && a.roomId === b.roomId && a.edgeIndex === b.edgeIndex)
+      );
+    }
+    return a.id === b.id;
+  }
+
+  function handleCtrlSelectTarget(target: MultiSelectTarget) {
+    setMultiSelection((prev) => {
+      let base = prev;
+      if (base.length === 0) {
+        if (selectedWallId) {
+          base = [{ kind: 'wall', id: selectedWallId }];
+        } else if (selectedDoorId) {
+          base = [{ kind: 'door', id: selectedDoorId }];
+        } else if (selectedRoomId && activeEdgeIndex !== null && activeOpenBoundary) {
+          base = [
+            {
+              kind: 'edge',
+              id: activeOpenBoundary.id,
+              roomId: selectedRoomId,
+              edgeIndex: activeEdgeIndex,
+            },
+          ];
+        }
+      }
+      const exists = base.some((item) => isSameMultiTarget(item, target));
+      return exists ? base.filter((item) => !isSameMultiTarget(item, target)) : [...base, target];
+    });
+    setSelectedWallId(null);
+    setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
+    setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
+  }
+
   function handleSelectRoom(roomId: FloorPlanRoomId | null) {
+    setMultiSelection([]);
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
     setSelectedDoorId(null);
@@ -592,6 +679,7 @@ export function HouseMapView({
   }
 
   function handleSelectWall(wallId: string | null) {
+    setMultiSelection([]);
     setSelectedWallId(wallId);
     setSelectedDoorId(null);
     if (!wallId) {
@@ -636,6 +724,7 @@ export function HouseMapView({
   }
 
   function handleSelectDoor(doorId: string | null) {
+    setMultiSelection([]);
     setSelectedDoorId(doorId);
     if (!doorId) return;
     setSelectedWallId(null);
@@ -652,6 +741,7 @@ export function HouseMapView({
 
   function handleSelectFurniture(furnitureId: string | null) {
     if (furnitureId && !showFurniture) return;
+    setMultiSelection([]);
     setSelectedFurnitureId(furnitureId);
     if (!furnitureId) return;
     setSelectedRoomId(null);
@@ -848,25 +938,22 @@ export function HouseMapView({
     }, 60);
   }
 
+  function validateRoomPolygonChange(roomId: FloorPlanRoomId, polygon: FloorPoint[]): string[] {
+    if (allowEditLocked) return [];
+    return validateRoomPolygonPreservesLocks(customizationRef.current, plan, roomId, polygon);
+  }
+
   function handleUpdateRoomPolygon(roomId: FloorPlanRoomId, polygon: FloorPoint[]) {
     if (!canModify) return;
     if (!allowEditLocked) {
-      const prevRoom = plan.rooms.find((r) => r.id === roomId);
-      if (prevRoom && prevRoom.lockedEdges.length > 0 && prevRoom.polygon.length === polygon.length) {
-        const n = prevRoom.polygon.length;
-        for (const eIdx of prevRoom.lockedEdges) {
-          if (eIdx < 0 || eIdx >= n) continue;
-          const prevA = prevRoom.polygon[eIdx];
-          const prevB = prevRoom.polygon[(eIdx + 1) % n];
-          const nextA = polygon[eIdx];
-          const nextB = polygon[(eIdx + 1) % n];
-          if (
-            Math.hypot(prevA.x - nextA.x, prevA.y - nextA.y) > 0.002 ||
-            Math.hypot(prevB.x - nextB.x, prevB.y - nextB.y) > 0.002
-          ) {
-            return;
-          }
-        }
+      const violations = validateRoomPolygonPreservesLocks(
+        customizationRef.current,
+        plan,
+        roomId,
+        polygon
+      );
+      if (violations.length > 0) {
+        return;
       }
     }
     commitCustomization((prev) => ({
@@ -880,6 +967,12 @@ export function HouseMapView({
         },
       },
     }));
+  }
+
+  function handleConfirmDeducedWalls(wallsToLock: ResolvedWallSegment[]) {
+    if (!canModify || wallsToLock.length === 0) return;
+    triggerHaptic('success');
+    commitCustomization((prev) => lockWallsInCustomization(prev, plan, wallsToLock));
   }
 
   function handleSaveCustomSegment(seg: {
@@ -913,7 +1006,7 @@ export function HouseMapView({
 
   function handleToggleWallLock(wall: ResolvedWallSegment) {
     if (!canModify) return;
-    const adj = findAdjacentDoorForWall(wall, plan.doors);
+    const adj = findAdjacentDoorSpallaForWall(wall, plan.doors, plan.rooms, activeEditableRoom?.id);
     const currentlyLocked = isWallSegmentLocked(wall);
     if (currentlyLocked && !allowEditLocked) return;
     triggerHaptic('selection');
@@ -957,23 +1050,27 @@ export function HouseMapView({
     }
 
     commitCustomization((prev) => {
-      const curWallLocks = prev.lockedWallIds || [];
-      const nextWallLocks = currentlyLocked
-        ? curWallLocks.filter((id) => id !== wall.id)
-        : Array.from(new Set([...curWallLocks, wall.id]));
+      if (!currentlyLocked) {
+        return lockWallsInCustomization(prev, plan, [wall]);
+      }
 
+      const curWallLocks = prev.lockedWallIds || [];
+      const nextWallLocks = curWallLocks.filter((id) => id !== wall.id);
       const nextRoomOverrides = { ...prev.roomOverrides };
-      if (activeEditableRoom && activeEdgeIndex !== null) {
-        const edgeLen = getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length;
-        if (Math.abs(edgeLen - wall.length) < 0.25) {
-          const curEdges = nextRoomOverrides[activeEditableRoom.id]?.lockedEdges || [];
-          const nextEdges = currentlyLocked
-            ? curEdges.filter((idx) => idx !== activeEdgeIndex)
-            : Array.from(new Set([...curEdges, activeEdgeIndex])).sort((a, b) => a - b);
-          nextRoomOverrides[activeEditableRoom.id] = {
-            ...nextRoomOverrides[activeEditableRoom.id],
-            lockedEdges: nextEdges.length > 0 ? nextEdges : undefined,
-          };
+
+      for (const rId of wall.roomIds) {
+        const rm = plan.rooms.find((r) => r.id === rId);
+        if (!rm) continue;
+        const ei = findMatchingPolygonEdgeIndex(rm.polygon, wall);
+        if (ei !== null && doesWallMatchRoomEdgeForLock(wall, rm, ei)) {
+          const curEdges = nextRoomOverrides[rId]?.lockedEdges || [];
+          if (curEdges.includes(ei)) {
+            const nextEdges = curEdges.filter((idx) => idx !== ei);
+            nextRoomOverrides[rId] = {
+              ...nextRoomOverrides[rId],
+              lockedEdges: nextEdges.length > 0 ? nextEdges : undefined,
+            };
+          }
         }
       }
 
@@ -1019,21 +1116,38 @@ export function HouseMapView({
     if (!canModify) return;
     if (isWallSegmentLocked(wall) && !allowEditLocked) return;
     const safeCm = Math.max(0, Math.min(2000, Math.round(targetCm * 10) / 10));
-    const targetM = round3(safeCm / 100);
-    triggerHaptic('success');
+    const targetVisibleM = round3(safeCm / 100);
+    const curVisibleM = getWallVisibleLengthM(wall, activeEditableRoom?.id);
+    const deltaVisibleM = round3(targetVisibleM - curVisibleM);
 
-    const adj = findAdjacentDoorForWall(wall, plan.doors);
+    const adj = findAdjacentDoorSpallaForWall(
+      wall,
+      plan.doors,
+      plan.rooms,
+      activeEditableRoom?.id
+    );
     if (adj) {
       const bounds = getDoorWallBounds(adj.door, plan.rooms, plan.walls);
       const doorW = Math.max(0.3, round3(adj.door.end - adj.door.start));
+      const curSpallaM = Math.max(
+        0,
+        round3(adj.side === 'before' ? adj.door.start - bounds.min : bounds.max - adj.door.end)
+      );
+      const targetSpallaM = Math.max(0, round3(curSpallaM + deltaVisibleM));
       const oppSpallaM = Math.max(
         0,
         round3(adj.side === 'before' ? bounds.max - adj.door.end : adj.door.start - bounds.min)
       );
-      const spBeforeM = adj.side === 'before' ? targetM : oppSpallaM;
-      const spAfterM = adj.side === 'after' ? targetM : oppSpallaM;
+      const spBeforeM = adj.side === 'before' ? targetSpallaM : oppSpallaM;
+      const spAfterM = adj.side === 'after' ? targetSpallaM : oppSpallaM;
       const newTotalM = round3(spBeforeM + doorW + spAfterM);
-      const preview = inspectDoorWallAdaptation(plan, adj.door, newTotalM, anchor);
+      const preview = inspectDoorWallAdaptation(
+        plan,
+        adj.door,
+        newTotalM,
+        anchor,
+        customizationRef.current
+      );
       const chosenAnchor =
         preview.lockConflicts.length > 0 && preview.recommendedAnchorSide !== anchor
           ? preview.recommendedAnchorSide
@@ -1042,6 +1156,7 @@ export function HouseMapView({
         adj.side === 'before' ? 'spallaBefore' : 'spallaAfter';
 
       let remappedWallId: string | null = wall.id;
+      let didApply = false;
       commitCustomization((prev) => {
         const nextLockedFields: DoorLockedFields | undefined = lockConfirmed
           ? { ...(adj.door.lockedFields || {}), [spField]: true }
@@ -1055,35 +1170,36 @@ export function HouseMapView({
           ...(nextLockedFields ? { lockedFields: nextLockedFields } : {}),
         });
         if (!adapted) return prev;
+        if (!allowEditLocked && validateCustomizationPreservesLocks(plan, adapted).length > 0) {
+          return prev;
+        }
+        didApply = true;
         const nextPlan = resolveFloorPlanState(adapted);
         const matched = findMatchingWallAfterUpdate(nextPlan, wall, activeEditableRoom?.id);
         remappedWallId = matched?.id || null;
         if (!lockConfirmed || !matched) return adapted;
-        return {
-          ...adapted,
-          lockedWallIds: Array.from(new Set([...(adapted.lockedWallIds || []), matched.id])),
-        };
+        return lockWallsInCustomization(adapted, nextPlan, [matched]);
       });
-      if (remappedWallId) {
-        setSelectedWallId(remappedWallId);
+      if (didApply) {
+        triggerHaptic('success');
+        if (remappedWallId) {
+          setSelectedWallId(remappedWallId);
+        }
       }
       return;
     }
 
     if (activeEditableRoom && activeEdgeIndex !== null) {
       const curEdgeLen = getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length;
-      const clampedWallM = Math.max(0.2, targetM);
-      const targetEdgeM =
-        Math.abs(curEdgeLen - wall.length) < 0.025
-          ? clampedWallM
-          : Math.max(0.2, round3(curEdgeLen + (clampedWallM - wall.length)));
+      const targetEdgeM = Math.max(0.2, round3(curEdgeLen + deltaVisibleM));
 
       const adaptPreview = inspectEdgeResizeAdaptation(
         plan,
         activeEditableRoom.id,
         activeEdgeIndex,
         targetEdgeM,
-        anchor
+        anchor,
+        customizationRef.current
       );
       const chosenAnchor =
         adaptPreview.lockConflicts.length > 0 && adaptPreview.recommendedAnchor !== anchor
@@ -1091,6 +1207,7 @@ export function HouseMapView({
           : anchor;
 
       let remappedWallId: string | null = wall.id;
+      let didApply = false;
       commitCustomization((prev) => {
         const resized = !activeEditableRoom.isOutdoor
           ? resizeRoomEdgeWithPropagation(prev, plan, {
@@ -1117,35 +1234,173 @@ export function HouseMapView({
               },
             };
         if (!resized) return prev;
-
-        let nextCfg = resized;
-        if (lockConfirmed) {
-          const curEdges = nextCfg.roomOverrides[activeEditableRoom.id]?.lockedEdges || [];
-          const nextEdges = Array.from(new Set([...curEdges, activeEdgeIndex])).sort((a, b) => a - b);
-          nextCfg = {
-            ...nextCfg,
-            roomOverrides: {
-              ...nextCfg.roomOverrides,
-              [activeEditableRoom.id]: {
-                ...nextCfg.roomOverrides[activeEditableRoom.id],
-                lockedEdges: nextEdges,
-              },
-            },
-          };
+        if (!allowEditLocked && validateCustomizationPreservesLocks(plan, resized).length > 0) {
+          return prev;
         }
 
+        didApply = true;
+        let nextCfg = resized;
         const nextPlan = resolveFloorPlanState(nextCfg);
         const matched = findMatchingWallAfterUpdate(nextPlan, wall, activeEditableRoom.id);
         remappedWallId = matched?.id || null;
-        if (!lockConfirmed || !matched) return nextCfg;
-        return {
-          ...nextCfg,
-          lockedWallIds: Array.from(new Set([...(nextCfg.lockedWallIds || []), matched.id])),
-        };
+        if (lockConfirmed) {
+          if (matched) {
+            nextCfg = lockWallsInCustomization(nextCfg, nextPlan, [matched]);
+          } else {
+            const curEdges = nextCfg.roomOverrides[activeEditableRoom.id]?.lockedEdges || [];
+            const nextEdges = Array.from(new Set([...curEdges, activeEdgeIndex])).sort(
+              (a, b) => a - b
+            );
+            nextCfg = {
+              ...nextCfg,
+              roomOverrides: {
+                ...nextCfg.roomOverrides,
+                [activeEditableRoom.id]: {
+                  ...nextCfg.roomOverrides[activeEditableRoom.id],
+                  lockedEdges: nextEdges,
+                },
+              },
+            };
+          }
+        }
+        return nextCfg;
       });
-      if (remappedWallId) {
-        setSelectedWallId(remappedWallId);
+      if (didApply) {
+        triggerHaptic('success');
+        if (remappedWallId) {
+          setSelectedWallId(remappedWallId);
+        }
       }
+    }
+  }
+
+  function buildDoorRangeCandidate(
+    prev: HouseFloorplanCustomization,
+    curPlan: ResolvedFloorPlanState,
+    doorId: string,
+    nextStart: number,
+    nextEnd: number
+  ): HouseFloorplanCustomization | null {
+    const door = curPlan.doors.find((d) => d.id === doorId);
+    if (!door) return null;
+    const bounds = getDoorWallBounds(door, curPlan.rooms, curPlan.walls);
+    const clampedStart = round3(Math.max(bounds.min, Math.min(nextStart, bounds.max - 0.3)));
+    const clampedEnd = round3(Math.min(bounds.max, Math.max(clampedStart + 0.3, nextEnd)));
+    const prevOv = prev.doorOverrides?.[doorId];
+    return {
+      ...prev,
+      doorOverrides: {
+        ...(prev.doorOverrides || {}),
+        [doorId]: {
+          ...(prevOv?.pos !== undefined ? { pos: round3(prevOv.pos) } : {}),
+          start: clampedStart,
+          end: clampedEnd,
+          ...(prevOv?.heightM !== undefined ? { heightM: prevOv.heightM } : {}),
+          ...(prevOv?.frameTopM !== undefined ? { frameTopM: prevOv.frameTopM } : {}),
+          ...(prevOv?.frameSideM !== undefined ? { frameSideM: prevOv.frameSideM } : {}),
+          ...(prevOv?.leafThicknessM !== undefined ? { leafThicknessM: prevOv.leafThicknessM } : {}),
+          ...(prevOv?.finishStyle !== undefined ? { finishStyle: prevOv.finishStyle } : {}),
+          ...(prevOv?.locked ? { locked: true } : {}),
+          ...(prevOv?.lockedFields ? { lockedFields: prevOv.lockedFields } : {}),
+        },
+      },
+    };
+  }
+
+  function validateDoorRangeChange(doorId: string, nextStart: number, nextEnd: number): string[] {
+    if (allowEditLocked) return [];
+    const cand = buildDoorRangeCandidate(customizationRef.current, plan, doorId, nextStart, nextEnd);
+    if (!cand) return ['Apertura non trovata'];
+    return validateCustomizationPreservesLocks(plan, cand);
+  }
+
+  function handleUpdateDoorRange(doorId: string, nextStart: number, nextEnd: number) {
+    if (!canModify) return;
+    let didApply = false;
+    commitCustomization((prev) => {
+      const cand = buildDoorRangeCandidate(prev, plan, doorId, nextStart, nextEnd);
+      if (!cand) return prev;
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, cand).length > 0) {
+        return prev;
+      }
+      didApply = true;
+      return cand;
+    });
+    if (didApply) {
+      triggerHaptic('success');
+    }
+  }
+
+  function validateMoveDoorPerpendicular(doorId: string, deltaPerpM: number): string[] {
+    if (allowEditLocked) return [];
+    const door = plan.doors.find((d) => d.id === doorId);
+    if (!door) return ['Apertura non trovata'];
+    if (door.locked) return [door.label || door.id];
+    const dx = door.orientation === 'v' ? deltaPerpM : 0;
+    const dy = door.orientation === 'h' ? deltaPerpM : 0;
+    return validateGroupMovePreservesLocks(
+      customizationRef.current,
+      plan,
+      [{ kind: 'door', id: doorId }],
+      dx,
+      dy
+    );
+  }
+
+  function handleMoveDoorPerpendicular(doorId: string, deltaPerpM: number) {
+    if (!canModify) return;
+    const door = plan.doors.find((d) => d.id === doorId);
+    if (!door) return;
+    if (door.locked && !allowEditLocked) return;
+    const dx = door.orientation === 'v' ? deltaPerpM : 0;
+    const dy = door.orientation === 'h' ? deltaPerpM : 0;
+    let didApply = false;
+    commitCustomization((prev) => {
+      const moved = moveSelectedComponentsGroup(
+        prev,
+        plan,
+        [{ kind: 'door', id: doorId }],
+        dx,
+        dy
+      );
+      if (!moved) return prev;
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, moved).length > 0) {
+        return prev;
+      }
+      didApply = true;
+      return moved;
+    });
+    if (didApply) {
+      triggerHaptic('success');
+    }
+  }
+
+  function validateMoveMultiSelection(dx: number, dy: number): string[] {
+    if (allowEditLocked || multiSelectionRef.current.length === 0) return [];
+    return validateGroupMovePreservesLocks(
+      customizationRef.current,
+      plan,
+      multiSelectionRef.current,
+      dx,
+      dy
+    );
+  }
+
+  function handleMoveMultiSelection(dx: number, dy: number) {
+    if (!canModify || multiSelectionRef.current.length === 0) return;
+    const activeSel = multiSelectionRef.current;
+    let didApply = false;
+    commitCustomization((prev) => {
+      const moved = moveSelectedComponentsGroup(prev, plan, activeSel, dx, dy);
+      if (!moved) return prev;
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, moved).length > 0) {
+        return prev;
+      }
+      didApply = true;
+      return moved;
+    });
+    if (didApply) {
+      triggerHaptic('success');
     }
   }
 
@@ -1167,11 +1422,19 @@ export function HouseMapView({
     if (!canModify) return;
     const door = plan.doors.find((d) => d.id === options.doorId);
     if (door?.locked && !allowEditLocked) return;
-    triggerHaptic('success');
+    let didApply = false;
     commitCustomization((prev) => {
       const updated = applyDoorAndSpalleAdaptation(prev, plan, options);
-      return updated ?? prev;
+      if (!updated) return prev;
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, updated).length > 0) {
+        return prev;
+      }
+      didApply = true;
+      return updated;
     });
+    if (didApply) {
+      triggerHaptic('success');
+    }
   }
 
   function handleToggleDoorFieldLock(doorId: string, field: keyof DoorLockedFields) {
@@ -1264,15 +1527,22 @@ export function HouseMapView({
           : null))
       : null;
 
+    let didHide = false;
     commitCustomization((prev) => {
       const existing = prev.hiddenWallIds || [];
       if (existing.includes(wallId)) return prev;
-      return {
+      const nextCfg: HouseFloorplanCustomization = {
         ...prev,
         hiddenWallIds: [...existing, wallId],
       };
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, nextCfg).length > 0) {
+        return prev;
+      }
+      didHide = true;
+      return nextCfg;
     });
 
+    if (!didHide) return;
     setSelectedWallId(null);
     if (targetRoom) {
       setSelectedRoomId(targetRoom.id);
@@ -1346,7 +1616,7 @@ export function HouseMapView({
 
   function isWallSegmentLocked(wall: ResolvedWallSegment): boolean {
     if (plan.lockedWallIds.includes(wall.id)) return true;
-    const adj = findAdjacentDoorForWall(wall, plan.doors);
+    const adj = findAdjacentDoorSpallaForWall(wall, plan.doors, plan.rooms);
     if (adj) {
       return isDoorFieldLocked(adj.door, adj.side === 'before' ? 'spallaBefore' : 'spallaAfter');
     }
@@ -1354,9 +1624,8 @@ export function HouseMapView({
       const rm = plan.rooms.find((r) => r.id === rId);
       if (!rm || rm.lockedEdges.length === 0) continue;
       const ei = findMatchingPolygonEdgeIndex(rm.polygon, wall);
-      if (ei !== null && rm.lockedEdges.includes(ei)) {
-        const edgeLen = getPolygonEdgeNormal(rm.polygon, ei).length;
-        if (Math.abs(edgeLen - wall.length) < 0.25) return true;
+      if (ei !== null && rm.lockedEdges.includes(ei) && doesWallMatchRoomEdgeForLock(wall, rm, ei)) {
+        return true;
       }
     }
     return false;
@@ -1586,6 +1855,27 @@ export function HouseMapView({
   );
 
   const inspectorNode = (() => {
+    if (multiSelection.length > 0) {
+      return (
+        <MultiSelectGroupInspector
+          plan={plan}
+          multiSelection={multiSelection}
+          canModify={canModify}
+          allowEditLocked={allowEditLocked}
+          validateMove={validateMoveMultiSelection}
+          onMove={handleMoveMultiSelection}
+          onRemoveItem={(target) => {
+            triggerHaptic('selection');
+            setMultiSelection((prev) => prev.filter((item) => !isSameMultiTarget(item, target)));
+          }}
+          onClear={() => {
+            triggerHaptic('selection');
+            setMultiSelection([]);
+          }}
+        />
+      );
+    }
+
     if (selectedFurniture) {
       const isCustomFurn = (customization.customFurniture || []).some(
         (f) => f.id === selectedFurniture.id
@@ -1616,20 +1906,24 @@ export function HouseMapView({
     }
 
     if (selectedWall) {
+      const selectedWallLocked = isWallSegmentLocked(selectedWall);
       return (
         <WallSegmentInspector
           key={selectedWall.id}
           plan={plan}
+          customization={customization}
           wall={selectedWall}
           adjacentDoor={selectedWallAdjacentDoor}
           activeEditableRoom={activeEditableRoom}
           activeEdgeIndex={activeEdgeIndex}
-          wallLocked={isWallSegmentLocked(selectedWall)}
+          wallLocked={selectedWallLocked}
+          isAutoSafe={!selectedWallLocked && autoSafeWallIdSet.has(selectedWall.id)}
           allowEditLocked={allowEditLocked}
           canModify={canModify}
           inputRef={wallInputRef}
           onApply={handleApplyWallSegmentMeasure}
           onToggleLock={handleToggleWallLock}
+          onConfirmAutoSafe={(w) => handleConfirmDeducedWalls([w])}
           onHide={handleHideWallSegment}
           onClose={() => {
             triggerHaptic('selection');
@@ -1751,7 +2045,7 @@ export function HouseMapView({
                 <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                   {selectedDoor.label || describeDoorKind(selectedDoor)}
                 </h2>
-                {selectedDoor.locked && (
+                {(selectedDoor.locked || selectedDoor.lockedFields?.width) && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                     <Lock className="w-3 h-3 shrink-0" />
                     <span>Sicura</span>
@@ -1805,6 +2099,7 @@ export function HouseMapView({
             <SimpleDoorMeasureEditor
               key={selectedDoor.id}
               plan={plan}
+              customization={customization}
               door={selectedDoor}
               allowEditLocked={allowEditLocked}
               onApply={handleApplyDoorAndSpalle}
@@ -1820,6 +2115,8 @@ export function HouseMapView({
       return (
         <OpenBoundaryInspector
           key={`${selectedRoom.id}_${activeEdgeIndex}_${activeOpenBoundary.id}`}
+          plan={plan}
+          customization={customization}
           room={selectedRoom}
           edgeIndex={activeEdgeIndex}
           boundary={activeOpenBoundary}
@@ -1829,15 +2126,15 @@ export function HouseMapView({
           inputRef={wallInputRef}
           onToggleEdgeLock={handleToggleEdgeLock}
           onRestoreOpenBoundary={handleRestoreOpenBoundary}
-          onCommitResize={(targetM, lockAfter) => {
-            triggerHaptic('success');
+          onCommitResize={(targetM, lockAfter, chosenAnchor = 'start') => {
+            let didApply = false;
             commitCustomization((prev) => {
               const resized = !selectedRoom.isOutdoor
                 ? resizeRoomEdgeWithPropagation(prev, plan, {
                     roomId: selectedRoom.id,
                     edgeIndex: activeEdgeIndex,
                     targetLengthM: targetM,
-                    anchor: 'start',
+                    anchor: chosenAnchor,
                     syncTouchingWalls: true,
                   })
                 : {
@@ -1850,13 +2147,17 @@ export function HouseMapView({
                           selectedRoom.polygon,
                           activeEdgeIndex,
                           targetM,
-                          'start'
+                          chosenAnchor
                         ),
                         rects: undefined,
                       },
                     },
                   };
               if (!resized) return prev;
+              if (!allowEditLocked && validateCustomizationPreservesLocks(plan, resized).length > 0) {
+                return prev;
+              }
+              didApply = true;
               if (!lockAfter) return resized;
               const curEdges = resized.roomOverrides[selectedRoom.id]?.lockedEdges || [];
               const nextEdges = Array.from(new Set([...curEdges, activeEdgeIndex])).sort(
@@ -1873,6 +2174,9 @@ export function HouseMapView({
                 },
               };
             });
+            if (didApply) {
+              triggerHaptic('success');
+            }
           }}
           onClose={() => setSelectedEdgeIndex(null)}
         />
@@ -1946,11 +2250,13 @@ export function HouseMapView({
       const roomFurniture = showFurniture
         ? plan.furniture.filter((f) => f.roomId === selectedRoom.id)
         : [];
+      const roomDeducedWalls = deducedSafe.wallsByRoom[selectedRoom.id] || [];
       return (
         <RoomDetailsInspector
           room={selectedRoom}
           roomDoors={roomDoors}
           roomFurniture={roomFurniture}
+          deducedSafeWalls={roomDeducedWalls}
           showFurniture={showFurniture}
           canModify={canModify}
           researches={researches}
@@ -1961,6 +2267,8 @@ export function HouseMapView({
           }}
           onClose={() => handleSelectRoom(null)}
           onSelectDoor={handleSelectDoor}
+          onSelectWall={handleSelectWall}
+          onConfirmDeducedWalls={handleConfirmDeducedWalls}
           onSelectFurniture={(fId) => {
             triggerHaptic('selection');
             handleSelectFurniture(fId);
@@ -1969,6 +2277,15 @@ export function HouseMapView({
         />
       );
     }
+
+    const allDeducedWalls = Array.from(
+      new Map(
+        Object.values(deducedSafe.wallsByRoom)
+          .flat()
+          .filter((w): w is ResolvedWallSegment => Boolean(w))
+          .map((w) => [w.id, w])
+      ).values()
+    );
 
     return (
       <section
@@ -1994,26 +2311,69 @@ export function HouseMapView({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2 space-y-2">
+          {allDeducedWalls.length > 0 && (
+            <div className="rounded-xl border border-cyan-300/80 dark:border-cyan-500/35 bg-cyan-50/70 dark:bg-cyan-950/30 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-cyan-800 dark:text-cyan-300 inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{allDeducedWalls.length} pareti dedotte sicure</span>
+                </span>
+                {canModify && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmDeducedWalls(allDeducedWalls)}
+                    className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-semibold shrink-0"
+                  >
+                    Conferma tutte
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {allDeducedWalls.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      handleSelectWall(w.id);
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-white/85 dark:bg-slate-900/70 border border-cyan-200 dark:border-cyan-500/30 text-[11px] font-medium text-cyan-900 dark:text-cyan-200 hover:border-cyan-400 truncate max-w-full"
+                  >
+                    {w.label || w.id} · {formatHumanMeasurement(getWallVisibleLengthM(w))}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-            {plan.rooms.map((rm) => (
-              <button
-                key={rm.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  handleSelectRoom(rm.id);
-                }}
-                className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-              >
-                <span className="font-medium text-slate-800 dark:text-stone-200 truncate">
-                  {rm.name}
-                </span>
-                <span className="font-mono font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
-                  {rm.areaSqm.toFixed(1).replace('.', ',')} m²
-                </span>
-              </button>
-            ))}
+            {plan.rooms.map((rm) => {
+              const roomAutoCount = deducedSafe.wallsByRoom[rm.id]?.length || 0;
+              return (
+                <button
+                  key={rm.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    handleSelectRoom(rm.id);
+                  }}
+                  className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                >
+                  <span className="font-medium text-slate-800 dark:text-stone-200 truncate inline-flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{rm.name}</span>
+                    {roomAutoCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300 text-[10px] font-semibold shrink-0">
+                        +{roomAutoCount} dedotte
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
+                    {rm.areaSqm.toFixed(1).replace('.', ',')} m²
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {plan.customSegments.length > 0 && (
@@ -2378,12 +2738,15 @@ export function HouseMapView({
                   selectedWallId={selectedWallId}
                   selectedDoorId={selectedDoorId}
                   selectedFurnitureId={selectedFurnitureId}
+                  multiSelection={multiSelection}
                   onSelectRoom={handleSelectRoom}
                   onSelectWall={handleSelectWall}
                   onSelectDoor={handleSelectDoor}
                   onSelectFurniture={handleSelectFurniture}
+                  onCtrlSelectTarget={handleCtrlSelectTarget}
                   selectedEdgeIndex={selectedEdgeIndex}
                   onSelectEdge={(edgeIdx) => {
+                    setMultiSelection([]);
                     setSelectedDoorId(null);
                     setSelectedFurnitureId(null);
                     setSelectedEdgeIndex(edgeIdx);
@@ -2404,13 +2767,18 @@ export function HouseMapView({
                   readOnly={!canModify}
                   canQuickEditSegments={canModify}
                   allowEditLocked={allowEditLocked}
+                  autoSafeWallIds={deducedSafe.autoSafeWallIds}
+                  validateRoomPolygonChange={validateRoomPolygonChange}
                   onUpdateRoomPolygon={handleUpdateRoomPolygon}
+                  onMoveMultiSelection={handleMoveMultiSelection}
+                  validateMoveMultiSelection={validateMoveMultiSelection}
                   onUpdateFurniture={handleUpdateFurniture}
                   onLongPressWall={handleLongPressWall}
                   onLongPressEdge={handleLongPressEdge}
                   onSaveCustomSegment={handleSaveCustomSegment}
                   selectedCustomSegmentId={selectedCustomSegmentId}
                   onSelectCustomSegment={(id) => {
+                    setMultiSelection([]);
                     setSelectedDoorId(null);
                     setSelectedFurnitureId(null);
                     setSelectedCustomSegmentId(id);
@@ -2437,10 +2805,12 @@ export function HouseMapView({
                   selectedDoorId={selectedDoorId}
                   selectedEdgeIndex={activeEdgeIndex}
                   selectedFurnitureId={selectedFurnitureId}
+                  multiSelection={multiSelection}
                   onSelectRoom={handleSelectRoom}
                   onSelectWall={handleSelectWall}
                   onSelectDoor={handleSelectDoor}
                   onSelectEdge={(roomId, edgeIdx) => {
+                    setMultiSelection([]);
                     setSelectedDoorId(null);
                     setSelectedFurnitureId(null);
                     setSelectedRoomId(roomId);
@@ -2449,6 +2819,7 @@ export function HouseMapView({
                     setSelectedEdgeIndex(edgeIdx);
                   }}
                   onSelectFurniture={handleSelectFurniture}
+                  onCtrlSelectTarget={handleCtrlSelectTarget}
                   showFurniture={showFurniture}
                   showLabels={showLabels}
                   showMeasurements={showMeasurements}
@@ -2456,7 +2827,15 @@ export function HouseMapView({
                   readOnly={!canModify}
                   canQuickEditSegments={canModify}
                   allowEditLocked={allowEditLocked}
+                  autoSafeWallIds={deducedSafe.autoSafeWallIds}
+                  validateRoomPolygonChange={validateRoomPolygonChange}
                   onUpdateRoomPolygon={handleUpdateRoomPolygon}
+                  onUpdateDoorRange={handleUpdateDoorRange}
+                  validateDoorRangeChange={validateDoorRangeChange}
+                  onMoveDoorPerpendicular={handleMoveDoorPerpendicular}
+                  validateMoveDoorPerpendicular={validateMoveDoorPerpendicular}
+                  onMoveMultiSelection={handleMoveMultiSelection}
+                  validateMoveMultiSelection={validateMoveMultiSelection}
                   onUpdateFurniture={handleUpdateFurniture}
                   onLongPressWall={handleLongPressWall}
                   focusRequest={focusRequest}
@@ -2480,11 +2859,13 @@ export function HouseMapView({
 
 interface WallSegmentInspectorProps {
   plan: ResolvedFloorPlanState;
+  customization: HouseFloorplanCustomization;
   wall: ResolvedWallSegment;
   adjacentDoor: { door: FloorDoorway; side: 'before' | 'after' } | null;
   activeEditableRoom: ResolvedFloorPlanRoom | null;
   activeEdgeIndex: number | null;
   wallLocked: boolean;
+  isAutoSafe: boolean;
   allowEditLocked: boolean;
   canModify: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -2495,42 +2876,73 @@ interface WallSegmentInspectorProps {
     anchor: 'start' | 'end'
   ) => void;
   onToggleLock: (wall: ResolvedWallSegment) => void;
+  onConfirmAutoSafe: (wall: ResolvedWallSegment) => void;
   onHide: (wallId: string) => void;
   onClose: () => void;
 }
 
 function WallSegmentInspector({
   plan,
+  customization,
   wall,
   adjacentDoor,
   activeEditableRoom,
   activeEdgeIndex,
   wallLocked,
+  isAutoSafe,
   allowEditLocked,
   canModify,
   inputRef,
   onApply,
   onToggleLock,
+  onConfirmAutoSafe,
   onHide,
   onClose,
 }: WallSegmentInspectorProps) {
-  const [cmDraft, setCmDraft] = useState(() => formatCmInputValue(wall.length));
-  const [anchor, setAnchor] = useState<'start' | 'end'>(() =>
-    adjacentDoor ? (adjacentDoor.side === 'before' ? 'end' : 'start') : 'start'
-  );
+  const visLenM = getWallVisibleLengthM(wall, activeEditableRoom?.id);
+  const [cmDraft, setCmDraft] = useState(() => formatCmInputValue(visLenM));
+  const [anchor, setAnchor] = useState<'start' | 'end'>(() => {
+    const initial: 'start' | 'end' = adjacentDoor
+      ? adjacentDoor.side === 'before'
+        ? 'end'
+        : 'start'
+      : 'start';
+    if (adjacentDoor) {
+      const b = getDoorWallBounds(adjacentDoor.door, plan.rooms, plan.walls);
+      const probeTotal = Math.max(0.3, round3(b.max - b.min + 0.02));
+      const p = inspectDoorWallAdaptation(plan, adjacentDoor.door, probeTotal, initial, customization);
+      if (p.lockConflicts.length > 0 && p.recommendedAnchorSide !== initial) {
+        return p.recommendedAnchorSide;
+      }
+    } else if (activeEditableRoom && activeEdgeIndex !== null && !activeEditableRoom.isOutdoor) {
+      const el = getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length;
+      const p = inspectEdgeResizeAdaptation(
+        plan,
+        activeEditableRoom.id,
+        activeEdgeIndex,
+        round3(el + 0.02),
+        initial,
+        customization
+      );
+      if (p.lockConflicts.length > 0 && p.recommendedAnchor !== initial) {
+        return p.recommendedAnchor;
+      }
+    }
+    return initial;
+  });
 
   useEffect(() => {
-    setCmDraft(formatCmInputValue(wall.length));
-  }, [wall.length]);
+    setCmDraft(formatCmInputValue(visLenM));
+  }, [visLenM]);
 
   const isWallEditBlocked = wallLocked && !allowEditLocked;
   const bounds = adjacentDoor ? getDoorWallBounds(adjacentDoor.door, plan.rooms, plan.walls) : null;
   const totalWallM = bounds
-    ? Math.max(wall.length, round3(bounds.max - bounds.min))
+    ? Math.max(visLenM, round3(bounds.max - bounds.min))
     : wall.continuousSpanCount > 1
-      ? Math.max(wall.length, wall.continuousLength)
-      : wall.length;
-  const hasTotalWallDiff = totalWallM > wall.length + 0.015;
+      ? Math.max(visLenM, wall.continuousLength)
+      : visLenM;
+  const hasTotalWallDiff = totalWallM > visLenM + 0.015;
 
   if (isWallEditBlocked) {
     return (
@@ -2562,7 +2974,7 @@ function WallSegmentInspector({
           <div>
             <div className="text-[11px] text-slate-500 dark:text-stone-400">Lunghezza</div>
             <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
-              {formatHumanMeasurement(wall.length)}
+              {formatHumanMeasurement(visLenM)}
             </div>
           </div>
           {hasTotalWallDiff && (
@@ -2594,13 +3006,18 @@ function WallSegmentInspector({
     .map((rId) => plan.rooms.find((r) => r.id === rId)?.shortName)
     .filter(Boolean)
     .join(' / ');
-  const parsedCm = parseCmInputValue(cmDraft);
-  const curCm = Math.round(wall.length * 1000) / 10;
-  const isValidCm = parsedCm !== null && parsedCm >= (adjacentDoor ? 0 : 20) && parsedCm <= 2000;
-  const deltaCm = isValidCm ? Math.round((parsedCm! - curCm) * 10) / 10 : 0;
-  const hasLenChange = isValidCm && Math.abs(deltaCm) >= 0.05;
-
   const doorW = adjacentDoor ? Math.max(0.3, round3(adjacentDoor.door.end - adjacentDoor.door.start)) : 0;
+  const curSpallaM =
+    adjacentDoor && bounds
+      ? Math.max(
+          0,
+          round3(
+            adjacentDoor.side === 'before'
+              ? adjacentDoor.door.start - bounds.min
+              : bounds.max - adjacentDoor.door.end
+          )
+        )
+      : 0;
   const oppSpallaM =
     adjacentDoor && bounds
       ? Math.max(
@@ -2613,25 +3030,68 @@ function WallSegmentInspector({
         )
       : 0;
 
+  const edgeLen =
+    !adjacentDoor && activeEditableRoom && activeEdgeIndex !== null
+      ? getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length
+      : 0;
+
+  const parsedCm = parseCmInputValue(cmDraft);
+  const curCm = Math.round(visLenM * 1000) / 10;
+  const minCm = adjacentDoor
+    ? Math.max(0, Math.ceil(Math.max(0, visLenM - curSpallaM) * 1000) / 10)
+    : Math.max(5, Math.ceil(Math.max(0.05, 0.2 + (visLenM - edgeLen)) * 1000) / 10);
+  const isValidCm = parsedCm !== null && parsedCm >= minCm && parsedCm <= 2000;
+  const deltaCm = isValidCm ? Math.round((parsedCm! - curCm) * 10) / 10 : 0;
+  const hasLenChange = isValidCm && Math.abs(deltaCm) >= 0.05;
+
+  const targetSpallaFromCm = (cmVal: number) =>
+    Math.max(0, round3(curSpallaM + (cmVal / 100 - visLenM)));
+  const targetEdgeFromCm = (cmVal: number) =>
+    Math.max(0.2, round3(edgeLen + (cmVal / 100 - visLenM)));
+
+  const inspectTargetCm = (
+    targetCmVal: number,
+    testAnchor: 'start' | 'end'
+  ): { lockConflicts: string[]; recommendedAnchor: 'start' | 'end' } | null => {
+    if (adjacentDoor) {
+      const p = inspectDoorWallAdaptation(
+        plan,
+        adjacentDoor.door,
+        round3(targetSpallaFromCm(targetCmVal) + doorW + oppSpallaM),
+        testAnchor,
+        customization
+      );
+      return { lockConflicts: p.lockConflicts, recommendedAnchor: p.recommendedAnchorSide };
+    }
+    if (activeEditableRoom && activeEdgeIndex !== null && !activeEditableRoom.isOutdoor) {
+      const targetEdgeValM = targetEdgeFromCm(targetCmVal);
+      const p = inspectEdgeResizeAdaptation(
+        plan,
+        activeEditableRoom.id,
+        activeEdgeIndex,
+        targetEdgeValM,
+        testAnchor,
+        customization
+      );
+      return { lockConflicts: p.lockConflicts, recommendedAnchor: p.recommendedAnchor };
+    }
+    return null;
+  };
+
   const spallaPreview =
     adjacentDoor && isValidCm && hasLenChange
       ? inspectDoorWallAdaptation(
           plan,
           adjacentDoor.door,
-          round3(parsedCm! / 100 + doorW + oppSpallaM),
-          anchor
+          round3(targetSpallaFromCm(parsedCm!) + doorW + oppSpallaM),
+          anchor,
+          customization
         )
       : null;
 
-  const edgeLen =
-    !adjacentDoor && activeEditableRoom && activeEdgeIndex !== null
-      ? getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length
-      : 0;
   const edgeTargetM =
     !adjacentDoor && isValidCm && activeEditableRoom && activeEdgeIndex !== null
-      ? Math.abs(edgeLen - wall.length) < 0.025
-        ? Math.max(0.2, round3(parsedCm! / 100))
-        : Math.max(0.2, round3(edgeLen + (parsedCm! / 100 - wall.length)))
+      ? targetEdgeFromCm(parsedCm!)
       : 0;
   const edgePreview: EdgeResizeAdaptationPreview | null =
     !adjacentDoor &&
@@ -2640,7 +3100,14 @@ function WallSegmentInspector({
     activeEditableRoom &&
     activeEdgeIndex !== null &&
     !activeEditableRoom.isOutdoor
-      ? inspectEdgeResizeAdaptation(plan, activeEditableRoom.id, activeEdgeIndex, edgeTargetM, anchor)
+      ? inspectEdgeResizeAdaptation(
+          plan,
+          activeEditableRoom.id,
+          activeEdgeIndex,
+          edgeTargetM,
+          anchor,
+          customization
+        )
       : null;
 
   const activeLockConflicts = adjacentDoor
@@ -2649,6 +3116,24 @@ function WallSegmentInspector({
   const recommendedAnchor = adjacentDoor
     ? spallaPreview?.recommendedAnchorSide ?? anchor
     : edgePreview?.recommendedAnchor ?? anchor;
+  const isApplyBlockedByLock = !allowEditLocked && hasLenChange && activeLockConflicts.length > 0;
+
+  const stepBaseCm = parsedCm !== null ? parsedCm : curCm;
+  const minusTargetCm = Math.max(minCm, Math.round((stepBaseCm - 0.5) * 10) / 10);
+  const plusTargetCm = Math.min(2000, Math.round((stepBaseCm + 0.5) * 10) / 10);
+
+  const resolveStepAnchor = (nextCm: number): 'start' | 'end' | null => {
+    if (allowEditLocked) return anchor;
+    const res = inspectTargetCm(nextCm, anchor);
+    if (!res || res.lockConflicts.length === 0) return anchor;
+    if (res.recommendedAnchor !== anchor) return res.recommendedAnchor;
+    return null;
+  };
+
+  const minusStepAnchor = minusTargetCm < stepBaseCm ? resolveStepAnchor(minusTargetCm) : null;
+  const plusStepAnchor = plusTargetCm > stepBaseCm ? resolveStepAnchor(plusTargetCm) : null;
+  const minusDisabled = minusTargetCm >= stepBaseCm || (!allowEditLocked && minusStepAnchor === null);
+  const plusDisabled = plusTargetCm <= stepBaseCm || (!allowEditLocked && plusStepAnchor === null);
 
   const anchorStartLabel = adjacentDoor
     ? adjacentDoor.door.orientation === 'h'
@@ -2680,6 +3165,12 @@ function WallSegmentInspector({
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                 <Lock className="w-3 h-3 shrink-0" />
                 <span>Sicura</span>
+              </span>
+            )}
+            {isAutoSafe && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 shrink-0">
+                <ShieldCheck className="w-3 h-3 shrink-0" />
+                <span>Dedotta sicura</span>
               </span>
             )}
           </div>
@@ -2741,7 +3232,7 @@ function WallSegmentInspector({
             Lunghezza
           </div>
           <div className="text-xs sm:text-[13px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
-            {formatHumanMeasurement(wall.length)}
+            {formatHumanMeasurement(visLenM)}
           </div>
           {hasTotalWallDiff && (
             <div className="text-[11px] font-medium tabular-nums text-slate-500 dark:text-stone-400 leading-tight mt-0.5">
@@ -2767,12 +3258,28 @@ function WallSegmentInspector({
         </div>
       </div>
 
+      {isAutoSafe && canModify && (
+        <div className="px-3.5 py-2 bg-cyan-50/75 dark:bg-cyan-950/30 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0 text-[11px] text-cyan-900 dark:text-cyan-200 leading-snug">
+            Stanza vincolata: misura dedotta come sicura.
+          </div>
+          <button
+            type="button"
+            onClick={() => onConfirmAutoSafe(wall)}
+            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Conferma sicura</span>
+          </button>
+        </div>
+      )}
+
       {/* Direct Measure Input */}
       {canModify && (adjacentDoor || (activeEditableRoom && activeEdgeIndex !== null)) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!isValidCm) return;
+            if (!isValidCm || isApplyBlockedByLock) return;
             onApply(wall, parsedCm!, false, anchor);
           }}
           className="px-3.5 py-2.5 space-y-2 flex-1 flex flex-col justify-between"
@@ -2788,15 +3295,21 @@ function WallSegmentInspector({
               <div className="h-9 px-1 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
                 <button
                   type="button"
+                  disabled={minusDisabled}
                   aria-label="Riduci di 0,5 cm"
+                  title={
+                    minusDisabled
+                      ? 'Operazione bloccata da misure sicure'
+                      : 'Riduci di 0,5 cm e applica subito'
+                  }
                   onClick={() => {
-                    const next = Math.max(
-                      adjacentDoor ? 0 : 20,
-                      Math.round(((parsedCm ?? curCm) - 0.5) * 10) / 10
-                    );
-                    setCmDraft(String(next));
+                    if (minusDisabled) return;
+                    const chosen = minusStepAnchor ?? anchor;
+                    if (chosen !== anchor) setAnchor(chosen);
+                    setCmDraft(String(minusTargetCm));
+                    onApply(wall, minusTargetCm, false, chosen);
                   }}
-                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
@@ -2805,7 +3318,7 @@ function WallSegmentInspector({
                   id="wall-cm-input"
                   type="number"
                   inputMode="decimal"
-                  min={adjacentDoor ? 0 : 20}
+                  min={minCm}
                   max={2000}
                   step={0.5}
                   value={cmDraft}
@@ -2815,12 +3328,21 @@ function WallSegmentInspector({
                 <span className="text-xs font-semibold text-slate-400 pr-1">cm</span>
                 <button
                   type="button"
+                  disabled={plusDisabled}
                   aria-label="Aumenta di 0,5 cm"
+                  title={
+                    plusDisabled
+                      ? 'Operazione bloccata da misure sicure'
+                      : 'Aumenta di 0,5 cm e applica subito'
+                  }
                   onClick={() => {
-                    const next = Math.min(2000, Math.round(((parsedCm ?? curCm) + 0.5) * 10) / 10);
-                    setCmDraft(String(next));
+                    if (plusDisabled) return;
+                    const chosen = plusStepAnchor ?? anchor;
+                    if (chosen !== anchor) setAnchor(chosen);
+                    setCmDraft(String(plusTargetCm));
+                    onApply(wall, plusTargetCm, false, chosen);
                   }}
-                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -2858,13 +3380,13 @@ function WallSegmentInspector({
                 </div>
 
                 {activeLockConflicts.length > 0 && (
-                  <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                  <div className="rounded-lg bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 px-2.5 py-1.5 text-[11px] text-rose-900 dark:text-rose-200 flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 min-w-0">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
                         {recommendedAnchor !== anchor
-                          ? `Lato bloccato (${activeLockConflicts.join(', ')})`
-                          : `Lati bloccati (${activeLockConflicts.join(', ')})`}
+                          ? `Bloccata da misura sicura (${activeLockConflicts.join(', ')})`
+                          : `Operazione non consentita (${activeLockConflicts.join(', ')})`}
                       </span>
                     </span>
                     {recommendedAnchor !== anchor && (
@@ -2886,9 +3408,9 @@ function WallSegmentInspector({
             {!wallLocked && (
               <button
                 type="button"
-                disabled={!isValidCm}
+                disabled={!isValidCm || isApplyBlockedByLock}
                 onClick={() => {
-                  if (!isValidCm) return;
+                  if (!isValidCm || isApplyBlockedByLock) return;
                   onApply(wall, parsedCm!, true, anchor);
                 }}
                 className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -2900,7 +3422,7 @@ function WallSegmentInspector({
 
             <button
               type="submit"
-              disabled={!isValidCm || !hasLenChange}
+              disabled={!isValidCm || !hasLenChange || isApplyBlockedByLock}
               className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
@@ -2913,7 +3435,300 @@ function WallSegmentInspector({
   );
 }
 
+interface MultiSelectGroupInspectorProps {
+  plan: ResolvedFloorPlanState;
+  multiSelection: MultiSelectTarget[];
+  canModify: boolean;
+  allowEditLocked: boolean;
+  validateMove: (dx: number, dy: number) => string[];
+  onMove: (dx: number, dy: number) => void;
+  onRemoveItem: (target: MultiSelectTarget) => void;
+  onClear: () => void;
+}
+
+function MultiSelectGroupInspector({
+  plan,
+  multiSelection,
+  canModify,
+  allowEditLocked,
+  validateMove,
+  onMove,
+  onRemoveItem,
+  onClear,
+}: MultiSelectGroupInspectorProps) {
+  const [stepCm, setStepCm] = useState<number>(1);
+  const [dxCmDraft, setDxCmDraft] = useState('0');
+  const [dyCmDraft, setDyCmDraft] = useState('0');
+
+  const resolvedItems = multiSelection.map((item) => {
+    if (item.kind === 'wall') {
+      const w = plan.walls.find((x) => x.id === item.id);
+      return {
+        target: item,
+        key: `w:${item.id}`,
+        badge: 'Parete',
+        label: w?.label || item.id,
+        measure: w ? formatHumanMeasurement(getWallVisibleLengthM(w)) : null,
+      };
+    }
+    if (item.kind === 'door') {
+      const d = plan.doors.find((x) => x.id === item.id);
+      return {
+        target: item,
+        key: `d:${item.id}`,
+        badge: d?.isWindow ? 'Finestra' : d?.isFrenchDoor ? 'Vetrata' : 'Porta',
+        label: d?.label || (d ? describeDoorKind(d) : item.id),
+        measure: d ? formatHumanMeasurement(d.end - d.start) : null,
+      };
+    }
+    const rm = item.roomId ? plan.rooms.find((r) => r.id === item.roomId) : null;
+    const ob = (plan.openBoundaries || []).find(
+      (x) =>
+        x.id === item.id ||
+        (item.roomId !== undefined &&
+          x.roomIds.includes(item.roomId) &&
+          x.polygonEdgeIndex === item.edgeIndex)
+    );
+    return {
+      target: item,
+      key: `e:${item.id}:${item.roomId ?? ''}:${item.edgeIndex ?? ''}`,
+      badge: 'Confine',
+      label: ob?.label || (rm && item.edgeIndex !== undefined ? `${rm.shortName} #${item.edgeIndex + 1}` : item.id),
+      measure: ob ? formatHumanMeasurement(ob.length) : null,
+    };
+  });
+
+  const stepM = round3(stepCm / 100);
+  const blockedN = allowEditLocked ? [] : validateMove(0, -stepM);
+  const blockedS = allowEditLocked ? [] : validateMove(0, stepM);
+  const blockedW = allowEditLocked ? [] : validateMove(-stepM, 0);
+  const blockedE = allowEditLocked ? [] : validateMove(stepM, 0);
+
+  const parsedDx = parseCmInputValue(dxCmDraft);
+  const parsedDy = parseCmInputValue(dyCmDraft);
+  const isValidCustom = parsedDx !== null && parsedDy !== null && (Math.abs(parsedDx) >= 0.05 || Math.abs(parsedDy) >= 0.05);
+  const customDxM = parsedDx !== null ? round3(parsedDx / 100) : 0;
+  const customDyM = parsedDy !== null ? round3(parsedDy / 100) : 0;
+  const customBlockedBy = isValidCustom && !allowEditLocked ? validateMove(customDxM, customDyM) : [];
+
+  return (
+    <section
+      aria-label="Spostamento gruppo componenti"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Move className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              Gruppo ({multiSelection.length})
+            </h2>
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+            Ctrl+click per aggiungere/rimuovere · Trascina il rombo
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Annulla selezione multipla"
+          className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-3">
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-400">
+            Componenti selezionati
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {resolvedItems.map((entry) => (
+              <span
+                key={entry.key}
+                className="inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-lg border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/30 text-[11px] font-medium text-slate-800 dark:text-stone-100 max-w-full"
+              >
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                  {entry.badge}
+                </span>
+                <span className="truncate">{entry.label}</span>
+                {entry.measure && (
+                  <span className="font-mono text-[10px] text-slate-500 dark:text-stone-400 shrink-0">
+                    {entry.measure}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onRemoveItem(entry.target)}
+                  aria-label={`Rimuovi ${entry.label}`}
+                  className="p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {canModify && (
+          <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300">
+                Sposta passo rapido
+              </span>
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10">
+                {[0.5, 1, 5].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStepCm(s)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold transition-colors ${
+                      stepCm === s
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {s} cm
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                disabled={blockedW.length > 0}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onMove(-stepM, 0);
+                }}
+                title={blockedW.length > 0 ? `Bloccato: ${blockedW.join(', ')}` : `Sposta a Ovest di ${stepCm} cm`}
+                className="h-9 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-35 disabled:cursor-not-allowed text-xs font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center justify-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>O</span>
+              </button>
+              <button
+                type="button"
+                disabled={blockedN.length > 0}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onMove(0, -stepM);
+                }}
+                title={blockedN.length > 0 ? `Bloccato: ${blockedN.join(', ')}` : `Sposta a Nord di ${stepCm} cm`}
+                className="h-9 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-35 disabled:cursor-not-allowed text-xs font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center justify-center gap-1"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+                <span>N</span>
+              </button>
+              <button
+                type="button"
+                disabled={blockedS.length > 0}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onMove(0, stepM);
+                }}
+                title={blockedS.length > 0 ? `Bloccato: ${blockedS.join(', ')}` : `Sposta a Sud di ${stepCm} cm`}
+                className="h-9 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-35 disabled:cursor-not-allowed text-xs font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center justify-center gap-1"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+                <span>S</span>
+              </button>
+              <button
+                type="button"
+                disabled={blockedE.length > 0}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onMove(stepM, 0);
+                }}
+                title={blockedE.length > 0 ? `Bloccato: ${blockedE.join(', ')}` : `Sposta a Est di ${stepCm} cm`}
+                className="h-9 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-35 disabled:cursor-not-allowed text-xs font-semibold text-slate-800 dark:text-stone-100 inline-flex items-center justify-center gap-1"
+              >
+                <span>E</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!isValidCustom || customBlockedBy.length > 0) return;
+                triggerHaptic('success');
+                onMove(customDxM, customDyM);
+                setDxCmDraft('0');
+                setDyCmDraft('0');
+              }}
+              className="space-y-2 pt-1"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-medium text-slate-500 dark:text-stone-400 block mb-0.5">
+                    ΔX (+Est / -Ovest)
+                  </label>
+                  <div className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-950 flex items-center gap-1">
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={dxCmDraft}
+                      onChange={(e) => setDxCmDraft(e.target.value)}
+                      className="w-full min-w-0 bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <span className="text-[10px] text-slate-400">cm</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-medium text-slate-500 dark:text-stone-400 block mb-0.5">
+                    ΔY (+Sud / -Nord)
+                  </label>
+                  <div className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-950 flex items-center gap-1">
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={dyCmDraft}
+                      onChange={(e) => setDyCmDraft(e.target.value)}
+                      className="w-full min-w-0 bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <span className="text-[10px] text-slate-400">cm</span>
+                  </div>
+                </div>
+              </div>
+
+              {customBlockedBy.length > 0 && (
+                <div className="rounded-lg bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 px-2.5 py-1.5 text-[11px] text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Bloccato da misura sicura: {customBlockedBy.join(', ')}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={onClear}
+                  className="min-h-[32px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:bg-slate-50 dark:hover:bg-white/[0.06]"
+                >
+                  Annulla selezione
+                </button>
+                <button
+                  type="submit"
+                  disabled={!isValidCustom || customBlockedBy.length > 0}
+                  className="min-h-[32px] px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Move className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sposta gruppo</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 interface OpenBoundaryInspectorProps {
+  plan: ResolvedFloorPlanState;
+  customization: HouseFloorplanCustomization;
   room: ResolvedFloorPlanRoom;
   edgeIndex: number;
   boundary: ResolvedWallSegment;
@@ -2923,11 +3738,13 @@ interface OpenBoundaryInspectorProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
   onToggleEdgeLock: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
   onRestoreOpenBoundary: (ob: ResolvedWallSegment) => void;
-  onCommitResize: (targetM: number, lockAfter: boolean) => void;
+  onCommitResize: (targetM: number, lockAfter: boolean, chosenAnchor?: 'start' | 'end') => void;
   onClose: () => void;
 }
 
 function OpenBoundaryInspector({
+  plan,
+  customization,
   room,
   edgeIndex,
   boundary,
@@ -2988,6 +3805,43 @@ function OpenBoundaryInspector({
   const curCm = Math.round(boundary.length * 1000) / 10;
   const isValidCm = parsedCm !== null && parsedCm >= 20 && parsedCm <= 2000;
   const hasLenChange = isValidCm && Math.abs(parsedCm! - curCm) >= 0.05;
+  const obPreview =
+    isValidCm && hasLenChange && !room.isOutdoor
+      ? inspectEdgeResizeAdaptation(
+          plan,
+          room.id,
+          edgeIndex,
+          Math.max(0.2, round3(parsedCm! / 100)),
+          'start',
+          customization
+        )
+      : null;
+  const chosenObAnchor =
+    obPreview && obPreview.lockConflicts.length > 0 && obPreview.recommendedAnchor !== 'start'
+      ? obPreview.recommendedAnchor
+      : 'start';
+  const isObBlocked =
+    !allowEditLocked &&
+    Boolean(obPreview && obPreview.lockConflicts.length > 0 && chosenObAnchor === 'start');
+
+  const stepBaseCm = parsedCm !== null ? parsedCm : curCm;
+  const minusCm = Math.max(20, Math.round((stepBaseCm - 0.5) * 10) / 10);
+  const plusCm = Math.min(2000, Math.round((stepBaseCm + 0.5) * 10) / 10);
+  const resolveObStepAnchor = (targetCmVal: number): 'start' | 'end' | null => {
+    if (allowEditLocked || room.isOutdoor) return 'start';
+    const p = inspectEdgeResizeAdaptation(
+      plan,
+      room.id,
+      edgeIndex,
+      Math.max(0.2, round3(targetCmVal / 100)),
+      'start',
+      customization
+    );
+    if (p.lockConflicts.length === 0) return 'start';
+    return p.recommendedAnchor !== 'start' ? p.recommendedAnchor : null;
+  };
+  const minusObAnchor = minusCm < stepBaseCm ? resolveObStepAnchor(minusCm) : null;
+  const plusObAnchor = plusCm > stepBaseCm ? resolveObStepAnchor(plusCm) : null;
 
   return (
     <section
@@ -3042,32 +3896,71 @@ function OpenBoundaryInspector({
 
       {canModify && (
         <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-600 dark:text-stone-300">
-              Lunghezza
-            </span>
-            <div className="h-9 px-2 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
-              <input
-                ref={inputRef}
-                type="number"
-                inputMode="decimal"
-                min={20}
-                max={2000}
-                step={0.5}
-                value={cmDraft}
-                onChange={(e) => setCmDraft(e.target.value)}
-                className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
-              />
-              <span className="text-xs font-semibold text-slate-400">cm</span>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600 dark:text-stone-300">
+                Lunghezza
+              </span>
+              <div className="h-9 px-1 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={minusCm >= stepBaseCm || (!allowEditLocked && minusObAnchor === null)}
+                  aria-label="Riduci di 0,5 cm"
+                  onClick={() => {
+                    if (minusCm >= stepBaseCm || (!allowEditLocked && minusObAnchor === null)) return;
+                    setCmDraft(String(minusCm));
+                    onCommitResize(Math.max(0.2, round3(minusCm / 100)), false, minusObAnchor ?? 'start');
+                  }}
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 disabled:opacity-35 inline-flex items-center justify-center"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  ref={inputRef}
+                  type="number"
+                  inputMode="decimal"
+                  min={20}
+                  max={2000}
+                  step={0.5}
+                  value={cmDraft}
+                  onChange={(e) => setCmDraft(e.target.value)}
+                  className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
+                />
+                <span className="text-xs font-semibold text-slate-400 pr-1">cm</span>
+                <button
+                  type="button"
+                  disabled={plusCm <= stepBaseCm || (!allowEditLocked && plusObAnchor === null)}
+                  aria-label="Aumenta di 0,5 cm"
+                  onClick={() => {
+                    if (plusCm <= stepBaseCm || (!allowEditLocked && plusObAnchor === null)) return;
+                    setCmDraft(String(plusCm));
+                    onCommitResize(Math.max(0.2, round3(plusCm / 100)), false, plusObAnchor ?? 'start');
+                  }}
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 disabled:opacity-35 inline-flex items-center justify-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
+
+            {isObBlocked && obPreview && (
+              <div className="rounded-lg bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 px-2.5 py-1.5 text-[11px] text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Bloccata da misura sicura ({obPreview.lockConflicts.join(', ')})
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {!isEdgeLocked && (
               <button
                 type="button"
-                disabled={!isValidCm}
-                onClick={() => onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), true)}
+                disabled={!isValidCm || isObBlocked}
+                onClick={() =>
+                  onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), true, chosenObAnchor)
+                }
                 className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -3076,8 +3969,10 @@ function OpenBoundaryInspector({
             )}
             <button
               type="button"
-              disabled={!isValidCm || !hasLenChange}
-              onClick={() => onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), false)}
+              disabled={!isValidCm || !hasLenChange || isObBlocked}
+              onClick={() =>
+                onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), false, chosenObAnchor)
+              }
               className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Check className="w-3.5 h-3.5" />
@@ -3092,6 +3987,7 @@ function OpenBoundaryInspector({
 
 interface SimpleDoorMeasureEditorProps {
   plan: ResolvedFloorPlanState;
+  customization: HouseFloorplanCustomization;
   door: FloorDoorway;
   allowEditLocked: boolean;
   onApply: (options: {
@@ -3114,6 +4010,7 @@ interface SimpleDoorMeasureEditorProps {
 
 function SimpleDoorMeasureEditor({
   plan,
+  customization,
   door,
   allowEditLocked,
   onApply,
@@ -3214,8 +4111,12 @@ function SimpleDoorMeasureEditor({
 
   const preview: DoorWallAdaptationPreview | null = useMemo(() => {
     if (!isValid || !wallChanges) return null;
-    return inspectDoorWallAdaptation(plan, door, newTotalM, anchorSide);
-  }, [anchorSide, door, isValid, newTotalM, plan, wallChanges]);
+    return inspectDoorWallAdaptation(plan, door, newTotalM, anchorSide, customization);
+  }, [anchorSide, customization, door, isValid, newTotalM, plan, wallChanges]);
+
+  const isDoorWallBlocked =
+    !allowEditLocked &&
+    Boolean(preview && preview.lockConflicts.length > 0 && preview.recommendedAnchorSide === anchorSide);
 
   const beforeLocked = isDoorFieldLocked(door, 'spallaBefore');
   const widthLocked = isDoorFieldLocked(door, 'width');
@@ -3670,7 +4571,7 @@ function SimpleDoorMeasureEditor({
         {!door.locked && (
           <button
             type="button"
-            disabled={!isValid}
+            disabled={!isValid || isDoorWallBlocked}
             onClick={() => applyWithOptions(true)}
             className="min-h-[32px] px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
           >
@@ -3680,7 +4581,7 @@ function SimpleDoorMeasureEditor({
         )}
         <button
           type="submit"
-          disabled={!isValid || !changedAny}
+          disabled={!isValid || !changedAny || isDoorWallBlocked}
           className="min-h-[32px] px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
         >
           <Check className="w-3.5 h-3.5 shrink-0" />
@@ -3695,12 +4596,15 @@ interface RoomDetailsInspectorProps {
   room: ResolvedFloorPlanRoom;
   roomDoors: FloorDoorway[];
   roomFurniture: FloorFurnitureItem[];
+  deducedSafeWalls: ResolvedWallSegment[];
   showFurniture: boolean;
   canModify: boolean;
   researches: ProductResearchRecord[];
   onFocus3D: () => void;
   onClose: () => void;
   onSelectDoor: (doorId: string) => void;
+  onSelectWall: (wallId: string) => void;
+  onConfirmDeducedWalls: (walls: ResolvedWallSegment[]) => void;
   onSelectFurniture: (furnitureId: string) => void;
   onAddFurniture: (options: {
     roomId: FloorPlanRoomId;
@@ -3725,12 +4629,15 @@ function RoomDetailsInspector({
   room,
   roomDoors,
   roomFurniture,
+  deducedSafeWalls,
   showFurniture,
   canModify,
   researches,
   onFocus3D,
   onClose,
   onSelectDoor,
+  onSelectWall,
+  onConfirmDeducedWalls,
   onSelectFurniture,
   onAddFurniture,
 }: RoomDetailsInspectorProps) {
@@ -3798,6 +4705,51 @@ function RoomDetailsInspector({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-3">
+        {deducedSafeWalls.length > 0 && (
+          <div className="rounded-xl border border-cyan-300/80 dark:border-cyan-500/35 bg-cyan-50/75 dark:bg-cyan-950/30 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-cyan-800 dark:text-cyan-300 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Pareti dedotte sicure ({deducedSafeWalls.length})</span>
+              </span>
+              {canModify && (
+                <button
+                  type="button"
+                  onClick={() => onConfirmDeducedWalls(deducedSafeWalls)}
+                  className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-semibold shrink-0"
+                >
+                  Conferma tutte
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-cyan-900/90 dark:text-cyan-200/90 leading-snug">
+              Nessun’altra operazione possibile senza modificare misure già sicure.
+            </p>
+            <div className="divide-y divide-cyan-200/60 dark:divide-cyan-500/20">
+              {deducedSafeWalls.map((w) => (
+                <div key={w.id} className="py-1 flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onSelectWall(w.id)}
+                    className="truncate font-medium text-cyan-900 dark:text-cyan-100 hover:underline text-left min-w-0"
+                  >
+                    {w.label || w.id} · {formatHumanMeasurement(getWallVisibleLengthM(w, room.id))}
+                  </button>
+                  {canModify && (
+                    <button
+                      type="button"
+                      onClick={() => onConfirmDeducedWalls([w])}
+                      className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-cyan-300 dark:border-cyan-500/40 text-cyan-800 dark:text-cyan-200 text-[10px] font-semibold shrink-0"
+                    >
+                      Sicura
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {showFurniture && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -3979,7 +4931,9 @@ function RoomDetailsInspector({
                   className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                 >
                   <span className="truncate font-medium text-slate-800 dark:text-stone-200 inline-flex items-center gap-1.5 min-w-0">
-                    {d.locked && <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                    {(d.locked || d.lockedFields?.width) && (
+                      <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
                     <span className="truncate">{d.label || describeDoorKind(d)}</span>
                   </span>
                   <span className="font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
@@ -3991,7 +4945,7 @@ function RoomDetailsInspector({
           </div>
         )}
 
-        {roomDoors.length === 0 && roomFurniture.length === 0 && (
+        {roomDoors.length === 0 && roomFurniture.length === 0 && deducedSafeWalls.length === 0 && (
           <p className="text-xs text-slate-500 dark:text-stone-400 leading-relaxed">
             Tocca un segmento di parete o un’apertura in 2D o 3D per ispezionarne le misure.
           </p>
