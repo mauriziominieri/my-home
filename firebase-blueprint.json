@@ -385,7 +385,7 @@
     },
     "/users/{userId}/homeArticles/{articleId}": {
       "schema": { "$ref": "#/entities/HomeArticle" },
-      "description": "Dispositivi di casa, catalogo spesa (__spesa__) e stato sincronizzato lista spesa (grocery_shopping_list_state)"
+      "description": "Dispositivi di casa, catalogo spesa (__spesa__), stato lista spesa (grocery_shopping_list_state) e configurazione mappa/colonne (house_floorplan_state)"
     },
     "/users/{userId}/productResearches/{researchId}": {
       "schema": { "$ref": "#/entities/ProductResearch" },

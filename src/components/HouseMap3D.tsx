@@ -11,30 +11,45 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
-  FLOORPLAN_BOUNDS,
+  FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_FURNITURE,
   FLOORPLAN_NO_GO_ZONES,
+  FLOORPLAN_PARAPET_HEIGHT_M,
   FLOORPLAN_ROBOT_DOCK,
   FLOORPLAN_ROBOT_PATH,
   FLOORPLAN_ROBOT_POSITION,
-  FLOORPLAN_ROOMS,
   FLOORPLAN_RUG,
-  FLOORPLAN_WALLS,
   FloorPlanRoomId,
+  FloorPoint,
+  ResolvedFloorPlanState,
+  SELECTED_ROOM_HIGHLIGHT,
+  formatCentimeters,
+  formatMeters,
+  getPolygonEdgeNormal,
   mapTo3dX,
   mapTo3dZ,
+  offsetPolygonEdge,
+  resizePolygonEdgeLength,
+  snapMetric,
 } from '../utils/houseFloorplan';
 import { triggerHaptic } from '../utils/haptics';
 
 type CameraPresetId = 'iso' | 'top' | 'living' | 'night';
 
 interface HouseMap3DProps {
+  plan: ResolvedFloorPlanState;
   selectedRoomId: FloorPlanRoomId | null;
+  selectedWallId: string | null;
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
+  onSelectWall: (wallId: string | null) => void;
   showFurniture: boolean;
-  showRobotAndNoGo: boolean;
   showLabels: boolean;
+  showMeasurements: boolean;
   isDark?: boolean;
+  readOnly?: boolean;
+  canQuickEditSegments?: boolean;
+  onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  onLongPressWall?: (wallId: string) => void;
   focusRequest?: { roomId: FloorPlanRoomId; nonce: number } | null;
 }
 
@@ -47,10 +62,10 @@ const ROOM_CAMERA_PRESETS: Record<
   CameraPresetId,
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
-  iso: { pos: [9.8, 12.6, 11.4], target: [0, 0.3, 0.2] },
-  top: { pos: [0.01, 18.8, 0.01], target: [0, 0, 0] },
-  living: { pos: [6.4, 7.6, 8.8], target: [0, 0.3, 2.8] },
-  night: { pos: [-6.8, 8.2, -7.2], target: [0, 0.3, -3.6] },
+  iso: { pos: [12.2, 14.4, 13.0], target: [0.2, 0.25, 0.0] },
+  top: { pos: [0.2, 22.0, 0.01], target: [0.2, 0, -0.3] },
+  living: { pos: [7.4, 8.2, 9.8], target: [0, 0.3, 2.8] },
+  night: { pos: [6.8, 8.8, -10.5], target: [0.8, 0.3, -4.4] },
 };
 
 function detectSoftwareWebGL(): boolean {
@@ -219,6 +234,15 @@ function createPianoKeysTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
+function disposeGroupGeometries(group: THREE.Group) {
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+    }
+  });
+  group.clear();
+}
+
 function buildDoubleBedGroup(w: number, h: number): THREE.Group {
   const group = new THREE.Group();
   const oakMat = new THREE.MeshStandardMaterial({ color: 0x9c744f, roughness: 0.62, metalness: 0.05 });
@@ -232,35 +256,30 @@ function buildDoubleBedGroup(w: number, h: number): THREE.Group {
     roughness: 0.65,
   });
 
-  // Base platform & legs
   const frame = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, 0.22, h - 0.16), oakMat);
   frame.position.set(-0.04, 0.14, 0);
   frame.castShadow = true;
   frame.receiveShadow = true;
   group.add(frame);
 
-  // Headboard on +X side
   const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.92, h + 0.06), oakMat);
   headboard.position.set(w / 2 - 0.06, 0.46, 0);
   headboard.castShadow = true;
   headboard.receiveShadow = true;
   group.add(headboard);
 
-  // Mattress
   const mattress = new THREE.Mesh(new THREE.BoxGeometry(w - 0.24, 0.22, h - 0.28), mattressMat);
   mattress.position.set(-0.06, 0.34, 0);
   mattress.castShadow = true;
   mattress.receiveShadow = true;
   group.add(mattress);
 
-  // Folded duvet blanket
   const duvet = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.12, h - 0.22), duvetMat);
   duvet.position.set(-w * 0.18, 0.44, 0);
   duvet.castShadow = true;
   duvet.receiveShadow = true;
   group.add(duvet);
 
-  // Two pillows
   [-h * 0.22, h * 0.22].forEach((pz) => {
     const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.66), pillowMat);
     pillow.position.set(w / 2 - 0.42, 0.48, pz);
@@ -268,7 +287,6 @@ function buildDoubleBedGroup(w: number, h: number): THREE.Group {
     group.add(pillow);
   });
 
-  // Flanking nightstands + warm lamps
   [-h / 2 - 0.22, h / 2 + 0.22].forEach((nz) => {
     const stand = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.38), oakMat);
     stand.position.set(w / 2 - 0.24, 0.22, nz);
@@ -297,7 +315,6 @@ function buildSofaLGroup(w: number, h: number): THREE.Group {
   const accentMat = new THREE.MeshStandardMaterial({ color: 0xe0e7ff, roughness: 0.82 });
   const legMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.55, metalness: 0.1 });
 
-  // Vertical wing (left side along -X)
   const wingW = 0.92;
   const baseLeft = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.28, h), fabricMat);
   baseLeft.position.set(-w / 2 + wingW / 2, 0.18, 0);
@@ -305,7 +322,6 @@ function buildSofaLGroup(w: number, h: number): THREE.Group {
   baseLeft.receiveShadow = true;
   group.add(baseLeft);
 
-  // Bottom horizontal wing (along +Z)
   const botH = 0.92;
   const baseBot = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, botH), fabricMat);
   baseBot.position.set(0, 0.18, h / 2 - botH / 2);
@@ -313,7 +329,6 @@ function buildSofaLGroup(w: number, h: number): THREE.Group {
   baseBot.receiveShadow = true;
   group.add(baseBot);
 
-  // Backrests
   const backLeft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, h), fabricMat);
   backLeft.position.set(-w / 2 + 0.11, 0.4, 0);
   backLeft.castShadow = true;
@@ -324,13 +339,11 @@ function buildSofaLGroup(w: number, h: number): THREE.Group {
   backBot.castShadow = true;
   group.add(backBot);
 
-  // Armrest on right end
   const armRight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.54, botH), fabricMat);
   armRight.position.set(w / 2 - 0.09, 0.31, h / 2 - botH / 2);
   armRight.castShadow = true;
   group.add(armRight);
 
-  // Seat cushions
   const seatCushionLeft = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, h - 0.24), cushionMat);
   seatCushionLeft.position.set(-w / 2 + 0.54, 0.37, -0.06);
   seatCushionLeft.castShadow = true;
@@ -341,13 +354,11 @@ function buildSofaLGroup(w: number, h: number): THREE.Group {
   seatCushionBot.castShadow = true;
   group.add(seatCushionBot);
 
-  // Accent pillow
   const throwPillow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.14), accentMat);
   throwPillow.position.set(w / 2 - 0.42, 0.56, h / 2 - 0.32);
   throwPillow.rotation.set(-0.22, -0.35, 0);
   group.add(throwPillow);
 
-  // 4 grounded corner legs
   [
     [-w / 2 + 0.08, -h / 2 + 0.08],
     [-w / 2 + 0.08, h / 2 - 0.08],
@@ -400,39 +411,33 @@ function buildPianoGroup(w: number, h: number, keysTex: THREE.CanvasTexture): TH
   const keysMat = new THREE.MeshStandardMaterial({ map: keysTex, roughness: 0.35, metalness: 0.05 });
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.25, metalness: 0.85 });
 
-  // Lower cabinet body (faces -Z into living room)
   const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(w, 0.72, h * 0.62), ebonyMat);
   lowerBody.position.set(0, 0.36, h * 0.14);
   lowerBody.castShadow = true;
   lowerBody.receiveShadow = true;
   group.add(lowerBody);
 
-  // Upper upright soundboard
   const upperBody = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, h * 0.48), ebonyMat);
   upperBody.position.set(0, 0.94, h * 0.22);
   upperBody.castShadow = true;
   group.add(upperBody);
 
-  // Keybed shelf jutting forward
   const keybed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, h * 0.45), ebonyMat);
   keybed.position.set(0, 0.72, -h * 0.12);
   keybed.castShadow = true;
   group.add(keybed);
 
-  // Piano keys surface
   const keysMesh = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.14, h * 0.34), keysMat);
   keysMesh.rotation.x = -Math.PI / 2;
   keysMesh.position.set(0, 0.765, -h * 0.14);
   group.add(keysMesh);
 
-  // Pedals
   [-0.08, 0, 0.08].forEach((px) => {
     const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.08), brassMat);
     pedal.position.set(px, 0.05, -0.04);
     group.add(pedal);
   });
 
-  // Bench in front
   const benchTop = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.34), ebonyMat);
   benchTop.position.set(0, 0.46, -h * 0.72);
   benchTop.castShadow = true;
@@ -669,20 +674,29 @@ function buildRobotDockGroup(): THREE.Group {
 }
 
 interface ProjectedLabel {
-  id: FloorPlanRoomId;
+  id: string;
   label: string;
+  sublabel?: string;
   x: number;
   y: number;
   visible: boolean;
+  kind: 'room' | 'wall' | 'measure' | 'compass';
 }
 
 export function HouseMap3D({
+  plan,
   selectedRoomId,
+  selectedWallId,
   onSelectRoom,
+  onSelectWall,
   showFurniture,
-  showRobotAndNoGo,
   showLabels,
+  showMeasurements,
   isDark = false,
+  readOnly = false,
+  canQuickEditSegments = !readOnly,
+  onUpdateRoomPolygon,
+  onLongPressWall,
   focusRequest,
 }: HouseMap3DProps) {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -693,30 +707,46 @@ export function HouseMap3D({
   const [activePreset, setActivePreset] = useState<CameraPresetId>('iso');
   const [simulateRobot, setSimulateRobot] = useState(false);
   const [projectedLabels, setProjectedLabels] = useState<ProjectedLabel[]>([]);
+  const [isDraggingSegment, setIsDraggingSegment] = useState(false);
 
   // Reactive refs so Three.js mount stays stable across React updates
+  const planRef = useRef(plan);
+  planRef.current = plan;
   const selectedRoomIdRef = useRef<FloorPlanRoomId | null>(selectedRoomId);
   selectedRoomIdRef.current = selectedRoomId;
+  const selectedWallIdRef = useRef<string | null>(selectedWallId);
+  selectedWallIdRef.current = selectedWallId;
   const showFurnitureRef = useRef(showFurniture);
   showFurnitureRef.current = showFurniture;
-  const showRobotRef = useRef(showRobotAndNoGo);
-  showRobotRef.current = showRobotAndNoGo;
   const showLabelsRef = useRef(showLabels);
   showLabelsRef.current = showLabels;
+  const showMeasurementsRef = useRef(showMeasurements);
+  showMeasurementsRef.current = showMeasurements;
   const highWallsRef = useRef(highWalls);
   highWallsRef.current = highWalls;
   const simulateRobotRef = useRef(simulateRobot);
   simulateRobotRef.current = simulateRobot;
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const canQuickEditSegmentsRef = useRef(canQuickEditSegments);
+  canQuickEditSegmentsRef.current = canQuickEditSegments;
   const onSelectRoomRef = useRef(onSelectRoom);
   onSelectRoomRef.current = onSelectRoom;
+  const onSelectWallRef = useRef(onSelectWall);
+  onSelectWallRef.current = onSelectWall;
+  const onUpdateRoomPolygonRef = useRef(onUpdateRoomPolygon);
+  onUpdateRoomPolygonRef.current = onUpdateRoomPolygon;
+  const onLongPressWallRef = useRef(onLongPressWall);
+  onLongPressWallRef.current = onLongPressWall;
 
   const sceneApiRef = useRef<{
     requestRender: () => void;
     applyTheme: (dark: boolean) => void;
     syncVisibility: () => void;
-    syncSelectedHighlight: (roomId: FloorPlanRoomId | null) => void;
+    syncSelectionState: () => void;
+    rebuildPlanGeometry: () => void;
     animateCameraTo: (pos: [number, number, number], target: [number, number, number]) => void;
     focusRoom: (roomId: FloorPlanRoomId) => void;
   } | null>(null);
@@ -758,14 +788,14 @@ export function HouseMap3D({
     const lightBgHex = 0xf1f5f9;
     const darkBgHex = 0x111419;
     scene.background = new THREE.Color(isDarkRef.current ? darkBgHex : lightBgHex);
-    scene.fog = new THREE.FogExp2(isDarkRef.current ? darkBgHex : lightBgHex, 0.013);
+    scene.fog = new THREE.FogExp2(isDarkRef.current ? darkBgHex : lightBgHex, 0.012);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(44, initW / initH, 0.15, 120);
+    const camera = new THREE.PerspectiveCamera(44, initW / initH, 0.15, 130);
     camera.position.set(...ROOM_CAMERA_PRESETS.iso.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -773,23 +803,23 @@ export function HouseMap3D({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.minDistance = 4.2;
-    controls.maxDistance = 30;
+    controls.maxDistance = 32;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.update();
 
     // 3-Point Architectural Lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 0.72);
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 0.74);
     hemiLight.position.set(0, 14, 0);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(0xfff5e6, 1.45);
-    keyLight.position.set(8.5, 16, 7.5);
+    keyLight.position.set(9.5, 17, 8.0);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 42;
-    const d = 10.5;
+    keyLight.shadow.camera.far = 46;
+    const d = 13.5;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -802,12 +832,13 @@ export function HouseMap3D({
     rimLight.position.set(-9, 10, -8);
     scene.add(rimLight);
 
-    // Grounded Plinth & Surrounding Matte Backdrop Plane (prevents floating void)
+    // Textures & Shared Materials
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const parquetTex = createProceduralWoodTexture(maxAniso);
     const bathTileTex = createProceduralTileTexture('#e2ecf4', '#cbd5e1', 8, maxAniso);
     const kitchenTileTex = createProceduralTileTexture('#e9e5f5', '#cbd5e1', 6, maxAniso);
     const corridorTex = createProceduralTileTexture('#dcecf7', '#bdd4e7', 6, maxAniso);
+    const terraceTileTex = createProceduralTileTexture('#e6dbc8', '#b8a890', 7, maxAniso);
     const rugTex = createRugTexture(maxAniso);
     const noGoTex = createNoGoStripeTexture(maxAniso);
     const pianoKeysTex = createPianoKeysTexture(maxAniso);
@@ -817,7 +848,7 @@ export function HouseMap3D({
       roughness: 0.94,
       metalness: 0,
     });
-    const surroundGround = new THREE.Mesh(new THREE.CircleGeometry(38, 48), surroundMat);
+    const surroundGround = new THREE.Mesh(new THREE.CircleGeometry(42, 48), surroundMat);
     surroundGround.rotation.x = -Math.PI / 2;
     surroundGround.position.y = -0.14;
     surroundGround.receiveShadow = true;
@@ -829,111 +860,616 @@ export function HouseMap3D({
       tile_bath: new THREE.MeshStandardMaterial({ map: bathTileTex, roughness: 0.34, metalness: 0.06 }),
       tile_kitchen: new THREE.MeshStandardMaterial({ map: kitchenTileTex, roughness: 0.36, metalness: 0.06 }),
       tile_utility: new THREE.MeshStandardMaterial({ map: corridorTex, roughness: 0.5, metalness: 0.04 }),
+      terrace: new THREE.MeshStandardMaterial({ map: terraceTileTex, roughness: 0.65, metalness: 0.04 }),
     };
 
     const slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85, metalness: 0.05 });
+    const terraceSlabMat = new THREE.MeshStandardMaterial({ color: 0xb6a997, roughness: 0.88, metalness: 0.04 });
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02 });
+    const wallSelectedMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.3,
+      roughness: 0.5,
+      metalness: 0.1,
+    });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.1 });
+    const wallCapSelectedMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, metalness: 0.2 });
+    const columnMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, metalness: 0.05 });
+    const columnCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.15 });
 
-    // Room Floor Slabs + Selection Highlights + Raycast Proxies
-    const hitMeshes: THREE.Mesh[] = [];
-    const roomHighlightMeshes = new Map<FloorPlanRoomId, THREE.Mesh[]>();
+    const parapetCurbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75, metalness: 0.08 });
+    const parapetRailMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 });
+    const parapetGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      transparent: true,
+      opacity: 0.3,
+      roughness: 0.12,
+      metalness: 0.15,
+      depthWrite: false,
+    });
+    const parapetSelectedMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.2,
+    });
 
-    for (const room of FLOORPLAN_ROOMS) {
-      const hlList: THREE.Mesh[] = [];
-      const hlMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(room.accentColor),
-        transparent: true,
-        opacity: 0.28,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      });
+    const snackStripMat = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      emissive: 0x6d28d9,
+      emissiveIntensity: 0.2,
+      roughness: 0.45,
+      metalness: 0.2,
+    });
+    const snackCounterMat = new THREE.MeshStandardMaterial({ color: 0xd6b48c, roughness: 0.45, metalness: 0.06 });
+    const snackLegMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.75 });
 
-      for (const r of room.rects) {
-        const cx = mapTo3dX(r.x + r.w / 2);
-        const cz = mapTo3dZ(r.y + r.h / 2);
+    // Dynamic Scene Containers (rebuilt whenever custom room definitions / walls / snack bar change)
+    const dynamicRoomsGroup = new THREE.Group();
+    const wallsPivot = new THREE.Group();
+    const dynamicParapetsGroup = new THREE.Group();
+    const dynamicSnackGroup = new THREE.Group();
 
-        // Structural floor plinth beneath room
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(r.w, 0.14, r.h), slabMat);
-        slab.position.set(cx, -0.07, cz);
-        slab.receiveShadow = true;
-        scene.add(slab);
+    scene.add(dynamicRoomsGroup);
+    scene.add(wallsPivot);
+    scene.add(dynamicParapetsGroup);
+    scene.add(dynamicSnackGroup);
 
-        // Finished floor surface at y = 0.005
-        const floorMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(r.w, r.h),
-          floorMaterials[room.floorKind] || floorMaterials.parquet
-        );
-        floorMesh.rotation.x = -Math.PI / 2;
-        floorMesh.position.set(cx, 0.004, cz);
-        floorMesh.receiveShadow = true;
-        floorMesh.layers.enable(1);
-        floorMesh.userData.roomId = room.id;
-        scene.add(floorMesh);
-        hitMeshes.push(floorMesh);
+    // 3D Direct Segment Drag Gizmos & Live Ghost Preview
+    const gizmoGroup = new THREE.Group();
+    gizmoGroup.visible = false;
+    scene.add(gizmoGroup);
 
-        // Selection highlight overlay
-        const hlMesh = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.06, r.h - 0.06), hlMat);
-        hlMesh.rotation.x = -Math.PI / 2;
-        hlMesh.position.set(cx, 0.012, cz);
-        hlMesh.visible = selectedRoomIdRef.current === room.id;
-        scene.add(hlMesh);
-        hlList.push(hlMesh);
+    const gizmoEndMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.48,
+      roughness: 0.25,
+      metalness: 0.15,
+    });
+    const gizmoEndHoverMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+      metalness: 0.15,
+    });
+    const gizmoOffsetMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+      metalness: 0.15,
+    });
+    const gizmoOffsetHoverMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.75,
+      roughness: 0.2,
+      metalness: 0.15,
+    });
+    const gizmoHitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const gizmoLineMat = new THREE.LineBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    const gizmoAxisLine = new THREE.Line(new THREE.BufferGeometry(), gizmoLineMat);
+    gizmoGroup.add(gizmoAxisLine);
+
+    const makeHandle = (
+      kind: 'start' | 'end' | 'offset',
+      visualGeo: THREE.BufferGeometry,
+      visualMat: THREE.Material
+    ) => {
+      const container = new THREE.Group();
+      const vis = new THREE.Mesh(visualGeo, visualMat);
+      vis.renderOrder = 10;
+      container.add(vis);
+
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), gizmoHitMat);
+      hit.userData.gizmoKind = kind;
+      container.add(hit);
+
+      gizmoGroup.add(container);
+      return { container, vis, hit };
+    };
+
+    const startHandle = makeHandle('start', new THREE.SphereGeometry(0.145, 18, 14), gizmoEndMat);
+    const endHandle = makeHandle('end', new THREE.SphereGeometry(0.145, 18, 14), gizmoEndMat);
+    const offsetHandle = makeHandle('offset', new THREE.OctahedronGeometry(0.16, 0), gizmoOffsetMat);
+    const gizmoHitMeshes: THREE.Mesh[] = [startHandle.hit, endHandle.hit, offsetHandle.hit];
+
+    const dragGhostGroup = new THREE.Group();
+    dragGhostGroup.visible = false;
+    scene.add(dragGhostGroup);
+
+    const ghostFloorMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ghostBorderMat = new THREE.LineBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const ghostEdgeBarMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+
+    type Active3dDragState = {
+      pointerId: number;
+      kind: 'start' | 'end' | 'offset';
+      roomId: FloorPlanRoomId;
+      edgeIdx: number;
+      origPoly: FloorPoint[];
+      origLen: number;
+      tx: number;
+      ty: number;
+      nx: number;
+      ny: number;
+      startWorldX: number;
+      startWorldZ: number;
+      previewPoly: FloorPoint[];
+      previewLen: number;
+      previewDelta: number;
+      previewMidX: number;
+      previewMidY: number;
+      hasChanged: boolean;
+    };
+
+    let activeDrag: Active3dDragState | null = null;
+    let hoveredGizmoKind: 'start' | 'end' | 'offset' | null = null;
+
+    const GIZMO_Y = FLOORPLAN_PARAPET_HEIGHT_M + 0.16;
+
+    function positionGizmoEndpoints(ax: number, ay: number, bx: number, by: number, midx: number, midy: number) {
+      const wAx = mapTo3dX(ax);
+      const wAz = mapTo3dZ(ay);
+      const wBx = mapTo3dX(bx);
+      const wBz = mapTo3dZ(by);
+      const wMx = mapTo3dX(midx);
+      const wMz = mapTo3dZ(midy);
+
+      startHandle.container.position.set(wAx, GIZMO_Y, wAz);
+      endHandle.container.position.set(wBx, GIZMO_Y, wBz);
+      offsetHandle.container.position.set(wMx, GIZMO_Y + 0.04, wMz);
+
+      const linePositions = new Float32Array([wAx, GIZMO_Y, wAz, wBx, GIZMO_Y, wBz]);
+      gizmoAxisLine.geometry.dispose();
+      const nextLineGeo = new THREE.BufferGeometry();
+      nextLineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+      gizmoAxisLine.geometry = nextLineGeo;
+    }
+
+    function updateGizmoFromSelection() {
+      if (activeDrag) return;
+      if (readOnlyRef.current || !onUpdateRoomPolygonRef.current) {
+        gizmoGroup.visible = false;
+        return;
+      }
+      const selWallId = selectedWallIdRef.current;
+      if (!selWallId) {
+        gizmoGroup.visible = false;
+        return;
+      }
+      const currentPlan = planRef.current;
+      const wall = currentPlan.walls.find((w) => w.id === selWallId);
+      if (!wall || wall.polygonEdgeIndex === undefined || !wall.roomIds[0]) {
+        gizmoGroup.visible = false;
+        return;
+      }
+      const room = currentPlan.rooms.find((r) => r.id === wall.roomIds[0]);
+      if (!room || wall.polygonEdgeIndex >= room.polygon.length) {
+        gizmoGroup.visible = false;
+        return;
+      }
+      const a = room.polygon[wall.polygonEdgeIndex];
+      const b = room.polygon[(wall.polygonEdgeIndex + 1) % room.polygon.length];
+      positionGizmoEndpoints(a.x, a.y, b.x, b.y, wall.midX, wall.midY);
+      gizmoGroup.visible = true;
+    }
+
+    function syncHoverVisuals() {
+      const hoverStart = hoveredGizmoKind === 'start' || activeDrag?.kind === 'start';
+      const hoverEnd = hoveredGizmoKind === 'end' || activeDrag?.kind === 'end';
+      const hoverOffset = hoveredGizmoKind === 'offset' || activeDrag?.kind === 'offset';
+
+      startHandle.vis.material = hoverStart ? gizmoEndHoverMat : gizmoEndMat;
+      startHandle.vis.scale.setScalar(hoverStart ? 1.24 : 1);
+      endHandle.vis.material = hoverEnd ? gizmoEndHoverMat : gizmoEndMat;
+      endHandle.vis.scale.setScalar(hoverEnd ? 1.24 : 1);
+      offsetHandle.vis.material = hoverOffset ? gizmoOffsetHoverMat : gizmoOffsetMat;
+      offsetHandle.vis.scale.setScalar(hoverOffset ? 1.24 : 1);
+    }
+
+    function updateDragGhost(poly: FloorPoint[], edgeStart: FloorPoint, edgeEnd: FloorPoint) {
+      disposeGroupGeometries(dragGhostGroup);
+      if (poly.length < 3) {
+        dragGhostGroup.visible = false;
+        return;
       }
 
-      roomHighlightMeshes.set(room.id, hlList);
+      const shape = new THREE.Shape();
+      poly.forEach((p, idx) => {
+        const sx = mapTo3dX(p.x);
+        const sy = -mapTo3dZ(p.y);
+        if (idx === 0) shape.moveTo(sx, sy);
+        else shape.lineTo(sx, sy);
+      });
+      shape.closePath();
+
+      const floorGeo = new THREE.ShapeGeometry(shape);
+      const floorMesh = new THREE.Mesh(floorGeo, ghostFloorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.set(0, 0.018, 0);
+      dragGhostGroup.add(floorMesh);
+
+      const borderPts = [...poly, poly[0]].map(
+        (p) => new THREE.Vector3(mapTo3dX(p.x), 0.04, mapTo3dZ(p.y))
+      );
+      const borderLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(borderPts),
+        ghostBorderMat
+      );
+      dragGhostGroup.add(borderLine);
+
+      const edx = edgeEnd.x - edgeStart.x;
+      const edy = edgeEnd.y - edgeStart.y;
+      const elen = Math.hypot(edx, edy);
+      if (elen >= 0.05) {
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(elen + 0.08, FLOORPLAN_PARAPET_HEIGHT_M, 0.14),
+          ghostEdgeBarMat
+        );
+        bar.position.set(
+          mapTo3dX((edgeStart.x + edgeEnd.x) / 2),
+          FLOORPLAN_PARAPET_HEIGHT_M / 2,
+          mapTo3dZ((edgeStart.y + edgeEnd.y) / 2)
+        );
+        bar.rotation.y = -Math.atan2(edy, edx);
+        dragGhostGroup.add(bar);
+      }
+
+      dragGhostGroup.visible = true;
     }
 
-    // Extruded Architectural Walls inside a scalable pivot group (`y = 0`)
-    const wallsPivot = new THREE.Group();
-    const WALL_UNIT_HEIGHT = 1.0;
-    const WALL_THICK = 0.12;
-    const WALL_EXT_THICK = 0.15;
+    let hitMeshes: THREE.Mesh[] = [];
+    const roomHighlightMeshes = new Map<FloorPlanRoomId, THREE.Object3D[]>();
+    const wallMeshMap = new Map<
+      string,
+      { body: THREE.Mesh; cap?: THREE.Mesh; isParapet: boolean }
+    >();
+    const unifiedRoomHlMat = new THREE.MeshBasicMaterial({
+      color: SELECTED_ROOM_HIGHLIGHT.hex3d,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const unifiedRoomHlBorderMat = new THREE.LineBasicMaterial({
+      color: SELECTED_ROOM_HIGHLIGHT.stroke3d,
+      transparent: true,
+      opacity: 0.95,
+    });
 
-    for (const w of FLOORPLAN_WALLS) {
-      const dx = w.x2 - w.x1;
-      const dz = w.y2 - w.y1;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.02) continue;
+    function syncSelectionVisuals() {
+      const selRoom = selectedRoomIdRef.current;
+      const selWall = selectedWallIdRef.current;
 
-      const thick = w.exterior ? WALL_EXT_THICK : WALL_THICK;
-      const midX = mapTo3dX((w.x1 + w.x2) / 2);
-      const midZ = mapTo3dZ((w.y1 + w.y2) / 2);
-      const angle = -Math.atan2(dz, dx);
+      for (const [id, objs] of roomHighlightMeshes.entries()) {
+        const active = id === selRoom;
+        for (const obj of objs) obj.visible = active;
+      }
 
-      const wallUnit = new THREE.Group();
-      wallUnit.position.set(midX, 0, midZ);
-      wallUnit.rotation.y = angle;
+      for (const [wId, entry] of wallMeshMap.entries()) {
+        const isSel = wId === selWall;
+        if (entry.isParapet) {
+          entry.body.material = isSel ? parapetSelectedMat : parapetCurbMat;
+          if (entry.cap) entry.cap.material = isSel ? parapetSelectedMat : parapetRailMat;
+        } else {
+          entry.body.material = isSel ? wallSelectedMat : wallMat;
+          if (entry.cap) entry.cap.material = isSel ? wallCapSelectedMat : wallCapMat;
+        }
+      }
 
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(len + thick * 0.45, WALL_UNIT_HEIGHT, thick),
-        wallMat
-      );
-      body.position.y = WALL_UNIT_HEIGHT / 2;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      wallUnit.add(body);
-
-      // Subtle architectural top trim
-      const cap = new THREE.Mesh(
-        new THREE.BoxGeometry(len + thick * 0.46, 0.025, thick + 0.012),
-        wallCapMat
-      );
-      cap.position.y = WALL_UNIT_HEIGHT + 0.01;
-      wallUnit.add(cap);
-
-      wallsPivot.add(wallUnit);
+      updateGizmoFromSelection();
+      syncHoverVisuals();
     }
 
-    const initialWallScaleY = highWallsRef.current ? 2.45 : 0.42;
+    function rebuildDynamicPlan() {
+      const currentPlan = planRef.current;
+
+      disposeGroupGeometries(dynamicRoomsGroup);
+      disposeGroupGeometries(wallsPivot);
+      disposeGroupGeometries(dynamicParapetsGroup);
+      disposeGroupGeometries(dynamicSnackGroup);
+      hitMeshes = [];
+      roomHighlightMeshes.clear();
+      wallMeshMap.clear();
+
+      // 1. Rooms (using clippedRects for zero Z-fighting!)
+      for (const room of currentPlan.rooms) {
+        const hlList: THREE.Object3D[] = [];
+        const isOutdoor = Boolean(room.isOutdoor);
+        const floorY = isOutdoor ? -0.006 : 0.004;
+        const slabY = isOutdoor ? -0.075 : -0.07;
+
+        if (!room.isOrthogonal && room.polygon.length >= 3) {
+          const shape = new THREE.Shape();
+          room.polygon.forEach((p, idx) => {
+            const sx = mapTo3dX(p.x);
+            const sy = -mapTo3dZ(p.y);
+            if (idx === 0) shape.moveTo(sx, sy);
+            else shape.lineTo(sx, sy);
+          });
+          shape.closePath();
+
+          const slabGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.13, bevelEnabled: false });
+          const slab = new THREE.Mesh(slabGeo, isOutdoor ? terraceSlabMat : slabMat);
+          slab.rotation.x = -Math.PI / 2;
+          slab.position.set(0, slabY - 0.065, 0);
+          slab.receiveShadow = true;
+          dynamicRoomsGroup.add(slab);
+
+          const floorGeo = new THREE.ShapeGeometry(shape);
+          const floorMesh = new THREE.Mesh(
+            floorGeo,
+            floorMaterials[room.floorKind] || floorMaterials.parquet
+          );
+          floorMesh.rotation.x = -Math.PI / 2;
+          floorMesh.position.set(0, floorY, 0);
+          floorMesh.receiveShadow = true;
+          floorMesh.layers.enable(1);
+          floorMesh.userData.roomId = room.id;
+          dynamicRoomsGroup.add(floorMesh);
+          hitMeshes.push(floorMesh);
+
+          const hlGeo = new THREE.ShapeGeometry(shape);
+          const hlMesh = new THREE.Mesh(hlGeo, unifiedRoomHlMat);
+          hlMesh.rotation.x = -Math.PI / 2;
+          hlMesh.position.set(0, floorY + 0.009, 0);
+          hlMesh.visible = selectedRoomIdRef.current === room.id;
+          dynamicRoomsGroup.add(hlMesh);
+          hlList.push(hlMesh);
+        } else {
+          for (const r of room.clippedRects) {
+            const cx = mapTo3dX(r.x + r.w / 2);
+            const cz = mapTo3dZ(r.y + r.h / 2);
+
+            const slab = new THREE.Mesh(
+              new THREE.BoxGeometry(r.w, 0.13, r.h),
+              isOutdoor ? terraceSlabMat : slabMat
+            );
+            slab.position.set(cx, slabY, cz);
+            slab.receiveShadow = true;
+            dynamicRoomsGroup.add(slab);
+
+            const floorMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(r.w, r.h),
+              floorMaterials[room.floorKind] || floorMaterials.parquet
+            );
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.position.set(cx, floorY, cz);
+            floorMesh.receiveShadow = true;
+            floorMesh.layers.enable(1);
+            floorMesh.userData.roomId = room.id;
+            dynamicRoomsGroup.add(floorMesh);
+            hitMeshes.push(floorMesh);
+
+            const hlMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(Math.max(0.1, r.w), Math.max(0.1, r.h)),
+              unifiedRoomHlMat
+            );
+            hlMesh.rotation.x = -Math.PI / 2;
+            hlMesh.position.set(cx, floorY + 0.009, cz);
+            hlMesh.visible = selectedRoomIdRef.current === room.id;
+            dynamicRoomsGroup.add(hlMesh);
+            hlList.push(hlMesh);
+          }
+        }
+
+        if (room.polygon.length >= 3) {
+          const outlinePts = room.polygon.map(
+            (p) => new THREE.Vector3(mapTo3dX(p.x), floorY + 0.016, mapTo3dZ(p.y))
+          );
+          const outlineLoop = new THREE.LineLoop(
+            new THREE.BufferGeometry().setFromPoints(outlinePts),
+            unifiedRoomHlBorderMat
+          );
+          outlineLoop.visible = selectedRoomIdRef.current === room.id;
+          dynamicRoomsGroup.add(outlineLoop);
+          hlList.push(outlineLoop);
+        }
+
+        roomHighlightMeshes.set(room.id, hlList);
+      }
+
+      // 2. Interior & Exterior Full-Height Walls (scaled to ceilingHeight = 2.70 m) + Terrace Parapets (1.05 m)
+      const WALL_UNIT_HEIGHT = 1.0;
+      const WALL_THICK = 0.12;
+      const WALL_EXT_THICK = 0.15;
+
+      for (const w of currentPlan.walls) {
+        const dx = w.x2 - w.x1;
+        const dz = w.y2 - w.y1;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.02) continue;
+
+        const midX = mapTo3dX((w.x1 + w.x2) / 2);
+        const midZ = mapTo3dZ((w.y1 + w.y2) / 2);
+        const angle = -Math.atan2(dz, dx);
+
+        if (w.kind === 'parapet') {
+          const parapetUnit = new THREE.Group();
+          parapetUnit.position.set(midX, 0, midZ);
+          parapetUnit.rotation.y = angle;
+
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(len + 0.08, 0.18, 0.13), parapetCurbMat);
+          curb.position.y = 0.09;
+          curb.castShadow = true;
+          curb.receiveShadow = true;
+          curb.layers.enable(1);
+          curb.userData.wallId = w.id;
+          parapetUnit.add(curb);
+          hitMeshes.push(curb);
+
+          const glass = new THREE.Mesh(
+            new THREE.BoxGeometry(len + 0.02, FLOORPLAN_PARAPET_HEIGHT_M - 0.24, 0.03),
+            parapetGlassMat
+          );
+          glass.position.y = 0.18 + (FLOORPLAN_PARAPET_HEIGHT_M - 0.24) / 2;
+          glass.layers.enable(1);
+          glass.userData.wallId = w.id;
+          parapetUnit.add(glass);
+          hitMeshes.push(glass);
+
+          const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(len + 0.1, 0.055, 0.08),
+            parapetRailMat
+          );
+          rail.position.y = FLOORPLAN_PARAPET_HEIGHT_M;
+          rail.castShadow = true;
+          rail.layers.enable(1);
+          rail.userData.wallId = w.id;
+          parapetUnit.add(rail);
+          hitMeshes.push(rail);
+
+          dynamicParapetsGroup.add(parapetUnit);
+          wallMeshMap.set(w.id, { body: curb, cap: rail, isParapet: true });
+          continue;
+        }
+
+        const thick = w.exterior ? WALL_EXT_THICK : WALL_THICK;
+        const wallUnit = new THREE.Group();
+        wallUnit.position.set(midX, 0, midZ);
+        wallUnit.rotation.y = angle;
+
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(len + thick * 0.45, WALL_UNIT_HEIGHT, thick),
+          wallMat
+        );
+        body.position.y = WALL_UNIT_HEIGHT / 2;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        body.layers.enable(1);
+        body.userData.wallId = w.id;
+        wallUnit.add(body);
+        hitMeshes.push(body);
+
+        const cap = new THREE.Mesh(
+          new THREE.BoxGeometry(len + thick * 0.46, 0.025, thick + 0.012),
+          wallCapMat
+        );
+        cap.position.y = WALL_UNIT_HEIGHT + 0.01;
+        cap.layers.enable(1);
+        cap.userData.wallId = w.id;
+        wallUnit.add(cap);
+
+        wallsPivot.add(wallUnit);
+        wallMeshMap.set(w.id, { body, cap, isParapet: false });
+      }
+
+      // 2b. Terrace Architectural Columns (rendered inside wallsPivot so height matches ceilingHeight)
+      for (const col of currentPlan.columns) {
+        const colUnit = new THREE.Group();
+        colUnit.position.set(mapTo3dX(col.x), 0, mapTo3dZ(col.y));
+        colUnit.rotation.y = -col.angleRad;
+
+        const colBody = new THREE.Mesh(
+          new THREE.BoxGeometry(col.widthM, WALL_UNIT_HEIGHT, col.depthM),
+          columnMat
+        );
+        colBody.position.y = WALL_UNIT_HEIGHT / 2;
+        colBody.castShadow = true;
+        colBody.receiveShadow = true;
+        colBody.layers.enable(1);
+        colBody.userData.roomId = col.roomId;
+        colUnit.add(colBody);
+        hitMeshes.push(colBody);
+
+        const colCap = new THREE.Mesh(
+          new THREE.BoxGeometry(col.widthM + 0.03, 0.028, col.depthM + 0.03),
+          columnCapMat
+        );
+        colCap.position.y = WALL_UNIT_HEIGHT + 0.012;
+        colCap.layers.enable(1);
+        colCap.userData.roomId = col.roomId;
+        colUnit.add(colCap);
+
+        wallsPivot.add(colUnit);
+      }
+
+      // 3. Optional Piano Snack Divider / Counter
+      if (currentPlan.snackDivider) {
+        const sd = currentPlan.snackDivider;
+        const dx = sd.x2 - sd.x1;
+        const dz = sd.y2 - sd.y1;
+        const len = Math.hypot(dx, dz);
+        if (len >= 0.3) {
+          const midX = mapTo3dX((sd.x1 + sd.x2) / 2);
+          const midZ = mapTo3dZ((sd.y1 + sd.y2) / 2);
+          const angle = -Math.atan2(dz, dx);
+
+          const snackUnit = new THREE.Group();
+          snackUnit.position.set(midX, 0.005, midZ);
+          snackUnit.rotation.y = angle;
+
+          const floorStrip = new THREE.Mesh(
+            new THREE.BoxGeometry(len, 0.014, 0.08),
+            snackStripMat
+          );
+          floorStrip.position.y = 0.007;
+          snackUnit.add(floorStrip);
+
+          if (showFurnitureRef.current) {
+            const top = new THREE.Mesh(
+              new THREE.BoxGeometry(len, 0.055, 0.56),
+              snackCounterMat
+            );
+            top.position.y = 0.94;
+            top.castShadow = true;
+            top.receiveShadow = true;
+            snackUnit.add(top);
+
+            [-len / 2 + 0.08, len / 2 - 0.08].forEach((lx) => {
+              const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.42), snackLegMat);
+              leg.position.set(lx, 0.46, 0);
+              leg.castShadow = true;
+              snackUnit.add(leg);
+            });
+          }
+
+          dynamicSnackGroup.add(snackUnit);
+        }
+      }
+
+      syncSelectionVisuals();
+    }
+
+    const initialWallScaleY = highWallsRef.current
+      ? planRef.current.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M
+      : 0.42;
     wallsPivot.scale.y = initialWallScaleY;
-    scene.add(wallsPivot);
+    rebuildDynamicPlan();
 
     // Furniture Group
     const furnitureGroup = new THREE.Group();
-    // Living Room Rug
     const rugMesh = new THREE.Mesh(
       new THREE.BoxGeometry(FLOORPLAN_RUG.w, 0.018, FLOORPLAN_RUG.h),
       new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.9, metalness: 0 })
@@ -1033,7 +1569,7 @@ export function HouseMap3D({
     );
     robotGroupContainer.add(robotUnit);
 
-    robotGroupContainer.visible = showRobotRef.current;
+    robotGroupContainer.visible = showFurnitureRef.current;
     scene.add(robotGroupContainer);
 
     if (!isSoftwareGl) {
@@ -1056,25 +1592,133 @@ export function HouseMap3D({
 
     function updateProjectedDomLabels() {
       const containerEl = canvasMountRef.current;
-      if (!showLabelsRef.current || !containerEl) {
+      if (!containerEl) return;
+      const currentPlan = planRef.current;
+      const showLbl = showLabelsRef.current;
+      const showMeas = showMeasurementsRef.current;
+      const selWall = selectedWallIdRef.current;
+      const selRoom = selectedRoomIdRef.current;
+
+      if (!showLbl && !showMeas && !activeDrag) {
         setProjectedLabels((prev) => (prev.length === 0 ? prev : []));
         return;
       }
+
       const width = containerEl.clientWidth || 1;
       const height = containerEl.clientHeight || 1;
       const next: ProjectedLabel[] = [];
-      for (const room of FLOORPLAN_ROOMS) {
-        _projVec.set(mapTo3dX(room.labelPos.x), 0.25, mapTo3dZ(room.labelPos.y));
+      const wallTopY = highWallsRef.current ? currentPlan.ceilingHeight : 0.42;
+
+      if (showLbl) {
+        for (const room of currentPlan.rooms) {
+          _projVec.set(mapTo3dX(room.labelPos.x), 0.25, mapTo3dZ(room.labelPos.y));
+          _projVec.project(camera);
+          const visible = _projVec.z >= -1 && _projVec.z <= 1;
+          next.push({
+            id: room.id,
+            label: room.shortName,
+            sublabel: showMeas ? `${room.areaSqm.toFixed(1).replace('.', ',')} m²` : undefined,
+            x: ((_projVec.x + 1) / 2) * width,
+            y: ((-_projVec.y + 1) / 2) * height,
+            visible,
+            kind: 'room',
+          });
+        }
+      }
+
+      if (showMeas && !activeDrag) {
+        for (const w of currentPlan.walls) {
+          if (w.id === selWall) continue;
+          const isParapet = w.kind === 'parapet';
+          const isRoomMatch = Boolean(selRoom && w.roomIds.includes(selRoom));
+          const shouldShow =
+            (isParapet && w.length >= 0.15) ||
+            (isRoomMatch && w.length >= 0.4) ||
+            (w.exterior && w.length >= 1.8);
+          if (!shouldShow) continue;
+
+          const yPos = isParapet ? FLOORPLAN_PARAPET_HEIGHT_M + 0.16 : wallTopY + 0.14;
+          _projVec.set(mapTo3dX(w.midX), yPos, mapTo3dZ(w.midY));
+          _projVec.project(camera);
+          const visible = _projVec.z >= -1 && _projVec.z <= 1;
+          if (!visible) continue;
+          next.push({
+            id: `m:${w.id}`,
+            label: formatMeters(w.length),
+            x: ((_projVec.x + 1) / 2) * width,
+            y: ((-_projVec.y + 1) / 2) * height,
+            visible: true,
+            kind: 'measure',
+          });
+        }
+
+        for (const col of currentPlan.columns) {
+          _projVec.set(mapTo3dX(col.x), wallTopY + 0.24, mapTo3dZ(col.y));
+          _projVec.project(camera);
+          const visible = _projVec.z >= -1 && _projVec.z <= 1;
+          if (!visible) continue;
+          next.push({
+            id: `mc:${col.id}`,
+            label: `Col. ${formatCentimeters(col.widthM)}`,
+            x: ((_projVec.x + 1) / 2) * width,
+            y: ((-_projVec.y + 1) / 2) * height,
+            visible: true,
+            kind: 'measure',
+          });
+        }
+      }
+
+      if (activeDrag) {
+        _projVec.set(
+          mapTo3dX(activeDrag.previewMidX),
+          FLOORPLAN_PARAPET_HEIGHT_M + 0.45,
+          mapTo3dZ(activeDrag.previewMidY)
+        );
         _projVec.project(camera);
         const visible = _projVec.z >= -1 && _projVec.z <= 1;
+        const deltaSign = activeDrag.previewDelta >= 0 ? '+' : '';
+        const label =
+          activeDrag.kind === 'offset'
+            ? `Sposta lato: ${deltaSign}${formatMeters(activeDrag.previewDelta)}`
+            : `${formatMeters(activeDrag.origLen)} → ${formatMeters(activeDrag.previewLen)}`;
+        const sublabel =
+          activeDrag.kind === 'offset'
+            ? `Lunghezza: ${formatMeters(activeDrag.previewLen)} (${formatCentimeters(activeDrag.previewLen)})`
+            : `${deltaSign}${formatCentimeters(activeDrag.previewDelta)} (${formatCentimeters(activeDrag.previewLen)})`;
         next.push({
-          id: room.id,
-          label: room.shortName,
+          id: 'wall:drag-preview',
+          label,
+          sublabel,
           x: ((_projVec.x + 1) / 2) * width,
           y: ((-_projVec.y + 1) / 2) * height,
           visible,
+          kind: 'wall',
         });
+      } else if (showMeas && selWall) {
+        const w = currentPlan.walls.find((seg) => seg.id === selWall);
+        if (w) {
+          const yPos =
+            w.kind === 'parapet'
+              ? FLOORPLAN_PARAPET_HEIGHT_M + 0.35
+              : wallTopY + 0.35;
+          _projVec.set(mapTo3dX(w.midX), yPos, mapTo3dZ(w.midY));
+          _projVec.project(camera);
+          const visible = _projVec.z >= -1 && _projVec.z <= 1;
+          next.push({
+            id: `wall:${w.id}`,
+            label: `${formatMeters(w.length)} (${formatCentimeters(w.length)})`,
+            sublabel:
+              w.polygonEdgeIndex !== undefined && !readOnlyRef.current
+                ? 'Trascina sfere blu per allungare · rombo giallo per spostare'
+                : `H ${formatMeters(w.heightM)}`,
+            x: ((_projVec.x + 1) / 2) * width,
+            y: ((-_projVec.y + 1) / 2) * height,
+            visible,
+            kind: 'wall',
+          });
+        }
       }
+
       setProjectedLabels(next);
     }
 
@@ -1119,8 +1763,10 @@ export function HouseMap3D({
 
         let needsMoreFrames = false;
 
-        // Smooth wall height transition
-        const targetWallScaleY = highWallsRef.current ? 2.45 : 0.42;
+        // Smooth wall height transition (2.70 m by default)
+        const targetWallScaleY = highWallsRef.current
+          ? planRef.current.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M
+          : 0.42;
         if (Math.abs(currentWallScaleY - targetWallScaleY) > 0.004) {
           currentWallScaleY = THREE.MathUtils.damp(currentWallScaleY, targetWallScaleY, 9, delta);
           wallsPivot.scale.y = currentWallScaleY;
@@ -1152,7 +1798,7 @@ export function HouseMap3D({
         }
 
         // Optional robot path simulation
-        if (simulateRobotRef.current && showRobotRef.current && FLOORPLAN_ROBOT_PATH.length >= 2) {
+        if (simulateRobotRef.current && showFurnitureRef.current && FLOORPLAN_ROBOT_PATH.length >= 2) {
           const a = FLOORPLAN_ROBOT_PATH[robotSegmentIdx];
           const nextIdx = (robotSegmentIdx + 1) % FLOORPLAN_ROBOT_PATH.length;
           const b = FLOORPLAN_ROBOT_PATH[nextIdx];
@@ -1213,21 +1859,23 @@ export function HouseMap3D({
       },
       syncVisibility: () => {
         furnitureGroup.visible = showFurnitureRef.current;
-        robotGroupContainer.visible = showRobotRef.current;
-        if (!showRobotRef.current) {
+        robotGroupContainer.visible = showFurnitureRef.current;
+        if (!showFurnitureRef.current) {
           robotUnit.position.set(
             mapTo3dX(FLOORPLAN_ROBOT_POSITION.x),
             0.004,
             mapTo3dZ(FLOORPLAN_ROBOT_POSITION.y)
           );
         }
+        rebuildDynamicPlan();
         requestRender();
       },
-      syncSelectedHighlight: (roomId: FloorPlanRoomId | null) => {
-        for (const [id, meshes] of roomHighlightMeshes.entries()) {
-          const active = id === roomId;
-          for (const m of meshes) m.visible = active;
-        }
+      syncSelectionState: () => {
+        syncSelectionVisuals();
+        requestRender();
+      },
+      rebuildPlanGeometry: () => {
+        rebuildDynamicPlan();
         requestRender();
       },
       animateCameraTo: (pos, target) => {
@@ -1237,7 +1885,7 @@ export function HouseMap3D({
         requestRender();
       },
       focusRoom: (roomId) => {
-        const room = FLOORPLAN_ROOMS.find((r) => r.id === roomId);
+        const room = planRef.current.rooms.find((r) => r.id === roomId);
         if (!room) return;
         const tx = mapTo3dX(room.labelPos.x);
         const tz = mapTo3dZ(room.labelPos.y);
@@ -1257,16 +1905,317 @@ export function HouseMap3D({
     controls.addEventListener('start', handleControlStart);
     controls.addEventListener('change', handleControlChange);
 
-    // Click / Tap Raycasting (Layer 1 floor hit proxies)
+    // Click / Tap Raycasting (Layer 1 floor & wall hit meshes) + Capture-Phase 3D Gizmo Dragging
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
+    const gizmoRaycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GIZMO_Y);
+    const dragPlaneHit = new THREE.Vector3();
     let downPt: { x: number; y: number } | null = null;
+
+    const setPointerNdcFromEvent = (e: PointerEvent): boolean => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      return true;
+    };
+
+    const findMatchingPreviewEdge = (
+      poly: FloorPoint[],
+      fallbackIdx: number,
+      targetTx: number,
+      targetTy: number,
+      expectedMidX: number,
+      expectedMidY: number
+    ) => {
+      let bestIdx = Math.min(fallbackIdx, Math.max(0, poly.length - 1));
+      let bestScore = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < 0.05) continue;
+        const etx = (b.x - a.x) / len;
+        const ety = (b.y - a.y) / len;
+        if (etx * targetTx + ety * targetTy < 0.85) continue;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const dist = Math.hypot(mx - expectedMidX, my - expectedMidY);
+        if (dist < bestScore) {
+          bestScore = dist;
+          bestIdx = i;
+        }
+      }
+      const a = poly[bestIdx];
+      const b = poly[(bestIdx + 1) % poly.length];
+      return {
+        a,
+        b,
+        len: Math.hypot(b.x - a.x, b.y - a.y),
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2,
+      };
+    };
+
+    const handleGizmoPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!gizmoGroup.visible || readOnlyRef.current || !onUpdateRoomPolygonRef.current) return;
+      if (!setPointerNdcFromEvent(e)) return;
+
+      gizmoRaycaster.setFromCamera(pointerNdc, camera);
+      const hits = gizmoRaycaster.intersectObjects(gizmoHitMeshes, false);
+      if (hits.length === 0) return;
+
+      const kind = hits[0].object.userData.gizmoKind as 'start' | 'end' | 'offset' | undefined;
+      const selWallId = selectedWallIdRef.current;
+      if (!kind || !selWallId) return;
+
+      const currentPlan = planRef.current;
+      const wall = currentPlan.walls.find((w) => w.id === selWallId);
+      if (!wall || wall.polygonEdgeIndex === undefined || !wall.roomIds[0]) return;
+      const room = currentPlan.rooms.find((r) => r.id === wall.roomIds[0]);
+      if (!room || wall.polygonEdgeIndex >= room.polygon.length) return;
+
+      if (
+        !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+        dragPlaneHit.distanceTo(camera.position) > 80
+      ) {
+        return;
+      }
+
+      e.stopPropagation();
+      e.preventDefault();
+      controls.enabled = false;
+      cameraAnim.active = false;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore pointer capture issues on synthetic pointers
+      }
+
+      const edgeIdx = wall.polygonEdgeIndex;
+      const origPoly = room.polygon.map((p) => ({ ...p }));
+      const { tx, ty, nx, ny, length } = getPolygonEdgeNormal(origPoly, edgeIdx);
+      const a = origPoly[edgeIdx];
+      const b = origPoly[(edgeIdx + 1) % origPoly.length];
+
+      activeDrag = {
+        pointerId: e.pointerId,
+        kind,
+        roomId: room.id,
+        edgeIdx,
+        origPoly,
+        origLen: length,
+        tx,
+        ty,
+        nx,
+        ny,
+        startWorldX: dragPlaneHit.x,
+        startWorldZ: dragPlaneHit.z,
+        previewPoly: origPoly,
+        previewLen: length,
+        previewDelta: 0,
+        previewMidX: wall.midX,
+        previewMidY: wall.midY,
+        hasChanged: false,
+      };
+      hoveredGizmoKind = kind;
+      renderer.domElement.style.cursor = 'grabbing';
+      setIsDraggingSegment(true);
+      triggerHaptic('selection');
+      syncHoverVisuals();
+      updateDragGhost(origPoly, a, b);
+      requestRender();
+    };
+
+    const handleGizmoPointerMove = (e: PointerEvent) => {
+      if (!setPointerNdcFromEvent(e)) return;
+
+      if (activeDrag && e.pointerId === activeDrag.pointerId) {
+        e.stopPropagation();
+        gizmoRaycaster.setFromCamera(pointerNdc, camera);
+        if (
+          !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
+          dragPlaneHit.distanceTo(camera.position) > 80
+        ) {
+          return;
+        }
+
+        const dX = dragPlaneHit.x - activeDrag.startWorldX;
+        const dY = dragPlaneHit.z - activeDrag.startWorldZ;
+
+        let nextPoly = activeDrag.origPoly;
+        let previewDelta = 0;
+        const a0 = activeDrag.origPoly[activeDrag.edgeIdx];
+        const b0 = activeDrag.origPoly[(activeDrag.edgeIdx + 1) % activeDrag.origPoly.length];
+        let expectedMidX = (a0.x + b0.x) / 2;
+        let expectedMidY = (a0.y + b0.y) / 2;
+
+        if (activeDrag.kind === 'start') {
+          const proj = -(dX * activeDrag.tx + dY * activeDrag.ty);
+          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.05));
+          previewDelta = targetLen - activeDrag.origLen;
+          nextPoly = resizePolygonEdgeLength(
+            activeDrag.origPoly,
+            activeDrag.edgeIdx,
+            targetLen,
+            'end'
+          );
+          expectedMidX -= activeDrag.tx * (previewDelta / 2);
+          expectedMidY -= activeDrag.ty * (previewDelta / 2);
+        } else if (activeDrag.kind === 'end') {
+          const proj = dX * activeDrag.tx + dY * activeDrag.ty;
+          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.05));
+          previewDelta = targetLen - activeDrag.origLen;
+          nextPoly = resizePolygonEdgeLength(
+            activeDrag.origPoly,
+            activeDrag.edgeIdx,
+            targetLen,
+            'start'
+          );
+          expectedMidX += activeDrag.tx * (previewDelta / 2);
+          expectedMidY += activeDrag.ty * (previewDelta / 2);
+        } else {
+          const projN = snapMetric(dX * activeDrag.nx + dY * activeDrag.ny, 0.05);
+          previewDelta = projN;
+          nextPoly = offsetPolygonEdge(activeDrag.origPoly, activeDrag.edgeIdx, projN);
+          expectedMidX += activeDrag.nx * projN;
+          expectedMidY += activeDrag.ny * projN;
+        }
+
+        const matched = findMatchingPreviewEdge(
+          nextPoly,
+          activeDrag.edgeIdx,
+          activeDrag.tx,
+          activeDrag.ty,
+          expectedMidX,
+          expectedMidY
+        );
+
+        activeDrag.previewPoly = nextPoly;
+        activeDrag.previewLen = matched.len;
+        activeDrag.previewDelta = previewDelta;
+        activeDrag.previewMidX = matched.midX;
+        activeDrag.previewMidY = matched.midY;
+        activeDrag.hasChanged =
+          JSON.stringify(nextPoly) !== JSON.stringify(activeDrag.origPoly);
+
+        positionGizmoEndpoints(
+          matched.a.x,
+          matched.a.y,
+          matched.b.x,
+          matched.b.y,
+          matched.midX,
+          matched.midY
+        );
+        updateDragGhost(nextPoly, matched.a, matched.b);
+        requestRender();
+        return;
+      }
+
+      // Hover feedback on gizmo handles
+      if (!gizmoGroup.visible || readOnlyRef.current || !onUpdateRoomPolygonRef.current) {
+        if (hoveredGizmoKind !== null) {
+          hoveredGizmoKind = null;
+          renderer.domElement.style.cursor = 'auto';
+          syncHoverVisuals();
+          requestRender();
+        }
+        return;
+      }
+
+      gizmoRaycaster.setFromCamera(pointerNdc, camera);
+      const hits = gizmoRaycaster.intersectObjects(gizmoHitMeshes, false);
+      const nextHover =
+        hits.length > 0
+          ? ((hits[0].object.userData.gizmoKind as 'start' | 'end' | 'offset') ?? null)
+          : null;
+      if (nextHover !== hoveredGizmoKind) {
+        hoveredGizmoKind = nextHover;
+        renderer.domElement.style.cursor = nextHover ? 'grab' : 'auto';
+        syncHoverVisuals();
+        requestRender();
+      }
+    };
+
+    const finishGizmoDrag = (e: PointerEvent, commit: boolean) => {
+      if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+      e.stopPropagation();
+      try {
+        if (renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+          renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      const completed = activeDrag;
+      activeDrag = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = hoveredGizmoKind ? 'grab' : 'auto';
+      dragGhostGroup.visible = false;
+      disposeGroupGeometries(dragGhostGroup);
+      setIsDraggingSegment(false);
+
+      if (commit && completed.hasChanged && onUpdateRoomPolygonRef.current) {
+        triggerHaptic('success');
+        onUpdateRoomPolygonRef.current(completed.roomId, completed.previewPoly);
+      } else {
+        updateGizmoFromSelection();
+      }
+      syncHoverVisuals();
+      requestRender();
+    };
+
+    const handleGizmoPointerUp = (e: PointerEvent) => finishGizmoDrag(e, true);
+    const handleGizmoPointerCancel = (e: PointerEvent) => finishGizmoDrag(e, false);
+
+    let longPressTimerId: number | null = null;
+    const clear3dLongPress = () => {
+      if (longPressTimerId !== null) {
+        window.clearTimeout(longPressTimerId);
+        longPressTimerId = null;
+      }
+    };
 
     const handlePointerDown = (e: PointerEvent) => {
       downPt = { x: e.clientX, y: e.clientY };
+      clear3dLongPress();
+      if (!canQuickEditSegmentsRef.current || !onLongPressWallRef.current) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hitWallId = hits[0]?.object?.userData?.wallId as string | undefined;
+      if (hitWallId) {
+        longPressTimerId = window.setTimeout(() => {
+          longPressTimerId = null;
+          downPt = null;
+          controls.enabled = false;
+          window.requestAnimationFrame(() => {
+            if (!disposed) controls.enabled = true;
+          });
+          triggerHaptic('selection');
+          onLongPressWallRef.current?.(hitWallId);
+        }, 460);
+      }
     };
+
+    const handlePointerMove3d = (e: PointerEvent) => {
+      if (downPt && longPressTimerId !== null) {
+        if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 8) {
+          clear3dLongPress();
+        }
+      }
+    };
+
     const handlePointerUp = (e: PointerEvent) => {
+      clear3dLongPress();
       if (!downPt) return;
       const moved = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
       downPt = null;
@@ -1279,18 +2228,38 @@ export function HouseMap3D({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(hitMeshes, false);
       if (hits.length > 0) {
+        const hitWallId = hits[0].object.userData.wallId as string | undefined;
+        if (hitWallId) {
+          triggerHaptic('selection');
+          onSelectWallRef.current(selectedWallIdRef.current === hitWallId ? null : hitWallId);
+          return;
+        }
         const hitRoomId = hits[0].object.userData.roomId as FloorPlanRoomId | undefined;
         if (hitRoomId) {
           triggerHaptic('selection');
+          onSelectWallRef.current(null);
           onSelectRoomRef.current(selectedRoomIdRef.current === hitRoomId ? null : hitRoomId);
         }
       }
     };
 
-    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    const handlePointerCancel3d = () => {
+      clear3dLongPress();
+      downPt = null;
+    };
 
-    // WebGL Context Loss Safety
+    const handleContextMenu3d = (e: Event) => e.preventDefault();
+
+    renderer.domElement.addEventListener('pointerdown', handleGizmoPointerDown, { capture: true });
+    renderer.domElement.addEventListener('pointermove', handleGizmoPointerMove, { capture: true });
+    renderer.domElement.addEventListener('pointerup', handleGizmoPointerUp, { capture: true });
+    renderer.domElement.addEventListener('pointercancel', handleGizmoPointerCancel, { capture: true });
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointermove', handlePointerMove3d);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    renderer.domElement.addEventListener('pointercancel', handlePointerCancel3d);
+    renderer.domElement.addEventListener('contextmenu', handleContextMenu3d);
+
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
       setContextLost(true);
@@ -1302,7 +2271,6 @@ export function HouseMap3D({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-    // Resize Observer
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry || disposed) return;
@@ -1319,6 +2287,7 @@ export function HouseMap3D({
 
     return () => {
       disposed = true;
+      clear3dLongPress();
       sceneApiRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -1326,13 +2295,20 @@ export function HouseMap3D({
       controls.removeEventListener('start', handleControlStart);
       controls.removeEventListener('change', handleControlChange);
       controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', handleGizmoPointerDown, { capture: true });
+      renderer.domElement.removeEventListener('pointermove', handleGizmoPointerMove, { capture: true });
+      renderer.domElement.removeEventListener('pointerup', handleGizmoPointerUp, { capture: true });
+      renderer.domElement.removeEventListener('pointercancel', handleGizmoPointerCancel, { capture: true });
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointermove', handlePointerMove3d);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      renderer.domElement.removeEventListener('pointercancel', handlePointerCancel3d);
+      renderer.domElement.removeEventListener('contextmenu', handleContextMenu3d);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
           obj.geometry?.dispose();
           if (Array.isArray(obj.material)) {
             obj.material.forEach((m) => m.dispose());
@@ -1341,11 +2317,26 @@ export function HouseMap3D({
           }
         }
       });
+      unifiedRoomHlMat.dispose();
+      unifiedRoomHlBorderMat.dispose();
+      wallSelectedMat.dispose();
+      wallCapSelectedMat.dispose();
+      parapetSelectedMat.dispose();
+      gizmoEndMat.dispose();
+      gizmoEndHoverMat.dispose();
+      gizmoOffsetMat.dispose();
+      gizmoOffsetHoverMat.dispose();
+      gizmoHitMat.dispose();
+      gizmoLineMat.dispose();
+      ghostFloorMat.dispose();
+      ghostBorderMat.dispose();
+      ghostEdgeBarMat.dispose();
       [
         parquetTex,
         bathTileTex,
         kitchenTileTex,
         corridorTex,
+        terraceTileTex,
         rugTex,
         noGoTex,
         pianoKeysTex,
@@ -1355,22 +2346,27 @@ export function HouseMap3D({
     };
   }, []);
 
-  // React prop bridges -> Three.js imperative updates (without tearing down WebGL)
+  // React prop bridges -> Three.js imperative updates
   useEffect(() => {
     sceneApiRef.current?.applyTheme(isDark);
   }, [isDark]);
 
   useEffect(() => {
     sceneApiRef.current?.syncVisibility();
-  }, [showFurniture, showRobotAndNoGo]);
+  }, [showFurniture]);
 
   useEffect(() => {
-    sceneApiRef.current?.syncSelectedHighlight(selectedRoomId);
-  }, [selectedRoomId]);
+    sceneApiRef.current?.syncSelectionState();
+    sceneApiRef.current?.requestRender();
+  }, [selectedRoomId, selectedWallId, readOnly]);
+
+  useEffect(() => {
+    sceneApiRef.current?.rebuildPlanGeometry();
+  }, [plan]);
 
   useEffect(() => {
     sceneApiRef.current?.requestRender();
-  }, [showLabels, highWalls, simulateRobot]);
+  }, [showLabels, showMeasurements, highWalls, simulateRobot]);
 
   useEffect(() => {
     if (focusRequest?.roomId) {
@@ -1390,11 +2386,53 @@ export function HouseMap3D({
       {/* Dedicated Isolated WebGL Canvas Container */}
       <div ref={canvasMountRef} className="absolute inset-0" />
 
-      {/* Semantic Projected Room Labels (no backdrop-filter over WebGL) */}
-      {showLabels && !webglError && !contextLost && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
+      {/* Cardinal Orientation & Height Badge (Top Left, solid surface, zero backdrop-blur) */}
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+        <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-bold text-slate-700 dark:text-stone-200 flex items-center gap-1.5">
+          <span>N↑</span>
+          <span className="text-amber-700 dark:text-amber-300">O←</span>
+          <span className="text-orange-700 dark:text-orange-300">→E</span>
+          <span className="text-slate-400">·</span>
+          <span>H {formatMeters(plan.ceilingHeight)}</span>
+        </div>
+      </div>
+
+      {/* Semantic Projected Room Labels & Measurement Callouts (no backdrop-filter over WebGL) */}
+      {(showLabels || showMeasurements || isDraggingSegment) &&
+        !webglError &&
+        !contextLost && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
           {projectedLabels.map((lbl) => {
             if (!lbl.visible) return null;
+            if (lbl.kind === 'wall') {
+              return (
+                <div
+                  key={lbl.id}
+                  style={{
+                    transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -100%)`,
+                  }}
+                  className="absolute top-0 left-0 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap border shadow-md bg-amber-500 text-slate-950 border-amber-300 z-10"
+                >
+                  <div>{lbl.label}</div>
+                  {lbl.sublabel && (
+                    <div className="text-[10px] font-semibold opacity-90">{lbl.sublabel}</div>
+                  )}
+                </div>
+              );
+            }
+            if (lbl.kind === 'measure') {
+              return (
+                <div
+                  key={lbl.id}
+                  style={{
+                    transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -100%)`,
+                  }}
+                  className="absolute top-0 left-0 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold whitespace-nowrap border shadow-xs bg-white/92 text-slate-800 border-slate-300/80 dark:bg-slate-900/92 dark:text-amber-200 dark:border-white/15"
+                >
+                  {lbl.label}
+                </div>
+              );
+            }
             const isSelected = selectedRoomId === lbl.id;
             return (
               <div
@@ -1404,11 +2442,12 @@ export function HouseMap3D({
                 }}
                 className={`absolute top-0 left-0 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap border shadow-xs transition-colors ${
                   isSelected
-                    ? 'bg-brand-600 text-white border-brand-500 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-300'
+                    ? 'bg-blue-600 text-white border-blue-400'
                     : 'bg-white/95 text-slate-900 border-slate-300/80 dark:bg-slate-900/95 dark:text-stone-100 dark:border-white/15'
                 }`}
               >
-                {lbl.label}
+                <span>{lbl.label}</span>
+                {lbl.sublabel && <span className="ml-1 opacity-75">{lbl.sublabel}</span>}
               </div>
             );
           })}
@@ -1429,7 +2468,7 @@ export function HouseMap3D({
       )}
 
       {/* Unified Collapsible Bottom Control Dock (solid surface, zero backdrop-blur over WebGL) */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(94%,720px)] flex flex-col items-center pointer-events-none">
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(94%,740px)] flex flex-col items-center pointer-events-none">
         <button
           type="button"
           onClick={() => {
@@ -1496,10 +2535,10 @@ export function HouseMap3D({
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200 dark:hover:bg-white/[0.14]'
                 }`}
               >
-                {highWalls ? 'Muri alti' : 'Muri bassi'}
+                {highWalls ? `Muri ${formatMeters(plan.ceilingHeight)}` : 'Muri bassi'}
               </button>
 
-              {showRobotAndNoGo && (
+              {showFurniture && (
                 <button
                   type="button"
                   onClick={() => {

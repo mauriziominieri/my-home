@@ -1,47 +1,132 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Eye, Layers, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
-  FLOORPLAN_BOUNDS,
-  FLOORPLAN_DOORS,
+  Check,
+  Maximize2,
+  Minus,
+  MousePointer,
+  PencilRuler,
+  Plus,
+  RotateCcw,
+  Ruler,
+  X,
+} from 'lucide-react';
+import {
   FLOORPLAN_FURNITURE,
   FLOORPLAN_NO_GO_ZONES,
   FLOORPLAN_ROBOT_DOCK,
   FLOORPLAN_ROBOT_POSITION,
-  FLOORPLAN_ROOMS,
   FLOORPLAN_RUG,
-  FLOORPLAN_WALLS,
   FloorPlanRoomId,
-  ROBOT_ORIGINAL_MAP_IMAGE,
+  FloorPoint,
+  ResolvedFloorPlanState,
+  SELECTED_ROOM_HIGHLIGHT,
+  formatCentimeters,
+  formatMeters,
+  getPolygonEdgeNormal,
+  movePolygonVertex,
+  offsetPolygonEdge,
+  round2,
+  snapMetric,
 } from '../utils/houseFloorplan';
 import { triggerHaptic } from '../utils/haptics';
 
+export type Map2DToolMode = 'select' | 'measure' | 'edit_room';
+
 interface HouseMap2DProps {
+  plan: ResolvedFloorPlanState;
   selectedRoomId: FloorPlanRoomId | null;
+  selectedWallId: string | null;
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
+  onSelectWall: (wallId: string | null) => void;
+  selectedEdgeIndex?: number | null;
+  onSelectEdge?: (edgeIdx: number | null) => void;
+  toolMode: Map2DToolMode;
+  onChangeToolMode: (mode: Map2DToolMode) => void;
   showFurniture: boolean;
-  showRobotAndNoGo: boolean;
   showLabels: boolean;
+  showMeasurements: boolean;
   isDark?: boolean;
+  readOnly?: boolean;
+  canQuickEditSegments?: boolean;
+  onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  onLongPressWall?: (wallId: string) => void;
+  onLongPressEdge?: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
+  onSaveCustomSegment?: (seg: { label: string; x1: number; y1: number; x2: number; y2: number }) => void;
+  selectedCustomSegmentId?: string | null;
+  onSelectCustomSegment?: (id: string | null) => void;
 }
 
-const PAD_X = 0.85;
-const PAD_Y = 0.85;
-const VB_W = FLOORPLAN_BOUNDS.width + PAD_X * 2;
-const VB_H = FLOORPLAN_BOUNDS.height + PAD_Y * 2;
+type PolyDragState =
+  | {
+      kind: 'edge';
+      pointerId: number;
+      roomId: FloorPlanRoomId;
+      edgeIndex: number;
+      startSvg: { x: number; y: number };
+      origPolygon: FloorPoint[];
+      nx: number;
+      ny: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'vertex';
+      pointerId: number;
+      roomId: FloorPlanRoomId;
+      vertexIndex: number;
+      origPolygon: FloorPoint[];
+      moved: boolean;
+    };
 
 export function HouseMap2D({
+  plan,
   selectedRoomId,
+  selectedWallId,
   onSelectRoom,
+  onSelectWall,
+  selectedEdgeIndex = null,
+  onSelectEdge,
+  toolMode,
+  onChangeToolMode,
   showFurniture,
-  showRobotAndNoGo,
   showLabels,
+  showMeasurements,
   isDark = false,
+  readOnly = false,
+  canQuickEditSegments = !readOnly,
+  onUpdateRoomPolygon,
+  onLongPressWall,
+  onLongPressEdge,
+  onSaveCustomSegment,
+  selectedCustomSegmentId,
+  onSelectCustomSegment,
 }: HouseMap2DProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [showOriginalOverlay, setShowOriginalOverlay] = useState(false);
-  const [overlayOpacity, setOverlayOpacity] = useState(0.35);
+  const [holdingWallId, setHoldingWallId] = useState<string | null>(null);
+
+  // Ruler measurement state
+  const [measureA, setMeasureA] = useState<{ x: number; y: number } | null>(null);
+  const [measureB, setMeasureB] = useState<{ x: number; y: number } | null>(null);
+  const [hoverSvgPt, setHoverSvgPt] = useState<{ x: number; y: number; snapped: boolean } | null>(null);
+  const [segmentLabelDraft, setSegmentLabelDraft] = useState('');
+
+  const polyDragRef = useRef<PolyDragState | null>(null);
+  const [polyDragPreview, setPolyDragPreview] = useState<{
+    roomId: FloorPlanRoomId;
+    polygon: FloorPoint[];
+    deltaMeters?: number;
+  } | null>(null);
+
+  const longPressRef = useRef<{
+    timerId: number;
+    glowTimerId: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
 
   const dragRef = useRef<{
     active: boolean;
@@ -53,7 +138,139 @@ export function HouseMap2D({
     moved: boolean;
   } | null>(null);
 
-  const clampZoom = (val: number) => Math.min(3.2, Math.max(0.75, Math.round(val * 100) / 100));
+  function clearWallLongPress() {
+    const lp = longPressRef.current;
+    if (lp) {
+      window.clearTimeout(lp.timerId);
+      window.clearTimeout(lp.glowTimerId);
+      longPressRef.current = null;
+    }
+    setHoldingWallId(null);
+  }
+
+  function startSegmentLongPress(
+    e: React.PointerEvent<SVGElement>,
+    holdId: string,
+    onTrigger: () => void
+  ) {
+    if (!canQuickEditSegments) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearWallLongPress();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    const glowTimerId = window.setTimeout(() => {
+      setHoldingWallId(holdId);
+    }, 110);
+    const timerId = window.setTimeout(() => {
+      longPressRef.current = null;
+      setHoldingWallId(null);
+      if (dragRef.current && dragRef.current.pointerId === pointerId) {
+        dragRef.current.active = false;
+      }
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 450);
+      triggerHaptic('selection');
+      onTrigger();
+    }, 460);
+    longPressRef.current = { timerId, glowTimerId, pointerId, startX, startY };
+  }
+
+  const PAD_LEFT = 1.55;
+  const PAD_RIGHT = 1.55;
+  const PAD_TOP = 1.68;
+  const PAD_BOTTOM = 1.55;
+  const vbX = plan.bounds.minX - PAD_LEFT;
+  const vbY = plan.bounds.minY - PAD_TOP;
+  const vbW = plan.bounds.width + PAD_LEFT + PAD_RIGHT;
+  const vbH = plan.bounds.height + PAD_TOP + PAD_BOTTOM;
+
+  const snapTargets = useMemo(() => {
+    const pts: { x: number; y: number }[] = [];
+    const xs = new Set<number>();
+    const ys = new Set<number>();
+    for (const w of plan.walls) {
+      pts.push({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 });
+      xs.add(round2(w.x1));
+      xs.add(round2(w.x2));
+      ys.add(round2(w.y1));
+      ys.add(round2(w.y2));
+    }
+    for (const d of plan.doors) {
+      if (d.orientation === 'v') {
+        pts.push({ x: d.pos, y: d.start }, { x: d.pos, y: d.end });
+      } else {
+        pts.push({ x: d.start, y: d.pos }, { x: d.end, y: d.pos });
+      }
+    }
+    if (plan.snackDivider) {
+      pts.push(
+        { x: plan.snackDivider.x1, y: plan.snackDivider.y1 },
+        { x: plan.snackDivider.x2, y: plan.snackDivider.y2 }
+      );
+      ys.add(round2(plan.snackDivider.y1));
+      ys.add(round2(plan.snackDivider.y2));
+    }
+    return { pts, xs: Array.from(xs), ys: Array.from(ys) };
+  }, [plan.doors, plan.snackDivider, plan.walls]);
+
+  function clientToSvgPoint(clientX: number, clientY: number): { x: number; y: number } | null {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  }
+
+  function snapSvgPoint(raw: { x: number; y: number }): { x: number; y: number; snapped: boolean } {
+    // Magnetic snap to wall/door endpoints within 0.24 m
+    let bestPt: { x: number; y: number } | null = null;
+    let bestDist = 0.24;
+    for (const p of snapTargets.pts) {
+      const d = Math.hypot(p.x - raw.x, p.y - raw.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = p;
+      }
+    }
+    if (bestPt) {
+      return { x: round2(bestPt.x), y: round2(bestPt.y), snapped: true };
+    }
+    // Snap X and Y to nearby wall line within 0.14 m, else 0.05 m metric grid
+    let sx = snapMetric(raw.x, 0.05);
+    let sy = snapMetric(raw.y, 0.05);
+    let snappedLine = false;
+    for (const gx of snapTargets.xs) {
+      if (Math.abs(gx - raw.x) < 0.12) {
+        sx = gx;
+        snappedLine = true;
+        break;
+      }
+    }
+    for (const gy of snapTargets.ys) {
+      if (Math.abs(gy - raw.y) < 0.12) {
+        sy = gy;
+        snappedLine = true;
+        break;
+      }
+    }
+    return { x: round2(sx), y: round2(sy), snapped: snappedLine };
+  }
+
+  function snapAxis(val: number, candidates: number[]): number {
+    for (const c of candidates) {
+      if (Math.abs(c - val) < 0.11) return round2(c);
+    }
+    return round2(snapMetric(val, 0.05));
+  }
+
+  const clampZoom = (val: number) => Math.min(3.5, Math.max(0.7, Math.round(val * 100) / 100));
 
   function handleResetView() {
     triggerHaptic('selection');
@@ -63,6 +280,7 @@ export function HouseMap2D({
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest('button, input, label')) return;
+    if (polyDragRef.current) return;
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -76,11 +294,80 @@ export function HouseMap2D({
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const lp = longPressRef.current;
+    if (lp && lp.pointerId === e.pointerId) {
+      if (Math.hypot(e.clientX - lp.startX, e.clientY - lp.startY) > 8) {
+        clearWallLongPress();
+      }
+    }
+
+    // Handle single-segment edge or corner vertex drag first
+    const pDrag = polyDragRef.current;
+    if (pDrag && pDrag.pointerId === e.pointerId) {
+      const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+      if (!svgPt) return;
+
+      if (pDrag.kind === 'edge') {
+        const dx = svgPt.x - pDrag.startSvg.x;
+        const dy = svgPt.y - pDrag.startSvg.y;
+        const rawDelta = dx * pDrag.nx + dy * pDrag.ny;
+        if (Math.abs(rawDelta) > 0.02) pDrag.moved = true;
+
+        const origEdgeStart = pDrag.origPolygon[pDrag.edgeIndex];
+        let snappedDelta = snapMetric(rawDelta, 0.05);
+
+        // Snap axis-aligned edges against nearby walls/corners
+        if (Math.abs(pDrag.nx) > 0.99) {
+          const targetX = origEdgeStart.x + pDrag.nx * rawDelta;
+          const snappedX = snapAxis(targetX, snapTargets.xs);
+          snappedDelta = round2((snappedX - origEdgeStart.x) * pDrag.nx);
+        } else if (Math.abs(pDrag.ny) > 0.99) {
+          const targetY = origEdgeStart.y + pDrag.ny * rawDelta;
+          const snappedY = snapAxis(targetY, snapTargets.ys);
+          snappedDelta = round2((snappedY - origEdgeStart.y) * pDrag.ny);
+        }
+
+        const nextPoly = offsetPolygonEdge(pDrag.origPolygon, pDrag.edgeIndex, snappedDelta);
+        setPolyDragPreview({
+          roomId: pDrag.roomId,
+          polygon: nextPoly,
+          deltaMeters: snappedDelta,
+        });
+        return;
+      }
+
+      // Corner vertex drag: snap to nearby wall lines and adjacent polygon vertices (keeps orthogonal walls easy!)
+      pDrag.moved = true;
+      const n = pDrag.origPolygon.length;
+      const prevPt = pDrag.origPolygon[(pDrag.vertexIndex - 1 + n) % n];
+      const nextPt = pDrag.origPolygon[(pDrag.vertexIndex + 1) % n];
+      const candidateXs = [...snapTargets.xs, prevPt.x, nextPt.x];
+      const candidateYs = [...snapTargets.ys, prevPt.y, nextPt.y];
+      const snappedPt = {
+        x: snapAxis(svgPt.x, candidateXs),
+        y: snapAxis(svgPt.y, candidateYs),
+      };
+      const nextPoly = movePolygonVertex(pDrag.origPolygon, pDrag.vertexIndex, snappedPt);
+      setPolyDragPreview({
+        roomId: pDrag.roomId,
+        polygon: nextPoly,
+      });
+      return;
+    }
+
+    if (toolMode === 'measure') {
+      const rawPt = clientToSvgPoint(e.clientX, e.clientY);
+      if (rawPt) {
+        const snapped = snapSvgPoint(rawPt);
+        setHoverSvgPt(snapped);
+      }
+    }
+
     const d = dragRef.current;
     if (!d || !d.active || d.pointerId !== e.pointerId) return;
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
-    if (Math.hypot(dx, dy) > 4) {
+    if (Math.hypot(dx, dy) > 5) {
       d.moved = true;
     }
     if (d.moved) {
@@ -89,6 +376,20 @@ export function HouseMap2D({
   }
 
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    clearWallLongPress();
+    const pDrag = polyDragRef.current;
+    if (pDrag && pDrag.pointerId === e.pointerId) {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      if (pDrag.moved && polyDragPreview && onUpdateRoomPolygon) {
+        onUpdateRoomPolygon(pDrag.roomId, polyDragPreview.polygon);
+      }
+      polyDragRef.current = null;
+      setPolyDragPreview(null);
+      return;
+    }
+
     const d = dragRef.current;
     if (d && d.pointerId === e.pointerId) {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
@@ -107,19 +408,177 @@ export function HouseMap2D({
     setZoom((prev) => clampZoom(prev * factor));
   }
 
+  function handleSvgClick(e: React.MouseEvent<SVGSVGElement>) {
+    if (dragRef.current?.moved) return;
+
+    if (toolMode === 'measure') {
+      const rawPt = clientToSvgPoint(e.clientX, e.clientY);
+      if (!rawPt) return;
+      const snapped = snapSvgPoint(rawPt);
+      triggerHaptic('selection');
+      if (!measureA || (measureA && measureB)) {
+        setMeasureA({ x: snapped.x, y: snapped.y });
+        setMeasureB(null);
+        setSegmentLabelDraft('');
+      } else {
+        setMeasureB({ x: snapped.x, y: snapped.y });
+      }
+      return;
+    }
+
+    if (e.target === e.currentTarget) {
+      onSelectWall(null);
+      onSelectCustomSegment?.(null);
+      onSelectRoom(null);
+    }
+  }
+
   const pianoKeys = useMemo(() => Array.from({ length: 14 }, (_, i) => i), []);
+
+  const activeMeasureEnd = measureB || (measureA && hoverSvgPt ? { x: hoverSvgPt.x, y: hoverSvgPt.y } : null);
+  const measureDx = measureA && activeMeasureEnd ? round2(activeMeasureEnd.x - measureA.x) : 0;
+  const measureDy = measureA && activeMeasureEnd ? round2(activeMeasureEnd.y - measureA.y) : 0;
+  const measureLen = measureA && activeMeasureEnd ? round2(Math.hypot(measureDx, measureDy)) : 0;
+
+  const selectedRoomObj = useMemo(
+    () => plan.rooms.find((r) => r.id === selectedRoomId) || null,
+    [plan.rooms, selectedRoomId]
+  );
+
+  // Dimension label placement: show all terrace parapet segments + selected room walls + main walls >= 0.85 m
+  const dimensionWalls = useMemo(() => {
+    if (!showMeasurements) return [];
+    return plan.walls.filter((w) => {
+      if (w.id === selectedWallId) return true;
+      if (w.kind === 'parapet') return w.length >= 0.2;
+      if (selectedRoomId && w.roomIds.includes(selectedRoomId)) {
+        return w.length >= 0.3;
+      }
+      return w.length >= 0.85;
+    });
+  }, [plan.walls, selectedRoomId, selectedWallId, showMeasurements]);
 
   return (
     <div className="relative w-full h-full min-h-[420px] sm:min-h-[540px] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#14171c] select-none">
+      {/* Measure Mode HUD Banner */}
+      {toolMode === 'measure' && (
+        <div className="shrink-0 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-700/40 flex flex-wrap items-center justify-between gap-2 z-10">
+          <div className="text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2 min-w-0">
+            <Ruler className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            {!measureA ? (
+              <span>Tocca il punto iniziale <strong>A</strong> sulla piantina (aggancio automatico agli spigoli).</span>
+            ) : !measureB ? (
+              <span>
+                Punto A fissato · Muovi e tocca il punto finale <strong>B</strong>
+                {measureLen > 0 ? (
+                  <>
+                    {' '}
+                    · <strong className="font-mono">{formatMeters(measureLen)}</strong> ({formatCentimeters(measureLen)})
+                  </>
+                ) : null}
+              </span>
+            ) : (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <strong>Segmento: {formatMeters(measureLen)}</strong>
+                <span className="text-emerald-700 dark:text-emerald-300">
+                  ({formatCentimeters(measureLen)} · ΔX {formatMeters(Math.abs(measureDx))} · ΔY{' '}
+                  {formatMeters(Math.abs(measureDy))})
+                </span>
+              </span>
+            )}
+          </div>
+
+          {measureA && measureB && !readOnly && onSaveCustomSegment && measureLen >= 0.05 && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={segmentLabelDraft}
+                onChange={(e) => setSegmentLabelDraft(e.target.value)}
+                placeholder="Nome misura (es. Piano snack)"
+                className="h-7 px-2 rounded-lg border border-emerald-300 dark:border-emerald-600 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-stone-100 w-44"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('success');
+                  onSaveCustomSegment({
+                    label: segmentLabelDraft.trim() || `Misura ${plan.customSegments.length + 1}`,
+                    x1: measureA.x,
+                    y1: measureA.y,
+                    x2: measureB.x,
+                    y2: measureB.y,
+                  });
+                  setMeasureA(null);
+                  setMeasureB(null);
+                  setSegmentLabelDraft('');
+                }}
+                className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Salva misura</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMeasureA(null);
+                  setMeasureB(null);
+                  setSegmentLabelDraft('');
+                }}
+                aria-label="Nuova misura"
+                className="h-7 w-7 rounded-lg bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-stone-300 inline-flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {measureA && !measureB && (
+            <button
+              type="button"
+              onClick={() => setMeasureA(null)}
+              className="h-7 px-2 rounded-lg bg-white/80 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-stone-200"
+            >
+              Annulla A
+            </button>
+          )}
+        </div>
+      )}
+
+      {toolMode === 'edit_room' && selectedRoomObj && (
+        <div className="shrink-0 px-3 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-700/40 flex flex-wrap items-center justify-between gap-2 z-10">
+          <div className="text-xs text-amber-950 dark:text-amber-100 flex items-center gap-2">
+            <PencilRuler className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              Modifica <strong>{selectedRoomObj.name}</strong>: tocca un singolo segmento per ridimensionarlo/dividerlo oppure trascina una maniglia (5 cm).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              onChangeToolMode('select');
+            }}
+            className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>Fine</span>
+          </button>
+        </div>
+      )}
+
       {/* 2D Interactive Canvas */}
       <div
-        ref={containerRef}
+        ref={viewportRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onWheel={handleWheel}
-        className="relative flex-1 min-h-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none flex items-center justify-center p-3 sm:p-5"
+        className={`relative flex-1 min-h-0 overflow-hidden touch-none flex items-center justify-center p-2 sm:p-4 ${
+          toolMode === 'measure'
+            ? 'cursor-crosshair'
+            : 'cursor-grab active:cursor-grabbing'
+        }`}
       >
         <div
           className="relative w-full h-full flex items-center justify-center transition-transform duration-75 ease-out will-change-transform"
@@ -128,16 +587,13 @@ export function HouseMap2D({
           }}
         >
           <svg
-            viewBox={`${-PAD_X} ${-PAD_Y} ${VB_W} ${VB_H}`}
-            className="w-full h-full max-h-full max-w-full drop-shadow-sm"
+            ref={svgRef}
+            viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
+            className="w-full h-full max-h-full max-w-full drop-shadow-sm [-webkit-touch-callout:none]"
             role="img"
-            aria-label="Planimetria 2D interattiva della casa"
-            onClick={(e) => {
-              if (dragRef.current?.moved) return;
-              if (e.target === e.currentTarget) {
-                onSelectRoom(null);
-              }
-            }}
+            aria-label="Planimetria 2D interattiva della casa con misure e terrazze"
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={handleSvgClick}
           >
             <defs>
               <pattern
@@ -149,6 +605,21 @@ export function HouseMap2D({
                 <rect width="0.22" height="0.22" fill={isDark ? '#3b4280' : '#8b9af5'} fillOpacity="0.32" />
                 <rect width="0.11" height="0.11" fill={isDark ? '#6474d9' : '#4f46e5'} fillOpacity="0.26" />
                 <rect x="0.11" y="0.11" width="0.11" height="0.11" fill={isDark ? '#6474d9' : '#4f46e5'} fillOpacity="0.26" />
+              </pattern>
+
+              <pattern
+                id="terrace-tile-pattern"
+                width="0.6"
+                height="0.6"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M 0.6 0 L 0 0 0 0.6"
+                  fill="none"
+                  stroke={isDark ? '#fbbf24' : '#92400e'}
+                  strokeOpacity={isDark ? '0.2' : '0.18'}
+                  strokeWidth="0.025"
+                />
               </pattern>
 
               <pattern
@@ -180,84 +651,101 @@ export function HouseMap2D({
 
             {/* Subtle 1-meter architectural grid */}
             <rect
-              x={-PAD_X}
-              y={-PAD_Y}
-              width={VB_W}
-              height={VB_H}
+              x={vbX}
+              y={vbY}
+              width={vbW}
+              height={vbH}
               fill="url(#blueprint-grid-pattern)"
               pointerEvents="none"
             />
 
-            {/* Optional original robot floorplan image underlay for 1:1 visual check */}
-            {showOriginalOverlay && (
-              <image
-                href={ROBOT_ORIGINAL_MAP_IMAGE}
-                x={-3.52}
-                y={-0.38}
-                width={15.75}
-                height={17.25}
-                opacity={overlayOpacity}
-                preserveAspectRatio="xMidYMid meet"
-                pointerEvents="none"
-              />
-            )}
-
             {/* Room Floor Polygons */}
-            {FLOORPLAN_ROOMS.map((room) => {
+            {plan.rooms.map((room) => {
               const isSelected = selectedRoomId === room.id;
-              const fill = isDark ? room.fill2dDark : room.fill2d;
-              const fillOpacity = showOriginalOverlay
-                ? isSelected
+              const baseFill = isDark ? room.fill2dDark : room.fill2d;
+              const fill = isSelected
+                ? isDark
+                  ? SELECTED_ROOM_HIGHLIGHT.fillDark
+                  : SELECTED_ROOM_HIGHLIGHT.fillLight
+                : baseFill;
+              const fillOpacity = isSelected
+                ? isDark
                   ? 0.65
-                  : 0.35
+                  : 0.78
                 : isDark
-                  ? isSelected
-                    ? 0.56
-                    : 0.36
-                  : isSelected
-                    ? 0.96
-                    : 0.8;
+                  ? 0.36
+                  : 0.78;
+              const selectedStroke = isDark
+                ? SELECTED_ROOM_HIGHLIGHT.strokeDark
+                : SELECTED_ROOM_HIGHLIGHT.strokeLight;
+
+              const activePolygon =
+                polyDragPreview && polyDragPreview.roomId === room.id
+                  ? polyDragPreview.polygon
+                  : room.polygon;
+              const polyAttr = activePolygon.map((p) => `${p.x},${p.y}`).join(' ');
+              const useClippedRects =
+                room.id === 'soggiorno' &&
+                room.isOrthogonal &&
+                !(polyDragPreview && polyDragPreview.roomId === room.id);
 
               return (
                 <g
                   key={room.id}
-                  className="cursor-pointer transition-opacity"
+                  className={toolMode === 'measure' ? 'cursor-crosshair' : 'cursor-pointer transition-opacity'}
                   onClick={(e) => {
+                    if (toolMode === 'measure') return;
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      e.stopPropagation();
+                      return;
+                    }
                     e.stopPropagation();
                     if (dragRef.current?.moved) return;
                     triggerHaptic('selection');
-                    onSelectRoom(isSelected ? null : room.id);
+                    onSelectWall(null);
+                    onSelectCustomSegment?.(null);
+                    onSelectRoom(isSelected && toolMode === 'select' ? null : room.id);
                   }}
                 >
-                  {room.rects.map((rect, idx) => (
-                    <rect
-                      key={`${room.id}-r-${idx}`}
-                      x={rect.x}
-                      y={rect.y}
-                      width={rect.w}
-                      height={rect.h}
-                      fill={fill}
-                      fillOpacity={fillOpacity}
-                      stroke={isSelected ? room.accentColor : 'none'}
-                      strokeWidth={isSelected ? 0.09 : 0}
-                    />
-                  ))}
-                  {isSelected &&
-                    room.rects.map((rect, idx) => (
+                  {useClippedRects ? (
+                    room.clippedRects.map((rect, idx) => (
                       <rect
-                        key={`${room.id}-hl-${idx}`}
-                        x={rect.x + 0.06}
-                        y={rect.y + 0.06}
-                        width={Math.max(0.1, rect.w - 0.12)}
-                        height={Math.max(0.1, rect.h - 0.12)}
-                        fill="none"
-                        stroke={isDark ? '#ffffff' : room.stroke2d}
-                        strokeWidth={0.05}
-                        strokeDasharray="0.18 0.1"
-                        strokeOpacity={0.85}
-                        pointerEvents="none"
+                        key={`${room.id}-r-${idx}`}
+                        x={rect.x}
+                        y={rect.y}
+                        width={rect.w}
+                        height={rect.h}
+                        fill={fill}
+                        fillOpacity={fillOpacity}
                       />
-                    ))}
+                    ))
+                  ) : (
+                    <>
+                      <polygon
+                        points={polyAttr}
+                        fill={fill}
+                        fillOpacity={fillOpacity}
+                      />
+                      {room.isOutdoor && (
+                        <polygon
+                          points={polyAttr}
+                          fill="url(#terrace-tile-pattern)"
+                          pointerEvents="none"
+                        />
+                      )}
+                    </>
+                  )}
+                  {isSelected && (
+                    <polygon
+                      points={polyAttr}
+                      fill="none"
+                      stroke={selectedStroke}
+                      strokeWidth={0.11}
+                      strokeLinejoin="round"
+                      pointerEvents="none"
+                    />
+                  )}
                 </g>
               );
             })}
@@ -300,7 +788,6 @@ export function HouseMap2D({
                           stroke={furnStroke}
                           strokeWidth={0.035}
                         />
-                        {/* Headboard strip on right */}
                         <rect
                           x={item.x + item.w - 0.18}
                           y={item.y + 0.04}
@@ -311,7 +798,6 @@ export function HouseMap2D({
                           stroke={furnStroke}
                           strokeWidth={0.025}
                         />
-                        {/* Two pillows */}
                         <rect
                           x={item.x + item.w - 0.64}
                           y={item.y + 0.18}
@@ -332,7 +818,6 @@ export function HouseMap2D({
                           stroke={furnStroke}
                           strokeWidth={0.025}
                         />
-                        {/* Duvet seam */}
                         <line
                           x1={item.x + item.w - 0.78}
                           y1={item.y + 0.05}
@@ -348,7 +833,6 @@ export function HouseMap2D({
                   case 'sofa_l':
                     return (
                       <g key={item.id} pointerEvents="none" opacity={0.9}>
-                        {/* Vertical left wing */}
                         <rect
                           x={item.x}
                           y={item.y}
@@ -360,7 +844,6 @@ export function HouseMap2D({
                           stroke={furnStroke}
                           strokeWidth={0.035}
                         />
-                        {/* Bottom horizontal wing */}
                         <rect
                           x={item.x}
                           y={item.y + item.h - 0.92}
@@ -372,7 +855,6 @@ export function HouseMap2D({
                           stroke={furnStroke}
                           strokeWidth={0.035}
                         />
-                        {/* Backrest outlines */}
                         <rect
                           x={item.x + 0.04}
                           y={item.y + item.h - 0.24}
@@ -558,8 +1040,46 @@ export function HouseMap2D({
                 }
               })}
 
-            {/* Robot No-Go Zones + Charging Dock + Robot Unit */}
-            {showRobotAndNoGo && (
+            {/* Piano Snack / Custom Kitchen Boundary Divider */}
+            {plan.snackDivider && (
+              <g pointerEvents="none">
+                <line
+                  x1={plan.snackDivider.x1}
+                  y1={plan.snackDivider.y1}
+                  x2={plan.snackDivider.x2}
+                  y2={plan.snackDivider.y2}
+                  stroke="#7c3aed"
+                  strokeWidth={0.14}
+                  strokeLinecap="round"
+                  strokeOpacity={0.3}
+                />
+                <line
+                  x1={plan.snackDivider.x1}
+                  y1={plan.snackDivider.y1}
+                  x2={plan.snackDivider.x2}
+                  y2={plan.snackDivider.y2}
+                  stroke={isDark ? '#c4b5fd' : '#6d28d9'}
+                  strokeWidth={0.055}
+                  strokeDasharray="0.16 0.08"
+                />
+                <text
+                  x={(plan.snackDivider.x1 + plan.snackDivider.x2) / 2}
+                  y={(plan.snackDivider.y1 + plan.snackDivider.y2) / 2 - 0.22}
+                  textAnchor="middle"
+                  fontSize={0.22}
+                  fontWeight={700}
+                  fill={isDark ? '#ddd6fe' : '#5b21b6'}
+                  stroke={isDark ? '#0f172a' : '#ffffff'}
+                  strokeWidth={0.07}
+                  paintOrder="stroke"
+                >
+                  {plan.snackDivider.label} ({formatMeters(Math.hypot(plan.snackDivider.x2 - plan.snackDivider.x1, plan.snackDivider.y2 - plan.snackDivider.y1))})
+                </text>
+              </g>
+            )}
+
+            {/* Robot No-Go Zones + Charging Dock + Robot Unit (part of Arredi layer) */}
+            {showFurniture && (
               <g pointerEvents="none">
                 {FLOORPLAN_NO_GO_ZONES.map((zone) => (
                   <rect
@@ -575,7 +1095,6 @@ export function HouseMap2D({
                   />
                 ))}
 
-                {/* Robot Charging Dock */}
                 <rect
                   x={FLOORPLAN_ROBOT_DOCK.x}
                   y={FLOORPLAN_ROBOT_DOCK.y}
@@ -595,7 +1114,6 @@ export function HouseMap2D({
                   fill="#0f172a"
                 />
 
-                {/* Robot Vacuum Unit */}
                 <circle
                   cx={FLOORPLAN_ROBOT_POSITION.x}
                   cy={FLOORPLAN_ROBOT_POSITION.y}
@@ -616,8 +1134,15 @@ export function HouseMap2D({
             )}
 
             {/* Door Openings & Subtle Swing Threshold */}
-            {FLOORPLAN_DOORS.map((door) => {
+            {plan.doors.map((door) => {
               const len = door.end - door.start;
+              const strokeColor = door.isFrenchDoor
+                ? isDark
+                  ? '#38bdf8'
+                  : '#0284c7'
+                : isDark
+                  ? '#94a3b8'
+                  : '#64748b';
               if (door.orientation === 'v') {
                 return (
                   <g key={door.id} pointerEvents="none">
@@ -626,9 +1151,9 @@ export function HouseMap2D({
                       y1={door.start}
                       x2={door.pos}
                       y2={door.end}
-                      stroke={isDark ? '#94a3b8' : '#64748b'}
-                      strokeWidth={0.035}
-                      strokeDasharray="0.1 0.08"
+                      stroke={strokeColor}
+                      strokeWidth={door.isFrenchDoor ? 0.07 : 0.035}
+                      strokeDasharray={door.isFrenchDoor ? '0.16 0.07' : '0.1 0.08'}
                     />
                     {!door.isWidePassage && (
                       <line
@@ -641,6 +1166,23 @@ export function HouseMap2D({
                         strokeOpacity={0.55}
                       />
                     )}
+                    {showMeasurements && (selectedRoomId || door.isFrenchDoor) && (
+                      <text
+                        x={door.pos}
+                        y={(door.start + door.end) / 2}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fontSize={0.17}
+                        fontWeight={600}
+                        transform={`rotate(-90 ${door.pos} ${(door.start + door.end) / 2})`}
+                        fill={door.isFrenchDoor ? (isDark ? '#7dd3fc' : '#0369a1') : isDark ? '#cbd5e1' : '#475569'}
+                        stroke={isDark ? '#0f172a' : '#ffffff'}
+                        strokeWidth={0.06}
+                        paintOrder="stroke"
+                      >
+                        {formatMeters(len)}
+                      </text>
+                    )}
                   </g>
                 );
               }
@@ -651,7 +1193,7 @@ export function HouseMap2D({
                     y1={door.pos}
                     x2={door.end}
                     y2={door.pos}
-                    stroke={isDark ? '#94a3b8' : '#64748b'}
+                    stroke={strokeColor}
                     strokeWidth={0.035}
                     strokeDasharray="0.1 0.08"
                   />
@@ -659,39 +1201,603 @@ export function HouseMap2D({
               );
             })}
 
-            {/* Architectural Walls */}
-            {FLOORPLAN_WALLS.map((w, idx) => (
-              <line
-                key={`wall-${idx}`}
-                x1={w.x1}
-                y1={w.y1}
-                x2={w.x2}
-                y2={w.y2}
-                stroke={isDark ? '#e2e8f0' : '#1e293b'}
-                strokeWidth={w.exterior ? 0.14 : 0.1}
-                strokeLinecap="square"
+            {/* Architectural Walls & Parapet Railings (Tap to inspect, Long-press to resize segment!) */}
+            {plan.walls.map((w) => {
+              const isWallSelected = selectedWallId === w.id;
+              const isHolding = holdingWallId === w.id;
+              const isAdjacentToSelectedRoom = selectedRoomId ? w.roomIds.includes(selectedRoomId) : false;
+              const isParapet = w.kind === 'parapet';
+              const strokeColor = isWallSelected
+                ? '#f59e0b'
+                : isHolding
+                  ? '#2563eb'
+                  : isParapet
+                    ? isDark
+                      ? '#fbbf24'
+                      : '#b45309'
+                    : isAdjacentToSelectedRoom
+                      ? isDark
+                        ? '#93c5fd'
+                        : '#1d4ed8'
+                      : isDark
+                        ? '#e2e8f0'
+                        : '#1e293b';
+
+              return (
+                <g key={w.id}>
+                  {/* Outer glow if selected or holding */}
+                  {(isWallSelected || isHolding) && (
+                    <line
+                      x1={w.x1}
+                      y1={w.y1}
+                      x2={w.x2}
+                      y2={w.y2}
+                      stroke={isHolding ? '#3b82f6' : '#f59e0b'}
+                      strokeOpacity={isHolding ? 0.5 : 0.35}
+                      strokeWidth={isHolding ? 0.38 : 0.32}
+                      strokeLinecap="round"
+                      pointerEvents="none"
+                    />
+                  )}
+                  <line
+                    x1={w.x1}
+                    y1={w.y1}
+                    x2={w.x2}
+                    y2={w.y2}
+                    stroke={strokeColor}
+                    strokeWidth={isWallSelected || isHolding ? 0.17 : isParapet ? 0.08 : w.exterior ? 0.14 : 0.1}
+                    strokeDasharray={isParapet ? '0.22 0.09' : undefined}
+                    strokeLinecap={isParapet ? 'round' : 'square'}
+                    pointerEvents="none"
+                  />
+                  {/* Generous invisible hit area for tapping/long-pressing any specific wall segment */}
+                  {toolMode !== 'measure' && (
+                    <line
+                      x1={w.x1}
+                      y1={w.y1}
+                      x2={w.x2}
+                      y2={w.y2}
+                      stroke="transparent"
+                      strokeWidth={0.46}
+                      strokeLinecap="round"
+                      className="cursor-pointer"
+                      onPointerDown={(e) => {
+                        if (onLongPressWall) {
+                          startSegmentLongPress(e, w.id, () => onLongPressWall(w.id));
+                        }
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (suppressNextClickRef.current) {
+                          suppressNextClickRef.current = false;
+                          return;
+                        }
+                        if (dragRef.current?.moved) return;
+                        triggerHaptic('selection');
+                        onSelectCustomSegment?.(null);
+                        onSelectWall(isWallSelected ? null : w.id);
+                      }}
+                    >
+                      <title>{`${w.label || 'Parete'}: ${formatMeters(w.length)} (${formatCentimeters(w.length)})`}</title>
+                    </line>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Terrace Architectural Columns */}
+            {plan.columns.map((col) => {
+              const deg = (col.angleRad * 180) / Math.PI;
+              const flipText = deg > 90 || deg < -90;
+              const lblY = col.depthM / 2 + 0.24;
+              return (
+                <g
+                  key={col.id}
+                  transform={`translate(${col.x}, ${col.y}) rotate(${deg})`}
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    if (toolMode === 'measure') return;
+                    e.stopPropagation();
+                    if (dragRef.current?.moved) return;
+                    triggerHaptic('selection');
+                    onSelectWall(null);
+                    onSelectCustomSegment?.(null);
+                    onSelectRoom(col.roomId);
+                    onSelectEdge?.(col.edgeIndex);
+                  }}
+                >
+                  <rect
+                    x={-col.widthM / 2}
+                    y={-col.depthM / 2}
+                    width={col.widthM}
+                    height={col.depthM}
+                    rx={0.03}
+                    fill={isDark ? '#cbd5e1' : '#334155'}
+                    stroke={isDark ? '#f8fafc' : '#0f172a'}
+                    strokeWidth={0.035}
+                  >
+                    <title>{`${col.label}: ${formatCentimeters(col.widthM)} × ${formatCentimeters(col.depthM)}`}</title>
+                  </rect>
+                  {showMeasurements && (
+                    <text
+                      x={0}
+                      y={lblY}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={0.165}
+                      fontWeight={700}
+                      transform={flipText ? `rotate(180 0 ${lblY})` : undefined}
+                      fill={isDark ? '#fde68a' : '#92400e'}
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={0.06}
+                      paintOrder="stroke"
+                      pointerEvents="none"
+                    >
+                      Col. {formatCentimeters(col.widthM)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Wall & Segment Measurements (Always readable when showMeasurements is on) */}
+            {showMeasurements &&
+              dimensionWalls.map((w) => {
+                const isWallSelected = selectedWallId === w.id;
+                const isRoomRelated = selectedRoomId ? w.roomIds.includes(selectedRoomId) : false;
+                const isVert = w.orientation === 'v';
+                const mag = isWallSelected ? 0.28 : w.kind === 'parapet' ? 0.27 : 0.22;
+                let offset = -mag;
+                if (w.kind === 'parapet') {
+                  if (w.id.includes('_est_') || w.id.includes('_sud_')) {
+                    offset = mag;
+                  }
+                } else if (w.exterior) {
+                  if ((isVert && w.x1 >= 8.5) || (!isVert && w.y1 >= 15.0)) {
+                    offset = mag;
+                  }
+                }
+                const tx = isVert ? w.midX + offset : w.midX;
+                const ty = isVert ? w.midY : w.midY + offset;
+                const diagDeg = (Math.atan2(w.y2 - w.y1, w.x2 - w.x1) * 180) / Math.PI;
+                const readableDiagDeg = diagDeg > 90 || diagDeg < -90 ? diagDeg + 180 : diagDeg;
+                const textFill = isWallSelected
+                  ? isDark
+                    ? '#fde68a'
+                    : '#b45309'
+                  : isRoomRelated
+                    ? isDark
+                      ? '#c7d2fe'
+                      : '#312e81'
+                    : isDark
+                      ? '#cbd5e1'
+                      : '#334155';
+
+                return (
+                  <g key={`dim-${w.id}`} pointerEvents="none" className="select-none">
+                    <text
+                      x={tx}
+                      y={ty}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={isWallSelected ? 0.25 : w.length < 0.7 ? 0.165 : 0.19}
+                      fontWeight={isWallSelected || isRoomRelated ? 700 : 600}
+                      transform={
+                        isVert
+                          ? `rotate(-90 ${tx} ${ty})`
+                          : w.orientation === 'diag'
+                            ? `rotate(${readableDiagDeg} ${tx} ${ty})`
+                            : undefined
+                      }
+                      fill={textFill}
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={0.07}
+                      paintOrder="stroke"
+                    >
+                      {formatMeters(w.length)}
+                    </text>
+                  </g>
+                );
+              })}
+
+            {/* Overall Architectural Outer Dimension Chains */}
+            {showMeasurements && (
+              <g pointerEvents="none" className="select-none">
+                {/* Top North Chain: Total width including terraces */}
+                <g>
+                  <line
+                    x1={plan.bounds.minX}
+                    y1={plan.bounds.minY - 0.88}
+                    x2={plan.bounds.maxX}
+                    y2={plan.bounds.minY - 0.88}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <line
+                    x1={plan.bounds.minX}
+                    y1={plan.bounds.minY - 1.01}
+                    x2={plan.bounds.minX}
+                    y2={plan.bounds.minY - 0.74}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <line
+                    x1={plan.bounds.maxX}
+                    y1={plan.bounds.minY - 1.01}
+                    x2={plan.bounds.maxX}
+                    y2={plan.bounds.minY - 0.74}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <text
+                    x={plan.bounds.centerX}
+                    y={plan.bounds.minY - 1.13}
+                    textAnchor="middle"
+                    fontSize={0.25}
+                    fontWeight={700}
+                    fill={isDark ? '#e2e8f0' : '#0f172a'}
+                    stroke={isDark ? '#0f172a' : '#ffffff'}
+                    strokeWidth={0.07}
+                    paintOrder="stroke"
+                  >
+                    Totale E–O: {formatMeters(plan.bounds.width)}
+                  </text>
+                </g>
+
+                {/* Left West Chain: Total depth */}
+                <g>
+                  <line
+                    x1={plan.bounds.minX - 0.65}
+                    y1={plan.bounds.minY}
+                    x2={plan.bounds.minX - 0.65}
+                    y2={plan.bounds.maxY}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <line
+                    x1={plan.bounds.minX - 0.78}
+                    y1={plan.bounds.minY}
+                    x2={plan.bounds.minX - 0.52}
+                    y2={plan.bounds.minY}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <line
+                    x1={plan.bounds.minX - 0.78}
+                    y1={plan.bounds.maxY}
+                    x2={plan.bounds.minX - 0.52}
+                    y2={plan.bounds.maxY}
+                    stroke={isDark ? '#94a3b8' : '#475569'}
+                    strokeWidth={0.03}
+                  />
+                  <text
+                    x={plan.bounds.minX - 0.92}
+                    y={plan.bounds.centerY}
+                    textAnchor="middle"
+                    fontSize={0.25}
+                    fontWeight={700}
+                    transform={`rotate(-90 ${plan.bounds.minX - 0.92} ${plan.bounds.centerY})`}
+                    fill={isDark ? '#e2e8f0' : '#0f172a'}
+                    stroke={isDark ? '#0f172a' : '#ffffff'}
+                    strokeWidth={0.07}
+                    paintOrder="stroke"
+                  >
+                    Totale N–S: {formatMeters(plan.bounds.height)}
+                  </text>
+                </g>
+              </g>
+            )}
+
+            {/* Saved Custom Measurement Segments */}
+            {(showMeasurements || toolMode === 'measure') &&
+              plan.customSegments.map((seg) => {
+                const len = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+                const mx = (seg.x1 + seg.x2) / 2;
+                const my = (seg.y1 + seg.y2) / 2;
+                const isSel = selectedCustomSegmentId === seg.id;
+                const angle = (Math.atan2(seg.y2 - seg.y1, seg.x2 - seg.x1) * 180) / Math.PI;
+                const readableAngle = angle > 90 || angle < -90 ? angle + 180 : angle;
+                return (
+                  <g
+                    key={seg.id}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      if (toolMode === 'measure') return;
+                      e.stopPropagation();
+                      triggerHaptic('selection');
+                      onSelectWall(null);
+                      onSelectCustomSegment?.(isSel ? null : seg.id);
+                    }}
+                  >
+                    <line
+                      x1={seg.x1}
+                      y1={seg.y1}
+                      x2={seg.x2}
+                      y2={seg.y2}
+                      stroke={isSel ? '#f59e0b' : '#059669'}
+                      strokeWidth={isSel ? 0.1 : 0.065}
+                      strokeDasharray="0.14 0.06"
+                    />
+                    <circle cx={seg.x1} cy={seg.y1} r={0.11} fill={isSel ? '#f59e0b' : '#10b981'} />
+                    <circle cx={seg.x2} cy={seg.y2} r={0.11} fill={isSel ? '#f59e0b' : '#10b981'} />
+                    <text
+                      x={mx}
+                      y={my - 0.18}
+                      textAnchor="middle"
+                      fontSize={0.21}
+                      fontWeight={700}
+                      transform={`rotate(${readableAngle} ${mx} ${my})`}
+                      fill={isSel ? (isDark ? '#fde68a' : '#b45309') : isDark ? '#6ee7b7' : '#065f46'}
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={0.07}
+                      paintOrder="stroke"
+                    >
+                      {seg.label}: {formatMeters(len)}
+                    </text>
+                  </g>
+                );
+              })}
+
+            {/* Live Ruler Segment Preview */}
+            {toolMode === 'measure' && measureA && activeMeasureEnd && (
+              <g pointerEvents="none">
+                <line
+                  x1={measureA.x}
+                  y1={measureA.y}
+                  x2={activeMeasureEnd.x}
+                  y2={activeMeasureEnd.y}
+                  stroke="#10b981"
+                  strokeWidth={0.08}
+                />
+                <circle cx={measureA.x} cy={measureA.y} r={0.13} fill="#059669" stroke="#ffffff" strokeWidth={0.03} />
+                <circle
+                  cx={activeMeasureEnd.x}
+                  cy={activeMeasureEnd.y}
+                  r={0.13}
+                  fill="#10b981"
+                  stroke="#ffffff"
+                  strokeWidth={0.03}
+                />
+                {measureLen > 0.03 && (
+                  <text
+                    x={(measureA.x + activeMeasureEnd.x) / 2}
+                    y={(measureA.y + activeMeasureEnd.y) / 2 - 0.24}
+                    textAnchor="middle"
+                    fontSize={0.26}
+                    fontWeight={800}
+                    fill={isDark ? '#6ee7b7' : '#047857'}
+                    stroke={isDark ? '#0f172a' : '#ffffff'}
+                    strokeWidth={0.09}
+                    paintOrder="stroke"
+                  >
+                    {formatMeters(measureLen)} ({formatCentimeters(measureLen)})
+                  </text>
+                )}
+              </g>
+            )}
+
+            {toolMode === 'measure' && hoverSvgPt && (
+              <circle
+                cx={hoverSvgPt.x}
+                cy={hoverSvgPt.y}
+                r={hoverSvgPt.snapped ? 0.16 : 0.1}
+                fill="none"
+                stroke={hoverSvgPt.snapped ? '#10b981' : '#64748b'}
+                strokeWidth={0.04}
                 pointerEvents="none"
               />
-            ))}
+            )}
 
-            {/* Room Labels */}
+            {/* Visual Single-Segment Edge & Corner Handles in "Definisci stanza" mode */}
+            {toolMode === 'edit_room' &&
+              !readOnly &&
+              selectedRoomObj &&
+              (() => {
+                const poly =
+                  polyDragPreview && polyDragPreview.roomId === selectedRoomObj.id
+                    ? polyDragPreview.polygon
+                    : selectedRoomObj.polygon;
+                if (poly.length < 3) return null;
+
+                return (
+                  <g>
+                    {/* Perimeter guide */}
+                    <polygon
+                      points={poly.map((p) => `${p.x},${p.y}`).join(' ')}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeOpacity={0.75}
+                      strokeWidth={0.07}
+                      strokeDasharray="0.16 0.08"
+                      pointerEvents="none"
+                    />
+
+                    {/* Individual Edges (selectable + perpendicular drag handle) */}
+                    {poly.map((a, edgeIdx) => {
+                      const b = poly[(edgeIdx + 1) % poly.length];
+                      const mx = (a.x + b.x) / 2;
+                      const my = (a.y + b.y) / 2;
+                      const { nx, ny, length } = getPolygonEdgeNormal(poly, edgeIdx);
+                      const isEdgeSel = selectedEdgeIndex === edgeIdx;
+                      const isMostlyVert = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+                      const labelX = mx + nx * 0.34;
+                      const labelY = my + ny * 0.34;
+                      const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                      const readableDeg = deg > 90 || deg < -90 ? deg + 180 : deg;
+
+                      return (
+                        <g key={`poly-edge-${edgeIdx}`}>
+                          {isEdgeSel && (
+                            <line
+                              x1={a.x}
+                              y1={a.y}
+                              x2={b.x}
+                              y2={b.y}
+                              stroke="#f59e0b"
+                              strokeWidth={0.22}
+                              strokeOpacity={0.45}
+                              strokeLinecap="round"
+                              pointerEvents="none"
+                            />
+                          )}
+                          <line
+                            x1={a.x}
+                            y1={a.y}
+                            x2={b.x}
+                            y2={b.y}
+                            stroke={isEdgeSel ? '#d97706' : '#f59e0b'}
+                            strokeWidth={isEdgeSel ? 0.13 : 0.075}
+                            strokeLinecap="round"
+                            pointerEvents="none"
+                          />
+
+                          {/* Wide hit target for clicking/selecting or long-pressing this single segment */}
+                          <line
+                            x1={a.x}
+                            y1={a.y}
+                            x2={b.x}
+                            y2={b.y}
+                            stroke="transparent"
+                            strokeWidth={0.44}
+                            strokeLinecap="round"
+                            className="cursor-pointer"
+                            onPointerDown={(e) => {
+                              if (onLongPressEdge) {
+                                startSegmentLongPress(e, `edge_${edgeIdx}`, () =>
+                                  onLongPressEdge(selectedRoomObj.id, edgeIdx)
+                                );
+                              }
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (suppressNextClickRef.current) {
+                                suppressNextClickRef.current = false;
+                                return;
+                              }
+                              if (dragRef.current?.moved) return;
+                              triggerHaptic('selection');
+                              onSelectEdge?.(edgeIdx);
+                            }}
+                          />
+
+                          {/* Live edge dimension label */}
+                          {(isEdgeSel || length >= 0.55) && (
+                            <text
+                              x={labelX}
+                              y={labelY}
+                              textAnchor="middle"
+                              dominantBaseline="middle"
+                              fontSize={isEdgeSel ? 0.24 : 0.18}
+                              fontWeight={isEdgeSel ? 800 : 700}
+                              transform={
+                                isMostlyVert
+                                  ? `rotate(-90 ${labelX} ${labelY})`
+                                  : `rotate(${readableDeg} ${labelX} ${labelY})`
+                              }
+                              fill={isEdgeSel ? '#b45309' : isDark ? '#fde68a' : '#92400e'}
+                              stroke={isDark ? '#0f172a' : '#ffffff'}
+                              strokeWidth={0.07}
+                              paintOrder="stroke"
+                              pointerEvents="none"
+                            >
+                              #{edgeIdx + 1} · {formatMeters(length)}
+                            </text>
+                          )}
+
+                          {/* Midpoint edge shift handle */}
+                          <g
+                            transform={`translate(${mx}, ${my}) rotate(${deg})`}
+                            style={{ cursor: isMostlyVert ? 'ew-resize' : 'ns-resize' }}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+                              if (!svgPt) return;
+                              triggerHaptic('selection');
+                              onSelectEdge?.(edgeIdx);
+                              viewportRef.current?.setPointerCapture?.(e.pointerId);
+                              polyDragRef.current = {
+                                kind: 'edge',
+                                pointerId: e.pointerId,
+                                roomId: selectedRoomObj.id,
+                                edgeIndex: edgeIdx,
+                                startSvg: svgPt,
+                                origPolygon: poly.map((p) => ({ ...p })),
+                                nx,
+                                ny,
+                                moved: false,
+                              };
+                            }}
+                          >
+                            <rect
+                              x={-0.19}
+                              y={-0.11}
+                              width={0.38}
+                              height={0.22}
+                              rx={0.08}
+                              fill={isEdgeSel ? '#d97706' : '#f59e0b'}
+                              stroke="#ffffff"
+                              strokeWidth={0.035}
+                            />
+                            <line
+                              x1={-0.09}
+                              y1={0}
+                              x2={0.09}
+                              y2={0}
+                              stroke="#ffffff"
+                              strokeWidth={0.03}
+                              strokeLinecap="round"
+                            />
+                          </g>
+                        </g>
+                      );
+                    })}
+
+                    {/* Corner / Split Vertex Drag Handles */}
+                    {poly.map((pt, vertexIdx) => (
+                      <circle
+                        key={`poly-v-${vertexIdx}`}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={0.14}
+                        fill="#4f46e5"
+                        stroke="#ffffff"
+                        strokeWidth={0.038}
+                        style={{ cursor: 'move' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          triggerHaptic('selection');
+                          viewportRef.current?.setPointerCapture?.(e.pointerId);
+                          polyDragRef.current = {
+                            kind: 'vertex',
+                            pointerId: e.pointerId,
+                            roomId: selectedRoomObj.id,
+                            vertexIndex: vertexIdx,
+                            origPolygon: poly.map((p) => ({ ...p })),
+                            moved: false,
+                          };
+                        }}
+                      >
+                        <title>{`Vertice ${vertexIdx + 1} (${formatMeters(pt.x)}, ${formatMeters(pt.y)})`}</title>
+                      </circle>
+                    ))}
+                  </g>
+                );
+              })()}
+
+            {/* Room Labels (hidden by default; shown only when Etichette is toggled on) */}
             {showLabels &&
-              FLOORPLAN_ROOMS.map((room) => {
+              plan.rooms.map((room) => {
                 const isSelected = selectedRoomId === room.id;
                 const textColor = isDark ? '#f8fafc' : '#0f172a';
                 const subColor = isDark ? '#cbd5e1' : '#334155';
                 return (
-                  <g
-                    key={`${room.id}-lbl`}
-                    pointerEvents="none"
-                    className="select-none"
-                  >
+                  <g key={`${room.id}-lbl`} pointerEvents="none" className="select-none">
                     <text
                       x={room.labelPos.x}
                       y={room.labelPos.y}
                       textAnchor="middle"
                       dominantBaseline="middle"
-                      fontSize={room.id === 'ripostiglio' || room.id === 'corridoio' ? 0.31 : 0.36}
+                      fontSize={room.id === 'ripostiglio' || room.id === 'corridoio' ? 0.3 : 0.34}
                       fontWeight={isSelected ? 700 : 600}
                       fill={textColor}
                       stroke={isDark ? '#0f172a' : '#ffffff'}
@@ -702,10 +1808,10 @@ export function HouseMap2D({
                     </text>
                     <text
                       x={room.labelPos.x}
-                      y={room.labelPos.y + 0.38}
+                      y={room.labelPos.y + 0.36}
                       textAnchor="middle"
                       dominantBaseline="middle"
-                      fontSize={0.22}
+                      fontSize={0.21}
                       fontWeight={600}
                       fill={subColor}
                       stroke={isDark ? '#0f172a' : '#ffffff'}
@@ -718,67 +1824,123 @@ export function HouseMap2D({
                 );
               })}
 
-            {/* Metric Scale Bar (2 m) */}
-            <g transform={`translate(${0.1}, ${FLOORPLAN_BOUNDS.height + 0.42})`} pointerEvents="none">
-              <line
-                x1={0}
-                y1={0}
-                x2={2}
-                y2={0}
-                stroke={isDark ? '#94a3b8' : '#475569'}
-                strokeWidth={0.04}
-              />
+            {/* Cardinal Compass & Metric Scale Bar */}
+            <g transform={`translate(${plan.bounds.minX}, ${plan.bounds.maxY + 0.56})`} pointerEvents="none">
+              <line x1={0} y1={0} x2={2} y2={0} stroke={isDark ? '#94a3b8' : '#475569'} strokeWidth={0.04} />
               <line x1={0} y1={-0.1} x2={0} y2={0.1} stroke={isDark ? '#94a3b8' : '#475569'} strokeWidth={0.04} />
               <line x1={1} y1={-0.06} x2={1} y2={0.06} stroke={isDark ? '#94a3b8' : '#475569'} strokeWidth={0.03} />
               <line x1={2} y1={-0.1} x2={2} y2={0.1} stroke={isDark ? '#94a3b8' : '#475569'} strokeWidth={0.04} />
+              <text x={2.2} y={0.06} fontSize={0.23} fontWeight={700} fill={isDark ? '#cbd5e1' : '#475569'}>
+                2 m · H {formatMeters(plan.ceilingHeight)}
+              </text>
+            </g>
+
+            {/* Cardinal Direction Labels (N / S / O / E) */}
+            <g pointerEvents="none" className="select-none">
               <text
-                x={2.18}
-                y={0.04}
-                fontSize={0.24}
-                fontWeight={600}
-                fill={isDark ? '#cbd5e1' : '#475569'}
+                x={plan.bounds.maxX + 0.65}
+                y={plan.bounds.minY + 0.35}
+                textAnchor="middle"
+                fontSize={0.28}
+                fontWeight={800}
+                fill={isDark ? '#94a3b8' : '#475569'}
               >
-                2 m
+                N
+              </text>
+              <text
+                x={plan.bounds.maxX + 0.65}
+                y={plan.bounds.minY + 0.72}
+                textAnchor="middle"
+                fontSize={0.24}
+                fontWeight={700}
+                fill={isDark ? '#64748b' : '#64748b'}
+              >
+                ↑
+              </text>
+              <text
+                x={plan.bounds.minX - 0.15}
+                y={plan.bounds.maxY + 0.56}
+                textAnchor="end"
+                fontSize={0.22}
+                fontWeight={700}
+                fill={isDark ? '#fbbf24' : '#b45309'}
+              >
+                ← Ovest
+              </text>
+              <text
+                x={plan.bounds.maxX}
+                y={plan.bounds.maxY + 0.56}
+                textAnchor="end"
+                fontSize={0.22}
+                fontWeight={700}
+                fill={isDark ? '#fb923c' : '#c2410c'}
+              >
+                Est →
               </text>
             </g>
           </svg>
         </div>
       </div>
 
-      {/* Compact Floating 2D Toolbar (Bottom Center) */}
+      {/* Compact 2D Toolbar */}
       <div className="shrink-0 px-3 py-2.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-spesa-card/95 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              setShowOriginalOverlay((prev) => !prev);
+              onChangeToolMode('select');
+              setMeasureA(null);
+              setMeasureB(null);
             }}
-            aria-pressed={showOriginalOverlay}
-            className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              showOriginalOverlay
-                ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200 dark:hover:bg-white/[0.12]'
+            aria-pressed={toolMode === 'select'}
+            className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              toolMode === 'select'
+                ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-slate-900'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
             }`}
           >
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>Disegno robot</span>
+            <MousePointer className="w-3.5 h-3.5 shrink-0" />
+            <span>Seleziona</span>
           </button>
 
-          {showOriginalOverlay && (
-            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-[11px] font-medium text-slate-600 dark:text-stone-300 whitespace-nowrap shrink-0">
-              <Eye className="w-3 h-3 shrink-0" />
-              <input
-                type="range"
-                min={0.15}
-                max={0.85}
-                step={0.05}
-                value={overlayOpacity}
-                onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-                aria-label="Opacità disegno robot"
-                className="w-16 accent-brand-600 dark:accent-brand-400"
-              />
-            </label>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              const next = toolMode === 'measure' ? 'select' : 'measure';
+              onChangeToolMode(next);
+              setMeasureA(null);
+              setMeasureB(null);
+            }}
+            aria-pressed={toolMode === 'measure'}
+            className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              toolMode === 'measure'
+                ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
+            }`}
+          >
+            <Ruler className="w-3.5 h-3.5 shrink-0" />
+            <span>Righello</span>
+          </button>
+
+          {!readOnly && selectedRoomObj && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onChangeToolMode(toolMode === 'edit_room' ? 'select' : 'edit_room');
+              }}
+              aria-pressed={toolMode === 'edit_room'}
+              className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                toolMode === 'edit_room'
+                  ? 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
+              }`}
+            >
+              <PencilRuler className="w-3.5 h-3.5 shrink-0" />
+              <span>Definisci stanza</span>
+            </button>
           )}
         </div>
 
@@ -788,11 +1950,11 @@ export function HouseMap2D({
             onClick={() => setZoom((z) => clampZoom(z - 0.25))}
             aria-label="Riduci zoom 2D"
             title="Riduci"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <span className="min-w-[44px] text-center text-xs font-mono font-semibold tabular-nums text-slate-600 dark:text-stone-300">
+          <span className="min-w-[42px] text-center text-xs font-mono font-semibold tabular-nums text-slate-600 dark:text-stone-300">
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -800,7 +1962,7 @@ export function HouseMap2D({
             onClick={() => setZoom((z) => clampZoom(z + 0.25))}
             aria-label="Aumenta zoom 2D"
             title="Ingrandisci"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -809,7 +1971,7 @@ export function HouseMap2D({
             onClick={handleResetView}
             aria-label="Adatta planimetria 2D"
             title="Ripristina vista"
-            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
           >
             {zoom !== 1 || pan.x !== 0 || pan.y !== 0 ? (
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />

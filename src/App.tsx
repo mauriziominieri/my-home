@@ -822,6 +822,11 @@ import { WorkCareerView } from './components/WorkCareerView';
 import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
 import { HouseMapView } from './components/HouseMapView';
+import {
+  floorplanCustomizationToArticlePayload,
+  HOUSE_FLOORPLAN_DOC_ID,
+  HouseFloorplanCustomization,
+} from './utils/houseFloorplan';
 import { SettingsView } from './components/SettingsView';
 import {
   SimulatedOpsQueueList,
@@ -1964,6 +1969,8 @@ export default function App() {
   );
   const [publicClimateAutopilot, setPublicClimateAutopilot] =
     useState<ClimateAutopilotConfig | null>(null);
+  const [publicFloorplanArticle, setPublicFloorplanArticle] =
+    useState<HomeArticleRecord | null>(null);
   const [electricityBills, setElectricityBills] = useState<BillRecord[]>([]);
   const [waterBills, setWaterBills] = useState<WaterBillRecord[]>([]);
   const [tariBills, setTariBills] = useState<TariBillRecord[]>([]);
@@ -2195,6 +2202,7 @@ export default function App() {
       setSpesaActorName(getSavedSpesaActorName(currentUser?.email || null));
       if (currentUser) {
         setPublicClimateAutopilot(null);
+        setPublicFloorplanArticle(null);
       }
       if (!currentUser) {
         setGmailToken(null);
@@ -4064,6 +4072,33 @@ export default function App() {
       }
     );
 
+    const floorplanPath = `users/${publicOwnerUid}/homeArticles/${HOUSE_FLOORPLAN_DOC_ID}`;
+    const unsubFloorplan = onSnapshot(
+      doc(db, floorplanPath),
+      (snap) => {
+        if (!snap.exists()) {
+          setPublicFloorplanArticle(null);
+          return;
+        }
+        const data = snap.data();
+        setPublicFloorplanArticle({
+          id: snap.id,
+          name: String(data.name || 'Configurazione Mappa Casa'),
+          brand: String(data.brand || 'Sistema'),
+          model: String(data.model || 'Planimetria 2D/3D'),
+          category: (data.category as HomeArticleCategory) || 'altro',
+          room: String(data.room || '__mappa__'),
+          familyWarranty: Boolean(data.familyWarranty),
+          specs: data.specs ? String(data.specs) : undefined,
+          manualExtractText: data.manualExtractText ? String(data.manualExtractText) : undefined,
+        });
+      },
+      (error) => {
+        if (isResilientFirestoreOutage(error)) return;
+        console.warn('Public floorplan listener warning:', error);
+      }
+    );
+
     const publicElectricityBillsPath = `users/${publicOwnerUid}/electricityBills`;
     const publicElectricityBillsQuery = query(
       collection(db, publicElectricityBillsPath),
@@ -4266,6 +4301,7 @@ export default function App() {
       unsubReadings();
       unsubClimate();
       unsubAutopilot();
+      unsubFloorplan();
       unsubPublicElectricityBills();
       unsubPublicWaterBills();
       unsubPublicTariBills();
@@ -6997,6 +7033,13 @@ export default function App() {
         groupTitle: article.name.slice(0, 80),
       };
     }
+    if (docId === HOUSE_FLOORPLAN_DOC_ID) {
+      return {
+        groupKey: 'mappa:floorplan',
+        groupSection: 'Mappa Casa',
+        groupTitle: 'Configurazione Planimetria & Misure',
+      };
+    }
     if (!article.room.startsWith('__') && !docId.startsWith('car_')) {
       return {
         groupKey: `article:${docId}`,
@@ -9468,6 +9511,14 @@ export default function App() {
     await handleUpdateArticle(docId, userAvatarToArticlePayload(email, dataUrl));
   }
 
+  async function handleSaveFloorplanCustomization(cfg: HouseFloorplanCustomization) {
+    if (!canEdit) return;
+    await handleUpdateArticle(
+      HOUSE_FLOORPLAN_DOC_ID,
+      floorplanCustomizationToArticlePayload(cfg)
+    );
+  }
+
   async function handleRemoveUserAvatar() {
     const email = user?.email?.trim().toLowerCase();
     if (!email || !canEdit) return;
@@ -11847,8 +11898,17 @@ export default function App() {
           {activeNav === 'mappa' && (
             <HouseMapView
               homeConfig={effectiveHomeConfig}
-              articles={homeArticles}
+              articles={
+                user
+                  ? homeArticles
+                  : publicFloorplanArticle
+                    ? [publicFloorplanArticle]
+                    : []
+              }
+              articlesLoaded={Boolean(user && homeArticlesLoaded)}
               onNavigate={navigateToSection}
+              readOnly={!canEdit}
+              onSaveFloorplanCustomization={handleSaveFloorplanCustomization}
             />
           )}
 
