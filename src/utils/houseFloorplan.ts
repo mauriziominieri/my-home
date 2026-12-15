@@ -43,12 +43,16 @@ export interface FloorDoorway {
   end: number;
   isWidePassage?: boolean;
   isFrenchDoor?: boolean;
+  isWindow?: boolean;
+  sillHeightM?: number;
   swingDirection?: 'in' | 'out';
   /** Swing side in coordinate direction (-1 = west/north, +1 = east/south) */
   swingSide?: -1 | 1;
   isSliding?: boolean;
   slideDirection?: 'west' | 'east' | 'north' | 'south';
   heightM?: number;
+  frameTopM?: number;
+  frameSideM?: number;
   label?: string;
 }
 
@@ -205,6 +209,9 @@ export interface SnackDividerConfig {
 export interface DoorOverride {
   start: number;
   end: number;
+  heightM?: number;
+  frameTopM?: number;
+  frameSideM?: number;
 }
 
 export interface HouseFloorplanCustomization {
@@ -281,7 +288,11 @@ export function formatMeters(meters: number, decimals = 2): string {
 }
 
 export function formatCentimeters(meters: number): string {
-  return `${Math.round(meters * 100)} cm`;
+  const cm = Math.round(meters * 1000) / 10;
+  if (Math.abs(cm - Math.round(cm)) >= 0.05) {
+    return `${cm.toFixed(1).replace('.', ',')} cm`;
+  }
+  return `${Math.round(cm)} cm`;
 }
 
 export function snapMetric(value: number, step = 0.05): number {
@@ -290,6 +301,10 @@ export function snapMetric(value: number, step = 0.05): number {
 
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+export function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
 }
 
 export const FLOORPLAN_ROOMS: FloorPlanRoom[] = [
@@ -523,7 +538,17 @@ export const FLOORPLAN_ROOMS: FloorPlanRoom[] = [
 
 export const FLOORPLAN_DOORS: FloorDoorway[] = [
   { id: 'd_matrimoniale', orientation: 'v', pos: 4.3, start: 2.88, end: 3.56, label: 'Porta Matrimoniale' },
-  { id: 'd_maurizio', orientation: 'h', pos: 2.8, start: 4.46, end: 5.28, label: 'Porta Maurizio' },
+  {
+    id: 'd_maurizio',
+    orientation: 'h',
+    pos: 2.8,
+    start: 4.46,
+    end: 5.28,
+    heightM: 2.1,
+    frameTopM: 0.09,
+    frameSideM: 0.085,
+    label: 'Porta Maurizio',
+  },
   {
     id: 'd_bagno1',
     orientation: 'v',
@@ -575,6 +600,17 @@ export const FLOORPLAN_DOORS: FloorDoorway[] = [
     label: 'Passaggio Cucina',
   },
   {
+    id: 'd_ingresso',
+    orientation: 'h',
+    pos: 13.4,
+    start: 4.32,
+    end: 5.44,
+    swingDirection: 'in',
+    swingSide: -1,
+    heightM: 2.15,
+    label: 'Porta ingresso',
+  },
+  {
     id: 'd_terrazza_ovest',
     orientation: 'v',
     pos: 0.9,
@@ -582,6 +618,7 @@ export const FLOORPLAN_DOORS: FloorDoorway[] = [
     end: 10.15,
     isWidePassage: true,
     isFrenchDoor: true,
+    isSliding: true,
     heightM: 2.4,
     label: 'Vetrata Terrazza Ovest',
   },
@@ -593,8 +630,71 @@ export const FLOORPLAN_DOORS: FloorDoorway[] = [
     end: 10.15,
     isWidePassage: true,
     isFrenchDoor: true,
+    isSliding: true,
     heightM: 2.4,
     label: 'Vetrata Terrazza Est',
+  },
+  {
+    id: 'd_vetrata_matrimoniale',
+    orientation: 'v',
+    pos: 0.0,
+    start: 1.0,
+    end: 2.6,
+    isFrenchDoor: true,
+    isSliding: true,
+    slideDirection: 'south',
+    heightM: 2.4,
+    label: 'Vetrata scorrevole Matrimoniale',
+  },
+  {
+    id: 'd_vetrata_roberta',
+    orientation: 'v',
+    pos: 0.0,
+    start: 5.05,
+    end: 6.25,
+    isFrenchDoor: true,
+    swingDirection: 'in',
+    swingSide: 1,
+    heightM: 2.4,
+    label: 'Vetrata Camera Roberta',
+  },
+  {
+    id: 'd_vetrata_maurizio',
+    orientation: 'h',
+    pos: 0.0,
+    start: 5.9,
+    end: 7.1,
+    isFrenchDoor: true,
+    swingDirection: 'in',
+    swingSide: 1,
+    heightM: 2.4,
+    label: 'Vetrata Camera Maurizio',
+  },
+  {
+    id: 'd_finestra_bagno1',
+    orientation: 'v',
+    pos: 8.7,
+    start: 3.6,
+    end: 4.35,
+    isWindow: true,
+    swingDirection: 'in',
+    swingSide: -1,
+    sillHeightM: 1.05,
+    heightM: 2.25,
+    label: 'Finestra Bagno 1',
+  },
+  {
+    id: 'd_finestra_bagno2',
+    orientation: 'v',
+    pos: 8.7,
+    start: 5.95,
+    end: 6.7,
+    isWindow: true,
+    swingDirection: 'in',
+    swingSide: -1,
+    sillHeightM: 1.05,
+    heightM: 2.25,
+    label: 'Finestra Bagno 2',
   },
 ];
 
@@ -613,15 +713,26 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Parete Nord Matrimoniale',
   },
   {
-    id: 'w_matrimoniale_ovest',
+    id: 'w_matrimoniale_ovest_nord',
     x1: 0.0,
     y1: 0.0,
+    x2: 0.0,
+    y2: 1.0,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['camera_matrimoniale', 'terrazza_ovest'],
+    label: 'Parete Ovest Matrimoniale (nord)',
+  },
+  {
+    id: 'w_matrimoniale_ovest_sud',
+    x1: 0.0,
+    y1: 2.6,
     x2: 0.0,
     y2: 3.7,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['camera_matrimoniale'],
-    label: 'Parete Ovest Matrimoniale',
+    roomIds: ['camera_matrimoniale', 'terrazza_ovest'],
+    label: 'Parete Ovest Matrimoniale (sud)',
   },
   {
     id: 'w_matrimoniale_sud',
@@ -656,17 +767,28 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Spalla porta Matrimoniale',
   },
 
-  // Camera Maurizio outer & internal walls
+  // Camera Maurizio outer & internal walls (north vetrata at 5.90..7.10)
   {
-    id: 'w_maurizio_nord',
+    id: 'w_maurizio_nord_ovest',
     x1: 4.3,
+    y1: 0.0,
+    x2: 5.9,
+    y2: 0.0,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['camera_maurizio', 'terrazza_est'],
+    label: 'Parete Nord Maurizio (ovest)',
+  },
+  {
+    id: 'w_maurizio_nord_est',
+    x1: 7.1,
     y1: 0.0,
     x2: 8.7,
     y2: 0.0,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['camera_maurizio'],
-    label: 'Parete Nord Maurizio',
+    roomIds: ['camera_maurizio', 'terrazza_est'],
+    label: 'Parete Nord Maurizio (est)',
   },
   {
     id: 'w_maurizio_est',
@@ -776,17 +898,28 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Spalla sud porta Bagno 2',
   },
 
-  // Bagno 1 outer + divider Bagno 1 / Bagno 2
+  // Bagno 1 outer (window at 3.60..4.35) + divider Bagno 1 / Bagno 2
   {
-    id: 'w_bagno1_est',
+    id: 'w_bagno1_est_nord',
     x1: 8.7,
     y1: 3.35,
+    x2: 8.7,
+    y2: 3.6,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['bagno_1', 'terrazza_est'],
+    label: 'Parete Est Bagno 1 (nord)',
+  },
+  {
+    id: 'w_bagno1_est_sud',
+    x1: 8.7,
+    y1: 4.35,
     x2: 8.7,
     y2: 5.15,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['bagno_1'],
-    label: 'Parete Est Bagno 1',
+    roomIds: ['bagno_1', 'terrazza_est'],
+    label: 'Parete Est Bagno 1 (sud)',
   },
   {
     id: 'w_bagno1_bagno2',
@@ -799,17 +932,28 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Parete divisoria Bagno 1 / Bagno 2',
   },
 
-  // Bagno 2 outer + bottom wall
+  // Bagno 2 outer (window at 5.95..6.70) + bottom wall
   {
-    id: 'w_bagno2_est',
+    id: 'w_bagno2_est_nord',
     x1: 8.7,
     y1: 5.15,
+    x2: 8.7,
+    y2: 5.95,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['bagno_2', 'terrazza_est'],
+    label: 'Parete Est Bagno 2 (nord)',
+  },
+  {
+    id: 'w_bagno2_est_sud',
+    x1: 8.7,
+    y1: 6.7,
     x2: 8.7,
     y2: 7.0,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['bagno_2'],
-    label: 'Parete Est Bagno 2',
+    roomIds: ['bagno_2', 'terrazza_est'],
+    label: 'Parete Est Bagno 2 (sud)',
   },
   {
     id: 'w_bagno2_sud',
@@ -823,7 +967,7 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Parete Sud Bagno 2 / Nord Soggiorno',
   },
 
-  // Camera Roberta outer walls
+  // Camera Roberta outer walls (vetrata at 5.05..6.25)
   {
     id: 'w_roberta_nord',
     x1: 0.0,
@@ -836,15 +980,26 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Parete Nord Roberta',
   },
   {
-    id: 'w_roberta_ovest',
+    id: 'w_roberta_ovest_nord',
     x1: 0.0,
     y1: 4.3,
+    x2: 0.0,
+    y2: 5.05,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['camera_roberta', 'terrazza_ovest'],
+    label: 'Parete Ovest Roberta (nord)',
+  },
+  {
+    id: 'w_roberta_ovest_sud',
+    x1: 0.0,
+    y1: 6.25,
     x2: 0.0,
     y2: 7.0,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['camera_roberta'],
-    label: 'Parete Ovest Roberta',
+    roomIds: ['camera_roberta', 'terrazza_ovest'],
+    label: 'Parete Ovest Roberta (sud)',
   },
   {
     id: 'w_roberta_sud',
@@ -945,12 +1100,23 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     id: 'w_soggiorno_sud_sx',
     x1: 3.5,
     y1: 13.4,
+    x2: 4.32,
+    y2: 13.4,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['soggiorno'],
+    label: 'Parete Sud Soggiorno (ovest)',
+  },
+  {
+    id: 'w_soggiorno_sud_centro',
+    x1: 5.44,
+    y1: 13.4,
     x2: 6.26,
     y2: 13.4,
     exterior: true,
     kind: 'exterior',
     roomIds: ['soggiorno'],
-    label: 'Parete Sud Soggiorno',
+    label: 'Parete Sud Soggiorno (est)',
   },
   {
     id: 'w_soggiorno_sud_dx',
@@ -2702,6 +2868,258 @@ export function isDoorOnRoomBoundary(door: FloorDoorway, room: ResolvedFloorPlan
   return false;
 }
 
+export interface PolygonEdgePart {
+  kind: 'wall' | 'door' | 'open';
+  id: string;
+  label: string;
+  lengthM: number;
+  startOffsetM: number;
+  endOffsetM: number;
+  wall?: ResolvedWallSegment;
+  door?: FloorDoorway;
+  openBoundary?: ResolvedWallSegment;
+}
+
+export function describeDoorKind(door: FloorDoorway): string {
+  if (door.isWindow) return 'Finestra';
+  if (door.isFrenchDoor && door.isSliding) return 'Vetrata scorrevole';
+  if (door.isFrenchDoor) return 'Vetrata';
+  if (door.isWidePassage) return 'Passaggio';
+  if (door.isSliding) return 'Porta scorrevole';
+  return 'Porta';
+}
+
+export function findDoorRoomAndEdge(
+  door: FloorDoorway,
+  rooms: ResolvedFloorPlanRoom[],
+  preferredRoomId?: FloorPlanRoomId | null
+): { room: ResolvedFloorPlanRoom; edgeIndex: number } | null {
+  const candidates: ResolvedFloorPlanRoom[] = [];
+  if (preferredRoomId) {
+    const pref = rooms.find((r) => r.id === preferredRoomId);
+    if (pref && isDoorOnRoomBoundary(door, pref)) candidates.push(pref);
+  }
+  for (const r of rooms) {
+    if (!r.isOutdoor && r.id !== preferredRoomId && isDoorOnRoomBoundary(door, r)) {
+      candidates.push(r);
+    }
+  }
+  for (const r of rooms) {
+    if (r.isOutdoor && r.id !== preferredRoomId && isDoorOnRoomBoundary(door, r)) {
+      candidates.push(r);
+    }
+  }
+  if (candidates.length === 0) return null;
+
+  const doorSeg =
+    door.orientation === 'v'
+      ? { x1: door.pos, y1: door.start, x2: door.pos, y2: door.end }
+      : { x1: door.start, y1: door.pos, x2: door.end, y2: door.pos };
+
+  for (const room of candidates) {
+    const matchedIdx = findMatchingPolygonEdgeIndex(room.polygon, doorSeg);
+    if (matchedIdx !== null) {
+      return { room, edgeIndex: matchedIdx };
+    }
+    for (let i = 0; i < room.polygon.length; i++) {
+      const a = room.polygon[i];
+      const b = room.polygon[(i + 1) % room.polygon.length];
+      if (door.orientation === 'v') {
+        if (Math.abs(a.x - b.x) < 0.15 && Math.abs((a.x + b.x) / 2 - door.pos) < 0.2) {
+          const lo = Math.min(a.y, b.y);
+          const hi = Math.max(a.y, b.y);
+          if (Math.min(hi, door.end) - Math.max(lo, door.start) > 0.05) {
+            return { room, edgeIndex: i };
+          }
+        }
+      } else {
+        if (Math.abs(a.y - b.y) < 0.15 && Math.abs((a.y + b.y) / 2 - door.pos) < 0.2) {
+          const lo = Math.min(a.x, b.x);
+          const hi = Math.max(a.x, b.x);
+          if (Math.min(hi, door.end) - Math.max(lo, door.start) > 0.05) {
+            return { room, edgeIndex: i };
+          }
+        }
+      }
+    }
+  }
+
+  return { room: candidates[0], edgeIndex: 0 };
+}
+
+export function getPolygonEdgeSubSegments(
+  room: ResolvedFloorPlanRoom,
+  edgeIdx: number,
+  roomWalls: ResolvedWallSegment[],
+  roomOpenBoundaries: ResolvedWallSegment[],
+  roomDoors: FloorDoorway[]
+): PolygonEdgePart[] {
+  const poly = room.polygon;
+  const a = poly[edgeIdx];
+  const b = poly[(edgeIdx + 1) % poly.length];
+  if (!a || !b) return [];
+
+  const edx = b.x - a.x;
+  const edy = b.y - a.y;
+  const elen = Math.hypot(edx, edy);
+  if (elen < 0.04) return [];
+  const ux = edx / elen;
+  const uy = edy / elen;
+
+  const projectSpan = (x1: number, y1: number, x2: number, y2: number) => {
+    const p1 = (x1 - a.x) * ux + (y1 - a.y) * uy;
+    const p2 = (x2 - a.x) * ux + (y2 - a.y) * uy;
+    const start = Math.max(0, Math.min(p1, p2));
+    const end = Math.min(elen, Math.max(p1, p2));
+    return { start: round2(start), end: round2(end), len: round2(end - start) };
+  };
+
+  const parts: PolygonEdgePart[] = [];
+  const seenIds = new Set<string>();
+
+  for (const w of roomWalls) {
+    const matches =
+      findMatchingPolygonEdgeIndex(poly, w) === edgeIdx ||
+      (w.roomIds[0] === room.id && w.polygonEdgeIndex === edgeIdx);
+    if (!matches) continue;
+    const span = projectSpan(w.x1, w.y1, w.x2, w.y2);
+    if (span.len < 0.015) continue;
+    seenIds.add(`w:${w.id}`);
+    parts.push({
+      kind: 'wall',
+      id: w.id,
+      label: w.label || (w.kind === 'parapet' ? 'Parapetto' : 'Parete'),
+      lengthM: round2(w.length),
+      startOffsetM: span.start,
+      endOffsetM: span.end,
+      wall: w,
+    });
+  }
+
+  for (const ob of roomOpenBoundaries) {
+    const matches =
+      findMatchingPolygonEdgeIndex(poly, ob) === edgeIdx ||
+      (ob.roomIds[0] === room.id && ob.polygonEdgeIndex === edgeIdx);
+    if (!matches || seenIds.has(`o:${ob.id}`)) continue;
+    const span = projectSpan(ob.x1, ob.y1, ob.x2, ob.y2);
+    if (span.len < 0.03) continue;
+    seenIds.add(`o:${ob.id}`);
+    parts.push({
+      kind: 'open',
+      id: ob.id,
+      label: ob.label || 'Confine aperto',
+      lengthM: round2(ob.length),
+      startOffsetM: span.start,
+      endOffsetM: span.end,
+      openBoundary: ob,
+    });
+  }
+
+  for (const d of roomDoors) {
+    const dx1 = d.orientation === 'v' ? d.pos : d.start;
+    const dy1 = d.orientation === 'v' ? d.start : d.pos;
+    const dx2 = d.orientation === 'v' ? d.pos : d.end;
+    const dy2 = d.orientation === 'v' ? d.end : d.pos;
+    const mx = (dx1 + dx2) / 2;
+    const my = (dy1 + dy2) / 2;
+    const perpDist = Math.abs((mx - a.x) * -uy + (my - a.y) * ux);
+    const dLen = Math.hypot(dx2 - dx1, dy2 - dy1);
+    if (perpDist > 0.2 || dLen < 0.05) continue;
+    const cross = Math.abs(((dx2 - dx1) * -uy + (dy2 - dy1) * ux) / dLen);
+    if (cross > 0.12) continue;
+
+    const span = projectSpan(dx1, dy1, dx2, dy2);
+    if (span.len < 0.05) continue;
+    parts.push({
+      kind: 'door',
+      id: d.id,
+      label: d.label || describeDoorKind(d),
+      lengthM: round2(d.end - d.start),
+      startOffsetM: span.start,
+      endOffsetM: span.end,
+      door: d,
+    });
+  }
+
+  parts.sort((x, y) => x.startOffsetM - y.startOffsetM || x.endOffsetM - y.endOffsetM);
+  return parts;
+}
+
+export interface AdjacentDoorWallMatch {
+  door: FloorDoorway;
+  /** 'before' = wall ends at door.start (Spalla sx / Nord); 'after' = wall starts at door.end (Spalla dx / Sud) */
+  side: 'before' | 'after';
+}
+
+export function findAdjacentDoorForWall(
+  wall: Pick<ResolvedWallSegment, 'x1' | 'y1' | 'x2' | 'y2' | 'orientation'>,
+  doors: FloorDoorway[]
+): AdjacentDoorWallMatch | null {
+  if (wall.orientation !== 'h' && wall.orientation !== 'v') return null;
+  const wPos =
+    wall.orientation === 'h' ? (wall.y1 + wall.y2) / 2 : (wall.x1 + wall.x2) / 2;
+  const wMin =
+    wall.orientation === 'h' ? Math.min(wall.x1, wall.x2) : Math.min(wall.y1, wall.y2);
+  const wMax =
+    wall.orientation === 'h' ? Math.max(wall.x1, wall.x2) : Math.max(wall.y1, wall.y2);
+
+  for (const d of doors) {
+    if (d.orientation !== wall.orientation) continue;
+    if (Math.abs(d.pos - wPos) > 0.08) continue;
+    if (Math.abs(wMax - d.start) < 0.06) {
+      return { door: d, side: 'before' };
+    }
+    if (Math.abs(wMin - d.end) < 0.06) {
+      return { door: d, side: 'after' };
+    }
+  }
+  return null;
+}
+
+export function computeSpallaDoorUpdate(
+  door: FloorDoorway,
+  side: 'before' | 'after',
+  targetSpallaM: number,
+  bounds: { min: number; max: number },
+  mode: 'move_door' | 'resize_door' = 'move_door'
+): { start: number; end: number } | null {
+  const totalSpan = round2(bounds.max - bounds.min);
+  const doorWidth = Math.max(0.3, round2(door.end - door.start));
+  if (totalSpan < 0.3) return null;
+
+  if (mode === 'move_door') {
+    const maxSpalla = Math.max(0, round2(totalSpan - doorWidth));
+    const safeLen = Math.max(0, Math.min(maxSpalla, round2(targetSpallaM)));
+    if (side === 'before') {
+      const nextStart = round2(bounds.min + safeLen);
+      const nextEnd = round2(Math.min(bounds.max, nextStart + doorWidth));
+      if (nextEnd - nextStart < 0.3) return null;
+      return { start: nextStart, end: nextEnd };
+    } else {
+      const nextEnd = round2(bounds.max - safeLen);
+      const nextStart = round2(Math.max(bounds.min, nextEnd - doorWidth));
+      if (nextEnd - nextStart < 0.3) return null;
+      return { start: nextStart, end: nextEnd };
+    }
+  }
+
+  // resize_door: keep opposite jamb fixed and resize opening from this spalla's jamb
+  if (side === 'before') {
+    const maxSpalla = Math.max(0, round2(door.end - bounds.min - 0.3));
+    const safeLen = Math.max(0, Math.min(maxSpalla, round2(targetSpallaM)));
+    const nextStart = round2(bounds.min + safeLen);
+    if (door.end - nextStart < 0.3) return null;
+    return { start: nextStart, end: round2(door.end) };
+  } else {
+    const maxSpalla = Math.max(0, round2(bounds.max - door.start - 0.3));
+    const safeLen = Math.max(0, Math.min(maxSpalla, round2(targetSpallaM)));
+    const nextEnd = round2(bounds.max - safeLen);
+    if (nextEnd - door.start < 0.3) return null;
+    return { start: round2(door.start), end: nextEnd };
+  }
+}
+
+
 export function getDoorWallBounds(
   door: FloorDoorway,
   rooms: ResolvedFloorPlanRoom[]
@@ -2756,12 +3174,14 @@ function adjustStaticWallsForDoors(
   defaultDoors: FloorDoorway[],
   effectiveDoors: FloorDoorway[]
 ): FloorWallSegment[] {
+  const effectiveById = new Map(effectiveDoors.map((d) => [d.id, d]));
   const changedDoors = defaultDoors
-    .map((orig, idx) => ({ orig, eff: effectiveDoors[idx] }))
+    .map((orig) => ({ orig, eff: effectiveById.get(orig.id) }))
     .filter(
-      ({ orig, eff }) =>
-        eff &&
-        (Math.abs(eff.start - orig.start) >= 0.005 || Math.abs(eff.end - orig.end) >= 0.005)
+      (pair): pair is { orig: FloorDoorway; eff: FloorDoorway } =>
+        Boolean(pair.eff) &&
+        (Math.abs(pair.eff!.start - pair.orig.start) >= 0.005 ||
+          Math.abs(pair.eff!.end - pair.orig.end) >= 0.005)
     );
 
   if (changedDoors.length === 0) return staticWalls;
@@ -2792,7 +3212,7 @@ function adjustStaticWallsForDoors(
       }
     }
 
-    if (s2 - s1 < 0.04) continue;
+    if (s2 - s1 < 0.015) continue;
 
     if (orient === 'h') {
       const forward = w.x1 <= w.x2;
@@ -2914,10 +3334,10 @@ function buildDynamicInteriorRoomWalls(
         if (op.end <= sp.start + 0.02 || op.start >= sp.end - 0.02) {
           next.push(sp);
         } else {
-          if (op.start - sp.start > 0.06) {
+          if (op.start - sp.start > 0.015) {
             next.push({ start: sp.start, end: op.start });
           }
-          if (sp.end - op.end > 0.06) {
+          if (sp.end - op.end > 0.015) {
             next.push({ start: op.end, end: sp.end });
           }
         }
@@ -2926,7 +3346,7 @@ function buildDynamicInteriorRoomWalls(
     }
 
     solidSpans.forEach((sp, spIdx) => {
-      if (sp.end - sp.start < 0.08) return;
+      if (sp.end - sp.start < 0.015) return;
       const x1 = round2(a.x + ux * sp.start);
       const y1 = round2(a.y + uy * sp.start);
       const x2 = round2(a.x + ux * sp.end);
@@ -3305,7 +3725,8 @@ export function resolveFloorPlanState(
       )
     : { parapets: [], columns: [] };
 
-  const dynamicParapets: FloorWallSegment[] = [...ovestRes.parapets, ...estRes.parapets].filter(
+  const allDynamicParapets: FloorWallSegment[] = [...ovestRes.parapets, ...estRes.parapets];
+  const dynamicParapets: FloorWallSegment[] = allDynamicParapets.filter(
     (p) => !hiddenWallSet.has(p.id)
   );
   const columns: ResolvedFloorColumn[] = [...ovestRes.columns, ...estRes.columns];
@@ -3384,9 +3805,16 @@ export function resolveFloorPlanState(
   }
   const effectiveDoors: FloorDoorway[] = FLOORPLAN_DOORS.map((d) => {
     const ov = customization.doorOverrides?.[d.id];
+    const extraDoorProps = ov
+      ? {
+          ...(ov.heightM !== undefined ? { heightM: round2(ov.heightM) } : {}),
+          ...(ov.frameTopM !== undefined ? { frameTopM: round3(ov.frameTopM) } : {}),
+          ...(ov.frameSideM !== undefined ? { frameSideM: round3(ov.frameSideM) } : {}),
+        }
+      : {};
     const baseApplied =
       ov && Number.isFinite(ov.start) && Number.isFinite(ov.end) && ov.end - ov.start >= 0.3
-        ? { ...d, start: round2(ov.start), end: round2(ov.end) }
+        ? { ...d, start: round2(ov.start), end: round2(ov.end), ...extraDoorProps }
         : d.id === 'd_cucina' && cucinaPassageStartX !== null && cucinaPassageStartX < d.end - 0.15
           ? { ...d, start: round2(cucinaPassageStartX) }
           : d;
@@ -3447,11 +3875,31 @@ export function resolveFloorPlanState(
     FLOORPLAN_DOORS,
     effectiveDoors
   );
-  const nonOverlappingStatic = subtractCollinearWallOverlaps(
+  const clippedStatic = subtractCollinearWallOverlaps(
     subtractCollinearWallOverlaps(keptStaticWalls, dynamicInteriorWalls, 0.02),
     openBoundariesRaw,
     0
   );
+  const nonOverlappingStatic = clippedStatic.filter((w) => !hiddenWallSet.has(w.id));
+  for (const sw of clippedStatic) {
+    if (hiddenWallSet.has(sw.id)) {
+      openBoundariesRaw.push({
+        ...sw,
+        id: `open_wall_${sw.id}`,
+        label: sw.label ? `Confine (${sw.label})` : 'Confine aperto',
+      });
+    }
+  }
+
+  for (const dp of allDynamicParapets) {
+    if (hiddenWallSet.has(dp.id)) {
+      openBoundariesRaw.push({
+        ...dp,
+        id: `open_wall_${dp.id}`,
+        label: dp.label ? `Confine (${dp.label})` : 'Confine aperto',
+      });
+    }
+  }
 
   const visibleDynamicInteriorWalls = dynamicInteriorWalls.filter((w) => !hiddenWallSet.has(w.id));
   for (const dw of dynamicInteriorWalls) {
@@ -3708,7 +4156,35 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
         Math.abs(dov.start) < 50 &&
         Math.abs(dov.end) < 50
       ) {
-        doorOverrides[k] = { start: round2(dov.start), end: round2(dov.end) };
+        const cleanDov: DoorOverride = {
+          start: round2(dov.start),
+          end: round2(dov.end),
+        };
+        if (
+          typeof dov.heightM === 'number' &&
+          Number.isFinite(dov.heightM) &&
+          dov.heightM >= 1.2 &&
+          dov.heightM <= 3.5
+        ) {
+          cleanDov.heightM = round2(dov.heightM);
+        }
+        if (
+          typeof dov.frameTopM === 'number' &&
+          Number.isFinite(dov.frameTopM) &&
+          dov.frameTopM >= 0 &&
+          dov.frameTopM <= 0.4
+        ) {
+          cleanDov.frameTopM = round3(dov.frameTopM);
+        }
+        if (
+          typeof dov.frameSideM === 'number' &&
+          Number.isFinite(dov.frameSideM) &&
+          dov.frameSideM >= 0 &&
+          dov.frameSideM <= 0.4
+        ) {
+          cleanDov.frameSideM = round3(dov.frameSideM);
+        }
+        doorOverrides[k] = cleanDov;
       }
     }
   }

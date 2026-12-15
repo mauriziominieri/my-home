@@ -20,6 +20,7 @@ import {
   FloorPoint,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
+  describeDoorKind,
   formatCentimeters,
   formatMeters,
   getPolygonEdgeNormal,
@@ -36,8 +37,10 @@ interface HouseMap2DProps {
   plan: ResolvedFloorPlanState;
   selectedRoomId: FloorPlanRoomId | null;
   selectedWallId: string | null;
+  selectedDoorId?: string | null;
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
   onSelectWall: (wallId: string | null) => void;
+  onSelectDoor?: (doorId: string | null) => void;
   selectedEdgeIndex?: number | null;
   onSelectEdge?: (edgeIdx: number | null) => void;
   toolMode: Map2DToolMode;
@@ -81,8 +84,10 @@ export function HouseMap2D({
   plan,
   selectedRoomId,
   selectedWallId,
+  selectedDoorId = null,
   onSelectRoom,
   onSelectWall,
+  onSelectDoor,
   selectedEdgeIndex = null,
   onSelectEdge,
   toolMode,
@@ -428,6 +433,7 @@ export function HouseMap2D({
 
     if (e.target === e.currentTarget) {
       onSelectWall(null);
+      onSelectDoor?.(null);
       onSelectCustomSegment?.(null);
       onSelectRoom(null);
     }
@@ -445,22 +451,43 @@ export function HouseMap2D({
     [plan.rooms, selectedRoomId]
   );
 
-  // Dimension label placement: show all terrace parapet segments + selected room walls/open boundaries + main walls >= 0.85 m
+  const selectedDoorObj = useMemo(
+    () => (selectedDoorId ? plan.doors.find((d) => d.id === selectedDoorId) || null : null),
+    [plan.doors, selectedDoorId]
+  );
+
+  // Dimension label placement: show all terrace parapet segments + selected room sub-segments (>= 5 cm) + main walls >= 0.85 m
   const dimensionWalls = useMemo(() => {
-    if (!showMeasurements) return [];
+    if (!showMeasurements) {
+      return selectedWallId ? plan.walls.filter((w) => w.id === selectedWallId) : [];
+    }
     const baseWalls = plan.walls.filter((w) => {
       if (w.id === selectedWallId) return true;
-      if (w.kind === 'parapet') return w.length >= 0.2;
+      if (w.kind === 'parapet') return w.length >= 0.15;
       if (selectedRoomId && w.roomIds.includes(selectedRoomId)) {
-        return w.length >= 0.3;
+        return w.length >= 0.02;
+      }
+      if (selectedDoorObj) {
+        const sameLine =
+          w.orientation === selectedDoorObj.orientation &&
+          Math.abs(
+            (w.orientation === 'v' ? w.x1 : w.y1) - selectedDoorObj.pos
+          ) < 0.12;
+        if (sameLine) {
+          const wMin = w.orientation === 'v' ? Math.min(w.y1, w.y2) : Math.min(w.x1, w.x2);
+          const wMax = w.orientation === 'v' ? Math.max(w.y1, w.y2) : Math.max(w.x1, w.x2);
+          if (Math.abs(wMax - selectedDoorObj.start) < 0.15 || Math.abs(wMin - selectedDoorObj.end) < 0.15) {
+            return w.length >= 0.02;
+          }
+        }
       }
       return w.length >= 0.85;
     });
     const openMeas = (plan.openBoundaries || []).filter(
-      (ob) => selectedRoomId && ob.roomIds.includes(selectedRoomId) && ob.length >= 0.3
+      (ob) => selectedRoomId && ob.roomIds.includes(selectedRoomId) && ob.length >= 0.05
     );
     return [...baseWalls, ...openMeas];
-  }, [plan.openBoundaries, plan.walls, selectedRoomId, selectedWallId, showMeasurements]);
+  }, [plan.openBoundaries, plan.walls, selectedDoorObj, selectedRoomId, selectedWallId, showMeasurements]);
 
   return (
     <div className="relative w-full h-full min-h-0 sm:min-h-[520px] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#14171c] select-none">
@@ -1137,92 +1164,473 @@ export function HouseMap2D({
               </g>
             )}
 
-            {/* Door Openings & Subtle Swing / Sliding Threshold */}
+            {/* Door Openings, Vetrate & Windows */}
             {plan.doors.map((door) => {
               const len = door.end - door.start;
-              const strokeColor = door.isFrenchDoor
+              const isDoorSelected = selectedDoorId === door.id;
+              const isGlazed = Boolean(door.isFrenchDoor || door.isWindow);
+              const strokeColor = isDoorSelected
+                ? isDark
+                  ? '#38bdf8'
+                  : '#0284c7'
+                : door.isWindow
+                  ? isDark
+                    ? '#22d3ee'
+                    : '#0284c7'
+                  : door.isFrenchDoor
+                    ? isDark
+                      ? '#38bdf8'
+                      : '#0284c7'
+                    : isDark
+                      ? '#94a3b8'
+                      : '#64748b';
+              const leafColor = isDoorSelected
+                ? isDark
+                  ? '#bae6fd'
+                  : '#0369a1'
+                : isGlazed
+                  ? isDark
+                    ? '#7dd3fc'
+                    : '#0369a1'
+                  : isDark
+                    ? '#cbd5e1'
+                    : '#334155';
+              const wallSillColor = isDark ? '#94a3b8' : '#475569';
+              const swingSide = door.swingSide ?? -1;
+              const isDoubleHinged = Boolean(door.isFrenchDoor && !door.isSliding && !door.isWidePassage && len >= 1.05);
+              const doorH = door.heightM ?? (door.isFrenchDoor ? 2.4 : door.isWindow ? 2.25 : 2.1);
+              const frameTop = door.frameTopM ?? 0;
+              const frameSide = door.frameSideM ?? 0;
+              const corniceFill = isDoorSelected
                 ? isDark
                   ? '#38bdf8'
                   : '#0284c7'
                 : isDark
-                  ? '#94a3b8'
-                  : '#64748b';
-              const leafColor = isDark ? '#cbd5e1' : '#334155';
-              const swingSide = door.swingSide ?? -1;
+                  ? '#d97706'
+                  : '#b45309';
+              const doorTextLabel = isDoorSelected && (frameTop > 0 || frameSide > 0)
+                ? `${formatMeters(len)} · H ${formatMeters(doorH)}${frameTop > 0 ? `+${formatCentimeters(frameTop)}` : ''}`
+                : door.isFrenchDoor
+                  ? `${formatMeters(len)} · H ${formatMeters(doorH)}`
+                  : door.isWindow
+                    ? `${formatMeters(len)} · Fin.`
+                    : formatMeters(len);
+              const doorTooltip = `${door.label || describeDoorKind(door)}: L ${formatMeters(len)} (${formatCentimeters(len)}) · H ${formatMeters(doorH)}${frameTop > 0 ? ` (+${formatCentimeters(frameTop)} cornice = ${formatMeters(doorH + frameTop)})` : ''}${frameSide > 0 ? ` · cornice lati ${formatCentimeters(frameSide)}` : ''}`;
 
               if (door.orientation === 'v') {
-                const leafLen = len * 0.72;
+                const leafLen = isDoubleHinged ? (len / 2) * 0.84 : len * 0.72;
                 const arcTipX = door.pos + swingSide * leafLen * Math.sin(Math.PI / 3);
                 const arcTipY = door.start + leafLen * Math.cos(Math.PI / 3);
                 const swingSweep = swingSide > 0 ? 0 : 1;
+
+                const arcTipY2 = door.end - leafLen * Math.cos(Math.PI / 3);
+                const swingSweep2 = swingSide > 0 ? 1 : 0;
 
                 const isSlideNorth = door.isSliding && door.slideDirection === 'north';
                 const vPanelStart = isSlideNorth
                   ? door.start - len * 0.18
                   : door.end - len * 0.5;
                 const vPanelEnd = vPanelStart + len * 0.68;
-                const vArrowX = door.pos - 0.14;
+                const vArrowX = door.pos < 0.25 ? door.pos + 0.16 : door.pos - 0.14;
                 const vArrowStartY = isSlideNorth ? door.end - 0.12 : door.start + 0.12;
                 const vArrowEndY = isSlideNorth ? door.start + 0.08 : door.end - 0.08;
                 const vArrowHeadDy = isSlideNorth ? 0.09 : -0.09;
 
                 return (
-                  <g key={door.id} pointerEvents="none">
-                    {door.isFrenchDoor ? (
+                  <g key={door.id}>
+                    {isDoorSelected && (
+                      <line
+                        x1={door.pos}
+                        y1={door.start}
+                        x2={door.pos}
+                        y2={door.end}
+                        stroke="#0ea5e9"
+                        strokeOpacity={0.38}
+                        strokeWidth={0.3}
+                        strokeLinecap="round"
+                        pointerEvents="none"
+                      />
+                    )}
+                    <g pointerEvents="none">
+                      {door.isWindow ? (
+                        <>
+                          <line
+                            x1={door.pos - 0.068}
+                            y1={door.start}
+                            x2={door.pos - 0.068}
+                            y2={door.end}
+                            stroke={wallSillColor}
+                            strokeWidth={0.024}
+                          />
+                          <line
+                            x1={door.pos + 0.068}
+                            y1={door.start}
+                            x2={door.pos + 0.068}
+                            y2={door.end}
+                            stroke={wallSillColor}
+                            strokeWidth={0.024}
+                          />
+                          <line
+                            x1={door.pos - 0.028}
+                            y1={door.start}
+                            x2={door.pos - 0.028}
+                            y2={door.end}
+                            stroke={strokeColor}
+                            strokeWidth={0.036}
+                          />
+                          <line
+                            x1={door.pos + 0.028}
+                            y1={door.start}
+                            x2={door.pos + 0.028}
+                            y2={door.end}
+                            stroke={strokeColor}
+                            strokeWidth={0.036}
+                          />
+                        </>
+                      ) : door.isFrenchDoor ? (
+                        <>
+                          <line
+                            x1={door.pos - 0.03}
+                            y1={door.start}
+                            x2={door.pos - 0.03}
+                            y2={door.end}
+                            stroke={strokeColor}
+                            strokeWidth={0.045}
+                          />
+                          <line
+                            x1={door.pos + 0.03}
+                            y1={door.start}
+                            x2={door.pos + 0.03}
+                            y2={door.end}
+                            stroke={strokeColor}
+                            strokeWidth={0.045}
+                          />
+                        </>
+                      ) : (
+                        <line
+                          x1={door.pos}
+                          y1={door.start}
+                          x2={door.pos}
+                          y2={door.end}
+                          stroke={strokeColor}
+                          strokeWidth={0.035}
+                          strokeDasharray="0.1 0.08"
+                        />
+                      )}
+                      {frameSide > 0 && (
+                        <>
+                          <rect
+                            x={door.pos - 0.085}
+                            y={door.start - frameSide}
+                            width={0.17}
+                            height={frameSide}
+                            rx={0.012}
+                            fill={corniceFill}
+                            fillOpacity={isDoorSelected ? 0.55 : 0.78}
+                          />
+                          <rect
+                            x={door.pos - 0.085}
+                            y={door.end}
+                            width={0.17}
+                            height={frameSide}
+                            rx={0.012}
+                            fill={corniceFill}
+                            fillOpacity={isDoorSelected ? 0.55 : 0.78}
+                          />
+                        </>
+                      )}
+                      {door.isSliding && (
+                        <>
+                          <line
+                            x1={door.pos + 0.045}
+                            y1={Math.min(vPanelStart, door.start) - 0.08}
+                            x2={door.pos + 0.045}
+                            y2={Math.max(vPanelEnd, door.end) + 0.08}
+                            stroke={leafColor}
+                            strokeWidth={0.022}
+                            strokeOpacity={0.45}
+                          />
+                          <line
+                            x1={door.pos + 0.045}
+                            y1={vPanelStart}
+                            x2={door.pos + 0.045}
+                            y2={vPanelEnd}
+                            stroke={leafColor}
+                            strokeWidth={0.058}
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d={`M ${vArrowX} ${vArrowStartY} L ${vArrowX} ${vArrowEndY} M ${vArrowX - 0.06} ${vArrowEndY + vArrowHeadDy} L ${vArrowX} ${vArrowEndY} L ${vArrowX + 0.06} ${vArrowEndY + vArrowHeadDy}`}
+                            fill="none"
+                            stroke={leafColor}
+                            strokeWidth={0.028}
+                            strokeOpacity={0.75}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </>
+                      )}
+                      {!door.isWidePassage && !door.isSliding && (
+                        <>
+                          <line
+                            x1={door.pos}
+                            y1={door.start}
+                            x2={arcTipX}
+                            y2={arcTipY}
+                            stroke={leafColor}
+                            strokeWidth={0.04}
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d={`M ${door.pos} ${door.start + leafLen} A ${leafLen} ${leafLen} 0 0 ${swingSweep} ${arcTipX} ${arcTipY}`}
+                            fill="none"
+                            stroke={leafColor}
+                            strokeWidth={0.024}
+                            strokeOpacity={0.55}
+                            strokeDasharray="0.06 0.05"
+                          />
+                          {isDoubleHinged && (
+                            <>
+                              <line
+                                x1={door.pos}
+                                y1={door.end}
+                                x2={arcTipX}
+                                y2={arcTipY2}
+                                stroke={leafColor}
+                                strokeWidth={0.04}
+                                strokeLinecap="round"
+                              />
+                              <path
+                                d={`M ${door.pos} ${door.end - leafLen} A ${leafLen} ${leafLen} 0 0 ${swingSweep2} ${arcTipX} ${arcTipY2}`}
+                                fill="none"
+                                stroke={leafColor}
+                                strokeWidth={0.024}
+                                strokeOpacity={0.55}
+                                strokeDasharray="0.06 0.05"
+                              />
+                            </>
+                          )}
+                        </>
+                      )}
+                      {(isDoorSelected || (showMeasurements && (selectedRoomId || isGlazed))) && (
+                        <text
+                          x={door.pos}
+                          y={(door.start + door.end) / 2}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize={isDoorSelected ? 0.2 : 0.17}
+                          fontWeight={isDoorSelected ? 700 : 600}
+                          transform={`rotate(-90 ${door.pos} ${(door.start + door.end) / 2})`}
+                          fill={
+                            isDoorSelected
+                              ? isDark
+                                ? '#bae6fd'
+                                : '#0369a1'
+                              : isGlazed
+                                ? isDark
+                                  ? '#7dd3fc'
+                                  : '#0369a1'
+                                : isDark
+                                  ? '#cbd5e1'
+                                  : '#475569'
+                          }
+                          stroke={isDark ? '#0f172a' : '#ffffff'}
+                          strokeWidth={0.06}
+                          paintOrder="stroke"
+                        >
+                          {doorTextLabel}
+                        </text>
+                      )}
+                      {isDoorSelected && frameSide > 0 && (
+                        <text
+                          x={door.pos + 0.25}
+                          y={(door.start + door.end) / 2}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize={0.135}
+                          fontWeight={600}
+                          transform={`rotate(-90 ${door.pos + 0.25} ${(door.start + door.end) / 2})`}
+                          fill={isDark ? '#fde68a' : '#92400e'}
+                          stroke={isDark ? '#0f172a' : '#ffffff'}
+                          strokeWidth={0.055}
+                          paintOrder="stroke"
+                        >
+                          Cornice lati {formatCentimeters(frameSide)}
+                        </text>
+                      )}
+                    </g>
+                    {toolMode !== 'measure' && (
+                      <line
+                        x1={door.pos}
+                        y1={door.start}
+                        x2={door.pos}
+                        y2={door.end}
+                        stroke="transparent"
+                        strokeWidth={0.44}
+                        strokeLinecap="butt"
+                        className="cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (dragRef.current?.moved) return;
+                          triggerHaptic('selection');
+                          onSelectCustomSegment?.(null);
+                          onSelectDoor?.(isDoorSelected ? null : door.id);
+                        }}
+                      >
+                        <title>{doorTooltip}</title>
+                      </line>
+                    )}
+                  </g>
+                );
+              }
+
+              // Horizontal door / passage / sliding door / vetrata / window
+              const hLeafLen = isDoubleHinged ? (len / 2) * 0.84 : len * 0.72;
+              const hArcTipX = door.start + hLeafLen * Math.cos(Math.PI / 3);
+              const hArcTipY = door.pos + swingSide * hLeafLen * Math.sin(Math.PI / 3);
+              const hSwingSweep = swingSide > 0 ? 1 : 0;
+              const hArcTipX2 = door.end - hLeafLen * Math.cos(Math.PI / 3);
+              const hSwingSweep2 = swingSide > 0 ? 0 : 1;
+
+              const isSlideWest = door.isSliding && door.slideDirection !== 'east';
+              const slidePanelStart = isSlideWest
+                ? door.start - len * 0.18
+                : door.end - len * 0.68;
+              const slidePanelEnd = slidePanelStart + len * 0.68;
+              const arrowMidY = door.pos < 0.25 ? door.pos + 0.16 : door.pos - 0.14;
+              const arrowStartX = isSlideWest ? door.end - 0.16 : door.start + 0.16;
+              const arrowEndX = isSlideWest ? door.start + 0.12 : door.end - 0.12;
+              const arrowHeadDx = isSlideWest ? 0.1 : -0.1;
+
+              return (
+                <g key={door.id}>
+                  {isDoorSelected && (
+                    <line
+                      x1={door.start}
+                      y1={door.pos}
+                      x2={door.end}
+                      y2={door.pos}
+                      stroke="#0ea5e9"
+                      strokeOpacity={0.38}
+                      strokeWidth={0.3}
+                      strokeLinecap="round"
+                      pointerEvents="none"
+                    />
+                  )}
+                  <g pointerEvents="none">
+                    {door.isWindow ? (
                       <>
                         <line
-                          x1={door.pos - 0.03}
-                          y1={door.start}
-                          x2={door.pos - 0.03}
-                          y2={door.end}
+                          x1={door.start}
+                          y1={door.pos - 0.068}
+                          x2={door.end}
+                          y2={door.pos - 0.068}
+                          stroke={wallSillColor}
+                          strokeWidth={0.024}
+                        />
+                        <line
+                          x1={door.start}
+                          y1={door.pos + 0.068}
+                          x2={door.end}
+                          y2={door.pos + 0.068}
+                          stroke={wallSillColor}
+                          strokeWidth={0.024}
+                        />
+                        <line
+                          x1={door.start}
+                          y1={door.pos - 0.028}
+                          x2={door.end}
+                          y2={door.pos - 0.028}
+                          stroke={strokeColor}
+                          strokeWidth={0.036}
+                        />
+                        <line
+                          x1={door.start}
+                          y1={door.pos + 0.028}
+                          x2={door.end}
+                          y2={door.pos + 0.028}
+                          stroke={strokeColor}
+                          strokeWidth={0.036}
+                        />
+                      </>
+                    ) : door.isFrenchDoor ? (
+                      <>
+                        <line
+                          x1={door.start}
+                          y1={door.pos - 0.03}
+                          x2={door.end}
+                          y2={door.pos - 0.03}
                           stroke={strokeColor}
                           strokeWidth={0.045}
                         />
                         <line
-                          x1={door.pos + 0.03}
-                          y1={door.start}
-                          x2={door.pos + 0.03}
-                          y2={door.end}
+                          x1={door.start}
+                          y1={door.pos + 0.03}
+                          x2={door.end}
+                          y2={door.pos + 0.03}
                           stroke={strokeColor}
                           strokeWidth={0.045}
                         />
                       </>
                     ) : (
                       <line
-                        x1={door.pos}
-                        y1={door.start}
-                        x2={door.pos}
-                        y2={door.end}
+                        x1={door.start}
+                        y1={door.pos}
+                        x2={door.end}
+                        y2={door.pos}
                         stroke={strokeColor}
                         strokeWidth={0.035}
                         strokeDasharray="0.1 0.08"
                       />
                     )}
+                    {frameSide > 0 && (
+                      <>
+                        <rect
+                          x={door.start - frameSide}
+                          y={door.pos - 0.085}
+                          width={frameSide}
+                          height={0.17}
+                          rx={0.012}
+                          fill={corniceFill}
+                          fillOpacity={isDoorSelected ? 0.55 : 0.78}
+                        />
+                        <rect
+                          x={door.end}
+                          y={door.pos - 0.085}
+                          width={frameSide}
+                          height={0.17}
+                          rx={0.012}
+                          fill={corniceFill}
+                          fillOpacity={isDoorSelected ? 0.55 : 0.78}
+                        />
+                      </>
+                    )}
                     {door.isSliding && (
                       <>
+                        {/* Sliding door track + panel tucked toward slide direction */}
                         <line
-                          x1={door.pos + 0.045}
-                          y1={Math.min(vPanelStart, door.start) - 0.08}
-                          x2={door.pos + 0.045}
-                          y2={Math.max(vPanelEnd, door.end) + 0.08}
+                          x1={Math.min(slidePanelStart, door.start) - 0.08}
+                          y1={door.pos - 0.045}
+                          x2={door.end}
+                          y2={door.pos - 0.045}
                           stroke={leafColor}
                           strokeWidth={0.022}
                           strokeOpacity={0.45}
                         />
                         <line
-                          x1={door.pos + 0.045}
-                          y1={vPanelStart}
-                          x2={door.pos + 0.045}
-                          y2={vPanelEnd}
+                          x1={slidePanelStart}
+                          y1={door.pos - 0.045}
+                          x2={slidePanelEnd}
+                          y2={door.pos - 0.045}
                           stroke={leafColor}
-                          strokeWidth={0.058}
+                          strokeWidth={0.06}
                           strokeLinecap="round"
                         />
                         <path
-                          d={`M ${vArrowX} ${vArrowStartY} L ${vArrowX} ${vArrowEndY} M ${vArrowX - 0.06} ${vArrowEndY + vArrowHeadDy} L ${vArrowX} ${vArrowEndY} L ${vArrowX + 0.06} ${vArrowEndY + vArrowHeadDy}`}
+                          d={`M ${arrowStartX} ${arrowMidY} L ${arrowEndX} ${arrowMidY} M ${arrowEndX + arrowHeadDx} ${arrowMidY - 0.07} L ${arrowEndX} ${arrowMidY} L ${arrowEndX + arrowHeadDx} ${arrowMidY + 0.07}`}
                           fill="none"
                           stroke={leafColor}
-                          strokeWidth={0.028}
+                          strokeWidth={0.03}
                           strokeOpacity={0.75}
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -1232,127 +1640,110 @@ export function HouseMap2D({
                     {!door.isWidePassage && !door.isSliding && (
                       <>
                         <line
-                          x1={door.pos}
-                          y1={door.start}
-                          x2={arcTipX}
-                          y2={arcTipY}
+                          x1={door.start}
+                          y1={door.pos}
+                          x2={hArcTipX}
+                          y2={hArcTipY}
                           stroke={leafColor}
                           strokeWidth={0.04}
                           strokeLinecap="round"
                         />
                         <path
-                          d={`M ${door.pos} ${door.start + leafLen} A ${leafLen} ${leafLen} 0 0 ${swingSweep} ${arcTipX} ${arcTipY}`}
+                          d={`M ${door.start + hLeafLen} ${door.pos} A ${hLeafLen} ${hLeafLen} 0 0 ${hSwingSweep} ${hArcTipX} ${hArcTipY}`}
                           fill="none"
                           stroke={leafColor}
                           strokeWidth={0.024}
-                          strokeOpacity={0.5}
+                          strokeOpacity={0.55}
                           strokeDasharray="0.06 0.05"
                         />
+                        {isDoubleHinged && (
+                          <>
+                            <line
+                              x1={door.end}
+                              y1={door.pos}
+                              x2={hArcTipX2}
+                              y2={hArcTipY}
+                              stroke={leafColor}
+                              strokeWidth={0.04}
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d={`M ${door.end - hLeafLen} ${door.pos} A ${hLeafLen} ${hLeafLen} 0 0 ${hSwingSweep2} ${hArcTipX2} ${hArcTipY}`}
+                              fill="none"
+                              stroke={leafColor}
+                              strokeWidth={0.024}
+                              strokeOpacity={0.55}
+                              strokeDasharray="0.06 0.05"
+                            />
+                          </>
+                        )}
                       </>
                     )}
-                    {showMeasurements && (selectedRoomId || door.isFrenchDoor) && (
+                    {(isDoorSelected || (showMeasurements && (selectedRoomId || isGlazed))) && (
                       <text
-                        x={door.pos}
-                        y={(door.start + door.end) / 2}
+                        x={(door.start + door.end) / 2}
+                        y={door.pos}
                         textAnchor="middle"
                         dominantBaseline="middle"
-                        fontSize={0.17}
-                        fontWeight={600}
-                        transform={`rotate(-90 ${door.pos} ${(door.start + door.end) / 2})`}
-                        fill={door.isFrenchDoor ? (isDark ? '#7dd3fc' : '#0369a1') : isDark ? '#cbd5e1' : '#475569'}
+                        fontSize={isDoorSelected ? 0.2 : 0.17}
+                        fontWeight={isDoorSelected ? 700 : 600}
+                        fill={
+                          isDoorSelected
+                            ? isDark
+                              ? '#bae6fd'
+                              : '#0369a1'
+                            : isGlazed
+                              ? isDark
+                                ? '#7dd3fc'
+                                : '#0369a1'
+                              : isDark
+                                ? '#cbd5e1'
+                                : '#475569'
+                        }
                         stroke={isDark ? '#0f172a' : '#ffffff'}
                         strokeWidth={0.06}
                         paintOrder="stroke"
                       >
-                        {door.isFrenchDoor ? `${formatMeters(len)} · H 2,40 m` : formatMeters(len)}
+                        {doorTextLabel}
+                      </text>
+                    )}
+                    {isDoorSelected && frameSide > 0 && (
+                      <text
+                        x={(door.start + door.end) / 2}
+                        y={door.pos + 0.26}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fontSize={0.135}
+                        fontWeight={600}
+                        fill={isDark ? '#fde68a' : '#92400e'}
+                        stroke={isDark ? '#0f172a' : '#ffffff'}
+                        strokeWidth={0.055}
+                        paintOrder="stroke"
+                      >
+                        Cornice lati {formatCentimeters(frameSide)}
                       </text>
                     )}
                   </g>
-                );
-              }
-
-              // Horizontal door / passage / sliding door
-              const isSlideWest = door.isSliding && door.slideDirection !== 'east';
-              const slidePanelStart = isSlideWest
-                ? door.start - len * 0.18
-                : door.end - len * 0.68;
-              const slidePanelEnd = slidePanelStart + len * 0.68;
-              const arrowMidY = door.pos - 0.14;
-              const arrowStartX = isSlideWest ? door.end - 0.16 : door.start + 0.16;
-              const arrowEndX = isSlideWest ? door.start + 0.12 : door.end - 0.12;
-              const arrowHeadDx = isSlideWest ? 0.1 : -0.1;
-
-              return (
-                <g key={door.id} pointerEvents="none">
-                  <line
-                    x1={door.start}
-                    y1={door.pos}
-                    x2={door.end}
-                    y2={door.pos}
-                    stroke={strokeColor}
-                    strokeWidth={0.035}
-                    strokeDasharray="0.1 0.08"
-                  />
-                  {door.isSliding && (
-                    <>
-                      {/* Sliding door track + panel tucked toward slide direction */}
-                      <line
-                        x1={Math.min(slidePanelStart, door.start) - 0.08}
-                        y1={door.pos - 0.045}
-                        x2={door.end}
-                        y2={door.pos - 0.045}
-                        stroke={leafColor}
-                        strokeWidth={0.022}
-                        strokeOpacity={0.45}
-                      />
-                      <line
-                        x1={slidePanelStart}
-                        y1={door.pos - 0.045}
-                        x2={slidePanelEnd}
-                        y2={door.pos - 0.045}
-                        stroke={leafColor}
-                        strokeWidth={0.06}
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d={`M ${arrowStartX} ${arrowMidY} L ${arrowEndX} ${arrowMidY} M ${arrowEndX + arrowHeadDx} ${arrowMidY - 0.07} L ${arrowEndX} ${arrowMidY} L ${arrowEndX + arrowHeadDx} ${arrowMidY + 0.07}`}
-                        fill="none"
-                        stroke={leafColor}
-                        strokeWidth={0.03}
-                        strokeOpacity={0.75}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </>
-                  )}
-                  {!door.isWidePassage && !door.isSliding && (
-                    <>
-                      <line
-                        x1={door.start}
-                        y1={door.pos}
-                        x2={door.start + len * 0.72 * Math.cos(Math.PI / 3)}
-                        y2={door.pos + swingSide * len * 0.72 * Math.sin(Math.PI / 3)}
-                        stroke={leafColor}
-                        strokeWidth={0.04}
-                        strokeLinecap="round"
-                      />
-                    </>
-                  )}
-                  {showMeasurements && selectedRoomId && (
-                    <text
-                      x={(door.start + door.end) / 2}
-                      y={door.pos}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize={0.17}
-                      fontWeight={600}
-                      fill={isDark ? '#cbd5e1' : '#475569'}
-                      stroke={isDark ? '#0f172a' : '#ffffff'}
-                      strokeWidth={0.06}
-                      paintOrder="stroke"
+                  {toolMode !== 'measure' && (
+                    <line
+                      x1={door.start}
+                      y1={door.pos}
+                      x2={door.end}
+                      y2={door.pos}
+                      stroke="transparent"
+                      strokeWidth={0.44}
+                      strokeLinecap="butt"
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (dragRef.current?.moved) return;
+                        triggerHaptic('selection');
+                        onSelectCustomSegment?.(null);
+                        onSelectDoor?.(isDoorSelected ? null : door.id);
+                      }}
                     >
-                      {formatMeters(len)}
-                    </text>
+                      <title>{doorTooltip}</title>
+                    </line>
                   )}
                 </g>
               );
@@ -1479,8 +1870,8 @@ export function HouseMap2D({
                       x2={w.x2}
                       y2={w.y2}
                       stroke="transparent"
-                      strokeWidth={0.46}
-                      strokeLinecap="round"
+                      strokeWidth={w.length < 0.35 ? 0.34 : 0.46}
+                      strokeLinecap={w.length < 0.45 ? 'butt' : 'round'}
                       className="cursor-pointer"
                       onPointerDown={(e) => {
                         if (onLongPressWall) {
@@ -1561,13 +1952,20 @@ export function HouseMap2D({
               );
             })}
 
-            {/* Wall & Segment Measurements (Always readable when showMeasurements is on) */}
-            {showMeasurements &&
+            {/* Wall & Segment Measurements (Always readable when showMeasurements is on or a wall stub is selected) */}
+            {dimensionWalls.length > 0 &&
               dimensionWalls.map((w) => {
                 const isWallSelected = selectedWallId === w.id;
                 const isRoomRelated = selectedRoomId ? w.roomIds.includes(selectedRoomId) : false;
                 const isVert = w.orientation === 'v';
-                const mag = isWallSelected ? 0.28 : w.kind === 'parapet' ? 0.27 : 0.22;
+                const isShortStub = w.length < 0.48;
+                const mag = isWallSelected
+                  ? 0.28
+                  : w.kind === 'parapet'
+                    ? 0.27
+                    : isShortStub
+                      ? 0.29
+                      : 0.22;
                 let offset = -mag;
                 if (w.kind === 'parapet') {
                   if (w.id.includes('_est_') || w.id.includes('_sud_')) {
@@ -1601,7 +1999,7 @@ export function HouseMap2D({
                       y={ty}
                       textAnchor="middle"
                       dominantBaseline="middle"
-                      fontSize={isWallSelected ? 0.25 : w.length < 0.7 ? 0.165 : 0.19}
+                      fontSize={isWallSelected ? 0.25 : isShortStub ? 0.145 : w.length < 0.7 ? 0.165 : 0.19}
                       fontWeight={isWallSelected || isRoomRelated ? 700 : 600}
                       transform={
                         isVert
@@ -1615,7 +2013,7 @@ export function HouseMap2D({
                       strokeWidth={0.07}
                       paintOrder="stroke"
                     >
-                      {formatMeters(w.length)}
+                      {isShortStub ? formatCentimeters(w.length) : formatMeters(w.length)}
                     </text>
                   </g>
                 );
@@ -1809,8 +2207,10 @@ export function HouseMap2D({
               />
             )}
 
-            {/* Active Segment Highlight when selected from Pareti e segmenti */}
+            {/* Active Segment Highlight when selected from Pareti e segmenti (only when whole edge is active, not a single spalla/door) */}
             {toolMode !== 'edit_room' &&
+              !selectedWallId &&
+              !selectedDoorId &&
               selectedRoomObj &&
               selectedEdgeIndex !== null &&
               selectedEdgeIndex >= 0 &&

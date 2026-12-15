@@ -41,14 +41,19 @@ import {
   FloorPlanRoomId,
   FloorPoint,
   HouseFloorplanCustomization,
+  PolygonEdgePart,
   ResolvedFloorPlanRoom,
   ResolvedWallSegment,
   SELECTED_ROOM_HIGHLIGHT,
   SnackDividerConfig,
   addSegmentToPolygon,
+  computeSpallaDoorUpdate,
+  describeDoorKind,
   describePolygonEdgeAnchorLabels,
   describePolygonEdgeDirection,
   describePolygonEdgeSide,
+  findAdjacentDoorForWall,
+  findDoorRoomAndEdge,
   findMatchingPolygonEdgeIndex,
   formatCentimeters,
   formatMeters,
@@ -56,6 +61,7 @@ import {
   getDefaultFloorplanCustomization,
   getDoorWallBounds,
   getPolygonEdgeNormal,
+  getPolygonEdgeSubSegments,
   isDoorOnRoomBoundary,
   offsetPolygonEdge,
   parseFloorplanCustomizationFromArticles,
@@ -66,6 +72,7 @@ import {
   resizePolygonEdgeLength,
   resolveFloorPlanState,
   round2,
+  round3,
   sanitizeFloorplanCustomization,
   splitPolygonEdge,
   writeLocalFloorplanCustomization,
@@ -84,6 +91,26 @@ interface HouseMapViewProps {
   onNavigate?: (section: NavSection) => void;
   readOnly?: boolean;
   onSaveFloorplanCustomization?: (cfg: HouseFloorplanCustomization) => Promise<void> | void;
+}
+
+const FLOORPLAN_SYNCED_HASH_KEY = 'myhome_house_floorplan_synced_hash_v1';
+
+function readSyncedFloorplanHash(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(FLOORPLAN_SYNCED_HASH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSyncedFloorplanHash(hash: string): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(FLOORPLAN_SYNCED_HASH_KEY, hash);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function readIsDarkMode(): boolean {
@@ -110,14 +137,19 @@ export function HouseMapView({
   const [editMode, setEditMode] = useState(false);
   const [savingToDb, setSavingToDb] = useState(false);
   const [justSavedDb, setJustSavedDb] = useState(false);
+  const [dbSaveError, setDbSaveError] = useState<string | null>(null);
+  const [optimisticSavedJson, setOptimisticSavedJson] = useState<string | null>(null);
 
   const [selectedRoomId, setSelectedRoomId] = useState<FloorPlanRoomId | null>('soggiorno');
   const [segmentsRoomId, setSegmentsRoomId] = useState<FloorPlanRoomId>('soggiorno');
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
+  const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
   const [edgeLengthDraft, setEdgeLengthDraft] = useState('');
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [splitDistanceDraft, setSplitDistanceDraft] = useState('');
+  const [spallaCmDraft, setSpallaCmDraft] = useState('');
+  const [spallaEditMode, setSpallaEditMode] = useState<'move_door' | 'resize_door'>('move_door');
   const [selectedCustomSegmentId, setSelectedCustomSegmentId] = useState<string | null>(null);
   const [toolMode, setToolMode] = useState<Map2DToolMode>('select');
   const [editingRoomPanelOpen, setEditingRoomPanelOpen] = useState(false);
@@ -147,6 +179,16 @@ export function HouseMapView({
     [articles]
   );
 
+  const dbBaseline = useMemo(
+    () => cloudCustomization ?? getDefaultFloorplanCustomization(),
+    [cloudCustomization]
+  );
+  const dbBaselineJson = useMemo(() => JSON.stringify(dbBaseline), [dbBaseline]);
+  const cloudCustomizationJson = useMemo(
+    () => (cloudCustomization ? JSON.stringify(cloudCustomization) : null),
+    [cloudCustomization]
+  );
+
   const [customization, setCustomization] = useState<HouseFloorplanCustomization>(() => {
     return cloudCustomization || readLocalFloorplanCustomization();
   });
@@ -157,77 +199,107 @@ export function HouseMapView({
   const undoStackRef = useRef<HouseFloorplanCustomization[]>(undoStack);
   undoStackRef.current = undoStack;
   const lastSerializedRef = useRef<string>(JSON.stringify(customization));
-  const cloudSyncTimerRef = useRef<number | null>(null);
-  const hasAutoSeededCloudRef = useRef(false);
-  const onSaveRef = useRef(onSaveFloorplanCustomization);
-  onSaveRef.current = onSaveFloorplanCustomization;
-  const readOnlyRef = useRef(readOnly);
-  readOnlyRef.current = readOnly;
+  const dirtyInSessionRef = useRef<boolean>(false);
+  const prevCloudJsonRef = useRef<string | null>(cloudCustomizationJson);
+  const optimisticSavedJsonRef = useRef<string | null>(optimisticSavedJson);
+  optimisticSavedJsonRef.current = optimisticSavedJson;
 
-  // Sync inbound cloud customization updates when Firestore snapshot arrives
+  // Sync inbound cloud customization updates when Firestore snapshot arrives or changes remotely
   useEffect(() => {
-    if (!cloudCustomization) return;
-    const incomingJson = JSON.stringify(cloudCustomization);
-    if (incomingJson !== lastSerializedRef.current) {
-      lastSerializedRef.current = incomingJson;
-      customizationRef.current = cloudCustomization;
-      writeLocalFloorplanCustomization(cloudCustomization);
-      setCustomization(cloudCustomization);
+    if (!cloudCustomization || !cloudCustomizationJson) return;
+    if (optimisticSavedJsonRef.current && cloudCustomizationJson === optimisticSavedJsonRef.current) {
+      setOptimisticSavedJson(null);
     }
-  }, [cloudCustomization]);
 
-  // Seed initial/current floorplan state to Firestore DB once if no cloud record exists yet
-  useEffect(() => {
-    if (
-      readOnly ||
-      !articlesLoaded ||
-      !onSaveFloorplanCustomization ||
-      cloudCustomization !== null ||
-      hasAutoSeededCloudRef.current
-    ) {
+    const prevCloud = prevCloudJsonRef.current;
+    prevCloudJsonRef.current = cloudCustomizationJson;
+
+    const currentJson = JSON.stringify(sanitizeFloorplanCustomization(customizationRef.current));
+    if (cloudCustomizationJson === currentJson) {
+      writeLocalFloorplanCustomization(cloudCustomization);
+      writeSyncedFloorplanHash(cloudCustomizationJson);
+      dirtyInSessionRef.current = false;
       return;
     }
-    hasAutoSeededCloudRef.current = true;
-    void onSaveFloorplanCustomization(customizationRef.current);
-  }, [articlesLoaded, cloudCustomization, onSaveFloorplanCustomization, readOnly]);
 
-  function flushPendingCloudSync() {
-    if (cloudSyncTimerRef.current) {
-      window.clearTimeout(cloudSyncTimerRef.current);
-      cloudSyncTimerRef.current = null;
-    }
-    if (!readOnlyRef.current && onSaveRef.current) {
-      void onSaveRef.current(customizationRef.current);
-    }
-  }
+    const syncedHash = readSyncedFloorplanHash();
+    const defaultJson = JSON.stringify(getDefaultFloorplanCustomization());
+    const hasUnsavedLocalDraft =
+      dirtyInSessionRef.current ||
+      (prevCloud === null &&
+        currentJson !== defaultJson &&
+        syncedHash !== null &&
+        currentJson !== syncedHash);
 
-  function scheduleCloudSync(next: HouseFloorplanCustomization) {
-    if (!readOnly && onSaveFloorplanCustomization) {
-      if (cloudSyncTimerRef.current) {
-        window.clearTimeout(cloudSyncTimerRef.current);
-      }
-      cloudSyncTimerRef.current = window.setTimeout(() => {
-        cloudSyncTimerRef.current = null;
-        void onSaveFloorplanCustomization(next);
-      }, 1100);
+    if (!hasUnsavedLocalDraft) {
+      lastSerializedRef.current = cloudCustomizationJson;
+      customizationRef.current = cloudCustomization;
+      writeLocalFloorplanCustomization(cloudCustomization);
+      writeSyncedFloorplanHash(cloudCustomizationJson);
+      setCustomization(cloudCustomization);
     }
-  }
+  }, [cloudCustomization, cloudCustomizationJson]);
+
+  const currentSerialized = useMemo(
+    () => JSON.stringify(sanitizeFloorplanCustomization(customization)),
+    [customization]
+  );
+  const effectiveDbJson = optimisticSavedJson ?? dbBaselineJson;
+  const hasPendingDbChanges =
+    !readOnly &&
+    Boolean(onSaveFloorplanCustomization) &&
+    (articlesLoaded || cloudCustomization !== null || optimisticSavedJson !== null) &&
+    currentSerialized !== effectiveDbJson;
 
   async function handleSaveNowToDb() {
     if (readOnly || !onSaveFloorplanCustomization || savingToDb) return;
-    if (cloudSyncTimerRef.current) {
-      window.clearTimeout(cloudSyncTimerRef.current);
-      cloudSyncTimerRef.current = null;
-    }
+    const snapshot = sanitizeFloorplanCustomization(customizationRef.current);
+    const snapshotJson = JSON.stringify(snapshot);
     setSavingToDb(true);
+    setDbSaveError(null);
     try {
-      await onSaveFloorplanCustomization(customizationRef.current);
+      await onSaveFloorplanCustomization(snapshot);
+      dirtyInSessionRef.current = false;
+      lastSerializedRef.current = snapshotJson;
+      customizationRef.current = snapshot;
+      writeLocalFloorplanCustomization(snapshot);
+      writeSyncedFloorplanHash(snapshotJson);
+      if (cloudCustomizationJson !== snapshotJson) {
+        setOptimisticSavedJson(snapshotJson);
+      } else {
+        setOptimisticSavedJson(null);
+      }
       triggerHaptic('success');
       setJustSavedDb(true);
       window.setTimeout(() => setJustSavedDb(false), 2000);
+    } catch {
+      setDbSaveError('Salvataggio su DB non riuscito. Riprova tra poco.');
     } finally {
       setSavingToDb(false);
     }
+  }
+
+  function handleRestoreFromDb() {
+    if (readOnly) return;
+    const restored = sanitizeFloorplanCustomization(dbBaseline);
+    const restoredJson = JSON.stringify(restored);
+    const prev = customizationRef.current;
+    if (JSON.stringify(prev) === restoredJson) return;
+
+    triggerHaptic('selection');
+    setUndoStack((stack) => [...stack.slice(-29), prev]);
+    dirtyInSessionRef.current = false;
+    setOptimisticSavedJson(null);
+    setJustSavedDb(false);
+    setDbSaveError(null);
+    lastSerializedRef.current = restoredJson;
+    customizationRef.current = restored;
+    setCustomization(restored);
+    writeLocalFloorplanCustomization(restored);
+    if (cloudCustomizationJson) {
+      writeSyncedFloorplanHash(cloudCustomizationJson);
+    }
+    setSelectedWallId(null);
   }
 
   function commitCustomization(
@@ -239,37 +311,43 @@ export function HouseMapView({
     const nextJson = JSON.stringify(next);
     if (nextJson === prevJson) return;
 
+    dirtyInSessionRef.current = true;
+    setOptimisticSavedJson(null);
+    setJustSavedDb(false);
+    setDbSaveError(null);
     setUndoStack((stack) => [...stack.slice(-29), prev]);
     lastSerializedRef.current = nextJson;
     customizationRef.current = next;
     setCustomization(next);
     writeLocalFloorplanCustomization(next);
-    scheduleCloudSync(next);
   }
 
   function handleUndo() {
-    if (readOnly || undoStackRef.current.length === 0) return;
+    if (!canModify || undoStackRef.current.length === 0) return;
     const prevSnapshot = undoStackRef.current[undoStackRef.current.length - 1];
     const restored = sanitizeFloorplanCustomization(prevSnapshot);
     const restoredJson = JSON.stringify(restored);
 
     triggerHaptic('selection');
+    dirtyInSessionRef.current = restoredJson !== (optimisticSavedJsonRef.current ?? dbBaselineJson);
+    setOptimisticSavedJson(null);
+    setJustSavedDb(false);
+    setDbSaveError(null);
     setUndoStack((stack) => stack.slice(0, -1));
     lastSerializedRef.current = restoredJson;
     customizationRef.current = restored;
     setCustomization(restored);
     writeLocalFloorplanCustomization(restored);
-    scheduleCloudSync(restored);
   }
 
   const handleUndoRef = useRef(handleUndo);
   handleUndoRef.current = handleUndo;
 
+  const handleDeleteKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+
   useEffect(() => {
-    if (readOnly) return;
+    if (!canModify) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-      if (e.key.toLowerCase() !== 'z') return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -280,25 +358,31 @@ export function HouseMapView({
       ) {
         return;
       }
-      if (undoStackRef.current.length === 0) return;
-      e.preventDefault();
-      handleUndoRef.current();
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+        if (undoStackRef.current.length === 0) return;
+        e.preventDefault();
+        handleUndoRef.current();
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+        handleDeleteKeyRef.current(e);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [readOnly]);
+  }, [canModify]);
 
   useEffect(() => {
-    return () => {
-      if (cloudSyncTimerRef.current) {
-        window.clearTimeout(cloudSyncTimerRef.current);
-        cloudSyncTimerRef.current = null;
-        if (!readOnlyRef.current && onSaveRef.current) {
-          void onSaveRef.current(customizationRef.current);
-        }
+    if (!canModify) {
+      setSegmentResizeModal(null);
+      setEditingRoomPanelOpen(false);
+      if (toolMode === 'edit_room') {
+        setToolMode('select');
       }
-    };
-  }, []);
+    }
+  }, [canModify, toolMode]);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -335,6 +419,24 @@ export function HouseMapView({
     [plan.walls, selectedWallId]
   );
 
+  const selectedWallAdjacentDoor = useMemo(
+    () => (selectedWall ? findAdjacentDoorForWall(selectedWall, plan.doors) : null),
+    [plan.doors, selectedWall]
+  );
+
+  useEffect(() => {
+    if (!selectedWall) {
+      setSpallaCmDraft('');
+      return;
+    }
+    setSpallaCmDraft(String(Math.round(selectedWall.length * 100)));
+  }, [selectedWall]);
+
+  const selectedDoor = useMemo(
+    () => (selectedDoorId ? plan.doors.find((d) => d.id === selectedDoorId) || null : null),
+    [plan.doors, selectedDoorId]
+  );
+
   const selectedCustomSegment = useMemo(
     () => plan.customSegments.find((s) => s.id === selectedCustomSegmentId) || null,
     [plan.customSegments, selectedCustomSegmentId]
@@ -360,6 +462,11 @@ export function HouseMapView({
     if (!segmentsRoom) return [];
     return plan.walls.filter((w) => w.roomIds.includes(segmentsRoom.id));
   }, [plan.walls, segmentsRoom]);
+
+  const segmentsRoomOpenBoundaries = useMemo(() => {
+    if (!segmentsRoom) return [];
+    return (plan.openBoundaries || []).filter((ob) => ob.roomIds.includes(segmentsRoom.id));
+  }, [plan.openBoundaries, segmentsRoom]);
 
   const segmentsRoomDoors = useMemo(() => {
     if (!segmentsRoom) return [];
@@ -439,7 +546,7 @@ export function HouseMapView({
     edgeIdx: number,
     wallLabel?: string
   ) {
-    if (readOnly || edgeIdx < 0 || edgeIdx >= room.polygon.length) return;
+    if (!canModify || edgeIdx < 0 || edgeIdx >= room.polygon.length) return;
     const { length } = getPolygonEdgeNormal(room.polygon, edgeIdx);
     const totalCm = Math.max(20, Math.round(length * 100));
     setSegmentMetersDraft(String(Math.floor(totalCm / 100)));
@@ -453,7 +560,7 @@ export function HouseMapView({
   }
 
   function handleLongPressWall(wallId: string) {
-    if (readOnly) return;
+    if (!canModify) return;
     const wall = plan.walls.find((w) => w.id === wallId);
     if (!wall || wall.roomIds.length === 0) return;
 
@@ -473,18 +580,20 @@ export function HouseMapView({
     setSelectedRoomId(room.id);
     setSegmentsRoomId(room.id);
     setSelectedWallId(wall.id);
+    setSelectedDoorId(null);
     setSelectedEdgeIndex(edgeIdx);
     setSelectedCustomSegmentId(null);
     openSegmentResizeEditor(room, edgeIdx, wall.label);
   }
 
   function handleLongPressEdge(roomId: FloorPlanRoomId, edgeIdx: number) {
-    if (readOnly) return;
+    if (!canModify) return;
     const room = plan.rooms.find((r) => r.id === roomId);
     if (!room || edgeIdx < 0 || edgeIdx >= room.polygon.length) return;
     setSelectedRoomId(room.id);
     setSegmentsRoomId(room.id);
     setSelectedWallId(null);
+    setSelectedDoorId(null);
     setSelectedEdgeIndex(edgeIdx);
     setSelectedCustomSegmentId(null);
     openSegmentResizeEditor(room, edgeIdx);
@@ -493,6 +602,7 @@ export function HouseMapView({
   function handleSelectRoom(roomId: FloorPlanRoomId | null) {
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
+    setSelectedDoorId(null);
     setSelectedEdgeIndex(roomId ? 0 : null);
     setSelectedCustomSegmentId(null);
     if (!roomId) {
@@ -503,6 +613,7 @@ export function HouseMapView({
 
   function handleSelectWall(wallId: string | null) {
     setSelectedWallId(wallId);
+    setSelectedDoorId(null);
     if (!wallId) {
       setSelectedEdgeIndex(null);
       return;
@@ -531,10 +642,29 @@ export function HouseMapView({
     setSelectedEdgeIndex(matchedEdgeIdx);
   }
 
+  function handleSelectDoor(doorId: string | null) {
+    setSelectedDoorId(doorId);
+    if (!doorId) {
+      return;
+    }
+    setSelectedWallId(null);
+    setSelectedCustomSegmentId(null);
+    const door = plan.doors.find((d) => d.id === doorId);
+    if (!door) return;
+    const loc = findDoorRoomAndEdge(door, plan.rooms, selectedRoomId);
+    if (loc) {
+      setSelectedRoomId(loc.room.id);
+      setSegmentsRoomId(loc.room.id);
+      setSelectedEdgeIndex(loc.edgeIndex);
+    }
+  }
+
   function handleToggleEditRoom(roomId: FloorPlanRoomId, edgeIdx?: number) {
+    if (!canModify) return;
     triggerHaptic('selection');
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
+    setSelectedDoorId(null);
     setSelectedCustomSegmentId(null);
     const nextOpen =
       typeof edgeIdx === 'number'
@@ -554,6 +684,7 @@ export function HouseMapView({
     triggerHaptic('selection');
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
+    setSelectedDoorId(null);
     if (viewMode === '2d') {
       setViewMode('3d');
     }
@@ -561,6 +692,7 @@ export function HouseMapView({
   }
 
   function handleUpdateRoomPolygon(roomId: FloorPlanRoomId, polygon: FloorPoint[]) {
+    if (!canModify) return;
     commitCustomization((prev) => ({
       ...prev,
       roomOverrides: {
@@ -578,6 +710,7 @@ export function HouseMapView({
     roomId: FloorPlanRoomId,
     patch: { name?: string; shortName?: string; ceilingHeight?: number }
   ) {
+    if (!canModify) return;
     commitCustomization((prev) => ({
       ...prev,
       roomOverrides: {
@@ -591,21 +724,27 @@ export function HouseMapView({
   }
 
   function handleResetRoom(roomId: FloorPlanRoomId) {
+    if (!canModify) return;
     triggerHaptic('selection');
     setSelectedEdgeIndex(0);
     commitCustomization((prev) => {
       const nextOverrides = { ...prev.roomOverrides };
       delete nextOverrides[roomId];
+      const prefix = `w_${roomId}_dyn_`;
+      const nextHidden = (prev.hiddenWallIds || []).filter((id) => !id.startsWith(prefix));
       return {
         ...prev,
         roomOverrides: nextOverrides,
+        hiddenWallIds: nextHidden.length > 0 ? nextHidden : undefined,
       };
     });
   }
 
   function handleExtendKitchenToSnack() {
+    if (!canModify) return;
     triggerHaptic('success');
-    // Extend Cucina upward into the living room area up to y = 11.40 (piano snack boundary)
+    // Extend Cucina upward into the living room area up to y = 11.40 (piano snack boundary).
+    // Edge 5 is the upper west side (5.55, 13.4 -> 5.55, 11.4) inside Soggiorno: keep it as an open perimeter boundary (no physical wall).
     const snackY = 11.4;
     const extendedPolygon = rectsToPolygon([
       { x: 6.15, y: 13.4, w: 1.6, h: 1.95 },
@@ -619,6 +758,7 @@ export function HouseMapView({
           ...prev.roomOverrides.cucina,
           polygon: extendedPolygon,
           rects: undefined,
+          openEdges: [5],
         },
       },
       snackDivider: {
@@ -632,6 +772,7 @@ export function HouseMapView({
   }
 
   function handleUpdateSnackDivider(next: SnackDividerConfig | null) {
+    if (!canModify) return;
     commitCustomization((prev) => ({
       ...prev,
       snackDivider: next,
@@ -645,6 +786,7 @@ export function HouseMapView({
     x2: number;
     y2: number;
   }) {
+    if (!canModify) return;
     const id = `seg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     commitCustomization((prev) => ({
       ...prev,
@@ -655,6 +797,7 @@ export function HouseMapView({
   }
 
   function handleDeleteCustomSegment(id: string) {
+    if (!canModify) return;
     triggerHaptic('selection');
     commitCustomization((prev) => ({
       ...prev,
@@ -665,17 +808,36 @@ export function HouseMapView({
     }
   }
 
-  function handleUpdateDoor(doorId: string, start: number, end: number) {
-    commitCustomization((prev) => ({
-      ...prev,
-      doorOverrides: {
-        ...(prev.doorOverrides || {}),
-        [doorId]: { start: round2(start), end: round2(end) },
-      },
-    }));
+  function handleUpdateDoor(
+    doorId: string,
+    start: number,
+    end: number,
+    extras?: { heightM?: number; frameTopM?: number; frameSideM?: number }
+  ) {
+    if (!canModify) return;
+    commitCustomization((prev) => {
+      const prevOv = prev.doorOverrides?.[doorId];
+      const nextHeight = extras?.heightM !== undefined ? round2(extras.heightM) : prevOv?.heightM;
+      const nextFrameTop = extras?.frameTopM !== undefined ? round3(extras.frameTopM) : prevOv?.frameTopM;
+      const nextFrameSide = extras?.frameSideM !== undefined ? round3(extras.frameSideM) : prevOv?.frameSideM;
+      return {
+        ...prev,
+        doorOverrides: {
+          ...(prev.doorOverrides || {}),
+          [doorId]: {
+            start: round2(start),
+            end: round2(end),
+            ...(nextHeight !== undefined ? { heightM: nextHeight } : {}),
+            ...(nextFrameTop !== undefined ? { frameTopM: nextFrameTop } : {}),
+            ...(nextFrameSide !== undefined ? { frameSideM: nextFrameSide } : {}),
+          },
+        },
+      };
+    });
   }
 
   function handleResetDoor(doorId: string) {
+    if (!canModify) return;
     triggerHaptic('selection');
     commitCustomization((prev) => {
       if (!prev.doorOverrides || !prev.doorOverrides[doorId]) return prev;
@@ -688,10 +850,119 @@ export function HouseMapView({
     });
   }
 
+  function handleHideWallSegment(wallId: string) {
+    if (!canModify) return;
+    const wall = plan.walls.find((w) => w.id === wallId);
+    if (!wall) return;
+    triggerHaptic('selection');
+
+    const preferredRoomId =
+      selectedRoomId && wall.roomIds.includes(selectedRoomId)
+        ? selectedRoomId
+        : wall.roomIds[0] || null;
+    const targetRoom = preferredRoomId
+      ? plan.rooms.find((r) => r.id === preferredRoomId) || null
+      : null;
+    const matchedEdgeIdx = targetRoom
+      ? (findMatchingPolygonEdgeIndex(targetRoom.polygon, wall) ??
+        (wall.roomIds[0] === targetRoom.id &&
+        wall.polygonEdgeIndex !== undefined &&
+        wall.polygonEdgeIndex < targetRoom.polygon.length
+          ? wall.polygonEdgeIndex
+          : null))
+      : null;
+
+    commitCustomization((prev) => {
+      const existing = prev.hiddenWallIds || [];
+      if (existing.includes(wallId)) return prev;
+      return {
+        ...prev,
+        hiddenWallIds: [...existing, wallId],
+      };
+    });
+
+    setSelectedWallId(null);
+    if (targetRoom) {
+      setSelectedRoomId(targetRoom.id);
+      setSegmentsRoomId(targetRoom.id);
+    }
+    setSelectedEdgeIndex(matchedEdgeIdx);
+  }
+
+  function handleRestoreOpenBoundary(ob: ResolvedWallSegment) {
+    if (!canModify) return;
+    triggerHaptic('success');
+    const wallIdToRestore = ob.id.startsWith('open_wall_')
+      ? ob.id.slice('open_wall_'.length)
+      : null;
+
+    commitCustomization((prev) => {
+      const nextHidden = wallIdToRestore
+        ? (prev.hiddenWallIds || []).filter((id) => id !== wallIdToRestore)
+        : prev.hiddenWallIds;
+
+      const nextRoomOverrides = { ...prev.roomOverrides };
+      if (ob.polygonEdgeIndex !== undefined) {
+        for (const rId of ob.roomIds) {
+          const ov = nextRoomOverrides[rId];
+          if (ov?.openEdges?.includes(ob.polygonEdgeIndex)) {
+            const filtered = ov.openEdges.filter((idx) => idx !== ob.polygonEdgeIndex);
+            nextRoomOverrides[rId] = {
+              ...ov,
+              openEdges: filtered.length > 0 ? filtered : undefined,
+            };
+          }
+        }
+      }
+
+      return {
+        ...prev,
+        roomOverrides: nextRoomOverrides,
+        hiddenWallIds: nextHidden && nextHidden.length > 0 ? nextHidden : undefined,
+      };
+    });
+  }
+
+  handleDeleteKeyRef.current = (e: KeyboardEvent) => {
+    if (!canModify || segmentResizeModal) return;
+    if (selectedWallId && plan.walls.some((w) => w.id === selectedWallId)) {
+      e.preventDefault();
+      handleHideWallSegment(selectedWallId);
+      return;
+    }
+    if (
+      selectedCustomSegmentId &&
+      plan.customSegments.some((s) => s.id === selectedCustomSegmentId)
+    ) {
+      e.preventDefault();
+      handleDeleteCustomSegment(selectedCustomSegmentId);
+      return;
+    }
+    if (activeEditableRoom && activeEdgeIndex !== null) {
+      const matchingWalls = plan.walls.filter(
+        (w) =>
+          w.roomIds.includes(activeEditableRoom.id) &&
+          (findMatchingPolygonEdgeIndex(activeEditableRoom.polygon, w) === activeEdgeIndex ||
+            (w.roomIds[0] === activeEditableRoom.id && w.polygonEdgeIndex === activeEdgeIndex))
+      );
+      if (matchingWalls.length > 0) {
+        e.preventDefault();
+        triggerHaptic('selection');
+        const idsToHide = matchingWalls.map((w) => w.id);
+        commitCustomization((prev) => ({
+          ...prev,
+          hiddenWallIds: Array.from(new Set([...(prev.hiddenWallIds || []), ...idsToHide])),
+        }));
+        setSelectedWallId(null);
+      }
+    }
+  };
+
   const hasAnyCustomization =
     Math.abs(customization.ceilingHeight - FLOORPLAN_CEILING_HEIGHT_M) > 0.01 ||
     Object.keys(customization.roomOverrides).length > 0 ||
     Object.keys(customization.doorOverrides || {}).length > 0 ||
+    (customization.hiddenWallIds?.length || 0) > 0 ||
     customization.customSegments.length > 0 ||
     customization.snackDivider !== null;
 
@@ -738,7 +1009,6 @@ export function HouseMapView({
                   setEditMode(false);
                   setEditingRoomPanelOpen(false);
                   if (toolMode === 'edit_room') setToolMode('select');
-                  flushPendingCloudSync();
                 }
               }}
               className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
@@ -874,7 +1144,7 @@ export function HouseMapView({
               </div>
             )}
 
-            {!readOnly && (
+            {canModify && (
               <div className="min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
@@ -1066,7 +1336,6 @@ export function HouseMapView({
                     setEditMode(false);
                     setEditingRoomPanelOpen(false);
                     if (toolMode === 'edit_room') setToolMode('select');
-                    flushPendingCloudSync();
                   } else {
                     setEditMode(true);
                   }
@@ -1108,40 +1377,60 @@ export function HouseMapView({
                 </span>
               </button>
 
-              {onSaveFloorplanCustomization && (
-                <button
-                  type="button"
-                  disabled={savingToDb}
-                  onClick={() => {
-                    void handleSaveNowToDb();
-                  }}
-                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors disabled:opacity-50"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                      {justSavedDb ? (
-                        <Check className="w-[18px] h-[18px]" />
-                      ) : (
+              {onSaveFloorplanCustomization && (hasPendingDbChanges || justSavedDb) && (
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                  {hasPendingDbChanges ? (
+                    <button
+                      type="button"
+                      disabled={savingToDb}
+                      onClick={() => {
+                        void handleSaveNowToDb();
+                      }}
+                      className="flex-1 min-h-[46px] flex items-center gap-3 text-left active:opacity-80 transition-opacity disabled:opacity-50 min-w-0"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                         <Save className="w-[18px] h-[18px]" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        {justSavedDb
-                          ? 'Mappa salvata su DB'
-                          : savingToDb
-                            ? 'Salvataggio in corso...'
-                            : 'Salva mappa su DB'}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                          {savingToDb ? 'Salvataggio...' : 'Salva su DB'}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                          Modifiche locali non ancora su DB
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-stone-400">
-                        Sincronizza subito modifiche e misure sul cloud
+                    </button>
+                  ) : (
+                    <div className="flex-1 min-h-[46px] flex items-center gap-3 text-left min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Check className="w-[18px] h-[18px]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                          Salvata su DB
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                          Versione allineata al DB
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
+                  )}
+
+                  {hasPendingDbChanges && (
+                    <button
+                      type="button"
+                      disabled={savingToDb}
+                      onClick={() => handleRestoreFromDb()}
+                      className="min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5 shrink-0 active:scale-[0.98] transition-transform disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Ripristina</span>
+                    </button>
+                  )}
+                </div>
               )}
 
-              {undoStack.length > 0 && (
+              {canModify && undoStack.length > 0 && (
                 <button
                   type="button"
                   onClick={() => handleUndo()}
@@ -1164,7 +1453,7 @@ export function HouseMapView({
                 </button>
               )}
 
-              {hasAnyCustomization && (
+              {canModify && hasAnyCustomization && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1220,7 +1509,7 @@ export function HouseMapView({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!readOnly && undoStack.length > 0 && (
+            {canModify && undoStack.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleUndo()}
@@ -1286,6 +1575,40 @@ export function HouseMapView({
             </button>
           </div>
         </div>
+
+        {/* Mobile Quick DB Save / Restore Bar (only shown when local edits differ from DB) */}
+        {!readOnly && onSaveFloorplanCustomization && (hasPendingDbChanges || justSavedDb) && (
+          <div className="flex md:hidden items-center gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+            {hasPendingDbChanges ? (
+              <button
+                type="button"
+                onClick={() => void handleSaveNowToDb()}
+                disabled={savingToDb}
+                className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span>{savingToDb ? 'Salvataggio...' : 'Salva su DB'}</span>
+              </button>
+            ) : (
+              <div className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>Salvato su DB</span>
+              </div>
+            )}
+
+            {hasPendingDbChanges && (
+              <button
+                type="button"
+                onClick={() => handleRestoreFromDb()}
+                disabled={savingToDb}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 disabled:opacity-60 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Ripristina</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Desktop Header */}
         <div className="hidden md:flex flex-wrap items-center justify-between gap-3">
@@ -1372,7 +1695,6 @@ export function HouseMapView({
                       setEditMode(false);
                       setEditingRoomPanelOpen(false);
                       if (toolMode === 'edit_room') setToolMode('select');
-                      flushPendingCloudSync();
                     } else {
                       setEditMode(true);
                     }
@@ -1397,28 +1719,39 @@ export function HouseMapView({
                   )}
                 </button>
 
-                {canModify && onSaveFloorplanCustomization && (
+                {onSaveFloorplanCustomization && hasPendingDbChanges && (
                   <button
                     type="button"
                     onClick={() => void handleSaveNowToDb()}
                     disabled={savingToDb}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
                   >
-                    {justSavedDb ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>Salvato</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-3.5 h-3.5 shrink-0" />
-                        <span>{savingToDb ? 'Salvataggio...' : 'Salva su DB'}</span>
-                      </>
-                    )}
+                    <Save className="w-3.5 h-3.5 shrink-0" />
+                    <span>{savingToDb ? 'Salvataggio...' : 'Salva su DB'}</span>
                   </button>
                 )}
 
-                {undoStack.length > 0 && (
+                {onSaveFloorplanCustomization && !hasPendingDbChanges && justSavedDb && (
+                  <span className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 select-none">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Salvato</span>
+                  </span>
+                )}
+
+                {hasPendingDbChanges && (
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreFromDb()}
+                    disabled={savingToDb}
+                    title="Ripristina la versione salvata su DB"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 disabled:opacity-60 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ripristina</span>
+                  </button>
+                )}
+
+                {canModify && undoStack.length > 0 && (
                   <button
                     type="button"
                     onClick={() => handleUndo()}
@@ -1434,6 +1767,20 @@ export function HouseMapView({
             )}
           </div>
         </div>
+
+        {dbSaveError && (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-200">
+            <span>{dbSaveError}</span>
+            <button
+              type="button"
+              onClick={() => setDbSaveError(null)}
+              aria-label="Chiudi avviso"
+              className="p-0.5 rounded hover:bg-rose-100 dark:hover:bg-rose-500/20"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Layer Toggles (Desktop only; mobile lives in Impostazioni) & Quick Room Selector */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
@@ -1562,9 +1909,7 @@ export function HouseMapView({
               <span className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                 {canModify
                   ? 'Tocca o tieni premuto un segmento per ridimensionarlo'
-                  : !readOnly
-                    ? 'Tieni premuto un segmento per cambiare la misura'
-                    : 'Tocca pareti per i dettagli'}
+                  : 'Clicca pareti, porte o vetrate per vedere segmenti e misure'}
               </span>
             </div>
             <div className="flex-1 min-h-0">
@@ -1572,15 +1917,19 @@ export function HouseMapView({
                 plan={plan}
                 selectedRoomId={selectedRoomId}
                 selectedWallId={selectedWallId}
+                selectedDoorId={selectedDoorId}
                 onSelectRoom={handleSelectRoom}
                 onSelectWall={handleSelectWall}
+                onSelectDoor={handleSelectDoor}
                 selectedEdgeIndex={selectedEdgeIndex}
                 onSelectEdge={(edgeIdx) => {
+                  setSelectedDoorId(null);
                   setSelectedEdgeIndex(edgeIdx);
                   setSelectedWallId(null);
                 }}
                 toolMode={toolMode}
                 onChangeToolMode={(mode) => {
+                  if (!canModify && mode === 'edit_room') return;
                   setToolMode(mode);
                   if (mode === 'edit_room') {
                     setEditingRoomPanelOpen(true);
@@ -1594,13 +1943,16 @@ export function HouseMapView({
                 showMeasurements={showMeasurements}
                 isDark={isDark}
                 readOnly={!canModify}
-                canQuickEditSegments={!readOnly}
+                canQuickEditSegments={canModify}
                 onUpdateRoomPolygon={handleUpdateRoomPolygon}
                 onLongPressWall={handleLongPressWall}
                 onLongPressEdge={handleLongPressEdge}
                 onSaveCustomSegment={handleSaveCustomSegment}
                 selectedCustomSegmentId={selectedCustomSegmentId}
-                onSelectCustomSegment={setSelectedCustomSegmentId}
+                onSelectCustomSegment={(id) => {
+                  setSelectedDoorId(null);
+                  setSelectedCustomSegmentId(id);
+                }}
               />
             </div>
           </section>
@@ -1624,10 +1976,8 @@ export function HouseMapView({
               </div>
               <span className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                 {canModify
-                  ? 'Sinistro: sposta / seleziona · Destro: ruota · Ctrl+Z annulla'
-                  : !readOnly
-                    ? 'Sinistro: sposta · Destro: ruota · Tieni premuto per misure'
-                    : 'Sinistro: sposta · Destro: ruota · Rotella: zoom'}
+                  ? 'Sinistro: sposta / seleziona · Destro: ruota · Canc elimina parete · Ctrl+Z annulla'
+                  : 'Sinistro: sposta / clicca pareti, porte e vetrate · Destro: ruota · Rotella: zoom'}
               </span>
             </div>
             <div className="flex-1 min-h-0">
@@ -1635,15 +1985,25 @@ export function HouseMapView({
                 plan={plan}
                 selectedRoomId={selectedRoomId}
                 selectedWallId={selectedWallId}
+                selectedDoorId={selectedDoorId}
                 selectedEdgeIndex={activeEdgeIndex}
                 onSelectRoom={handleSelectRoom}
                 onSelectWall={handleSelectWall}
+                onSelectDoor={handleSelectDoor}
+                onSelectEdge={(roomId, edgeIdx) => {
+                  setSelectedDoorId(null);
+                  setSelectedRoomId(roomId);
+                  setSegmentsRoomId(roomId);
+                  setSelectedWallId(null);
+                  setSelectedCustomSegmentId(null);
+                  setSelectedEdgeIndex(edgeIdx);
+                }}
                 showFurniture={showFurniture}
                 showLabels={showLabels}
                 showMeasurements={showMeasurements}
                 isDark={isDark}
                 readOnly={!canModify}
-                canQuickEditSegments={!readOnly}
+                canQuickEditSegments={canModify}
                 onUpdateRoomPolygon={handleUpdateRoomPolygon}
                 onLongPressWall={handleLongPressWall}
                 focusRequest={focusRequest}
@@ -1659,9 +2019,11 @@ export function HouseMapView({
           rooms={plan.rooms}
           room={segmentsRoom}
           roomWalls={segmentsRoomWalls}
+          roomOpenBoundaries={segmentsRoomOpenBoundaries}
           roomDoors={segmentsRoomDoors}
           doorOverrides={customization.doorOverrides}
           selectedWallId={selectedWallId}
+          selectedDoorId={selectedDoorId}
           activeEdgeIndex={
             segmentsRoom.id === activeEditableRoom?.id && activeEdgeIndex !== null
               ? activeEdgeIndex
@@ -1669,22 +2031,25 @@ export function HouseMapView({
                 ? selectedEdgeIndex
                 : null
           }
-          readOnly={readOnly}
-          onSelectRoomAndEdge={(roomId, edgeIdx, matchingWallId) => {
+          readOnly={!canModify}
+          onSelectRoomAndEdge={(roomId, edgeIdx, matchingWallId, matchingDoorId) => {
             setSegmentsRoomId(roomId);
             setSelectedRoomId(roomId);
             setSelectedCustomSegmentId(null);
             setSelectedEdgeIndex(edgeIdx);
-            setSelectedWallId(matchingWallId || null);
+            setSelectedDoorId(matchingDoorId || null);
+            setSelectedWallId(matchingDoorId ? null : matchingWallId || null);
           }}
           onUpdateRoomPolygon={handleUpdateRoomPolygon}
           onResetRoom={handleResetRoom}
+          onHideWall={handleHideWallSegment}
+          onRestoreOpenBoundary={handleRestoreOpenBoundary}
           onUpdateDoor={handleUpdateDoor}
           onResetDoor={handleResetDoor}
         />
       )}
 
-      {/* Contextual Inspector: Wall / Custom Segment / Room / Home Overview */}
+      {/* Contextual Inspector: Wall / Door / Custom Segment / Room / Home Overview */}
       <div className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-3 sm:space-y-4">
         {selectedWall ? (
           <div className="space-y-3">
@@ -1702,17 +2067,31 @@ export function HouseMapView({
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setSelectedWallId(null);
-                }}
-                className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Torna alla stanza</span>
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {canModify && (
+                  <button
+                    type="button"
+                    onClick={() => handleHideWallSegment(selectedWall.id)}
+                    title="Elimina la parete fisica mantenendo il perimetro della stanza (Canc)"
+                    className="min-h-[34px] px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-200/80 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Elimina parete (Canc)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setSelectedWallId(null);
+                  }}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Torna alla stanza</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1759,6 +2138,217 @@ export function HouseMapView({
               </div>
             </div>
 
+            {activeEditableRoom &&
+              activeEdgeIndex !== null &&
+              (() => {
+                const rWalls = plan.walls.filter((w) => w.roomIds.includes(activeEditableRoom.id));
+                const rOpen = (plan.openBoundaries || []).filter((ob) =>
+                  ob.roomIds.includes(activeEditableRoom.id)
+                );
+                const rDoors = plan.doors.filter((d) => isDoorOnRoomBoundary(d, activeEditableRoom));
+                const subParts = getPolygonEdgeSubSegments(
+                  activeEditableRoom,
+                  activeEdgeIndex,
+                  rWalls,
+                  rOpen,
+                  rDoors
+                );
+                if (subParts.length <= 1) return null;
+                return (
+                  <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                      Tutti i sotto-segmenti su questo lato (#{activeEdgeIndex + 1})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {subParts.map((part) => {
+                        const isCur = part.kind === 'wall' && part.id === selectedWall.id;
+                        return (
+                          <button
+                            key={part.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              if (part.kind === 'door') {
+                                handleSelectDoor(part.id);
+                              } else if (part.kind === 'wall') {
+                                handleSelectWall(part.id);
+                              } else {
+                                setSelectedWallId(null);
+                                setSelectedDoorId(null);
+                                setSelectedEdgeIndex(activeEdgeIndex);
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                              isCur
+                                ? 'bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-500/20 dark:border-amber-400 dark:text-amber-200'
+                                : part.kind === 'door'
+                                  ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 dark:bg-sky-500/15 dark:border-sky-500/30 dark:text-sky-200'
+                                  : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-900 dark:border-white/10 dark:text-stone-200'
+                            }`}
+                          >
+                            <span className="truncate max-w-[160px]">{part.label}</span>
+                            <span className="font-mono font-bold tabular-nums">
+                              {part.lengthM < 0.5
+                                ? formatCentimeters(part.lengthM)
+                                : `${formatMeters(part.lengthM)} (${formatCentimeters(part.lengthM)})`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+            {canModify &&
+              selectedWallAdjacentDoor &&
+              (() => {
+                const { door: adjDoor, side: adjSide } = selectedWallAdjacentDoor;
+                const bounds = getDoorWallBounds(adjDoor, plan.rooms);
+                const doorW = Math.max(0.3, round2(adjDoor.end - adjDoor.start));
+                const maxSpallaCm = Math.max(
+                  0,
+                  Math.round(
+                    (spallaEditMode === 'move_door'
+                      ? Math.max(0, round2(bounds.max - bounds.min - doorW))
+                      : Math.max(
+                          0,
+                          round2(
+                            adjSide === 'before'
+                              ? adjDoor.end - 0.3 - bounds.min
+                              : bounds.max - (adjDoor.start + 0.3)
+                          )
+                        )) * 100
+                  )
+                );
+                const curCm = Math.round(selectedWall.length * 100);
+                const applySpallaCm = (targetCm: number) => {
+                  const clampedCm = Math.max(0, Math.min(maxSpallaCm, Math.round(targetCm)));
+                  const updated = computeSpallaDoorUpdate(
+                    adjDoor,
+                    adjSide,
+                    clampedCm / 100,
+                    bounds,
+                    spallaEditMode
+                  );
+                  if (!updated) return;
+                  triggerHaptic('selection');
+                  handleUpdateDoor(adjDoor.id, updated.start, updated.end);
+                  setSpallaCmDraft(String(clampedCm));
+                };
+
+                return (
+                  <div className="rounded-2xl border border-indigo-300/80 dark:border-indigo-500/35 bg-indigo-50/55 dark:bg-indigo-950/20 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-stone-100">
+                          Modifica {selectedWall.label || 'spalla'} (adiacente a {adjDoor.label || 'porta'})
+                        </h3>
+                        <p className="text-[11px] text-slate-600 dark:text-stone-400">
+                          {spallaEditMode === 'move_door'
+                            ? `Sposta l'apertura mantenendone la larghezza (${formatCentimeters(doorW)}).`
+                            : "Tiene fermo il lato opposto dell'apertura e ne adatta la larghezza."}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-bold text-indigo-800 dark:text-indigo-200 tabular-nums">
+                        {formatCentimeters(selectedWall.length)} / max {maxSpallaCm} cm
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setSpallaEditMode('move_door')}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-lg font-semibold transition-colors ${
+                          spallaEditMode === 'move_door'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
+                        }`}
+                      >
+                        Sposta porta ({formatCentimeters(doorW)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpallaEditMode('resize_door')}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-lg font-semibold transition-colors ${
+                          spallaEditMode === 'resize_door'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
+                        }`}
+                      >
+                        Ridimensiona porta
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="h-9 px-1 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Riduci spalla di 1 cm"
+                          onClick={() => applySpallaCm(curCm - 1)}
+                          className="w-7 h-7 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={maxSpallaCm}
+                          step={1}
+                          aria-label="Lunghezza spalla in centimetri"
+                          value={spallaCmDraft}
+                          onChange={(e) => setSpallaCmDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const n = Number(spallaCmDraft.replace(',', '.'));
+                              if (Number.isFinite(n)) applySpallaCm(n);
+                            }
+                          }}
+                          className="w-16 bg-transparent text-xs font-mono font-bold text-center text-slate-900 dark:text-white focus:outline-none"
+                        />
+                        <span className="text-[11px] text-slate-400 pr-0.5">cm</span>
+                        <button
+                          type="button"
+                          aria-label="Aumenta spalla di 1 cm"
+                          onClick={() => applySpallaCm(curCm + 1)}
+                          className="w-7 h-7 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const n = Number(spallaCmDraft.replace(',', '.'));
+                          if (!Number.isFinite(n)) return;
+                          applySpallaCm(n);
+                        }}
+                        className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Applica</span>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[-10, -5, 5, 10].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => applySpallaCm(curCm + d)}
+                            className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 text-[11px] font-mono font-semibold text-slate-700 dark:text-stone-200"
+                          >
+                            {d > 0 ? `+${d}` : d} cm
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-slate-500 dark:text-stone-400 font-medium">Ambienti adiacenti:</span>
@@ -1779,7 +2369,7 @@ export function HouseMapView({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {!readOnly && activeEditableRoom && activeEdgeIndex !== null && (
+                {canModify && activeEditableRoom && activeEdgeIndex !== null && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2014,6 +2604,195 @@ export function HouseMapView({
                 );
               })()}
           </div>
+        ) : selectedDoor ? (
+          (() => {
+            const widthM = round2(selectedDoor.end - selectedDoor.start);
+            const doorH = selectedDoor.heightM ?? (selectedDoor.isFrenchDoor ? 2.4 : selectedDoor.isWindow ? 2.25 : 2.1);
+            const frameTopM = selectedDoor.frameTopM ?? 0;
+            const frameSideM = selectedDoor.frameSideM ?? 0;
+            const hasCornice = frameTopM > 0 || frameSideM > 0;
+            const totalHeightWithCorniceM = round2(doorH + frameTopM);
+            const totalWidthWithCorniceM = round3(widthM + frameSideM * 2);
+            const doorBounds = getDoorWallBounds(selectedDoor, plan.rooms);
+            const wallSpanM = round2(doorBounds.max - doorBounds.min);
+            const loc = findDoorRoomAndEdge(selectedDoor, plan.rooms, selectedRoomId);
+            const edgeParts = loc
+              ? getPolygonEdgeSubSegments(
+                  loc.room,
+                  loc.edgeIndex,
+                  plan.walls.filter((w) => w.roomIds.includes(loc.room.id)),
+                  (plan.openBoundaries || []).filter((ob) => ob.roomIds.includes(loc.room.id)),
+                  plan.doors.filter((d) => isDoorOnRoomBoundary(d, loc.room))
+                )
+              : [];
+            const adjacentRooms = plan.rooms.filter((r) => isDoorOnRoomBoundary(selectedDoor, r));
+
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                      {describeDoorKind(selectedDoor)}
+                    </div>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
+                      {selectedDoor.label || describeDoorKind(selectedDoor)}
+                    </h2>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setSelectedDoorId(null);
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Torna alla stanza</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-xl bg-sky-50/75 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25 px-3 py-2">
+                    <div className="text-[11px] text-sky-800 dark:text-sky-300">Larghezza apertura</div>
+                    <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      {formatMeters(widthM)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                      {frameSideM > 0
+                        ? `${formatCentimeters(widthM)} (+${formatCentimeters(frameSideM)}/lato = ${formatMeters(totalWidthWithCorniceM)})`
+                        : formatCentimeters(widthM)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Altezza</div>
+                    <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      {formatMeters(doorH)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                      {frameTopM > 0
+                        ? `+ ${formatCentimeters(frameTopM)} cornice = ${formatMeters(totalHeightWithCorniceM)}`
+                        : selectedDoor.isWindow && selectedDoor.sillHeightM
+                          ? `Davanzale ${formatMeters(selectedDoor.sillHeightM)}`
+                          : selectedDoor.isSliding
+                            ? 'Scorrevole'
+                            : selectedDoor.isWidePassage
+                              ? 'Passaggio aperto'
+                              : 'A battente'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Parete totale</div>
+                    <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      {formatMeters(wallSpanM)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                      {formatCentimeters(wallSpanM)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">Orientamento</div>
+                    <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      {selectedDoor.orientation === 'h' ? 'Est–Ovest' : 'Nord–Sud'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                      Quota {formatMeters(selectedDoor.pos)}
+                    </div>
+                  </div>
+                </div>
+
+                {hasCornice && (
+                  <div className="rounded-xl bg-amber-50/75 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-amber-950 dark:text-amber-100">
+                      <span className="font-semibold text-amber-800 dark:text-amber-300">
+                        Cornice porta:
+                      </span>
+                      {frameTopM > 0 && (
+                        <span>
+                          Sopra <strong className="font-mono">+{formatCentimeters(frameTopM)}</strong>{' '}
+                          <span className="text-amber-800/80 dark:text-amber-200/80">
+                            (tot. H {formatMeters(totalHeightWithCorniceM)})
+                          </span>
+                        </span>
+                      )}
+                      {frameSideM > 0 && (
+                        <span>
+                          Ai lati <strong className="font-mono">{formatCentimeters(frameSideM)}</strong>{' '}
+                          <span className="text-amber-800/80 dark:text-amber-200/80">
+                            (tot. L {formatMeters(totalWidthWithCorniceM)})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {edgeParts.length > 0 && (
+                  <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                      Segmenti su questo lato ({loc?.room.shortName} · #{(loc?.edgeIndex ?? 0) + 1})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {edgeParts.map((part) => {
+                        const isCur = part.kind === 'door' && part.id === selectedDoor.id;
+                        return (
+                          <button
+                            key={part.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              if (part.kind === 'door') {
+                                handleSelectDoor(part.id);
+                              } else if (part.kind === 'wall') {
+                                handleSelectWall(part.id);
+                              } else if (loc) {
+                                setSelectedDoorId(null);
+                                setSelectedWallId(null);
+                                setSelectedEdgeIndex(loc.edgeIndex);
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                              isCur
+                                ? 'bg-sky-100 border-sky-400 text-sky-900 dark:bg-sky-500/25 dark:border-sky-400 dark:text-sky-100'
+                                : part.kind === 'door'
+                                  ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 dark:bg-sky-500/10 dark:border-sky-500/30 dark:text-sky-200'
+                                  : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-900 dark:border-white/10 dark:text-stone-200'
+                            }`}
+                          >
+                            <span className="truncate max-w-[160px]">{part.label}</span>
+                            <span className="font-mono font-bold tabular-nums">
+                              {part.lengthM < 0.5
+                                ? formatCentimeters(part.lengthM)
+                                : `${formatMeters(part.lengthM)} (${formatCentimeters(part.lengthM)})`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {adjacentRooms.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-slate-500 dark:text-stone-400 font-medium">Collega:</span>
+                    {adjacentRooms.map((rm) => (
+                      <button
+                        key={rm.id}
+                        type="button"
+                        onClick={() => handleSelectRoom(rm.id)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-stone-100 font-semibold"
+                      >
+                        {rm.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()
         ) : selectedCustomSegment ? (
           <div className="space-y-3">
             {(() => {
@@ -2183,6 +2962,41 @@ export function HouseMapView({
             <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed">
               {selectedRoom.description}
             </p>
+
+            {/* Open boundary banner when selected edge has no physical wall */}
+            {activeEdgeIndex !== null &&
+              (() => {
+                const openBoundary = (plan.openBoundaries || []).find(
+                  (ob) =>
+                    ob.roomIds.includes(selectedRoom.id) &&
+                    (ob.polygonEdgeIndex === activeEdgeIndex ||
+                      findMatchingPolygonEdgeIndex(selectedRoom.polygon, ob) === activeEdgeIndex)
+                );
+                if (!openBoundary) return null;
+                return (
+                  <div className="rounded-xl bg-violet-50/80 dark:bg-violet-500/10 border border-violet-200/90 dark:border-violet-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-bold text-violet-800 dark:text-violet-300">
+                        Confine aperto (senza parete):
+                      </span>{' '}
+                      <span className="text-slate-700 dark:text-stone-200">
+                        {openBoundary.label || `Segmento #${activeEdgeIndex + 1}`} ·{' '}
+                        <span className="font-mono font-semibold">{formatMeters(openBoundary.length)}</span>
+                      </span>
+                    </div>
+                    {canModify && (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreOpenBoundary(openBoundary)}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Ripristina parete</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
             {/* Terrace Columns Summary (always visible in View Mode & Edit Mode) */}
             {selectedRoom.isOutdoor &&
@@ -3082,19 +3896,29 @@ interface SegmentsManagerPanelProps {
   rooms: ResolvedFloorPlanRoom[];
   room: ResolvedFloorPlanRoom;
   roomWalls: ResolvedWallSegment[];
+  roomOpenBoundaries: ResolvedWallSegment[];
   roomDoors: FloorDoorway[];
   doorOverrides?: Record<string, { start: number; end: number }>;
   selectedWallId: string | null;
+  selectedDoorId?: string | null;
   activeEdgeIndex: number | null;
   readOnly: boolean;
   onSelectRoomAndEdge: (
     roomId: FloorPlanRoomId,
     edgeIdx: number | null,
-    matchingWallId?: string | null
+    matchingWallId?: string | null,
+    matchingDoorId?: string | null
   ) => void;
   onUpdateRoomPolygon: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
   onResetRoom: (roomId: FloorPlanRoomId) => void;
-  onUpdateDoor: (doorId: string, start: number, end: number) => void;
+  onHideWall: (wallId: string) => void;
+  onRestoreOpenBoundary: (ob: ResolvedWallSegment) => void;
+  onUpdateDoor: (
+    doorId: string,
+    start: number,
+    end: number,
+    extras?: { heightM?: number; frameTopM?: number; frameSideM?: number }
+  ) => void;
   onResetDoor: (doorId: string) => void;
 }
 
@@ -3102,14 +3926,18 @@ function SegmentsManagerPanel({
   rooms,
   room,
   roomWalls,
+  roomOpenBoundaries,
   roomDoors,
   doorOverrides,
   selectedWallId,
+  selectedDoorId = null,
   activeEdgeIndex,
   readOnly,
   onSelectRoomAndEdge,
   onUpdateRoomPolygon,
   onResetRoom,
+  onHideWall,
+  onRestoreOpenBoundary,
   onUpdateDoor,
   onResetDoor,
 }: SegmentsManagerPanelProps) {
@@ -3144,6 +3972,21 @@ function SegmentsManagerPanel({
     pointerId: number;
   } | null>(null);
   const [reorderError, setReorderError] = useState<string | null>(null);
+  const [spallaCmDraft, setSpallaCmDraft] = useState('');
+  const [spallaEditMode, setSpallaEditMode] = useState<'move_door' | 'resize_door'>('move_door');
+
+  const selectedSpallaWall = useMemo(
+    () => (selectedWallId ? roomWalls.find((w) => w.id === selectedWallId) || null : null),
+    [roomWalls, selectedWallId]
+  );
+
+  useEffect(() => {
+    if (!selectedSpallaWall) {
+      setSpallaCmDraft('');
+      return;
+    }
+    setSpallaCmDraft(String(Math.round(selectedSpallaWall.length * 100)));
+  }, [selectedSpallaWall]);
 
   useEffect(() => {
     setExpandedEdgeIdx(null);
@@ -3296,10 +4139,29 @@ function SegmentsManagerPanel({
     return matches.sort((x, y) => y.length - x.length)[0];
   }
 
+  function findOpenBoundaryForEdge(edgeIdx: number): ResolvedWallSegment | undefined {
+    const a = poly[edgeIdx];
+    const b = poly[(edgeIdx + 1) % poly.length];
+    if (!a || !b) return undefined;
+    return roomOpenBoundaries.find(
+      (ob) =>
+        findMatchingPolygonEdgeIndex(poly, ob) === edgeIdx ||
+        (ob.roomIds[0] === room.id && ob.polygonEdgeIndex === edgeIdx)
+    );
+  }
+
   function handleSelectSegmentRow(edgeIdx: number) {
     triggerHaptic('selection');
     setReorderError(null);
-    const matchedWall = findWallForEdge(edgeIdx);
+    const subParts = getPolygonEdgeSubSegments(
+      room,
+      edgeIdx,
+      roomWalls,
+      roomOpenBoundaries,
+      roomDoors
+    );
+    const hasSplit = subParts.length > 1 || subParts.some((p) => p.kind === 'door');
+    const matchedWall = hasSplit ? undefined : findWallForEdge(edgeIdx);
     onSelectRoomAndEdge(room.id, edgeIdx, matchedWall?.id || null);
   }
 
@@ -3679,9 +4541,22 @@ function SegmentsManagerPanel({
           const dir = describePolygonEdgeDirection(poly, edgeIdx);
           const { startLabel, endLabel } = describePolygonEdgeAnchorLabels(poly, edgeIdx);
           const matchedWall = findWallForEdge(edgeIdx);
+          const matchedOpenBoundary = !matchedWall ? findOpenBoundaryForEdge(edgeIdx) : undefined;
+          const subSegments: PolygonEdgePart[] = getPolygonEdgeSubSegments(
+            room,
+            edgeIdx,
+            roomWalls,
+            roomOpenBoundaries,
+            roomDoors
+          );
+          const hasSplitSubSegments =
+            subSegments.length > 1 || subSegments.some((p) => p.kind === 'door');
           const isHighlighted =
             activeEdgeIndex === edgeIdx ||
-            (activeEdgeIndex === null && selectedWallId !== null && matchedWall?.id === selectedWallId);
+            (activeEdgeIndex === null &&
+              selectedWallId !== null &&
+              (matchedWall?.id === selectedWallId ||
+                subSegments.some((p) => p.kind === 'wall' && p.id === selectedWallId)));
           const isExpanded = expandedEdgeIdx === edgeIdx;
           const isDraggingSource = dragState?.fromIdx === edgeIdx;
           const isDropTarget =
@@ -3754,7 +4629,15 @@ function SegmentsManagerPanel({
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
-                      {isParapet ? 'Parapetto' : dir.axisLabel}
+                      {matchedOpenBoundary ? (
+                        <span className="text-violet-700 dark:text-violet-300 font-semibold">
+                          Confine aperto (senza parete)
+                        </span>
+                      ) : isParapet ? (
+                        'Parapetto'
+                      ) : (
+                        dir.axisLabel
+                      )}
                       <span className="sm:hidden font-mono tabular-nums"> · {formatCentimeters(length)}</span>
                     </div>
                   </div>
@@ -3806,6 +4689,169 @@ function SegmentsManagerPanel({
                   </div>
                 )}
               </div>
+
+              {hasSplitSubSegments && (
+                <div className="px-2.5 pb-2 pt-0.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {subSegments.map((part) => {
+                      const isPartSelected =
+                        (part.kind === 'wall' && selectedWallId === part.id) ||
+                        (part.kind === 'door' && selectedDoorId === part.id);
+                      return (
+                        <button
+                          key={part.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setReorderError(null);
+                            if (part.kind === 'door') {
+                              onSelectRoomAndEdge(room.id, edgeIdx, null, part.id);
+                            } else if (part.kind === 'wall') {
+                              onSelectRoomAndEdge(room.id, edgeIdx, part.id, null);
+                            } else {
+                              onSelectRoomAndEdge(room.id, edgeIdx, null, null);
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md border text-[11px] inline-flex items-center gap-1 transition-colors ${
+                            isPartSelected
+                              ? part.kind === 'door'
+                                ? 'bg-sky-600 border-sky-600 text-white font-semibold'
+                                : 'bg-amber-600 border-amber-600 text-white font-semibold'
+                              : part.kind === 'door'
+                                ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 dark:bg-sky-500/15 dark:border-sky-500/30 dark:text-sky-200'
+                                : part.kind === 'open'
+                                  ? 'bg-violet-50 hover:bg-violet-100 border-violet-200 text-violet-800 dark:bg-violet-500/15 dark:border-violet-500/30 dark:text-violet-200'
+                                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200/90 text-slate-700 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/10 dark:text-stone-200'
+                          }`}
+                        >
+                          <span className="truncate max-w-[140px]">{part.label}:</span>
+                          <span className="font-mono font-bold tabular-nums">
+                            {part.lengthM < 0.5
+                              ? formatCentimeters(part.lengthM)
+                              : `${formatMeters(part.lengthM)} (${formatCentimeters(part.lengthM)})`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!readOnly &&
+                    selectedSpallaWall &&
+                    subSegments.some((p) => p.kind === 'wall' && p.id === selectedSpallaWall.id) &&
+                    (() => {
+                      const adj = findAdjacentDoorForWall(selectedSpallaWall, roomDoors);
+                      if (!adj) return null;
+                      const bounds = getDoorWallBounds(adj.door, rooms);
+                      const doorW = Math.max(0.3, round2(adj.door.end - adj.door.start));
+                      const maxSpallaCm = Math.max(
+                        0,
+                        Math.round(
+                          (spallaEditMode === 'move_door'
+                            ? Math.max(0, round2(bounds.max - bounds.min - doorW))
+                            : Math.max(
+                                0,
+                                round2(
+                                  adj.side === 'before'
+                                    ? adj.door.end - 0.3 - bounds.min
+                                    : bounds.max - (adj.door.start + 0.3)
+                                )
+                              )) * 100
+                        )
+                      );
+                      const curCm = Math.round(selectedSpallaWall.length * 100);
+                      const applySpallaCm = (targetCm: number) => {
+                        const clamped = Math.max(0, Math.min(maxSpallaCm, Math.round(targetCm)));
+                        const updated = computeSpallaDoorUpdate(
+                          adj.door,
+                          adj.side,
+                          clamped / 100,
+                          bounds,
+                          spallaEditMode
+                        );
+                        if (!updated) return;
+                        triggerHaptic('selection');
+                        onUpdateDoor(adj.door.id, updated.start, updated.end);
+                        setSpallaCmDraft(String(clamped));
+                      };
+
+                      return (
+                        <div className="rounded-lg border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/25 p-2 flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                            {selectedSpallaWall.label || 'Spalla'}:
+                          </span>
+                          <div className="h-8 px-1 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="Riduci spalla di 1 cm"
+                              onClick={() => applySpallaCm(curCm - 1)}
+                              className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={maxSpallaCm}
+                              step={1}
+                              aria-label="Centimetri spalla selezionata"
+                              value={spallaCmDraft}
+                              onChange={(e) => setSpallaCmDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const n = Number(spallaCmDraft.replace(',', '.'));
+                                  if (Number.isFinite(n)) applySpallaCm(n);
+                                }
+                              }}
+                              className="w-12 bg-transparent text-xs font-mono font-bold text-center text-slate-900 dark:text-white focus:outline-none"
+                            />
+                            <span className="text-[10px] text-slate-400 pr-0.5">cm</span>
+                            <button
+                              type="button"
+                              aria-label="Aumenta spalla di 1 cm"
+                              onClick={() => applySpallaCm(curCm + 1)}
+                              className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const n = Number(spallaCmDraft.replace(',', '.'));
+                              if (Number.isFinite(n)) applySpallaCm(n);
+                            }}
+                            className="h-8 px-2.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
+                          >
+                            Applica
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSpallaEditMode((m) =>
+                                m === 'move_door' ? 'resize_door' : 'move_door'
+                              )
+                            }
+                            className="h-8 px-2 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 text-[11px] font-semibold text-slate-700 dark:text-stone-200"
+                          >
+                            {spallaEditMode === 'move_door' ? 'Sposta porta' : 'Ridim. porta'}
+                          </button>
+                          {[-5, -1, 1, 5].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => applySpallaCm(curCm + d)}
+                              className="h-7 px-1.5 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 text-[10px] font-mono font-semibold text-slate-700 dark:text-stone-200"
+                            >
+                              {d > 0 ? `+${d}` : d}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                </div>
+              )}
 
               {/* Expanded Inline Editor for this Segment */}
               {isExpanded && !readOnly && (
@@ -4010,6 +5056,26 @@ function SegmentsManagerPanel({
                         <span>Dividi in 2</span>
                       </button>
                     )}
+                    {matchedOpenBoundary && (
+                      <button
+                        type="button"
+                        onClick={() => onRestoreOpenBoundary(matchedOpenBoundary)}
+                        className="min-h-[38px] sm:h-8 px-3 rounded-xl sm:rounded-lg border border-violet-200 dark:border-violet-500/35 bg-violet-50 dark:bg-violet-500/15 text-xs font-semibold text-violet-700 dark:text-violet-300 inline-flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Ripristina parete</span>
+                      </button>
+                    )}
+                    {matchedWall && (
+                      <button
+                        type="button"
+                        onClick={() => onHideWall(matchedWall.id)}
+                        className="min-h-[38px] sm:h-8 px-3 rounded-xl sm:rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-xs font-semibold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Senza muro (solo confine)</span>
+                      </button>
+                    )}
                     {poly.length > 3 && (
                       <button
                         type="button"
@@ -4052,34 +5118,125 @@ function SegmentsManagerPanel({
               const marginEnd = Math.max(0, round2(bounds.max - door.end));
               const startSide = door.orientation === 'v' ? 'Nord' : 'Ovest';
               const endSide = door.orientation === 'v' ? 'Sud' : 'Est';
+              const doorH = door.heightM ?? (door.isFrenchDoor ? 2.4 : door.isWindow ? 2.25 : 2.1);
+              const frameTopM = door.frameTopM ?? 0;
+              const frameSideM = door.frameSideM ?? 0;
               const defDoor = getDefaultDoorway(door.id);
               const isCustomized = Boolean(doorOverrides?.[door.id]);
+              const isDoorSelected = selectedDoorId === door.id;
               const isDoorExpanded = expandedDoorId === door.id;
+              const doorLoc = findDoorRoomAndEdge(door, [room], room.id);
+              const wStart = roomWalls.find(
+                (w) =>
+                  w.orientation === door.orientation &&
+                  Math.abs(
+                    (w.orientation === 'h' ? (w.y1 + w.y2) / 2 : (w.x1 + w.x2) / 2) - door.pos
+                  ) < 0.08 &&
+                  Math.abs(
+                    (w.orientation === 'h' ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2)) -
+                      door.start
+                  ) < 0.06
+              );
+              const wEnd = roomWalls.find(
+                (w) =>
+                  w.orientation === door.orientation &&
+                  Math.abs(
+                    (w.orientation === 'h' ? (w.y1 + w.y2) / 2 : (w.x1 + w.x2) / 2) - door.pos
+                  ) < 0.08 &&
+                  Math.abs(
+                    (w.orientation === 'h' ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2)) -
+                      door.end
+                  ) < 0.06
+              );
 
               return (
                 <div
                   key={door.id}
                   className={
-                    isDoorExpanded
-                      ? 'bg-sky-50/55 dark:bg-sky-950/20'
+                    isDoorSelected || isDoorExpanded
+                      ? 'bg-sky-50/65 dark:bg-sky-950/25'
                       : 'bg-white/75 dark:bg-slate-950/30'
                   }
                 >
                   <div className="flex items-center justify-between gap-2 px-3 py-2 min-h-[52px]">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-stone-100 truncate">
-                          {door.label || 'Apertura'}
-                        </span>
-                        {isCustomized && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
-                            Modificata
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          onSelectRoomAndEdge(room.id, doorLoc?.edgeIndex ?? null, null, door.id);
+                        }}
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-stone-100 truncate">
+                            {door.label || 'Apertura'}
+                          </span>
+                          {isCustomized && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
+                              Modificata
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
+                          H {formatMeters(doorH)}
+                          {frameTopM > 0 ? ` (+${formatCentimeters(frameTopM)} cornice)` : ''}
+                          {frameSideM > 0 ? ` · lati ${formatCentimeters(frameSideM)}` : ''}
+                        </div>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {wStart ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              onSelectRoomAndEdge(
+                                room.id,
+                                doorLoc?.edgeIndex ?? null,
+                                wStart.id,
+                                null
+                              );
+                            }}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums transition-colors ${
+                              selectedWallId === wStart.id
+                                ? 'bg-amber-600 border-amber-600 text-white font-semibold'
+                                : 'bg-slate-100 hover:bg-slate-200 border-slate-200/90 text-slate-700 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/10 dark:text-stone-200'
+                            }`}
+                          >
+                            {wStart.label || `Spalla ${startSide}`}: {formatCentimeters(marginStart)}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                            Spalla {startSide} {formatCentimeters(marginStart)}
                           </span>
                         )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
-                        Spalla {startSide} {formatCentimeters(marginStart)} · Spalla {endSide}{' '}
-                        {formatCentimeters(marginEnd)}
+
+                        {wEnd ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              onSelectRoomAndEdge(
+                                room.id,
+                                doorLoc?.edgeIndex ?? null,
+                                wEnd.id,
+                                null
+                              );
+                            }}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums transition-colors ${
+                              selectedWallId === wEnd.id
+                                ? 'bg-amber-600 border-amber-600 text-white font-semibold'
+                                : 'bg-slate-100 hover:bg-slate-200 border-slate-200/90 text-slate-700 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/10 dark:text-stone-200'
+                            }`}
+                          >
+                            {wEnd.label || `Spalla ${endSide}`}: {formatCentimeters(marginEnd)}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                            Spalla {endSide} {formatCentimeters(marginEnd)}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -4348,6 +5505,66 @@ function SegmentsManagerPanel({
                             ))}
                           </div>
                         </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <label className="space-y-1">
+                          <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                            Altezza (m)
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={1.2}
+                            max={3.5}
+                            step={0.01}
+                            value={doorH}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              if (!Number.isFinite(v) || v < 1.2 || v > 3.5) return;
+                              onUpdateDoor(door.id, door.start, door.end, { heightM: v });
+                            }}
+                            className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono font-bold text-slate-900 dark:text-stone-100"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                            Cornice sopra (cm)
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            max={40}
+                            step={0.5}
+                            value={Math.round(frameTopM * 1000) / 10}
+                            onChange={(e) => {
+                              const cm = Number(e.target.value);
+                              if (!Number.isFinite(cm) || cm < 0 || cm > 40) return;
+                              onUpdateDoor(door.id, door.start, door.end, { frameTopM: cm / 100 });
+                            }}
+                            className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono font-bold text-slate-900 dark:text-stone-100"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                            Cornice lati (cm)
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            max={40}
+                            step={0.5}
+                            value={Math.round(frameSideM * 1000) / 10}
+                            onChange={(e) => {
+                              const cm = Number(e.target.value);
+                              if (!Number.isFinite(cm) || cm < 0 || cm > 40) return;
+                              onUpdateDoor(door.id, door.start, door.end, { frameSideM: cm / 100 });
+                            }}
+                            className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono font-bold text-slate-900 dark:text-stone-100"
+                          />
+                        </label>
                       </div>
 
                       {isCustomized && (
