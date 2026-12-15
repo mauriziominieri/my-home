@@ -242,9 +242,9 @@ export function HouseMap2D({
     if (bestPt) {
       return { x: round2(bestPt.x), y: round2(bestPt.y), snapped: true };
     }
-    // Snap X and Y to nearby wall line within 0.14 m, else 0.05 m metric grid
-    let sx = snapMetric(raw.x, 0.05);
-    let sy = snapMetric(raw.y, 0.05);
+    // Snap X and Y to nearby wall line within 0.14 m, else 0.01 m (1 cm) metric grid
+    let sx = snapMetric(raw.x, 0.01);
+    let sy = snapMetric(raw.y, 0.01);
     let snappedLine = false;
     for (const gx of snapTargets.xs) {
       if (Math.abs(gx - raw.x) < 0.12) {
@@ -267,7 +267,7 @@ export function HouseMap2D({
     for (const c of candidates) {
       if (Math.abs(c - val) < 0.11) return round2(c);
     }
-    return round2(snapMetric(val, 0.05));
+    return round2(snapMetric(val, 0.01));
   }
 
   const clampZoom = (val: number) => Math.min(3.5, Math.max(0.7, Math.round(val * 100) / 100));
@@ -314,7 +314,7 @@ export function HouseMap2D({
         if (Math.abs(rawDelta) > 0.02) pDrag.moved = true;
 
         const origEdgeStart = pDrag.origPolygon[pDrag.edgeIndex];
-        let snappedDelta = snapMetric(rawDelta, 0.05);
+        let snappedDelta = snapMetric(rawDelta, 0.01);
 
         // Snap axis-aligned edges against nearby walls/corners
         if (Math.abs(pDrag.nx) > 0.99) {
@@ -445,10 +445,10 @@ export function HouseMap2D({
     [plan.rooms, selectedRoomId]
   );
 
-  // Dimension label placement: show all terrace parapet segments + selected room walls + main walls >= 0.85 m
+  // Dimension label placement: show all terrace parapet segments + selected room walls/open boundaries + main walls >= 0.85 m
   const dimensionWalls = useMemo(() => {
     if (!showMeasurements) return [];
-    return plan.walls.filter((w) => {
+    const baseWalls = plan.walls.filter((w) => {
       if (w.id === selectedWallId) return true;
       if (w.kind === 'parapet') return w.length >= 0.2;
       if (selectedRoomId && w.roomIds.includes(selectedRoomId)) {
@@ -456,10 +456,14 @@ export function HouseMap2D({
       }
       return w.length >= 0.85;
     });
-  }, [plan.walls, selectedRoomId, selectedWallId, showMeasurements]);
+    const openMeas = (plan.openBoundaries || []).filter(
+      (ob) => selectedRoomId && ob.roomIds.includes(selectedRoomId) && ob.length >= 0.3
+    );
+    return [...baseWalls, ...openMeas];
+  }, [plan.openBoundaries, plan.walls, selectedRoomId, selectedWallId, showMeasurements]);
 
   return (
-    <div className="relative w-full h-full min-h-[420px] sm:min-h-[540px] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#14171c] select-none">
+    <div className="relative w-full h-full min-h-0 sm:min-h-[520px] flex flex-col overflow-hidden bg-slate-50 dark:bg-[#14171c] select-none">
       {/* Measure Mode HUD Banner */}
       {toolMode === 'measure' && (
         <div className="shrink-0 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-700/40 flex flex-wrap items-center justify-between gap-2 z-10">
@@ -574,7 +578,7 @@ export function HouseMap2D({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onWheel={handleWheel}
-        className={`relative flex-1 min-h-0 overflow-hidden touch-none flex items-center justify-center p-2 sm:p-4 ${
+        className={`relative flex-1 min-h-0 overflow-hidden touch-none flex items-center justify-center p-1 sm:p-4 ${
           toolMode === 'measure'
             ? 'cursor-crosshair'
             : 'cursor-grab active:cursor-grabbing'
@@ -1133,7 +1137,7 @@ export function HouseMap2D({
               </g>
             )}
 
-            {/* Door Openings & Subtle Swing Threshold */}
+            {/* Door Openings & Subtle Swing / Sliding Threshold */}
             {plan.doors.map((door) => {
               const len = door.end - door.start;
               const strokeColor = door.isFrenchDoor
@@ -1143,28 +1147,108 @@ export function HouseMap2D({
                 : isDark
                   ? '#94a3b8'
                   : '#64748b';
+              const leafColor = isDark ? '#cbd5e1' : '#334155';
+              const swingSide = door.swingSide ?? -1;
+
               if (door.orientation === 'v') {
+                const leafLen = len * 0.72;
+                const arcTipX = door.pos + swingSide * leafLen * Math.sin(Math.PI / 3);
+                const arcTipY = door.start + leafLen * Math.cos(Math.PI / 3);
+                const swingSweep = swingSide > 0 ? 0 : 1;
+
+                const isSlideNorth = door.isSliding && door.slideDirection === 'north';
+                const vPanelStart = isSlideNorth
+                  ? door.start - len * 0.18
+                  : door.end - len * 0.5;
+                const vPanelEnd = vPanelStart + len * 0.68;
+                const vArrowX = door.pos - 0.14;
+                const vArrowStartY = isSlideNorth ? door.end - 0.12 : door.start + 0.12;
+                const vArrowEndY = isSlideNorth ? door.start + 0.08 : door.end - 0.08;
+                const vArrowHeadDy = isSlideNorth ? 0.09 : -0.09;
+
                 return (
                   <g key={door.id} pointerEvents="none">
-                    <line
-                      x1={door.pos}
-                      y1={door.start}
-                      x2={door.pos}
-                      y2={door.end}
-                      stroke={strokeColor}
-                      strokeWidth={door.isFrenchDoor ? 0.07 : 0.035}
-                      strokeDasharray={door.isFrenchDoor ? '0.16 0.07' : '0.1 0.08'}
-                    />
-                    {!door.isWidePassage && (
+                    {door.isFrenchDoor ? (
+                      <>
+                        <line
+                          x1={door.pos - 0.03}
+                          y1={door.start}
+                          x2={door.pos - 0.03}
+                          y2={door.end}
+                          stroke={strokeColor}
+                          strokeWidth={0.045}
+                        />
+                        <line
+                          x1={door.pos + 0.03}
+                          y1={door.start}
+                          x2={door.pos + 0.03}
+                          y2={door.end}
+                          stroke={strokeColor}
+                          strokeWidth={0.045}
+                        />
+                      </>
+                    ) : (
                       <line
                         x1={door.pos}
                         y1={door.start}
-                        x2={door.pos - len * 0.45}
-                        y2={door.start + len * 0.45}
-                        stroke={isDark ? '#cbd5e1' : '#334155'}
-                        strokeWidth={0.03}
-                        strokeOpacity={0.55}
+                        x2={door.pos}
+                        y2={door.end}
+                        stroke={strokeColor}
+                        strokeWidth={0.035}
+                        strokeDasharray="0.1 0.08"
                       />
+                    )}
+                    {door.isSliding && (
+                      <>
+                        <line
+                          x1={door.pos + 0.045}
+                          y1={Math.min(vPanelStart, door.start) - 0.08}
+                          x2={door.pos + 0.045}
+                          y2={Math.max(vPanelEnd, door.end) + 0.08}
+                          stroke={leafColor}
+                          strokeWidth={0.022}
+                          strokeOpacity={0.45}
+                        />
+                        <line
+                          x1={door.pos + 0.045}
+                          y1={vPanelStart}
+                          x2={door.pos + 0.045}
+                          y2={vPanelEnd}
+                          stroke={leafColor}
+                          strokeWidth={0.058}
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d={`M ${vArrowX} ${vArrowStartY} L ${vArrowX} ${vArrowEndY} M ${vArrowX - 0.06} ${vArrowEndY + vArrowHeadDy} L ${vArrowX} ${vArrowEndY} L ${vArrowX + 0.06} ${vArrowEndY + vArrowHeadDy}`}
+                          fill="none"
+                          stroke={leafColor}
+                          strokeWidth={0.028}
+                          strokeOpacity={0.75}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </>
+                    )}
+                    {!door.isWidePassage && !door.isSliding && (
+                      <>
+                        <line
+                          x1={door.pos}
+                          y1={door.start}
+                          x2={arcTipX}
+                          y2={arcTipY}
+                          stroke={leafColor}
+                          strokeWidth={0.04}
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d={`M ${door.pos} ${door.start + leafLen} A ${leafLen} ${leafLen} 0 0 ${swingSweep} ${arcTipX} ${arcTipY}`}
+                          fill="none"
+                          stroke={leafColor}
+                          strokeWidth={0.024}
+                          strokeOpacity={0.5}
+                          strokeDasharray="0.06 0.05"
+                        />
+                      </>
                     )}
                     {showMeasurements && (selectedRoomId || door.isFrenchDoor) && (
                       <text
@@ -1180,12 +1264,24 @@ export function HouseMap2D({
                         strokeWidth={0.06}
                         paintOrder="stroke"
                       >
-                        {formatMeters(len)}
+                        {door.isFrenchDoor ? `${formatMeters(len)} · H 2,40 m` : formatMeters(len)}
                       </text>
                     )}
                   </g>
                 );
               }
+
+              // Horizontal door / passage / sliding door
+              const isSlideWest = door.isSliding && door.slideDirection !== 'east';
+              const slidePanelStart = isSlideWest
+                ? door.start - len * 0.18
+                : door.end - len * 0.68;
+              const slidePanelEnd = slidePanelStart + len * 0.68;
+              const arrowMidY = door.pos - 0.14;
+              const arrowStartX = isSlideWest ? door.end - 0.16 : door.start + 0.16;
+              const arrowEndX = isSlideWest ? door.start + 0.12 : door.end - 0.12;
+              const arrowHeadDx = isSlideWest ? 0.1 : -0.1;
+
               return (
                 <g key={door.id} pointerEvents="none">
                   <line
@@ -1197,6 +1293,131 @@ export function HouseMap2D({
                     strokeWidth={0.035}
                     strokeDasharray="0.1 0.08"
                   />
+                  {door.isSliding && (
+                    <>
+                      {/* Sliding door track + panel tucked toward slide direction */}
+                      <line
+                        x1={Math.min(slidePanelStart, door.start) - 0.08}
+                        y1={door.pos - 0.045}
+                        x2={door.end}
+                        y2={door.pos - 0.045}
+                        stroke={leafColor}
+                        strokeWidth={0.022}
+                        strokeOpacity={0.45}
+                      />
+                      <line
+                        x1={slidePanelStart}
+                        y1={door.pos - 0.045}
+                        x2={slidePanelEnd}
+                        y2={door.pos - 0.045}
+                        stroke={leafColor}
+                        strokeWidth={0.06}
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={`M ${arrowStartX} ${arrowMidY} L ${arrowEndX} ${arrowMidY} M ${arrowEndX + arrowHeadDx} ${arrowMidY - 0.07} L ${arrowEndX} ${arrowMidY} L ${arrowEndX + arrowHeadDx} ${arrowMidY + 0.07}`}
+                        fill="none"
+                        stroke={leafColor}
+                        strokeWidth={0.03}
+                        strokeOpacity={0.75}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
+                  {!door.isWidePassage && !door.isSliding && (
+                    <>
+                      <line
+                        x1={door.start}
+                        y1={door.pos}
+                        x2={door.start + len * 0.72 * Math.cos(Math.PI / 3)}
+                        y2={door.pos + swingSide * len * 0.72 * Math.sin(Math.PI / 3)}
+                        stroke={leafColor}
+                        strokeWidth={0.04}
+                        strokeLinecap="round"
+                      />
+                    </>
+                  )}
+                  {showMeasurements && selectedRoomId && (
+                    <text
+                      x={(door.start + door.end) / 2}
+                      y={door.pos}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={0.17}
+                      fontWeight={600}
+                      fill={isDark ? '#cbd5e1' : '#475569'}
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={0.06}
+                      paintOrder="stroke"
+                    >
+                      {formatMeters(len)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Virtual Open Room Boundaries (no physical wall, room perimeter delimiter) */}
+            {(plan.openBoundaries || []).map((ob) => {
+              const primaryRoom = plan.rooms.find((r) => r.id === ob.roomIds[0]);
+              const isSelectedEdge =
+                Boolean(selectedRoomId && ob.roomIds.includes(selectedRoomId)) &&
+                selectedWallId === null &&
+                selectedEdgeIndex !== null &&
+                ob.polygonEdgeIndex === selectedEdgeIndex;
+              const boundaryColor = isSelectedEdge
+                ? '#f59e0b'
+                : primaryRoom?.accentColor || (isDark ? '#a78bfa' : '#7c3aed');
+
+              return (
+                <g key={ob.id}>
+                  <line
+                    x1={ob.x1}
+                    y1={ob.y1}
+                    x2={ob.x2}
+                    y2={ob.y2}
+                    stroke={boundaryColor}
+                    strokeWidth={isSelectedEdge ? 0.11 : 0.055}
+                    strokeDasharray="0.14 0.09"
+                    strokeLinecap="round"
+                    strokeOpacity={isSelectedEdge ? 0.95 : 0.78}
+                    pointerEvents="none"
+                  />
+                  {toolMode !== 'measure' && (
+                    <line
+                      x1={ob.x1}
+                      y1={ob.y1}
+                      x2={ob.x2}
+                      y2={ob.y2}
+                      stroke="transparent"
+                      strokeWidth={0.42}
+                      strokeLinecap="round"
+                      className="cursor-pointer"
+                      onPointerDown={(e) => {
+                        if (onLongPressEdge && ob.polygonEdgeIndex !== undefined && ob.roomIds[0]) {
+                          const rId = ob.roomIds[0];
+                          const eIdx = ob.polygonEdgeIndex;
+                          startSegmentLongPress(e, ob.id, () => onLongPressEdge(rId, eIdx));
+                        }
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (suppressNextClickRef.current) {
+                          suppressNextClickRef.current = false;
+                          return;
+                        }
+                        if (dragRef.current?.moved) return;
+                        triggerHaptic('selection');
+                        onSelectCustomSegment?.(null);
+                        onSelectWall(null);
+                        if (ob.roomIds[0]) onSelectRoom(ob.roomIds[0]);
+                        if (ob.polygonEdgeIndex !== undefined) onSelectEdge?.(ob.polygonEdgeIndex);
+                      }}
+                    >
+                      <title>{`${ob.label || 'Confine aperto'} (senza muro): ${formatMeters(ob.length)}`}</title>
+                    </line>
+                  )}
                 </g>
               );
             })}
@@ -1588,6 +1809,70 @@ export function HouseMap2D({
               />
             )}
 
+            {/* Active Segment Highlight when selected from Pareti e segmenti */}
+            {toolMode !== 'edit_room' &&
+              selectedRoomObj &&
+              selectedEdgeIndex !== null &&
+              selectedEdgeIndex >= 0 &&
+              selectedEdgeIndex < selectedRoomObj.polygon.length &&
+              (() => {
+                const poly = selectedRoomObj.polygon;
+                const a = poly[selectedEdgeIndex];
+                const b = poly[(selectedEdgeIndex + 1) % poly.length];
+                const mx = (a.x + b.x) / 2;
+                const my = (a.y + b.y) / 2;
+                const { nx, ny, length } = getPolygonEdgeNormal(poly, selectedEdgeIndex);
+                const isMostlyVert = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+                const labelX = mx + nx * 0.34;
+                const labelY = my + ny * 0.34;
+                const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                const readableDeg = deg > 90 || deg < -90 ? deg + 180 : deg;
+                return (
+                  <g pointerEvents="none">
+                    <line
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke="#f59e0b"
+                      strokeWidth={0.28}
+                      strokeOpacity={0.42}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke="#d97706"
+                      strokeWidth={0.14}
+                      strokeLinecap="round"
+                    />
+                    <circle cx={a.x} cy={a.y} r={0.09} fill="#f59e0b" stroke="#ffffff" strokeWidth={0.025} />
+                    <circle cx={b.x} cy={b.y} r={0.09} fill="#f59e0b" stroke="#ffffff" strokeWidth={0.025} />
+                    <text
+                      x={labelX}
+                      y={labelY}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={0.23}
+                      fontWeight={800}
+                      transform={
+                        isMostlyVert
+                          ? `rotate(-90 ${labelX} ${labelY})`
+                          : `rotate(${readableDeg} ${labelX} ${labelY})`
+                      }
+                      fill={isDark ? '#fde68a' : '#b45309'}
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={0.075}
+                      paintOrder="stroke"
+                    >
+                      #{selectedEdgeIndex + 1} · {formatMeters(length)}
+                    </text>
+                  </g>
+                );
+              })()}
+
             {/* Visual Single-Segment Edge & Corner Handles in "Definisci stanza" mode */}
             {toolMode === 'edit_room' &&
               !readOnly &&
@@ -1883,8 +2168,8 @@ export function HouseMap2D({
       </div>
 
       {/* Compact 2D Toolbar */}
-      <div className="shrink-0 px-3 py-2.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-spesa-card/95 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="shrink-0 px-2 py-1.5 sm:px-3 sm:py-2.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-spesa-card/95 flex items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => {
@@ -1894,7 +2179,7 @@ export function HouseMap2D({
               setMeasureB(null);
             }}
             aria-pressed={toolMode === 'select'}
-            className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               toolMode === 'select'
                 ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-slate-900'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
@@ -1914,7 +2199,7 @@ export function HouseMap2D({
               setMeasureB(null);
             }}
             aria-pressed={toolMode === 'measure'}
-            className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               toolMode === 'measure'
                 ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
@@ -1932,14 +2217,15 @@ export function HouseMap2D({
                 onChangeToolMode(toolMode === 'edit_room' ? 'select' : 'edit_room');
               }}
               aria-pressed={toolMode === 'edit_room'}
-              className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 toolMode === 'edit_room'
                   ? 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200'
               }`}
             >
               <PencilRuler className="w-3.5 h-3.5 shrink-0" />
-              <span>Definisci stanza</span>
+              <span className="sm:hidden">Stanza</span>
+              <span className="hidden sm:inline">Definisci stanza</span>
             </button>
           )}
         </div>
@@ -1950,11 +2236,11 @@ export function HouseMap2D({
             onClick={() => setZoom((z) => clampZoom(z - 0.25))}
             aria-label="Riduci zoom 2D"
             title="Riduci"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
+            className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <span className="min-w-[42px] text-center text-xs font-mono font-semibold tabular-nums text-slate-600 dark:text-stone-300">
+          <span className="hidden sm:inline-block min-w-[42px] text-center text-xs font-mono font-semibold tabular-nums text-slate-600 dark:text-stone-300">
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -1962,7 +2248,7 @@ export function HouseMap2D({
             onClick={() => setZoom((z) => clampZoom(z + 0.25))}
             aria-label="Aumenta zoom 2D"
             title="Ingrandisci"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
+            className="w-9 h-9 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 transition-colors shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -1971,7 +2257,7 @@ export function HouseMap2D({
             onClick={handleResetView}
             aria-label="Adatta planimetria 2D"
             title="Ripristina vista"
-            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            className="w-9 h-9 sm:w-auto sm:min-h-[32px] sm:px-2.5 sm:py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0"
           >
             {zoom !== 1 || pan.x !== 0 || pan.y !== 0 ? (
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />

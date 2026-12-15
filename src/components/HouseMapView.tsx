@@ -6,11 +6,16 @@ import {
   Bot,
   Box,
   Check,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Crosshair,
+  DoorOpen,
   Eye,
+  GripVertical,
   Layers,
   Map as MapIcon,
+  Minus,
   MousePointer,
   Package,
   PencilRuler,
@@ -32,30 +37,32 @@ import {
   FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_FURNITURE,
   FLOORPLAN_NO_GO_ZONES,
+  FloorDoorway,
   FloorPlanRoomId,
   FloorPoint,
   HouseFloorplanCustomization,
   ResolvedFloorPlanRoom,
+  ResolvedWallSegment,
   SELECTED_ROOM_HIGHLIGHT,
   SnackDividerConfig,
-  TerraceEdgeRun,
-  TerraceRunItem,
-  applyTerraceEdgeRun,
+  addSegmentToPolygon,
   describePolygonEdgeAnchorLabels,
+  describePolygonEdgeDirection,
   describePolygonEdgeSide,
   findMatchingPolygonEdgeIndex,
   formatCentimeters,
   formatMeters,
-  formatMetersAsMCm,
-  formatTerraceSequenceText,
+  getDefaultDoorway,
   getDefaultFloorplanCustomization,
+  getDoorWallBounds,
   getPolygonEdgeNormal,
+  isDoorOnRoomBoundary,
   offsetPolygonEdge,
   parseFloorplanCustomizationFromArticles,
-  parseTerraceSequenceText,
   readLocalFloorplanCustomization,
   rectsToPolygon,
   removePolygonVertex,
+  reorderPolygonEdges,
   resizePolygonEdgeLength,
   resolveFloorPlanState,
   round2,
@@ -105,6 +112,7 @@ export function HouseMapView({
   const [justSavedDb, setJustSavedDb] = useState(false);
 
   const [selectedRoomId, setSelectedRoomId] = useState<FloorPlanRoomId | null>('soggiorno');
+  const [segmentsRoomId, setSegmentsRoomId] = useState<FloorPlanRoomId>('soggiorno');
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
   const [edgeLengthDraft, setEdgeLengthDraft] = useState('');
@@ -332,27 +340,31 @@ export function HouseMapView({
     [plan.customSegments, selectedCustomSegmentId]
   );
 
-  const selectedRoomWalls = useMemo(() => {
-    if (!selectedRoom) return [];
-    return plan.walls.filter((w) => w.roomIds.includes(selectedRoom.id));
-  }, [plan.walls, selectedRoom]);
+  useEffect(() => {
+    if (selectedRoomId) {
+      setSegmentsRoomId(selectedRoomId);
+    } else if (selectedWall && selectedWall.roomIds.length > 0) {
+      setSegmentsRoomId(selectedWall.roomIds[0]);
+    }
+  }, [selectedRoomId, selectedWall]);
 
-  const selectedRoomDoors = useMemo(() => {
-    if (!selectedRoom) return [];
-    const tol = 0.2;
-    return plan.doors.filter((d) =>
-      selectedRoom.rects.some((r) => {
-        if (d.orientation === 'v') {
-          const touchesX = Math.abs(d.pos - r.x) < tol || Math.abs(d.pos - (r.x + r.w)) < tol;
-          const overlapsY = d.end > r.y - tol && d.start < r.y + r.h + tol;
-          return touchesX && overlapsY;
-        }
-        const touchesY = Math.abs(d.pos - r.y) < tol || Math.abs(d.pos - (r.y + r.h)) < tol;
-        const overlapsX = d.end > r.x - tol && d.start < r.x + r.w + tol;
-        return touchesY && overlapsX;
-      })
-    );
-  }, [plan.doors, selectedRoom]);
+  const segmentsRoom = useMemo(
+    () =>
+      selectedRoom ||
+      plan.rooms.find((r) => r.id === segmentsRoomId) ||
+      plan.rooms[0],
+    [plan.rooms, segmentsRoomId, selectedRoom]
+  );
+
+  const segmentsRoomWalls = useMemo(() => {
+    if (!segmentsRoom) return [];
+    return plan.walls.filter((w) => w.roomIds.includes(segmentsRoom.id));
+  }, [plan.walls, segmentsRoom]);
+
+  const segmentsRoomDoors = useMemo(() => {
+    if (!segmentsRoom) return [];
+    return plan.doors.filter((d) => isDoorOnRoomBoundary(d, segmentsRoom));
+  }, [plan.doors, segmentsRoom]);
 
   const roomFurnitureCount = useMemo(() => {
     if (!selectedRoom) return 0;
@@ -393,6 +405,7 @@ export function HouseMapView({
       const matched = findMatchingPolygonEdgeIndex(activeEditableRoom.polygon, selectedWall);
       if (matched !== null) return matched;
       if (
+        selectedWall.roomIds[0] === activeEditableRoom.id &&
         selectedWall.polygonEdgeIndex !== undefined &&
         selectedWall.polygonEdgeIndex < activeEditableRoom.polygon.length
       ) {
@@ -451,11 +464,14 @@ export function HouseMapView({
 
     const edgeIdx =
       findMatchingPolygonEdgeIndex(room.polygon, wall) ??
-      (wall.polygonEdgeIndex !== undefined && wall.polygonEdgeIndex < room.polygon.length
+      (wall.roomIds[0] === room.id &&
+      wall.polygonEdgeIndex !== undefined &&
+      wall.polygonEdgeIndex < room.polygon.length
         ? wall.polygonEdgeIndex
         : 0);
 
     setSelectedRoomId(room.id);
+    setSegmentsRoomId(room.id);
     setSelectedWallId(wall.id);
     setSelectedEdgeIndex(edgeIdx);
     setSelectedCustomSegmentId(null);
@@ -467,6 +483,7 @@ export function HouseMapView({
     const room = plan.rooms.find((r) => r.id === roomId);
     if (!room || edgeIdx < 0 || edgeIdx >= room.polygon.length) return;
     setSelectedRoomId(room.id);
+    setSegmentsRoomId(room.id);
     setSelectedWallId(null);
     setSelectedEdgeIndex(edgeIdx);
     setSelectedCustomSegmentId(null);
@@ -486,9 +503,32 @@ export function HouseMapView({
 
   function handleSelectWall(wallId: string | null) {
     setSelectedWallId(wallId);
-    if (wallId) {
-      setSelectedCustomSegmentId(null);
+    if (!wallId) {
+      setSelectedEdgeIndex(null);
+      return;
     }
+    setSelectedCustomSegmentId(null);
+    const wall = plan.walls.find((w) => w.id === wallId);
+    if (!wall || wall.roomIds.length === 0) return;
+
+    const preferredRoomId =
+      selectedRoomId && wall.roomIds.includes(selectedRoomId)
+        ? selectedRoomId
+        : wall.roomIds[0];
+    const targetRoom = plan.rooms.find((r) => r.id === preferredRoomId);
+    if (!targetRoom) return;
+
+    const matchedEdgeIdx =
+      findMatchingPolygonEdgeIndex(targetRoom.polygon, wall) ??
+      (wall.roomIds[0] === targetRoom.id &&
+      wall.polygonEdgeIndex !== undefined &&
+      wall.polygonEdgeIndex < targetRoom.polygon.length
+        ? wall.polygonEdgeIndex
+        : 0);
+
+    setSelectedRoomId(targetRoom.id);
+    setSegmentsRoomId(targetRoom.id);
+    setSelectedEdgeIndex(matchedEdgeIdx);
   }
 
   function handleToggleEditRoom(roomId: FloorPlanRoomId, edgeIdx?: number) {
@@ -625,54 +665,25 @@ export function HouseMapView({
     }
   }
 
-  function handleApplyTerraceEdgeRun(
-    roomId: FloorPlanRoomId,
-    edgeIdx: number,
-    items: TerraceRunItem[],
-    anchor: 'start' | 'end'
-  ) {
-    if (!canModify || items.length === 0) return;
-    triggerHaptic('success');
-    commitCustomization((prev) => {
-      const baseRoom = plan.rooms.find((r) => r.id === roomId);
-      const curPoly = prev.roomOverrides[roomId]?.polygon ?? baseRoom?.polygon ?? [];
-      const nextPoly =
-        curPoly.length >= 3 ? applyTerraceEdgeRun(curPoly, edgeIdx, items, anchor) : curPoly;
-      const prevRuns = prev.roomOverrides[roomId]?.edgeRuns || [];
-      const nextRuns: TerraceEdgeRun[] = [
-        ...prevRuns.filter((r) => r.edgeIndex !== edgeIdx),
-        { edgeIndex: edgeIdx, anchor, items },
-      ];
-      return {
-        ...prev,
-        roomOverrides: {
-          ...prev.roomOverrides,
-          [roomId]: {
-            ...prev.roomOverrides[roomId],
-            ...(nextPoly.length >= 3 ? { polygon: nextPoly, rects: undefined } : {}),
-            edgeRuns: nextRuns,
-          },
-        },
-      };
-    });
+  function handleUpdateDoor(doorId: string, start: number, end: number) {
+    commitCustomization((prev) => ({
+      ...prev,
+      doorOverrides: {
+        ...(prev.doorOverrides || {}),
+        [doorId]: { start: round2(start), end: round2(end) },
+      },
+    }));
   }
 
-  function handleClearTerraceEdgeRun(roomId: FloorPlanRoomId, edgeIdx: number) {
-    if (!canModify) return;
+  function handleResetDoor(doorId: string) {
     triggerHaptic('selection');
     commitCustomization((prev) => {
-      const curOv = prev.roomOverrides[roomId];
-      if (!curOv?.edgeRuns) return prev;
-      const nextRuns = curOv.edgeRuns.filter((r) => r.edgeIndex !== edgeIdx);
+      if (!prev.doorOverrides || !prev.doorOverrides[doorId]) return prev;
+      const nextDoors = { ...prev.doorOverrides };
+      delete nextDoors[doorId];
       return {
         ...prev,
-        roomOverrides: {
-          ...prev.roomOverrides,
-          [roomId]: {
-            ...curOv,
-            edgeRuns: nextRuns.length > 0 ? nextRuns : undefined,
-          },
-        },
+        doorOverrides: Object.keys(nextDoors).length > 0 ? nextDoors : undefined,
       };
     });
   }
@@ -680,6 +691,7 @@ export function HouseMapView({
   const hasAnyCustomization =
     Math.abs(customization.ceilingHeight - FLOORPLAN_CEILING_HEIGHT_M) > 0.01 ||
     Object.keys(customization.roomOverrides).length > 0 ||
+    Object.keys(customization.doorOverrides || {}).length > 0 ||
     customization.customSegments.length > 0 ||
     customization.snackDivider !== null;
 
@@ -1184,16 +1196,16 @@ export function HouseMapView({
   ) : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5 sm:space-y-4">
       {typeof document !== 'undefined' && mobileSettingsPortalNode
         ? createPortal(mobileSettingsPortalNode, document.body)
         : null}
 
       {/* Page Header & Controls */}
-      <div className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-2.5 sm:space-y-3">
-        {/* Compact Smartphone Header (matches Spesa mobile pattern) */}
+      <div className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-2.5 sm:p-4 shadow-xs space-y-2 sm:space-y-3">
+        {/* Compact Smartphone Header */}
         <div className="flex md:hidden items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300 flex items-center justify-center shrink-0">
               <Compass className="w-[18px] h-[18px]" />
             </div>
@@ -1201,7 +1213,7 @@ export function HouseMapView({
               <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
                 Mappa Casa
               </h1>
-              <p className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+              <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400 truncate">
                 ~{plan.totalInteriorSqm.toFixed(0)} m² int · H {formatMeters(plan.ceilingHeight)}
               </p>
             </div>
@@ -1213,7 +1225,7 @@ export function HouseMapView({
                 type="button"
                 onClick={() => handleUndo()}
                 aria-label="Annulla ultima modifica"
-                className="w-10 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-amber-600 dark:text-amber-400 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+                className="w-10 h-10 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-amber-600 dark:text-amber-400 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
               >
                 <Undo2 className="w-4 h-4" />
               </button>
@@ -1263,7 +1275,7 @@ export function HouseMapView({
                 setMobileSettingsOpen(true);
               }}
               aria-label="Impostazioni Mappa"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+              className="relative w-10 h-10 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
             >
               <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
               {mobileActiveSettingsCount > 0 && (
@@ -1484,14 +1496,14 @@ export function HouseMapView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full w-full md:w-auto pb-0.5 -mx-0.5 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 handleSelectRoom(null);
               }}
-              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] md:min-h-[32px] px-3 md:px-2.5 py-1 rounded-xl md:rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 selectedRoomId === null && !selectedWallId
                   ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-slate-900'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-stone-300 dark:hover:bg-white/[0.1]'
@@ -1509,7 +1521,7 @@ export function HouseMapView({
                     triggerHaptic('selection');
                     handleSelectRoom(active ? null : room.id);
                   }}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] md:min-h-[32px] px-3 md:px-2.5 py-1 rounded-xl md:rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-blue-600 text-white shadow-xs dark:bg-blue-500 dark:text-white'
                       : room.isOutdoor
@@ -1536,11 +1548,11 @@ export function HouseMapView({
             aria-label="Mappa 2D"
             className={`rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card overflow-hidden shadow-xs flex flex-col ${
               viewMode === 'split'
-                ? 'lg:col-span-5 h-[540px] lg:h-[640px]'
-                : 'h-[64vh] min-h-[480px] max-h-[780px]'
+                ? 'lg:col-span-5 h-[46vh] min-h-[310px] sm:h-[520px] lg:h-[640px]'
+                : 'h-[46vh] min-h-[310px] sm:h-[56vh] sm:min-h-[440px] lg:h-[62vh] max-h-[760px]'
             }`}
           >
-            <div className="px-3.5 py-2.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02]">
+            <div className="hidden md:flex px-3.5 py-2.5 border-b border-slate-200/80 dark:border-white/[0.08] items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02]">
               <div className="flex items-center gap-2 min-w-0">
                 <MapIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <span className="text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
@@ -1599,11 +1611,11 @@ export function HouseMapView({
             aria-label="Mappa 3D"
             className={`rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card overflow-hidden shadow-xs flex flex-col ${
               viewMode === 'split'
-                ? 'lg:col-span-7 h-[540px] lg:h-[640px]'
-                : 'h-[64vh] min-h-[480px] max-h-[780px]'
+                ? 'lg:col-span-7 h-[46vh] min-h-[310px] sm:h-[520px] lg:h-[640px]'
+                : 'h-[46vh] min-h-[310px] sm:h-[56vh] sm:min-h-[440px] lg:h-[62vh] max-h-[760px]'
             }`}
           >
-            <div className="px-3.5 py-2.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02]">
+            <div className="hidden md:flex px-3.5 py-2.5 border-b border-slate-200/80 dark:border-white/[0.08] items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02]">
               <div className="flex items-center gap-2 min-w-0">
                 <Box className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
                 <span className="text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
@@ -1612,10 +1624,10 @@ export function HouseMapView({
               </div>
               <span className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                 {canModify
-                  ? 'Clicca o tieni premuto un segmento · Ctrl+Z annulla'
+                  ? 'Sinistro: sposta / seleziona · Destro: ruota · Ctrl+Z annulla'
                   : !readOnly
-                    ? 'Tieni premuto un segmento per cambiare la misura'
-                    : 'Ruota e zooma per leggere tutte le misure'}
+                    ? 'Sinistro: sposta · Destro: ruota · Tieni premuto per misure'
+                    : 'Sinistro: sposta · Destro: ruota · Rotella: zoom'}
               </span>
             </div>
             <div className="flex-1 min-h-0">
@@ -1623,6 +1635,7 @@ export function HouseMapView({
                 plan={plan}
                 selectedRoomId={selectedRoomId}
                 selectedWallId={selectedWallId}
+                selectedEdgeIndex={activeEdgeIndex}
                 onSelectRoom={handleSelectRoom}
                 onSelectWall={handleSelectWall}
                 showFurniture={showFurniture}
@@ -1640,8 +1653,39 @@ export function HouseMapView({
         )}
       </div>
 
+      {/* Always-Visible Pareti e Segmenti Section immediately below the map */}
+      {segmentsRoom && (
+        <SegmentsManagerPanel
+          rooms={plan.rooms}
+          room={segmentsRoom}
+          roomWalls={segmentsRoomWalls}
+          roomDoors={segmentsRoomDoors}
+          doorOverrides={customization.doorOverrides}
+          selectedWallId={selectedWallId}
+          activeEdgeIndex={
+            segmentsRoom.id === activeEditableRoom?.id && activeEdgeIndex !== null
+              ? activeEdgeIndex
+              : selectedRoomId === segmentsRoom.id && selectedEdgeIndex !== null
+                ? selectedEdgeIndex
+                : null
+          }
+          readOnly={readOnly}
+          onSelectRoomAndEdge={(roomId, edgeIdx, matchingWallId) => {
+            setSegmentsRoomId(roomId);
+            setSelectedRoomId(roomId);
+            setSelectedCustomSegmentId(null);
+            setSelectedEdgeIndex(edgeIdx);
+            setSelectedWallId(matchingWallId || null);
+          }}
+          onUpdateRoomPolygon={handleUpdateRoomPolygon}
+          onResetRoom={handleResetRoom}
+          onUpdateDoor={handleUpdateDoor}
+          onResetDoor={handleResetDoor}
+        />
+      )}
+
       {/* Contextual Inspector: Wall / Custom Segment / Room / Home Overview */}
-      <div className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-4 shadow-xs space-y-4">
+      <div className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-3 sm:space-y-4">
         {selectedWall ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1835,9 +1879,17 @@ export function HouseMapView({
                           <input
                             type="number"
                             min={0.2}
-                            step={0.05}
+                            step={0.01}
                             value={edgeLengthDraft}
-                            onChange={(e) => setEdgeLengthDraft(e.target.value)}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setEdgeLengthDraft(raw);
+                              const v = Number(raw.replace(',', '.'));
+                              if (raw.trim() !== '' && Number.isFinite(v) && v >= 0.2) {
+                                applyLen(v);
+                              }
+                            }}
+                            onBlur={() => setEdgeLengthDraft(length.toFixed(2))}
                             className="w-24 h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-mono"
                           />
                           <button
@@ -1958,23 +2010,6 @@ export function HouseMapView({
                         </div>
                       </div>
                     </div>
-
-                    {activeEditableRoom.isOutdoor && (
-                      <TerraceSequenceEditor
-                        room={activeEditableRoom}
-                        edgeIndex={activeEdgeIndex}
-                        onSelectEdgeIndex={(idx) => setSelectedEdgeIndex(idx)}
-                        existingRun={customization.roomOverrides[activeEditableRoom.id]?.edgeRuns?.find(
-                          (r) => r.edgeIndex === activeEdgeIndex
-                        )}
-                        anchor={edgeAnchor}
-                        onChangeAnchor={setEdgeAnchor}
-                        onApplyRun={(edgeIdx, items, anc) =>
-                          handleApplyTerraceEdgeRun(activeEditableRoom.id, edgeIdx, items, anc)
-                        }
-                        onClearRun={(edgeIdx) => handleClearTerraceEdgeRun(activeEditableRoom.id, edgeIdx)}
-                      />
-                    )}
                   </div>
                 );
               })()}
@@ -2014,22 +2049,22 @@ export function HouseMapView({
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 text-xs">
                     <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2">
                       <div className="text-emerald-800 dark:text-emerald-300">Lunghezza totale</div>
-                      <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
                         {formatMeters(len)} ({formatCentimeters(len)})
                       </div>
                     </div>
                     <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2">
                       <div className="text-slate-500 dark:text-stone-400">Distanza Est–Ovest (ΔX)</div>
-                      <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
                         {formatMeters(dx)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-3 py-2">
                       <div className="text-slate-500 dark:text-stone-400">Distanza Nord–Sud (ΔY)</div>
-                      <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
                         {formatMeters(dy)}
                       </div>
                     </div>
@@ -2070,12 +2105,12 @@ export function HouseMapView({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 {targetTemp !== null && (
                   <button
                     type="button"
                     onClick={() => onNavigate?.('domotica')}
-                    className="min-h-[34px] px-2.5 py-1 rounded-xl bg-cyan-500/12 hover:bg-cyan-500/20 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-xl bg-cyan-500/12 hover:bg-cyan-500/20 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                   >
                     <Thermometer className="w-3.5 h-3.5 shrink-0" />
                     <span>Target {targetTemp.toFixed(1).replace('.', ',')} °C</span>
@@ -2087,7 +2122,7 @@ export function HouseMapView({
                     type="button"
                     onClick={() => handleToggleEditRoom(selectedRoom.id)}
                     aria-pressed={editingRoomPanelOpen}
-                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    className={`min-h-[38px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       editingRoomPanelOpen
                         ? 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950'
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-stone-100'
@@ -2101,7 +2136,7 @@ export function HouseMapView({
                 <button
                   type="button"
                   onClick={() => handleFocusRoom3D(selectedRoom.id)}
-                  className="min-h-[34px] px-3 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[38px] sm:min-h-[34px] px-3 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Crosshair className="w-3.5 h-3.5 shrink-0" />
                   <span>Centra in 3D</span>
@@ -2179,32 +2214,6 @@ export function HouseMapView({
                   </div>
                 </div>
               )}
-
-            {/* Sequential Terrace Tratti & Colonne Builder (readily available whenever editing a terrace) */}
-            {canModify && selectedRoom.isOutdoor && !editingRoomPanelOpen && (
-              <TerraceSequenceEditor
-                room={selectedRoom}
-                edgeIndex={
-                  activeEdgeIndex !== null && activeEdgeIndex < selectedRoom.polygon.length
-                    ? activeEdgeIndex
-                    : 0
-                }
-                onSelectEdgeIndex={(idx) => setSelectedEdgeIndex(idx)}
-                existingRun={customization.roomOverrides[selectedRoom.id]?.edgeRuns?.find(
-                  (r) =>
-                    r.edgeIndex ===
-                    (activeEdgeIndex !== null && activeEdgeIndex < selectedRoom.polygon.length
-                      ? activeEdgeIndex
-                      : 0)
-                )}
-                anchor={edgeAnchor}
-                onChangeAnchor={setEdgeAnchor}
-                onApplyRun={(edgeIdx, items, anc) =>
-                  handleApplyTerraceEdgeRun(selectedRoom.id, edgeIdx, items, anc)
-                }
-                onClearRun={(edgeIdx) => handleClearTerraceEdgeRun(selectedRoom.id, edgeIdx)}
-              />
-            )}
 
             {/* Definisci stanza interactive editor */}
             {editingRoomPanelOpen && canModify && (
@@ -2459,7 +2468,7 @@ export function HouseMapView({
                                 {formatMeters(length)} ({formatCentimeters(length)})
                               </span>
                             </div>
-                            {poly.length > 4 && (
+                            {poly.length > 3 && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2470,7 +2479,7 @@ export function HouseMapView({
                                 }}
                                 className="h-7 px-2 rounded-lg bg-slate-100 hover:bg-rose-100 dark:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-stone-200"
                               >
-                                Unisci con lato precedente
+                                Rimuovi segmento
                               </button>
                             )}
                           </div>
@@ -2615,74 +2624,6 @@ export function HouseMapView({
                       );
                     })()}
                 </div>
-
-                {selectedRoom.isOutdoor && (
-                  <TerraceSequenceEditor
-                    room={selectedRoom}
-                    edgeIndex={
-                      activeEdgeIndex !== null && activeEdgeIndex < selectedRoom.polygon.length
-                        ? activeEdgeIndex
-                        : 0
-                    }
-                    onSelectEdgeIndex={(idx) => setSelectedEdgeIndex(idx)}
-                    existingRun={customization.roomOverrides[selectedRoom.id]?.edgeRuns?.find(
-                      (r) =>
-                        r.edgeIndex ===
-                        (activeEdgeIndex !== null && activeEdgeIndex < selectedRoom.polygon.length
-                          ? activeEdgeIndex
-                          : 0)
-                    )}
-                    anchor={edgeAnchor}
-                    onChangeAnchor={setEdgeAnchor}
-                    onApplyRun={(edgeIdx, items, anc) =>
-                      handleApplyTerraceEdgeRun(selectedRoom.id, edgeIdx, items, anc)
-                    }
-                    onClearRun={(edgeIdx) => handleClearTerraceEdgeRun(selectedRoom.id, edgeIdx)}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* Clickable Wall & Opening Measurements List for Selected Room */}
-            {selectedRoomWalls.length > 0 && (
-              <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 flex items-center gap-1.5">
-                  <Ruler className="w-3.5 h-3.5" />
-                  <span>Pareti e segmenti di {selectedRoom.shortName} (clicca per evidenziare)</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-                  {selectedRoomWalls.map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        handleSelectWall(w.id);
-                      }}
-                      className="text-left px-3 py-2 rounded-xl bg-slate-50 hover:bg-amber-50 dark:bg-white/[0.04] dark:hover:bg-amber-500/15 border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 transition-colors"
-                    >
-                      <span className="text-xs font-medium text-slate-700 dark:text-stone-200 truncate">
-                        {w.label || 'Segmento'}
-                      </span>
-                      <span className="text-xs font-bold font-mono text-slate-900 dark:text-white shrink-0">
-                        {formatMeters(w.length)}
-                      </span>
-                    </button>
-                  ))}
-                  {selectedRoomDoors.map((d) => (
-                    <div
-                      key={d.id}
-                      className="px-3 py-2 rounded-xl bg-sky-50/60 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-center justify-between gap-2"
-                    >
-                      <span className="text-xs font-medium text-sky-900 dark:text-sky-200 truncate">
-                        {d.label || 'Apertura'}
-                      </span>
-                      <span className="text-xs font-bold font-mono text-sky-900 dark:text-sky-100 shrink-0">
-                        {formatMeters(d.end - d.start)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2822,17 +2763,22 @@ export function HouseMapView({
             setSegmentCmDraft(String(totalCm % 100).padStart(2, '0'));
           };
 
-          const applyLengthMeters = (nextLen: number, closeAfter = false) => {
+          const applyLengthMeters = (
+            nextLen: number,
+            closeAfter = false,
+            syncInputs = true
+          ) => {
             const safeLen = Math.max(0.2, round2(nextLen));
-            triggerHaptic('success');
+            triggerHaptic(closeAfter ? 'success' : 'selection');
             const updated = resizePolygonEdgeLength(poly, edgeIdx, safeLen, segmentAnchorDraft);
             handleUpdateRoomPolygon(segmentModalRoom.id, updated);
             setSelectedRoomId(segmentModalRoom.id);
+            setSegmentsRoomId(segmentModalRoom.id);
             setSelectedWallId(null);
             setSelectedEdgeIndex(Math.min(edgeIdx, updated.length - 1));
             if (closeAfter) {
               setSegmentResizeModal(null);
-            } else {
+            } else if (syncInputs) {
               syncDraftFromMeters(safeLen);
             }
           };
@@ -2902,42 +2848,103 @@ export function HouseMapView({
                 </div>
 
                 <div className="p-4 space-y-4">
-                  {/* Metri + Centimetri inputs */}
+                  {/* Metri + Centimetri inputs (aggiornamento in tempo reale) */}
                   <div className="space-y-2">
                     <div className="text-xs font-semibold text-slate-700 dark:text-stone-200">
                       Nuova dimensione del segmento
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
-                      <label className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong px-3 py-2 flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                      <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong p-2 space-y-1.5">
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 block">
                           Metri
                         </span>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={30}
-                          step={1}
-                          value={segmentMetersDraft}
-                          onChange={(e) => setSegmentMetersDraft(e.target.value)}
-                          className="w-20 h-9 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-base font-mono font-bold text-right text-slate-900 dark:text-stone-100"
-                        />
-                      </label>
-                      <label className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong px-3 py-2 flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-500 dark:text-stone-400">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Riduci di 1 metro"
+                            onClick={() => applyLengthMeters(Math.max(0.2, round2(length - 1)))}
+                            className="w-8 h-9 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={30}
+                            step={1}
+                            value={segmentMetersDraft}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setSegmentMetersDraft(raw);
+                              if (raw.trim() === '') return;
+                              const parsedM = Number(raw);
+                              if (!Number.isFinite(parsedM) || parsedM < 0 || parsedM > 30) return;
+                              const curCm = Math.max(0, Math.min(99, Math.round(Number(segmentCmDraft) || 0)));
+                              const candidate = round2(Math.floor(parsedM) + curCm / 100);
+                              if (candidate >= 0.2) {
+                                applyLengthMeters(candidate, false, false);
+                              }
+                            }}
+                            onBlur={() => syncDraftFromMeters(length)}
+                            className="w-full min-w-0 h-9 px-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Aumenta di 1 metro"
+                            onClick={() => applyLengthMeters(Math.min(30, round2(length + 1)))}
+                            className="w-8 h-9 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong p-2 space-y-1.5">
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 block">
                           Centimetri
                         </span>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={99}
-                          step={1}
-                          value={segmentCmDraft}
-                          onChange={(e) => setSegmentCmDraft(e.target.value)}
-                          className="w-20 h-9 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-base font-mono font-bold text-right text-slate-900 dark:text-stone-100"
-                        />
-                      </label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Riduci di 1 centimetro"
+                            onClick={() => applyLengthMeters(Math.max(0.2, round2(length - 0.01)))}
+                            className="w-8 h-9 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={99}
+                            step={1}
+                            value={segmentCmDraft}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setSegmentCmDraft(raw);
+                              if (raw.trim() === '') return;
+                              const parsedCm = Number(raw);
+                              if (!Number.isFinite(parsedCm) || parsedCm < 0 || parsedCm > 99) return;
+                              const curM = Math.max(0, Math.min(30, Math.floor(Number(segmentMetersDraft) || 0)));
+                              const candidate = round2(curM + Math.round(parsedCm) / 100);
+                              if (candidate >= 0.2) {
+                                applyLengthMeters(candidate, false, false);
+                              }
+                            }}
+                            onBlur={() => syncDraftFromMeters(length)}
+                            className="w-full min-w-0 h-9 px-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Aumenta di 1 centimetro"
+                            onClick={() => applyLengthMeters(Math.min(30, round2(length + 0.01)))}
+                            className="w-8 h-9 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-4 gap-1.5">
@@ -3055,12 +3062,11 @@ export function HouseMapView({
 
                     <button
                       type="button"
-                      disabled={previewLen < 0.2}
-                      onClick={() => applyLengthMeters(previewLen, true)}
-                      className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+                      onClick={() => applyLengthMeters(Math.max(0.2, previewLen), true)}
+                      className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
                     >
                       <Check className="w-4 h-4" />
-                      <span>Applica ({formatMeters(Math.max(0.2, previewLen))})</span>
+                      <span>Fatto ({formatMeters(length)})</span>
                     </button>
                   </div>
                 </div>
@@ -3072,372 +3078,1298 @@ export function HouseMapView({
   );
 }
 
-interface TerraceSequenceEditorProps {
+interface SegmentsManagerPanelProps {
+  rooms: ResolvedFloorPlanRoom[];
   room: ResolvedFloorPlanRoom;
-  edgeIndex: number;
-  onSelectEdgeIndex: (edgeIdx: number) => void;
-  existingRun?: TerraceEdgeRun;
-  anchor: 'start' | 'end';
-  onChangeAnchor: (anchor: 'start' | 'end') => void;
-  onApplyRun: (edgeIdx: number, items: TerraceRunItem[], anchor: 'start' | 'end') => void;
-  onClearRun: (edgeIdx: number) => void;
+  roomWalls: ResolvedWallSegment[];
+  roomDoors: FloorDoorway[];
+  doorOverrides?: Record<string, { start: number; end: number }>;
+  selectedWallId: string | null;
+  activeEdgeIndex: number | null;
+  readOnly: boolean;
+  onSelectRoomAndEdge: (
+    roomId: FloorPlanRoomId,
+    edgeIdx: number | null,
+    matchingWallId?: string | null
+  ) => void;
+  onUpdateRoomPolygon: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  onResetRoom: (roomId: FloorPlanRoomId) => void;
+  onUpdateDoor: (doorId: string, start: number, end: number) => void;
+  onResetDoor: (doorId: string) => void;
 }
 
-function TerraceSequenceEditor({
+function SegmentsManagerPanel({
+  rooms,
   room,
-  edgeIndex,
-  onSelectEdgeIndex,
-  existingRun,
-  anchor,
-  onChangeAnchor,
-  onApplyRun,
-  onClearRun,
-}: TerraceSequenceEditorProps) {
-  const safeEdgeIdx =
-    edgeIndex >= 0 && edgeIndex < room.polygon.length ? edgeIndex : 0;
-  const { nx, ny, length } = getPolygonEdgeNormal(room.polygon, safeEdgeIdx);
-  const sideName = describePolygonEdgeSide(nx, ny);
-  const { startLabel, endLabel } = describePolygonEdgeAnchorLabels(
-    room.polygon,
-    safeEdgeIdx
-  );
+  roomWalls,
+  roomDoors,
+  doorOverrides,
+  selectedWallId,
+  activeEdgeIndex,
+  readOnly,
+  onSelectRoomAndEdge,
+  onUpdateRoomPolygon,
+  onResetRoom,
+  onUpdateDoor,
+  onResetDoor,
+}: SegmentsManagerPanelProps) {
+  const poly = room.polygon;
+  const [expandedEdgeIdx, setExpandedEdgeIdx] = useState<number | null>(null);
+  const [editMeters, setEditMeters] = useState('0');
+  const [editCm, setEditCm] = useState('0');
+  const [editAnchor, setEditAnchor] = useState<'start' | 'end'>('start');
+  const isTypingInlineLengthRef = useRef(false);
 
-  const [itemsDraft, setItemsDraft] = useState<TerraceRunItem[]>(() =>
-    existingRun?.items?.length
-      ? existingRun.items.map((it) => ({ ...it }))
-      : [{ kind: 'segment', lengthM: round2(length) }]
-  );
-  const [textDraft, setTextDraft] = useState<string>(() =>
-    existingRun?.items?.length
-      ? formatTerraceSequenceText(existingRun.items)
-      : formatMetersAsMCm(length)
-  );
-  const [parseError, setParseError] = useState<string | null>(null);
+  // Inline door/opening editor state
+  const [expandedDoorId, setExpandedDoorId] = useState<string | null>(null);
+  const [doorMetersDraft, setDoorMetersDraft] = useState('0');
+  const [doorCmDraft, setDoorCmDraft] = useState('65');
+  const [doorAnchor, setDoorAnchor] = useState<'start' | 'center' | 'end'>('center');
+  const isTypingDoorLengthRef = useRef(false);
 
-  const syncKey = `${room.id}:${safeEdgeIdx}:${JSON.stringify(existingRun?.items || [])}:${length}`;
-  const lastSyncKeyRef = useRef(syncKey);
+  // Inline "+ Aggiungi segmento" drawer
+  const [addOpen, setAddOpen] = useState(false);
+  const [addMode, setAddMode] = useState<'extend' | 'step' | 'split'>('extend');
+  const [addTargetEdge, setAddTargetEdge] = useState(0);
+  const [addMeters, setAddMeters] = useState('1');
+  const [addCm, setAddCm] = useState('50');
+  const [addDepthCm, setAddDepthCm] = useState('50');
+  const [addStepOutward, setAddStepOutward] = useState(true);
+
+  // Pointer drag-and-drop reordering state
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [dragState, setDragState] = useState<{
+    fromIdx: number;
+    overIdx: number;
+    pointerId: number;
+  } | null>(null);
+  const [reorderError, setReorderError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (lastSyncKeyRef.current === syncKey) return;
-    lastSyncKeyRef.current = syncKey;
-    const nextItems = existingRun?.items?.length
-      ? existingRun.items.map((it) => ({ ...it }))
-      : [{ kind: 'segment' as const, lengthM: round2(length) }];
-    setItemsDraft(nextItems);
-    setTextDraft(formatTerraceSequenceText(nextItems));
-    setParseError(null);
-  }, [existingRun, length, syncKey]);
+    setExpandedEdgeIdx(null);
+    setExpandedDoorId(null);
+    setReorderError(null);
+    setAddTargetEdge(0);
+  }, [room.id]);
 
-  const totalRunM = round2(
-    itemsDraft.reduce((acc, it) => acc + Math.max(0.05, it.lengthM), 0)
-  );
+  useEffect(() => {
+    if (addTargetEdge >= poly.length) {
+      setAddTargetEdge(Math.max(0, poly.length - 1));
+    }
+  }, [addTargetEdge, poly.length]);
 
-  const updateItemLengthFromMCm = (idx: number, nextM: number, nextCm: number) => {
-    const safeM = Math.max(0, Math.min(30, Math.floor(nextM || 0)));
-    const safeCm = Math.max(0, Math.min(99, Math.round(nextCm || 0)));
-    const nextLen = Math.max(0.05, round2(safeM + safeCm / 100));
-    setItemsDraft((prev) => {
-      const updated = prev.map((it, i) => (i === idx ? { ...it, lengthM: nextLen } : it));
-      setTextDraft(formatTerraceSequenceText(updated));
-      return updated;
-    });
-  };
+  const expandedEdgeLength = useMemo(() => {
+    if (expandedEdgeIdx === null || expandedEdgeIdx < 0 || expandedEdgeIdx >= poly.length) {
+      return null;
+    }
+    return getPolygonEdgeNormal(poly, expandedEdgeIdx).length;
+  }, [expandedEdgeIdx, poly]);
 
-  const handleParseText = (applyImmediately: boolean) => {
-    const res = parseTerraceSequenceText(textDraft);
-    if (res.error || res.items.length === 0) {
-      setParseError(res.error || 'Sequenza non valida.');
+  useEffect(() => {
+    if (expandedEdgeLength === null || isTypingInlineLengthRef.current) return;
+    const totalCm = Math.max(20, Math.round(expandedEdgeLength * 100));
+    setEditMeters(String(Math.floor(totalCm / 100)));
+    setEditCm(String(totalCm % 100).padStart(2, '0'));
+  }, [expandedEdgeLength]);
+
+  const expandedDoorLength = useMemo(() => {
+    if (!expandedDoorId) return null;
+    const found = roomDoors.find((d) => d.id === expandedDoorId);
+    return found ? round2(found.end - found.start) : null;
+  }, [expandedDoorId, roomDoors]);
+
+  useEffect(() => {
+    if (expandedDoorLength === null || isTypingDoorLengthRef.current) return;
+    const totalCm = Math.max(30, Math.round(expandedDoorLength * 100));
+    setDoorMetersDraft(String(Math.floor(totalCm / 100)));
+    setDoorCmDraft(String(totalCm % 100).padStart(2, '0'));
+  }, [expandedDoorLength]);
+
+  function syncDoorDraftInputs(nextWidthM: number) {
+    const totalCm = Math.max(30, Math.round(nextWidthM * 100));
+    setDoorMetersDraft(String(Math.floor(totalCm / 100)));
+    setDoorCmDraft(String(totalCm % 100).padStart(2, '0'));
+  }
+
+  function openDoorInlineEditor(door: FloorDoorway) {
+    if (expandedDoorId === door.id) {
+      setExpandedDoorId(null);
       return;
     }
-    setParseError(null);
-    setItemsDraft(res.items);
-    setTextDraft(formatTerraceSequenceText(res.items));
-    if (applyImmediately) {
-      onApplyRun(safeEdgeIdx, res.items, anchor);
+    syncDoorDraftInputs(door.end - door.start);
+    setDoorAnchor('center');
+    setExpandedDoorId(door.id);
+  }
+
+  function handleApplyDoorWidth(
+    door: FloorDoorway,
+    targetWidthM: number,
+    bounds: { min: number; max: number },
+    options?: { syncInputs?: boolean }
+  ) {
+    if (readOnly) return;
+    const maxSpan = Math.max(0.3, round2(bounds.max - bounds.min));
+    const safeW = Math.min(maxSpan, Math.max(0.3, round2(targetWidthM)));
+    triggerHaptic('selection');
+
+    let nextStart: number;
+    let nextEnd: number;
+    if (doorAnchor === 'start') {
+      nextStart = door.start;
+      nextEnd = nextStart + safeW;
+      if (nextEnd > bounds.max) {
+        nextEnd = bounds.max;
+        nextStart = nextEnd - safeW;
+      }
+    } else if (doorAnchor === 'end') {
+      nextEnd = door.end;
+      nextStart = nextEnd - safeW;
+      if (nextStart < bounds.min) {
+        nextStart = bounds.min;
+        nextEnd = nextStart + safeW;
+      }
     } else {
-      triggerHaptic('selection');
+      const mid = (door.start + door.end) / 2;
+      nextStart = mid - safeW / 2;
+      nextEnd = mid + safeW / 2;
+      if (nextStart < bounds.min) {
+        nextStart = bounds.min;
+        nextEnd = nextStart + safeW;
+      }
+      if (nextEnd > bounds.max) {
+        nextEnd = bounds.max;
+        nextStart = Math.max(bounds.min, nextEnd - safeW);
+      }
     }
-  };
+
+    const rStart = round2(Math.max(bounds.min, nextStart));
+    const rEnd = round2(Math.min(bounds.max, nextEnd));
+    onUpdateDoor(door.id, rStart, rEnd);
+    if (options?.syncInputs !== false) {
+      syncDoorDraftInputs(rEnd - rStart);
+    }
+  }
+
+  function handleSlideDoor(
+    door: FloorDoorway,
+    deltaM: number,
+    bounds: { min: number; max: number }
+  ) {
+    if (readOnly) return;
+    const width = Math.max(0.3, round2(door.end - door.start));
+    const nextStart = round2(Math.max(bounds.min, Math.min(bounds.max - width, door.start + deltaM)));
+    const nextEnd = round2(Math.min(bounds.max, nextStart + width));
+    triggerHaptic('selection');
+    onUpdateDoor(door.id, nextStart, nextEnd);
+  }
+
+  function openEdgeInlineEditor(edgeIdx: number) {
+    if (edgeIdx < 0 || edgeIdx >= poly.length) return;
+    if (expandedEdgeIdx === edgeIdx) {
+      setExpandedEdgeIdx(null);
+      return;
+    }
+    const { length } = getPolygonEdgeNormal(poly, edgeIdx);
+    const totalCm = Math.max(20, Math.round(length * 100));
+    setEditMeters(String(Math.floor(totalCm / 100)));
+    setEditCm(String(totalCm % 100).padStart(2, '0'));
+    setEditAnchor('start');
+    setExpandedEdgeIdx(edgeIdx);
+  }
+
+  function syncDraftInputs(nextLenM: number) {
+    const totalCm = Math.max(20, Math.round(nextLenM * 100));
+    setEditMeters(String(Math.floor(totalCm / 100)));
+    setEditCm(String(totalCm % 100).padStart(2, '0'));
+  }
+
+  function findWallForEdge(edgeIdx: number): ResolvedWallSegment | undefined {
+    const a = poly[edgeIdx];
+    const b = poly[(edgeIdx + 1) % poly.length];
+    if (!a || !b) return undefined;
+    const matches = roomWalls.filter(
+      (w) =>
+        findMatchingPolygonEdgeIndex(poly, w) === edgeIdx ||
+        (w.roomIds[0] === room.id && w.polygonEdgeIndex === edgeIdx)
+    );
+    if (matches.length === 0) return undefined;
+    return matches.sort((x, y) => y.length - x.length)[0];
+  }
+
+  function handleSelectSegmentRow(edgeIdx: number) {
+    triggerHaptic('selection');
+    setReorderError(null);
+    const matchedWall = findWallForEdge(edgeIdx);
+    onSelectRoomAndEdge(room.id, edgeIdx, matchedWall?.id || null);
+  }
+
+  function handleApplyEdgeLength(
+    edgeIdx: number,
+    targetMeters: number,
+    options?: { syncInputs?: boolean; haptic?: 'selection' | 'success' }
+  ) {
+    if (readOnly) return;
+    const safeLen = Math.max(0.2, round2(targetMeters));
+    triggerHaptic(options?.haptic ?? 'selection');
+    const updated = resizePolygonEdgeLength(poly, edgeIdx, safeLen, editAnchor);
+    onUpdateRoomPolygon(room.id, updated);
+    const nextIdx = Math.min(edgeIdx, updated.length - 1);
+    onSelectRoomAndEdge(room.id, nextIdx, null);
+    if (options?.syncInputs !== false) {
+      syncDraftInputs(getPolygonEdgeNormal(updated, nextIdx).length);
+    }
+  }
+
+  function handleApplyEdgeOffset(edgeIdx: number, deltaM: number) {
+    if (readOnly) return;
+    triggerHaptic('selection');
+    const updated = offsetPolygonEdge(poly, edgeIdx, deltaM);
+    onUpdateRoomPolygon(room.id, updated);
+    const nextIdx = Math.min(edgeIdx, updated.length - 1);
+    onSelectRoomAndEdge(room.id, nextIdx, null);
+    syncDraftInputs(getPolygonEdgeNormal(updated, nextIdx).length);
+  }
+
+  function handleSplitSegment(edgeIdx: number) {
+    if (readOnly) return;
+    const { length } = getPolygonEdgeNormal(poly, edgeIdx);
+    if (length < 0.4) return;
+    triggerHaptic('success');
+    const updated = splitPolygonEdge(poly, edgeIdx);
+    onUpdateRoomPolygon(room.id, updated);
+    onSelectRoomAndEdge(room.id, edgeIdx, null);
+    setExpandedEdgeIdx(edgeIdx);
+    syncDraftInputs(getPolygonEdgeNormal(updated, edgeIdx).length);
+  }
+
+  function handleDeleteSegment(edgeIdx: number) {
+    if (readOnly || poly.length <= 3) return;
+    triggerHaptic('selection');
+    const updated = removePolygonVertex(poly, edgeIdx);
+    if (updated.length >= poly.length) {
+      setReorderError(
+        'Impossibile rimuovere questo segmento perché la forma si incrocerebbe.'
+      );
+      return;
+    }
+    setReorderError(null);
+    onUpdateRoomPolygon(room.id, updated);
+    const nextIdx = Math.max(0, Math.min(edgeIdx, updated.length - 1));
+    onSelectRoomAndEdge(room.id, nextIdx, null);
+    setExpandedEdgeIdx(null);
+  }
+
+  function handleAddSegmentSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (readOnly) return;
+    const m = Math.max(0, Math.min(30, Math.floor(Number(addMeters) || 0)));
+    const cm = Math.max(0, Math.min(99, Math.round(Number(addCm) || 0)));
+    const lenM = round2(m + cm / 100);
+    if (lenM < 0.2) return;
+
+    const dCm = Math.max(10, Math.min(400, Math.round(Number(addDepthCm) || 50)));
+    const depthM = round2((addStepOutward ? 1 : -1) * (dCm / 100));
+
+    triggerHaptic('success');
+    setReorderError(null);
+    const { polygon: nextPoly, newEdgeIndex } = addSegmentToPolygon(poly, {
+      mode: addMode,
+      edgeIndex: addTargetEdge,
+      lengthM: lenM,
+      depthM,
+      splitDistanceM: lenM,
+    });
+    onUpdateRoomPolygon(room.id, nextPoly);
+    onSelectRoomAndEdge(room.id, newEdgeIndex, null);
+    setAddOpen(false);
+    setExpandedEdgeIdx(newEdgeIndex);
+    syncDraftInputs(getPolygonEdgeNormal(nextPoly, newEdgeIndex).length);
+  }
+
+  function computeOverIdxFromClientY(clientY: number, fallbackIdx: number): number {
+    const container = listRef.current;
+    if (!container) return fallbackIdx;
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-seg-row-idx]'));
+    if (rows.length === 0) return fallbackIdx;
+    let bestIdx = fallbackIdx;
+    let bestDist = Infinity;
+    for (const row of rows) {
+      const idx = Number(row.dataset.segRowIdx);
+      if (!Number.isInteger(idx)) continue;
+      const rect = row.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const dist = Math.abs(clientY - midY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    }
+    return bestIdx;
+  }
+
+  function handleDragPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    const overIdx = computeOverIdxFromClientY(e.clientY, dragState.overIdx);
+    if (overIdx !== dragState.overIdx) {
+      triggerHaptic('selection');
+      setDragState((prev) => (prev ? { ...prev, overIdx } : null));
+    }
+  }
+
+  function handleDragPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragState || dragState.pointerId !== e.pointerId) return;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    const { fromIdx, overIdx } = dragState;
+    setDragState(null);
+
+    if (fromIdx === overIdx) return;
+    const res = reorderPolygonEdges(poly, fromIdx, overIdx);
+    if (!res.ok) {
+      setReorderError(res.reason || 'Ordine non valido per questa forma.');
+      return;
+    }
+    setReorderError(null);
+    triggerHaptic('success');
+    onUpdateRoomPolygon(room.id, res.polygon);
+    const nextIdx = Math.min(overIdx, res.polygon.length - 1);
+    onSelectRoomAndEdge(room.id, nextIdx, null);
+    if (expandedEdgeIdx !== null) {
+      setExpandedEdgeIdx(nextIdx);
+      syncDraftInputs(getPolygonEdgeNormal(res.polygon, nextIdx).length);
+    }
+  }
 
   return (
-    <div className="rounded-2xl border border-indigo-300/80 dark:border-indigo-500/35 bg-indigo-50/55 dark:bg-indigo-950/25 p-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-stone-100">
-            Sequenza tratti e colonne · {room.shortName}
-          </h3>
-          <p className="text-[11px] text-slate-600 dark:text-stone-400">
-            Scrivi o componi in ordine tratti (m e cm) e colonne lungo un lato della terrazza per aggiornare disegno e quote.
-          </p>
-        </div>
-        {existingRun && existingRun.items.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onClearRun(safeEdgeIdx)}
-            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
-          >
-            Rimuovi colonne lato #{safeEdgeIdx + 1}
-          </button>
-        )}
-      </div>
+    <section
+      aria-label="Segmenti"
+      className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-2.5 sm:space-y-3"
+    >
+      {/* Section Header */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <Ruler className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 whitespace-nowrap shrink-0">
+              Segmenti
+            </h3>
+            <select
+              aria-label="Seleziona ambiente per segmenti"
+              value={room.id}
+              onChange={(e) => {
+                const nextId = e.target.value as FloorPlanRoomId;
+                triggerHaptic('selection');
+                onSelectRoomAndEdge(nextId, 0, null);
+              }}
+              className="h-9 sm:h-8 flex-1 sm:flex-initial min-w-0 sm:min-w-[180px] sm:max-w-xs px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-stone-100 truncate"
+            >
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-      {/* Selector for which polygon edge of the terrace */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {room.polygon.map((_, idx) => {
-          const edgeInfo = getPolygonEdgeNormal(room.polygon, idx);
-          const eSide = describePolygonEdgeSide(edgeInfo.nx, edgeInfo.ny);
-          const isSel = idx === safeEdgeIdx;
-          return (
+          {!readOnly && (
             <button
-              key={idx}
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
-                onSelectEdgeIndex(idx);
+                setAddTargetEdge(
+                  activeEdgeIndex !== null && activeEdgeIndex < poly.length ? activeEdgeIndex : 0
+                );
+                setAddOpen((v) => !v);
               }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                isSel
-                  ? 'bg-indigo-600 text-white border-indigo-500'
-                  : 'bg-white/90 dark:bg-slate-900/80 text-slate-700 dark:text-stone-200 border-slate-200 dark:border-white/10'
+              aria-expanded={addOpen}
+              aria-label={addOpen ? 'Chiudi aggiunta segmento' : 'Aggiungi segmento'}
+              title={addOpen ? 'Chiudi' : 'Aggiungi segmento'}
+              className={`h-[38px] w-[38px] sm:h-[36px] sm:w-auto sm:px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                addOpen
+                  ? 'bg-slate-200 text-slate-800 dark:bg-white/15 dark:text-stone-100'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
               }`}
             >
-              #{idx + 1} · {eSide} ({formatMeters(edgeInfo.length)})
+              {addOpen ? <X className="w-4 h-4 shrink-0" /> : <Plus className="w-4 h-4 shrink-0" />}
+              <span className="hidden sm:inline">{addOpen ? 'Chiudi' : 'Aggiungi segmento'}</span>
             </button>
-          );
-        })}
-      </div>
-
-      {/* Natural Language Sequence Input */}
-      <div className="rounded-xl bg-white/90 dark:bg-slate-900/75 border border-slate-200 dark:border-white/10 p-2.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
-          <span className="font-semibold text-slate-700 dark:text-stone-200">
-            Scrivi sequenza per Lato #{safeEdgeIdx + 1} ({sideName})
-          </span>
-          <span className="text-slate-500 dark:text-stone-400">
-            Es: 2m 40cm, colonna 35cm, 3m 10cm, colonna 35cm, 2m 80cm
-          </span>
+          )}
         </div>
-        <textarea
-          rows={2}
-          value={textDraft}
-          onChange={(e) => {
-            setTextDraft(e.target.value);
-            if (parseError) setParseError(null);
-          }}
-          placeholder="es. 2m 40cm, colonna 35cm, 3m 10cm, colonna 35cm, 2m 80cm"
-          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-stone-100"
-        />
-        {parseError && (
-          <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-            {parseError}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleParseText(false)}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-stone-200"
-          >
-            Carica nei blocchi
-          </button>
-          <button
-            type="button"
-            onClick={() => handleParseText(true)}
-            className="min-h-[32px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>Costruisci disegno da testo</span>
-          </button>
-        </div>
-      </div>
 
-      {/* Visual Blocks Editor (m + cm & Columns) */}
-      <div className="space-y-1.5">
-        {itemsDraft.map((item, idx) => {
-          const totalCm = Math.max(5, Math.round(item.lengthM * 100));
-          const mVal = Math.floor(totalCm / 100);
-          const cmVal = totalCm % 100;
-          const depthCm = Math.round(
-            (item.depthM ?? Math.min(0.6, Math.max(0.22, item.lengthM))) * 100
-          );
-          const isCol = item.kind === 'column';
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
+            {poly.length} segmenti · Perimetro {formatMeters(room.perimeterM)} ·{' '}
+            {room.areaSqm.toFixed(1).replace('.', ',')} m²
+          </p>
 
-          return (
-            <div
-              key={idx}
-              className={`rounded-xl border px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 ${
-                isCol
-                  ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30'
-                  : 'bg-white/90 dark:bg-slate-900/75 border-slate-200 dark:border-white/10'
-              }`}
+          {!readOnly && room.isCustomized && (
+            <button
+              type="button"
+              onClick={() => onResetRoom(room.id)}
+              className="min-h-[30px] px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 shrink-0"
             >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                    isCol
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-200 text-slate-800 dark:bg-white/15 dark:text-stone-100'
-                  }`}
-                >
-                  {isCol ? 'Colonna' : 'Tratto'} #{idx + 1}
-                </span>
-              </div>
+              <RotateCcw className="w-3 h-3 shrink-0" />
+              <span>Ripristina</span>
+            </button>
+          )}
+        </div>
+      </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <label className="inline-flex items-center gap-1">
+      {/* Inline "+ Aggiungi segmento" panel */}
+      {addOpen && !readOnly && (
+        <form
+          onSubmit={handleAddSegmentSubmit}
+          className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/45 dark:bg-indigo-950/20 p-3 space-y-2.5"
+        >
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10">
+            {[
+              { id: 'extend' as const, label: 'Estendi', fullLabel: 'Estendi lato' },
+              { id: 'step' as const, label: 'Gradino', fullLabel: 'Gradino' },
+              { id: 'split' as const, label: 'Dividi', fullLabel: 'Dividi lato' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setAddMode(opt.id);
+                }}
+                className={`min-h-[38px] sm:min-h-[34px] px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  addMode === opt.id
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-600 dark:text-stone-300'
+                }`}
+              >
+                <span className="sm:hidden">{opt.label}</span>
+                <span className="hidden sm:inline">{opt.fullLabel}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 block">
+                Segmento di riferimento
+              </span>
+              <select
+                value={addTargetEdge}
+                onChange={(e) => setAddTargetEdge(Number(e.target.value))}
+                className="w-full h-10 sm:h-9 px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-stone-100"
+              >
+                {poly.map((_, idx) => {
+                  const dir = describePolygonEdgeDirection(poly, idx);
+                  const { length } = getPolygonEdgeNormal(poly, idx);
+                  return (
+                    <option key={idx} value={idx}>
+                      #{idx + 1} · Lato {dir.sideLabel} ({formatMeters(length)})
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 block">
+                {addMode === 'split'
+                  ? 'Taglio da inizio (m / cm)'
+                  : 'Lunghezza nuovo segmento'}
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="h-10 sm:h-9 px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 flex items-center justify-between gap-1">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     max={30}
                     step={1}
-                    value={mVal}
-                    onChange={(e) => updateItemLengthFromMCm(idx, Number(e.target.value), cmVal)}
-                    className="w-14 h-7 px-1.5 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono text-xs"
+                    value={addMeters}
+                    onChange={(e) => setAddMeters(e.target.value)}
+                    className="w-full bg-transparent text-sm sm:text-xs font-mono font-bold text-slate-900 dark:text-stone-100 focus:outline-none"
                   />
-                  <span className="text-slate-500 dark:text-stone-400">m</span>
+                  <span className="text-[11px] text-slate-400">m</span>
                 </label>
-
-                <label className="inline-flex items-center gap-1">
+                <label className="h-10 sm:h-9 px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 flex items-center justify-between gap-1">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     max={99}
-                    step={1}
-                    value={cmVal}
-                    onChange={(e) => updateItemLengthFromMCm(idx, mVal, Number(e.target.value))}
-                    className="w-14 h-7 px-1.5 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono text-xs"
+                    step={5}
+                    value={addCm}
+                    onChange={(e) => setAddCm(e.target.value)}
+                    className="w-full bg-transparent text-sm sm:text-xs font-mono font-bold text-slate-900 dark:text-stone-100 focus:outline-none"
                   />
-                  <span className="text-slate-500 dark:text-stone-400">cm</span>
+                  <span className="text-[11px] text-slate-400">cm</span>
                 </label>
+              </div>
+            </div>
 
-                {isCol && (
-                  <label className="inline-flex items-center gap-1 ml-1">
-                    <span className="text-[11px] text-slate-500 dark:text-stone-400">prof.</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={200}
-                      step={5}
-                      value={depthCm}
-                      onChange={(e) => {
-                        const dCm = Math.max(10, Math.min(200, Number(e.target.value) || 30));
-                        setItemsDraft((prev) => {
-                          const updated = prev.map((it, i) =>
-                            i === idx ? { ...it, depthM: round2(dCm / 100) } : it
-                          );
-                          setTextDraft(formatTerraceSequenceText(updated));
-                          return updated;
-                        });
-                      }}
-                      className="w-14 h-7 px-1.5 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 font-mono text-xs"
-                    />
-                    <span className="text-slate-500 dark:text-stone-400">cm</span>
-                  </label>
-                )}
-
-                {itemsDraft.length > 1 && (
+            {addMode === 'step' ? (
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 block">
+                  Profondità gradino (cm)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={10}
+                    max={400}
+                    step={5}
+                    value={addDepthCm}
+                    onChange={(e) => setAddDepthCm(e.target.value)}
+                    className="w-20 h-10 sm:h-9 px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-sm sm:text-xs font-mono font-bold text-slate-900 dark:text-stone-100"
+                  />
                   <button
                     type="button"
-                    aria-label="Rimuovi elemento"
-                    onClick={() => {
-                      setItemsDraft((prev) => {
-                        const updated = prev.filter((_, i) => i !== idx);
-                        setTextDraft(formatTerraceSequenceText(updated));
-                        return updated;
+                    onClick={() => setAddStepOutward((v) => !v)}
+                    className="flex-1 h-10 sm:h-9 px-2.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-stone-200"
+                  >
+                    {addStepOutward ? 'Sporgi fuori' : 'Rientra dentro'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl sm:rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Applica al disegno</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {addMode === 'step' && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-xl sm:rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" />
+                <span>Crea gradino sul disegno</span>
+              </button>
+            </div>
+          )}
+        </form>
+      )}
+
+      {reorderError && (
+        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-500/35 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+          <span>{reorderError}</span>
+          <button
+            type="button"
+            onClick={() => setReorderError(null)}
+            aria-label="Chiudi avviso"
+            className="p-1 rounded-md hover:bg-amber-100 dark:hover:bg-amber-500/20"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Draggable & Directly Editable Segment List */}
+      <div
+        ref={listRef}
+        className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/60 dark:bg-white/[0.02] divide-y divide-slate-200/80 dark:divide-white/[0.07] overflow-hidden"
+      >
+        {poly.map((_, edgeIdx) => {
+          const { length } = getPolygonEdgeNormal(poly, edgeIdx);
+          const dir = describePolygonEdgeDirection(poly, edgeIdx);
+          const { startLabel, endLabel } = describePolygonEdgeAnchorLabels(poly, edgeIdx);
+          const matchedWall = findWallForEdge(edgeIdx);
+          const isHighlighted =
+            activeEdgeIndex === edgeIdx ||
+            (activeEdgeIndex === null && selectedWallId !== null && matchedWall?.id === selectedWallId);
+          const isExpanded = expandedEdgeIdx === edgeIdx;
+          const isDraggingSource = dragState?.fromIdx === edgeIdx;
+          const isDropTarget =
+            dragState !== null &&
+            dragState.overIdx === edgeIdx &&
+            dragState.fromIdx !== edgeIdx;
+          const isParapet = matchedWall?.kind === 'parapet';
+
+          return (
+            <div
+              key={`${room.id}-seg-${edgeIdx}`}
+              data-seg-row-idx={edgeIdx}
+              className={`transition-colors ${
+                isDraggingSource
+                  ? 'opacity-55 bg-indigo-50 dark:bg-indigo-950/30'
+                  : isHighlighted
+                    ? 'bg-amber-50/75 dark:bg-amber-950/20'
+                    : 'bg-white/75 dark:bg-slate-950/30'
+              } ${
+                isDropTarget
+                  ? dragState.fromIdx < edgeIdx
+                    ? 'border-b-2 border-b-indigo-500'
+                    : 'border-t-2 border-t-indigo-500'
+                  : ''
+              }`}
+            >
+              <div className="flex items-center gap-1.5 px-2 py-1.5 sm:py-2 min-h-[56px] sm:min-h-[50px]">
+                {!readOnly && (
+                  <button
+                    type="button"
+                    aria-label={`Trascina per riordinare segmento ${edgeIdx + 1}`}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      triggerHaptic('selection');
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      setDragState({
+                        fromIdx: edgeIdx,
+                        overIdx: edgeIdx,
+                        pointerId: e.pointerId,
                       });
                     }}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15"
+                    onPointerMove={handleDragPointerMove}
+                    onPointerUp={handleDragPointerUp}
+                    onPointerCancel={() => setDragState(null)}
+                    className="w-9 h-11 -ml-1 rounded-lg touch-none cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 dark:text-stone-500 dark:hover:text-stone-200 inline-flex items-center justify-center shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <GripVertical className="w-4 h-4" />
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectSegmentRow(edgeIdx)}
+                  className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 py-1"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-xs font-mono font-bold shrink-0 ${
+                          isHighlighted
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-slate-500 dark:text-stone-400'
+                        }`}
+                      >
+                        #{edgeIdx + 1}
+                      </span>
+                      <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-stone-100 truncate">
+                        {dir.arrow} Lato {dir.sideLabel}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+                      {isParapet ? 'Parapetto' : dir.axisLabel}
+                      <span className="sm:hidden font-mono tabular-nums"> · {formatCentimeters(length)}</span>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                      {formatMeters(length)}
+                    </div>
+                    <div className="hidden sm:block text-[10px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                      {formatCentimeters(length)}
+                    </div>
+                  </div>
+                </button>
+
+                {!readOnly && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={`Modifica segmento ${edgeIdx + 1}`}
+                      onClick={() => {
+                        handleSelectSegmentRow(edgeIdx);
+                        openEdgeInlineEditor(edgeIdx);
+                      }}
+                      className={`min-h-[40px] sm:min-h-[36px] min-w-[40px] sm:min-w-0 sm:px-2.5 rounded-xl sm:rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                        isExpanded
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200'
+                      }`}
+                    >
+                      <span className="hidden sm:inline">Modifica</span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                      )}
+                    </button>
+                    {poly.length > 3 && (
+                      <button
+                        type="button"
+                        aria-label={`Rimuovi segmento ${edgeIdx + 1}`}
+                        title="Rimuovi segmento"
+                        onClick={() => handleDeleteSegment(edgeIdx)}
+                        className="min-h-[40px] sm:min-h-[36px] w-10 sm:w-9 rounded-xl sm:rounded-lg border border-rose-200/80 dark:border-rose-500/25 bg-rose-50/75 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 inline-flex items-center justify-center transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Expanded Inline Editor for this Segment */}
+              {isExpanded && !readOnly && (
+                <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] bg-slate-50/85 dark:bg-slate-900/55 space-y-3">
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 block">
+                      Lunghezza (m / cm)
+                    </span>
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                      <div className="h-10 sm:h-9 sm:w-36 px-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Riduci di 1 metro"
+                          onClick={() =>
+                            handleApplyEdgeLength(edgeIdx, Math.max(0.2, round2(length - 1)))
+                          }
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={30}
+                          step={1}
+                          aria-label="Metri segmento"
+                          value={editMeters}
+                          onFocus={() => {
+                            isTypingInlineLengthRef.current = true;
+                          }}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setEditMeters(raw);
+                            if (raw.trim() === '') return;
+                            const parsedM = Number(raw);
+                            if (!Number.isFinite(parsedM) || parsedM < 0 || parsedM > 30) return;
+                            const curCm = Math.max(
+                              0,
+                              Math.min(99, Math.round(Number(editCm) || 0))
+                            );
+                            const candidate = round2(Math.floor(parsedM) + curCm / 100);
+                            if (candidate >= 0.2) {
+                              handleApplyEdgeLength(edgeIdx, candidate, { syncInputs: false });
+                            }
+                          }}
+                          onBlur={() => {
+                            isTypingInlineLengthRef.current = false;
+                            syncDraftInputs(length);
+                          }}
+                          className="w-full min-w-0 bg-transparent text-sm sm:text-xs font-mono font-bold text-center text-slate-900 dark:text-stone-100 focus:outline-none"
+                        />
+                        <span className="text-[11px] text-slate-400 shrink-0 pr-0.5">m</span>
+                        <button
+                          type="button"
+                          aria-label="Aumenta di 1 metro"
+                          onClick={() =>
+                            handleApplyEdgeLength(edgeIdx, Math.min(30, round2(length + 1)))
+                          }
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="h-10 sm:h-9 sm:w-40 px-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Riduci di 1 centimetro"
+                          onClick={() =>
+                            handleApplyEdgeLength(edgeIdx, Math.max(0.2, round2(length - 0.01)))
+                          }
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={99}
+                          step={1}
+                          aria-label="Centimetri segmento"
+                          value={editCm}
+                          onFocus={() => {
+                            isTypingInlineLengthRef.current = true;
+                          }}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setEditCm(raw);
+                            if (raw.trim() === '') return;
+                            const parsedCm = Number(raw);
+                            if (!Number.isFinite(parsedCm) || parsedCm < 0 || parsedCm > 99) return;
+                            const curM = Math.max(
+                              0,
+                              Math.min(30, Math.floor(Number(editMeters) || 0))
+                            );
+                            const candidate = round2(curM + Math.round(parsedCm) / 100);
+                            if (candidate >= 0.2) {
+                              handleApplyEdgeLength(edgeIdx, candidate, { syncInputs: false });
+                            }
+                          }}
+                          onBlur={() => {
+                            isTypingInlineLengthRef.current = false;
+                            syncDraftInputs(length);
+                          }}
+                          className="w-full min-w-0 bg-transparent text-sm sm:text-xs font-mono font-bold text-center text-slate-900 dark:text-stone-100 focus:outline-none"
+                        />
+                        <span className="text-[11px] text-slate-400 shrink-0 pr-0.5">cm</span>
+                        <button
+                          type="button"
+                          aria-label="Aumenta di 1 centimetro"
+                          onClick={() =>
+                            handleApplyEdgeLength(edgeIdx, Math.min(30, round2(length + 0.01)))
+                          }
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5">
+                      {[-0.5, -0.1, 0.1, 0.5].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() =>
+                            handleApplyEdgeLength(edgeIdx, Math.max(0.2, round2(length + d)))
+                          }
+                          className="h-9 sm:h-8 px-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 text-[11px] font-mono font-semibold text-slate-700 dark:text-stone-200"
+                        >
+                          {d > 0 ? `+${Math.round(d * 100)}` : Math.round(d * 100)} cm
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                    <div className="space-y-1">
+                      <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                        Tieni fermo estremo
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditAnchor('start')}
+                          className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg font-semibold ${
+                            editAnchor === 'start'
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
+                          }`}
+                        >
+                          {startLabel}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditAnchor('end')}
+                          className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg font-semibold ${
+                            editAnchor === 'end'
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
+                          }`}
+                        >
+                          {endLabel}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                        Sposta lato (profondità)
+                      </span>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[
+                          { d: -0.5, label: '-50 cm' },
+                          { d: -0.1, label: '-10 cm' },
+                          { d: 0.1, label: '+10 cm' },
+                          { d: 0.5, label: '+50 cm' },
+                        ].map((btn) => (
+                          <button
+                            key={btn.label}
+                            type="button"
+                            onClick={() => handleApplyEdgeOffset(edgeIdx, btn.d)}
+                            className="min-h-[36px] sm:min-h-[30px] px-1.5 py-1 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 font-mono font-semibold text-slate-700 dark:text-stone-200"
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {length >= 0.4 && (
+                      <button
+                        type="button"
+                        onClick={() => handleSplitSegment(edgeIdx)}
+                        className="min-h-[38px] sm:h-8 px-3 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5"
+                      >
+                        <Scissors className="w-3.5 h-3.5" />
+                        <span>Dividi in 2</span>
+                      </button>
+                    )}
+                    {poly.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSegment(edgeIdx)}
+                        className="min-h-[38px] sm:h-8 px-3 rounded-xl sm:rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Rimuovi segmento</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Add items & Apply */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setItemsDraft((prev) => {
-                const updated = [...prev, { kind: 'segment' as const, lengthM: 2.0 }];
-                setTextDraft(formatTerraceSequenceText(updated));
-                return updated;
-              });
-            }}
-            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Aggiungi tratto</span>
-          </button>
+      {/* Interactive Doors / Openings Editor */}
+      {roomDoors.length > 0 && (
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <DoorOpen className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+              <h4 className="text-xs font-bold text-slate-800 dark:text-stone-100">
+                Aperture e porte ({roomDoors.length})
+              </h4>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-stone-400">
+              Larghezza e posizione sul muro
+            </span>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setItemsDraft((prev) => {
-                const updated = [
-                  ...prev,
-                  { kind: 'column' as const, lengthM: 0.35, depthM: 0.35 },
-                ];
-                setTextDraft(formatTerraceSequenceText(updated));
-                return updated;
-              });
-            }}
-            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Aggiungi colonna</span>
-          </button>
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/60 dark:bg-white/[0.02] divide-y divide-slate-200/80 dark:divide-white/[0.07] overflow-hidden">
+            {roomDoors.map((door) => {
+              const widthM = round2(door.end - door.start);
+              const bounds = getDoorWallBounds(door, rooms);
+              const maxSpan = round2(bounds.max - bounds.min);
+              const marginStart = Math.max(0, round2(door.start - bounds.min));
+              const marginEnd = Math.max(0, round2(bounds.max - door.end));
+              const startSide = door.orientation === 'v' ? 'Nord' : 'Ovest';
+              const endSide = door.orientation === 'v' ? 'Sud' : 'Est';
+              const defDoor = getDefaultDoorway(door.id);
+              const isCustomized = Boolean(doorOverrides?.[door.id]);
+              const isDoorExpanded = expandedDoorId === door.id;
+
+              return (
+                <div
+                  key={door.id}
+                  className={
+                    isDoorExpanded
+                      ? 'bg-sky-50/55 dark:bg-sky-950/20'
+                      : 'bg-white/75 dark:bg-slate-950/30'
+                  }
+                >
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 min-h-[52px]">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-stone-100 truncate">
+                          {door.label || 'Apertura'}
+                        </span>
+                        {isCustomized && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
+                            Modificata
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
+                        Spalla {startSide} {formatCentimeters(marginStart)} · Spalla {endSide}{' '}
+                        {formatCentimeters(marginEnd)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                          {formatMeters(widthM)}
+                        </div>
+                        <div className="hidden sm:block text-[10px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                          {formatCentimeters(widthM)}
+                        </div>
+                      </div>
+
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          aria-expanded={isDoorExpanded}
+                          aria-label={`Modifica ${door.label || 'apertura'}`}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            openDoorInlineEditor(door);
+                          }}
+                          className={`min-h-[38px] sm:min-h-[34px] min-w-[38px] sm:min-w-0 sm:px-2.5 rounded-xl sm:rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                            isDoorExpanded
+                              ? 'bg-sky-600 text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200'
+                          }`}
+                        >
+                          <span className="hidden sm:inline">Modifica</span>
+                          {isDoorExpanded ? (
+                            <ChevronUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isDoorExpanded && !readOnly && (
+                    <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] bg-slate-50/85 dark:bg-slate-900/55 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-stone-300">
+                        <span className="font-mono tabular-nums">
+                          Parete totale {formatMeters(maxSpan)} · da{' '}
+                          {door.start.toFixed(2).replace('.', ',')} a{' '}
+                          {door.end.toFixed(2).replace('.', ',')} m
+                        </span>
+                        {defDoor && (
+                          <span className="font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                            Default: {formatMeters(defDoor.end - defDoor.start)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 block">
+                          Larghezza apertura (m / cm · max {formatMeters(maxSpan)})
+                        </span>
+                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                          <div className="h-10 sm:h-9 sm:w-36 px-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="Riduci apertura di 1 metro"
+                              onClick={() =>
+                                handleApplyDoorWidth(
+                                  door,
+                                  Math.max(0.3, round2(widthM - 1)),
+                                  bounds
+                                )
+                              }
+                              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={10}
+                              step={1}
+                              aria-label="Metri apertura"
+                              value={doorMetersDraft}
+                              onFocus={() => {
+                                isTypingDoorLengthRef.current = true;
+                              }}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setDoorMetersDraft(raw);
+                                if (raw.trim() === '') return;
+                                const parsedM = Number(raw);
+                                if (!Number.isFinite(parsedM) || parsedM < 0 || parsedM > 10) return;
+                                const curCm = Math.max(
+                                  0,
+                                  Math.min(99, Math.round(Number(doorCmDraft) || 0))
+                                );
+                                const candidate = round2(Math.floor(parsedM) + curCm / 100);
+                                if (candidate >= 0.3) {
+                                  handleApplyDoorWidth(door, candidate, bounds, {
+                                    syncInputs: false,
+                                  });
+                                }
+                              }}
+                              onBlur={() => {
+                                isTypingDoorLengthRef.current = false;
+                                syncDoorDraftInputs(widthM);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-sm sm:text-xs font-mono font-bold text-center text-slate-900 dark:text-stone-100 focus:outline-none"
+                            />
+                            <span className="text-[11px] text-slate-400 shrink-0 pr-0.5">m</span>
+                            <button
+                              type="button"
+                              aria-label="Aumenta apertura di 1 metro"
+                              onClick={() =>
+                                handleApplyDoorWidth(
+                                  door,
+                                  Math.min(maxSpan, round2(widthM + 1)),
+                                  bounds
+                                )
+                              }
+                              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="h-10 sm:h-9 sm:w-40 px-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="Riduci apertura di 1 centimetro"
+                              onClick={() =>
+                                handleApplyDoorWidth(
+                                  door,
+                                  Math.max(0.3, round2(widthM - 0.01)),
+                                  bounds
+                                )
+                              }
+                              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={99}
+                              step={1}
+                              aria-label="Centimetri apertura"
+                              value={doorCmDraft}
+                              onFocus={() => {
+                                isTypingDoorLengthRef.current = true;
+                              }}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setDoorCmDraft(raw);
+                                if (raw.trim() === '') return;
+                                const parsedCm = Number(raw);
+                                if (!Number.isFinite(parsedCm) || parsedCm < 0 || parsedCm > 99) {
+                                  return;
+                                }
+                                const curM = Math.max(
+                                  0,
+                                  Math.min(10, Math.floor(Number(doorMetersDraft) || 0))
+                                );
+                                const candidate = round2(curM + Math.round(parsedCm) / 100);
+                                if (candidate >= 0.3) {
+                                  handleApplyDoorWidth(door, candidate, bounds, {
+                                    syncInputs: false,
+                                  });
+                                }
+                              }}
+                              onBlur={() => {
+                                isTypingDoorLengthRef.current = false;
+                                syncDoorDraftInputs(widthM);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-sm sm:text-xs font-mono font-bold text-center text-slate-900 dark:text-stone-100 focus:outline-none"
+                            />
+                            <span className="text-[11px] text-slate-400 shrink-0 pr-0.5">cm</span>
+                            <button
+                              type="button"
+                              aria-label="Aumenta apertura di 1 centimetro"
+                              onClick={() =>
+                                handleApplyDoorWidth(
+                                  door,
+                                  Math.min(maxSpan, round2(widthM + 0.01)),
+                                  bounds
+                                )
+                              }
+                              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[0.6, 0.7, 0.75, 0.8, 0.9, 1.2, 1.8]
+                            .filter((preset) => preset <= maxSpan + 0.005)
+                            .map((preset) => {
+                              const active = Math.abs(widthM - preset) < 0.005;
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => handleApplyDoorWidth(door, preset, bounds)}
+                                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-mono font-semibold transition-colors ${
+                                    active
+                                      ? 'bg-sky-600 border-sky-600 text-white'
+                                      : 'border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 text-slate-700 dark:text-stone-200'
+                                  }`}
+                                >
+                                  {Math.round(preset * 100)} cm
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                        <div className="space-y-1">
+                          <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                            Tieni fermo lato
+                          </span>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'start' as const, label: startSide },
+                                { id: 'center' as const, label: 'Centro' },
+                                { id: 'end' as const, label: endSide },
+                              ]
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setDoorAnchor(opt.id)}
+                                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg font-semibold ${
+                                  doorAnchor === opt.id
+                                    ? 'bg-sky-600 text-white'
+                                    : 'bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-slate-500 dark:text-stone-400 block font-semibold">
+                            Sposta lungo il muro ({startSide} ↔ {endSide})
+                          </span>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {[
+                              { d: -0.1, label: '-10 cm' },
+                              { d: -0.05, label: '-5 cm' },
+                              { d: 0.05, label: '+5 cm' },
+                              { d: 0.1, label: '+10 cm' },
+                            ].map((btn) => (
+                              <button
+                                key={btn.label}
+                                type="button"
+                                onClick={() => handleSlideDoor(door, btn.d, bounds)}
+                                className="min-h-[34px] sm:min-h-[30px] px-1.5 py-1 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 font-mono font-semibold text-slate-700 dark:text-stone-200"
+                              >
+                                {btn.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isCustomized && (
+                        <div className="flex justify-end pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onResetDoor(door.id)}
+                            className="min-h-[34px] px-3 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Ripristina apertura</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-slate-500 dark:text-stone-400">Tieni fermo:</span>
-          <button
-            type="button"
-            onClick={() => onChangeAnchor('start')}
-            className={`px-2 py-0.5 rounded font-semibold ${
-              anchor === 'start'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
-            }`}
-          >
-            {startLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeAnchor('end')}
-            className={`px-2 py-0.5 rounded font-semibold ${
-              anchor === 'end'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-stone-300'
-            }`}
-          >
-            {endLabel}
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-indigo-200/70 dark:border-indigo-500/20">
-        <div className="text-xs font-semibold text-slate-700 dark:text-stone-200">
-          Totale lato #{safeEdgeIdx + 1}:{' '}
-          <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
-            {formatMeters(totalRunM)} ({formatCentimeters(totalRunM)})
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onApplyRun(safeEdgeIdx, itemsDraft, anchor)}
-          className="min-h-[34px] px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-        >
-          <Check className="w-3.5 h-3.5" />
-          <span>Applica sequenza e costruisci</span>
-        </button>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

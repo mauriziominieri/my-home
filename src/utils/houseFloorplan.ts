@@ -43,6 +43,12 @@ export interface FloorDoorway {
   end: number;
   isWidePassage?: boolean;
   isFrenchDoor?: boolean;
+  swingDirection?: 'in' | 'out';
+  /** Swing side in coordinate direction (-1 = west/north, +1 = east/south) */
+  swingSide?: -1 | 1;
+  isSliding?: boolean;
+  slideDirection?: 'west' | 'east' | 'north' | 'south';
+  heightM?: number;
   label?: string;
 }
 
@@ -83,6 +89,7 @@ export interface FloorPlanRoom {
   articleRoomKeys: string[];
   rects: FloorRect[];
   polygon?: FloorPoint[];
+  defaultPolygon?: FloorPoint[];
   labelPos: { x: number; y: number };
   areaSqm: number;
   dimensionsLabel: string;
@@ -184,6 +191,7 @@ export interface RoomOverride {
   description?: string;
   ceilingHeight?: number;
   edgeRuns?: TerraceEdgeRun[];
+  openEdges?: number[];
 }
 
 export interface SnackDividerConfig {
@@ -194,9 +202,16 @@ export interface SnackDividerConfig {
   label: string;
 }
 
+export interface DoorOverride {
+  start: number;
+  end: number;
+}
+
 export interface HouseFloorplanCustomization {
   ceilingHeight: number;
   roomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>>;
+  doorOverrides?: Record<string, DoorOverride>;
+  hiddenWallIds?: string[];
   customSegments: CustomMeasurementSegment[];
   snackDivider: SnackDividerConfig | null;
 }
@@ -215,6 +230,8 @@ export interface FloorPlanBounds {
 export interface ResolvedFloorPlanState {
   rooms: ResolvedFloorPlanRoom[];
   walls: ResolvedWallSegment[];
+  openBoundaries: ResolvedWallSegment[];
+  hiddenWallIds: string[];
   columns: ResolvedFloorColumn[];
   doors: FloorDoorway[];
   bounds: FloorPlanBounds;
@@ -398,6 +415,15 @@ export const FLOORPLAN_ROOMS: FloorPlanRoom[] = [
       { x: 0.9, y: 7.0, w: 6.85, h: 5.5 },
       { x: 3.5, y: 12.5, w: 4.25, h: 0.9 },
     ],
+    defaultPolygon: [
+      { x: 0.9, y: 7.0 },
+      { x: 7.75, y: 7.0 },
+      { x: 7.75, y: 13.4 },
+      { x: 6.26, y: 13.4 },
+      { x: 3.5, y: 13.4 },
+      { x: 3.5, y: 12.5 },
+      { x: 0.9, y: 12.5 },
+    ],
     labelPos: { x: 4.55, y: 10.1 },
     areaSqm: 41.5,
     dimensionsLabel: '6,85 × 6,40 m',
@@ -498,19 +524,47 @@ export const FLOORPLAN_ROOMS: FloorPlanRoom[] = [
 export const FLOORPLAN_DOORS: FloorDoorway[] = [
   { id: 'd_matrimoniale', orientation: 'v', pos: 4.3, start: 2.88, end: 3.56, label: 'Porta Matrimoniale' },
   { id: 'd_maurizio', orientation: 'h', pos: 2.8, start: 4.46, end: 5.28, label: 'Porta Maurizio' },
-  { id: 'd_bagno1', orientation: 'v', pos: 5.55, start: 3.65, end: 4.35, label: 'Porta Bagno 1' },
+  {
+    id: 'd_bagno1',
+    orientation: 'v',
+    pos: 5.55,
+    start: 3.65,
+    end: 4.35,
+    isSliding: true,
+    slideDirection: 'south',
+    label: 'Porta scorrevole Bagno 1',
+  },
   { id: 'd_roberta', orientation: 'v', pos: 4.2, start: 4.68, end: 5.44, label: 'Porta Roberta' },
-  { id: 'd_bagno2', orientation: 'v', pos: 5.55, start: 5.65, end: 6.35, label: 'Porta Bagno 2' },
+  {
+    id: 'd_bagno2',
+    orientation: 'v',
+    pos: 5.55,
+    start: 5.65,
+    end: 6.35,
+    isSliding: true,
+    slideDirection: 'north',
+    label: 'Porta scorrevole Bagno 2',
+  },
   {
     id: 'd_corridoio_soggiorno',
     orientation: 'h',
     pos: 7.0,
     start: 4.32,
     end: 5.44,
-    isWidePassage: true,
-    label: 'Passaggio Corridoio-Soggiorno',
+    isSliding: true,
+    slideDirection: 'west',
+    label: 'Porta scorrevole Corridoio',
   },
-  { id: 'd_ripostiglio', orientation: 'v', pos: 3.5, start: 12.6, end: 13.25, label: 'Porta Ripostiglio' },
+  {
+    id: 'd_ripostiglio',
+    orientation: 'v',
+    pos: 3.5,
+    start: 12.6,
+    end: 13.25,
+    swingDirection: 'out',
+    swingSide: 1,
+    label: 'Porta Ripostiglio',
+  },
   {
     id: 'd_cucina',
     orientation: 'h',
@@ -528,7 +582,8 @@ export const FLOORPLAN_DOORS: FloorDoorway[] = [
     end: 10.15,
     isWidePassage: true,
     isFrenchDoor: true,
-    label: 'Porta finestra Terrazza Ovest',
+    heightM: 2.4,
+    label: 'Vetrata Terrazza Ovest',
   },
   {
     id: 'd_terrazza_est',
@@ -538,7 +593,8 @@ export const FLOORPLAN_DOORS: FloorDoorway[] = [
     end: 10.15,
     isWidePassage: true,
     isFrenchDoor: true,
-    label: 'Porta finestra Terrazza Est',
+    heightM: 2.4,
+    label: 'Vetrata Terrazza Est',
   },
 ];
 
@@ -831,11 +887,22 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     x1: 0.9,
     y1: 10.15,
     x2: 0.9,
+    y2: 12.5,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['soggiorno', 'terrazza_ovest'],
+    label: 'Parete Ovest Soggiorno (sud)',
+  },
+  {
+    id: 'w_ripostiglio_ovest',
+    x1: 0.9,
+    y1: 12.5,
+    x2: 0.9,
     y2: 13.4,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['soggiorno', 'ripostiglio', 'terrazza_ovest'],
-    label: 'Parete Ovest Soggiorno / Ripostiglio (sud)',
+    roomIds: ['ripostiglio', 'terrazza_ovest'],
+    label: 'Parete Ovest Ripostiglio',
   },
 
   // Soggiorno East outer wall (split around Terrazza Est French door 8.35..10.15)
@@ -862,17 +929,28 @@ export const FLOORPLAN_WALLS: FloorWallSegment[] = [
     label: 'Parete Est Soggiorno (sud)',
   },
 
-  // Bottom of Soggiorno (open into Cucina at 6.26..7.62)
+  // Bottom of Ripostiglio & Soggiorno (open into Cucina at 6.26..7.62)
+  {
+    id: 'w_ripostiglio_sud',
+    x1: 0.9,
+    y1: 13.4,
+    x2: 3.5,
+    y2: 13.4,
+    exterior: true,
+    kind: 'exterior',
+    roomIds: ['ripostiglio'],
+    label: 'Parete Sud Ripostiglio',
+  },
   {
     id: 'w_soggiorno_sud_sx',
-    x1: 0.9,
+    x1: 3.5,
     y1: 13.4,
     x2: 6.26,
     y2: 13.4,
     exterior: true,
     kind: 'exterior',
-    roomIds: ['soggiorno', 'ripostiglio'],
-    label: 'Parete Sud Soggiorno / Ripostiglio',
+    roomIds: ['soggiorno'],
+    label: 'Parete Sud Soggiorno',
   },
   {
     id: 'w_soggiorno_sud_dx',
@@ -1923,12 +2001,284 @@ export function movePolygonVertex(
 
 export function removePolygonVertex(inputPts: FloorPoint[], vertexIdx: number): FloorPoint[] {
   const pts = ensureClockwisePolygon(inputPts);
-  if (pts.length <= 4 || vertexIdx < 0 || vertexIdx >= pts.length) return pts;
-  const out = pts.filter((_, i) => i !== vertexIdx);
-  const cleaned = cleanPolygonVertices(out, false);
-  return cleaned.length >= 3 && computePolygonArea(cleaned) > 0.15
-    ? ensureClockwisePolygon(cleaned)
-    : pts;
+  if (pts.length <= 3 || vertexIdx < 0 || vertexIdx >= pts.length) return pts;
+
+  const tryRemoveAt = (idx: number): FloorPoint[] | null => {
+    const out = pts.filter((_, i) => i !== idx);
+    const cleaned = cleanPolygonVertices(out, false);
+    if (
+      cleaned.length >= 3 &&
+      computePolygonArea(cleaned) > 0.15 &&
+      !hasPolygonSelfIntersection(cleaned)
+    ) {
+      return ensureClockwisePolygon(cleaned);
+    }
+    return null;
+  };
+
+  return (
+    tryRemoveAt(vertexIdx) ||
+    tryRemoveAt((vertexIdx + 1) % pts.length) ||
+    pts
+  );
+}
+
+export function describePolygonEdgeDirection(
+  pts: FloorPoint[],
+  edgeIdx: number
+): { arrow: string; axisLabel: string; sideLabel: string } {
+  const n = pts.length;
+  if (n < 2) return { arrow: '→', axisLabel: 'Est', sideLabel: 'Nord' };
+  const a = pts[edgeIdx % n];
+  const b = pts[(edgeIdx + 1) % n];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const { nx, ny } = getPolygonEdgeNormal(pts, edgeIdx);
+  const sideLabel = describePolygonEdgeSide(nx, ny);
+  if (Math.abs(dx) > 0.03 && Math.abs(dy) > 0.03) {
+    const horiz = dx >= 0 ? 'Est' : 'Ovest';
+    const vert = dy >= 0 ? 'Sud' : 'Nord';
+    const arrow = dx >= 0 ? (dy >= 0 ? '↘' : '↗') : dy >= 0 ? '↙' : '↖';
+    return { arrow, axisLabel: `${vert}-${horiz}`, sideLabel };
+  }
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return {
+      arrow: dx >= 0 ? '→' : '←',
+      axisLabel: dx >= 0 ? 'verso Est' : 'verso Ovest',
+      sideLabel,
+    };
+  }
+  return {
+    arrow: dy >= 0 ? '↓' : '↑',
+    axisLabel: dy >= 0 ? 'verso Sud' : 'verso Nord',
+    sideLabel,
+  };
+}
+
+function segmentsProperlyIntersectOrOverlap(
+  a1: FloorPoint,
+  a2: FloorPoint,
+  b1: FloorPoint,
+  b2: FloorPoint
+): boolean {
+  const eps = 1e-4;
+  const orient = (p: FloorPoint, q: FloorPoint, r: FloorPoint) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+
+  const onBox = (p: FloorPoint, q: FloorPoint, r: FloorPoint) =>
+    r.x >= Math.min(p.x, q.x) - eps &&
+    r.x <= Math.max(p.x, q.x) + eps &&
+    r.y >= Math.min(p.y, q.y) - eps &&
+    r.y <= Math.max(p.y, q.y) + eps;
+
+  const o1 = orient(a1, a2, b1);
+  const o2 = orient(a1, a2, b2);
+  const o3 = orient(b1, b2, a1);
+  const o4 = orient(b1, b2, a2);
+
+  if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) &&
+      ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))) {
+    return true;
+  }
+
+  // Collinear overlap check
+  if (Math.abs(o1) <= eps && Math.abs(o2) <= eps && Math.abs(o3) <= eps && Math.abs(o4) <= eps) {
+    const overlapX = Math.min(Math.max(a1.x, a2.x), Math.max(b1.x, b2.x)) -
+      Math.max(Math.min(a1.x, a2.x), Math.min(b1.x, b2.x));
+    const overlapY = Math.min(Math.max(a1.y, a2.y), Math.max(b1.y, b2.y)) -
+      Math.max(Math.min(a1.y, a2.y), Math.min(b1.y, b2.y));
+    return overlapX > 0.02 || overlapY > 0.02;
+  }
+
+  if (Math.abs(o1) <= eps && onBox(a1, a2, b1)) return true;
+  if (Math.abs(o2) <= eps && onBox(a1, a2, b2)) return true;
+  if (Math.abs(o3) <= eps && onBox(b1, b2, a1)) return true;
+  if (Math.abs(o4) <= eps && onBox(b1, b2, a2)) return true;
+  return false;
+}
+
+export function hasPolygonSelfIntersection(pts: FloorPoint[]): boolean {
+  const n = pts.length;
+  if (n < 3) return true;
+
+  // Check consecutive 180-degree backtracking
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[i];
+    const p1 = pts[(i + 1) % n];
+    const p2 = pts[(i + 2) % n];
+    const v1x = p1.x - p0.x;
+    const v1y = p1.y - p0.y;
+    const v2x = p2.x - p1.x;
+    const v2y = p2.y - p1.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 < 0.02 || l2 < 0.02) return true;
+    const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+    if (dot < -0.985) return true;
+  }
+
+  // Check non-adjacent edge intersections
+  for (let i = 0; i < n; i++) {
+    const a1 = pts[i];
+    const a2 = pts[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const b1 = pts[j];
+      const b2 = pts[(j + 1) % n];
+      if (segmentsProperlyIntersectOrOverlap(a1, a2, b1, b2)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function reorderPolygonEdges(
+  inputPts: FloorPoint[],
+  fromIdx: number,
+  toIdx: number
+): { polygon: FloorPoint[]; ok: boolean; reason?: string } {
+  const pts = ensureClockwisePolygon(inputPts);
+  const n = pts.length;
+  if (
+    n < 3 ||
+    fromIdx < 0 ||
+    fromIdx >= n ||
+    toIdx < 0 ||
+    toIdx >= n ||
+    fromIdx === toIdx
+  ) {
+    return { polygon: pts, ok: true };
+  }
+
+  const vecs = pts.map((a, i) => {
+    const b = pts[(i + 1) % n];
+    return { dx: round2(b.x - a.x), dy: round2(b.y - a.y) };
+  });
+
+  const reordered = [...vecs];
+  const [moved] = reordered.splice(fromIdx, 1);
+  reordered.splice(toIdx, 0, moved);
+
+  const rawPts: FloorPoint[] = [{ x: 0, y: 0 }];
+  for (let i = 0; i < n - 1; i++) {
+    const prev = rawPts[i];
+    rawPts.push({
+      x: round2(prev.x + reordered[i].dx),
+      y: round2(prev.y + reordered[i].dy),
+    });
+  }
+
+  const minIdx = Math.min(fromIdx, toIdx);
+  const maxIdx = Math.max(fromIdx, toIdx);
+  let shiftX = pts[0].x - rawPts[0].x;
+  let shiftY = pts[0].y - rawPts[0].y;
+  if (minIdx === 0 && maxIdx < n - 1) {
+    shiftX = pts[n - 1].x - rawPts[n - 1].x;
+    shiftY = pts[n - 1].y - rawPts[n - 1].y;
+  }
+
+  const candidate = rawPts.map((p) => ({
+    x: round2(p.x + shiftX),
+    y: round2(p.y + shiftY),
+  }));
+
+  if (!hasPolygonSelfIntersection(candidate) && computePolygonArea(candidate) >= 0.15) {
+    const cleaned = cleanPolygonVertices(candidate, false);
+    if (cleaned.length >= 3 && computePolygonArea(cleaned) >= 0.15) {
+      return { polygon: ensureClockwisePolygon(cleaned), ok: true };
+    }
+  }
+
+  // Fallback for 4-edge orthogonal rectangles when swapping orthogonal sides (W x H -> H x W)
+  if (n === 4 && isOrthogonalPolygon(pts) && fromIdx % 2 !== toIdx % 2) {
+    const box = computePolygonBoundingBox(pts);
+    if (Math.abs(box.w - box.h) > 0.02) {
+      const rotatedRect: FloorPoint[] = [
+        { x: box.x, y: box.y },
+        { x: round2(box.x + box.h), y: box.y },
+        { x: round2(box.x + box.h), y: round2(box.y + box.w) },
+        { x: box.x, y: round2(box.y + box.w) },
+      ];
+      return { polygon: ensureClockwisePolygon(rotatedRect), ok: true };
+    }
+  }
+
+  return {
+    polygon: pts,
+    ok: false,
+    reason: 'Questo ordine fa incrociare i lati. Sposta un tratto adiacente o dividi prima un lato.',
+  };
+}
+
+export function addSegmentToPolygon(
+  inputPts: FloorPoint[],
+  options: {
+    mode: 'extend' | 'step' | 'split';
+    edgeIndex: number;
+    lengthM: number;
+    depthM?: number;
+    splitDistanceM?: number;
+  }
+): { polygon: FloorPoint[]; newEdgeIndex: number } {
+  const pts = ensureClockwisePolygon(inputPts);
+  const n = pts.length;
+  if (n < 3) return { polygon: pts, newEdgeIndex: 0 };
+
+  const edgeIdx = Math.max(0, Math.min(n - 1, options.edgeIndex));
+  const { length } = getPolygonEdgeNormal(pts, edgeIdx);
+  const safeLen = Math.max(0.2, round2(options.lengthM));
+
+  if (options.mode === 'split') {
+    if (length < 0.4) return { polygon: pts, newEdgeIndex: edgeIdx };
+    const splitAt =
+      typeof options.splitDistanceM === 'number' && Number.isFinite(options.splitDistanceM)
+        ? Math.min(length - 0.15, Math.max(0.15, options.splitDistanceM))
+        : length / 2;
+    const next = splitPolygonEdge(pts, edgeIdx, splitAt);
+    return {
+      polygon: next,
+      newEdgeIndex: Math.min(next.length - 1, edgeIdx + 1),
+    };
+  }
+
+  if (options.mode === 'step') {
+    const depth =
+      typeof options.depthM === 'number' && Math.abs(options.depthM) >= 0.05
+        ? round2(options.depthM)
+        : 0.5;
+    let working = pts;
+    // Ensure edge is wide enough to carve out a step segment of `safeLen`
+    if (length < safeLen + 0.4) {
+      working = resizePolygonEdgeLength(working, edgeIdx, round2(safeLen + 0.5), 'start');
+    }
+    const curLen = getPolygonEdgeNormal(working, edgeIdx).length;
+    const spanLen = Math.min(curLen - 0.3, safeLen);
+    if (spanLen < 0.2) {
+      return { polygon: working, newEdgeIndex: edgeIdx };
+    }
+    const offsetStart = round2((curLen - spanLen) / 2);
+    const split1 = splitPolygonEdge(working, edgeIdx, offsetStart);
+    const midIdx = Math.min(split1.length - 1, edgeIdx + 1);
+    const split2 = splitPolygonEdge(split1, midIdx, spanLen);
+    const stepped = offsetPolygonEdge(split2, midIdx, depth);
+    return {
+      polygon: stepped,
+      newEdgeIndex: Math.min(stepped.length - 1, edgeIdx + 2),
+    };
+  }
+
+  // Default 'extend': expand the selected edge by +safeLen and split at original length
+  const extended = resizePolygonEdgeLength(pts, edgeIdx, round2(length + safeLen), 'start');
+  const nextLen = getPolygonEdgeNormal(extended, edgeIdx).length;
+  if (nextLen >= length + 0.15 && length >= 0.15) {
+    const splitPts = splitPolygonEdge(extended, edgeIdx, length);
+    return {
+      polygon: splitPts,
+      newEdgeIndex: Math.min(splitPts.length - 1, edgeIdx + 1),
+    };
+  }
+  return { polygon: extended, newEdgeIndex: Math.min(extended.length - 1, edgeIdx) };
 }
 
 export function formatMetersAsMCm(meters: number): string {
@@ -2088,7 +2438,8 @@ function buildTerraceParapetWalls(
   terracePolygon: FloorPoint[],
   interiorRects: FloorRect[],
   edgeRuns: TerraceEdgeRun[] | undefined,
-  ceilingHeight: number
+  ceilingHeight: number,
+  openEdgeSet?: Set<number>
 ): { parapets: FloorWallSegment[]; columns: ResolvedFloorColumn[] } {
   const poly = ensureClockwisePolygon(terracePolygon);
   if (poly.length < 3) return { parapets: [], columns: [] };
@@ -2099,6 +2450,7 @@ function buildTerraceParapetWalls(
   const columns: ResolvedFloorColumn[] = [];
 
   for (let edgeIdx = 0; edgeIdx < poly.length; edgeIdx++) {
+    if (openEdgeSet?.has(edgeIdx)) continue;
     const a = poly[edgeIdx];
     const b = poly[(edgeIdx + 1) % poly.length];
     const dx = b.x - a.x;
@@ -2323,17 +2675,158 @@ export function findMatchingPolygonEdgeIndex(
   return bestIdx;
 }
 
+export function getDefaultDoorway(id: string): FloorDoorway | undefined {
+  return FLOORPLAN_DOORS.find((d) => d.id === id);
+}
+
+export function isDoorOnRoomBoundary(door: FloorDoorway, room: ResolvedFloorPlanRoom): boolean {
+  const poly = room.polygon;
+  if (poly.length < 3) return false;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if (door.orientation === 'v') {
+      if (Math.abs(a.x - b.x) < 0.15 && Math.abs((a.x + b.x) / 2 - door.pos) < 0.2) {
+        const lo = Math.min(a.y, b.y);
+        const hi = Math.max(a.y, b.y);
+        if (Math.min(hi, door.end) - Math.max(lo, door.start) > 0.05) return true;
+      }
+    } else {
+      if (Math.abs(a.y - b.y) < 0.15 && Math.abs((a.y + b.y) / 2 - door.pos) < 0.2) {
+        const lo = Math.min(a.x, b.x);
+        const hi = Math.max(a.x, b.x);
+        if (Math.min(hi, door.end) - Math.max(lo, door.start) > 0.05) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function getDoorWallBounds(
+  door: FloorDoorway,
+  rooms: ResolvedFloorPlanRoom[]
+): { min: number; max: number } {
+  const indoorRooms = rooms.filter((r) => !r.isOutdoor);
+  const candidateSpans: { lo: number; hi: number }[] = [];
+
+  for (const room of indoorRooms) {
+    const poly = room.polygon;
+    let bestSpan: { lo: number; hi: number; overlap: number } | null = null;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if (door.orientation === 'v') {
+        if (Math.abs(a.x - b.x) < 0.15 && Math.abs((a.x + b.x) / 2 - door.pos) < 0.2) {
+          const lo = Math.min(a.y, b.y);
+          const hi = Math.max(a.y, b.y);
+          const overlap = Math.min(hi, door.end) - Math.max(lo, door.start);
+          if (overlap > 0.05 && (!bestSpan || overlap > bestSpan.overlap)) {
+            bestSpan = { lo, hi, overlap };
+          }
+        }
+      } else {
+        if (Math.abs(a.y - b.y) < 0.15 && Math.abs((a.y + b.y) / 2 - door.pos) < 0.2) {
+          const lo = Math.min(a.x, b.x);
+          const hi = Math.max(a.x, b.x);
+          const overlap = Math.min(hi, door.end) - Math.max(lo, door.start);
+          if (overlap > 0.05 && (!bestSpan || overlap > bestSpan.overlap)) {
+            bestSpan = { lo, hi, overlap };
+          }
+        }
+      }
+    }
+    if (bestSpan) {
+      candidateSpans.push({ lo: bestSpan.lo, hi: bestSpan.hi });
+    }
+  }
+
+  if (candidateSpans.length > 0) {
+    const min = Math.max(...candidateSpans.map((s) => s.lo));
+    const max = Math.min(...candidateSpans.map((s) => s.hi));
+    if (max - min >= 0.3) {
+      return { min: round2(min), max: round2(max) };
+    }
+  }
+
+  return { min: round2(door.start), max: round2(door.end) };
+}
+
+function adjustStaticWallsForDoors(
+  staticWalls: FloorWallSegment[],
+  defaultDoors: FloorDoorway[],
+  effectiveDoors: FloorDoorway[]
+): FloorWallSegment[] {
+  const changedDoors = defaultDoors
+    .map((orig, idx) => ({ orig, eff: effectiveDoors[idx] }))
+    .filter(
+      ({ orig, eff }) =>
+        eff &&
+        (Math.abs(eff.start - orig.start) >= 0.005 || Math.abs(eff.end - orig.end) >= 0.005)
+    );
+
+  if (changedDoors.length === 0) return staticWalls;
+
+  const out: FloorWallSegment[] = [];
+  for (const w of staticWalls) {
+    const isH = Math.abs(w.y1 - w.y2) < 0.02;
+    const isV = Math.abs(w.x1 - w.x2) < 0.02;
+    if (!isH && !isV) {
+      out.push(w);
+      continue;
+    }
+
+    const orient: 'h' | 'v' = isH ? 'h' : 'v';
+    const pos = orient === 'h' ? (w.y1 + w.y2) / 2 : (w.x1 + w.x2) / 2;
+    let s1 = orient === 'h' ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2);
+    let s2 = orient === 'h' ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2);
+    const origS1 = s1;
+    const origS2 = s2;
+
+    for (const { orig, eff } of changedDoors) {
+      if (orig.orientation !== orient || Math.abs(orig.pos - pos) >= 0.025) continue;
+      if (Math.abs(origS2 - orig.start) < 0.025) {
+        s2 = eff.start;
+      }
+      if (Math.abs(origS1 - orig.end) < 0.025) {
+        s1 = eff.end;
+      }
+    }
+
+    if (s2 - s1 < 0.04) continue;
+
+    if (orient === 'h') {
+      const forward = w.x1 <= w.x2;
+      out.push({
+        ...w,
+        x1: round2(forward ? s1 : s2),
+        x2: round2(forward ? s2 : s1),
+      });
+    } else {
+      const forward = w.y1 <= w.y2;
+      out.push({
+        ...w,
+        y1: round2(forward ? s1 : s2),
+        y2: round2(forward ? s2 : s1),
+      });
+    }
+  }
+  return out;
+}
+
 function buildDynamicInteriorRoomWalls(
   room: ResolvedFloorPlanRoom,
   otherInteriorRooms: ResolvedFloorPlanRoom[],
   doors: FloorDoorway[],
-  snackDivider: SnackDividerConfig | null
+  snackDivider: SnackDividerConfig | null,
+  openEdgeSet?: Set<number>,
+  openMasks: FloorWallSegment[] = []
 ): FloorWallSegment[] {
   const poly = ensureClockwisePolygon(room.polygon);
   if (poly.length < 3) return [];
 
   const walls: FloorWallSegment[] = [];
   for (let edgeIdx = 0; edgeIdx < poly.length; edgeIdx++) {
+    if (openEdgeSet?.has(edgeIdx)) continue;
     const a = poly[edgeIdx];
     const b = poly[(edgeIdx + 1) % poly.length];
     const dx = b.x - a.x;
@@ -2346,7 +2839,7 @@ function buildDynamicInteriorRoomWalls(
     const { nx, ny } = getPolygonEdgeNormal(poly, edgeIdx);
     const side = describePolygonEdgeSide(nx, ny);
 
-    // Determine cutouts along [0, len] for doors and snack divider
+    // Determine cutouts along [0, len] for doors, snack divider, and open virtual boundaries
     const openings: { start: number; end: number }[] = [];
 
     for (const d of doors) {
@@ -2389,6 +2882,26 @@ function buildDynamicInteriorRoomWalls(
           if (e - s > 0.05) {
             openings.push({ start: s, end: e });
           }
+        }
+      }
+    }
+
+    for (const om of openMasks) {
+      const mdx = om.x2 - om.x1;
+      const mdy = om.y2 - om.y1;
+      const mlen = Math.hypot(mdx, mdy);
+      if (mlen < 0.08) continue;
+      const mmx = (om.x1 + om.x2) / 2;
+      const mmy = (om.y1 + om.y2) / 2;
+      const perp = Math.abs((mmx - a.x) * -uy + (mmy - a.y) * ux);
+      const cross = Math.abs((mdx * -uy + mdy * ux) / mlen);
+      if (perp < 0.1 && cross < 0.12) {
+        const tA = (om.x1 - a.x) * ux + (om.y1 - a.y) * uy;
+        const tB = (om.x2 - a.x) * ux + (om.y2 - a.y) * uy;
+        const s = Math.max(0, Math.min(tA, tB));
+        const e = Math.min(len, Math.max(tA, tB));
+        if (e - s > 0.05) {
+          openings.push({ start: s, end: e });
         }
       }
     }
@@ -2445,7 +2958,8 @@ function buildDynamicInteriorRoomWalls(
 
 function subtractCollinearWallOverlaps(
   staticWalls: FloorWallSegment[],
-  dynamicWalls: FloorWallSegment[]
+  dynamicWalls: FloorWallSegment[],
+  endpointPad = 0.02
 ): FloorWallSegment[] {
   if (dynamicWalls.length === 0) return staticWalls;
 
@@ -2472,13 +2986,13 @@ function subtractCollinearWallOverlaps(
         const dMin = Math.min(dw.x1, dw.x2);
         const dMax = Math.max(dw.x1, dw.x2);
         if (dMax > segMin + 0.03 && dMin < segMax - 0.03) {
-          overlaps.push({ start: dMin - 0.02, end: dMax + 0.02 });
+          overlaps.push({ start: dMin - endpointPad, end: dMax + endpointPad });
         }
       } else if (isV && Math.abs(dDx) < 0.02 && Math.abs(dw.x1 - lineCoord) < 0.06) {
         const dMin = Math.min(dw.y1, dw.y2);
         const dMax = Math.max(dw.y1, dw.y2);
         if (dMax > segMin + 0.03 && dMin < segMax - 0.03) {
-          overlaps.push({ start: dMin - 0.02, end: dMax + 0.02 });
+          overlaps.push({ start: dMin - endpointPad, end: dMax + endpointPad });
         }
       }
     }
@@ -2612,8 +3126,19 @@ export function resolveFloorPlanState(
   // First pass: apply raw overrides (prefer custom polygon when provided, else rects)
   const rawRooms = FLOORPLAN_ROOMS.map((base) => {
     const ov = customization.roomOverrides?.[base.id];
-    const hasCustomPoly = Boolean(ov?.polygon && ov.polygon.length >= 3);
-    const hasCustomRects = Boolean(ov?.rects && ov.rects.length > 0);
+    const legacyDefaultPoly = rectsToPolygon(base.rects);
+    const matchesLegacyDefault =
+      Boolean(ov?.polygon) &&
+      base.defaultPolygon &&
+      ov!.polygon!.length === legacyDefaultPoly.length &&
+      ov!.polygon!.every(
+        (pt, idx) =>
+          Math.abs(pt.x - legacyDefaultPoly[idx].x) < 0.015 &&
+          Math.abs(pt.y - legacyDefaultPoly[idx].y) < 0.015
+      );
+
+    const hasCustomPoly = Boolean(ov?.polygon && ov.polygon.length >= 3 && !matchesLegacyDefault);
+    const hasCustomRects = Boolean(ov?.rects && ov.rects.length > 0 && !matchesLegacyDefault);
 
     const polygon = hasCustomPoly
       ? ensureClockwisePolygon(cleanPolygonVertices(ov!.polygon!, false))
@@ -2626,7 +3151,9 @@ export function resolveFloorPlanState(
               h: Math.max(0.4, round2(r.h)),
             }))
           )
-        : rectsToPolygon(base.rects);
+        : base.defaultPolygon
+          ? ensureClockwisePolygon(cleanPolygonVertices(base.defaultPolygon, false))
+          : rectsToPolygon(base.rects);
 
     const isOrtho = isOrthogonalPolygon(polygon);
 
@@ -2641,10 +3168,12 @@ export function resolveFloorPlanState(
           }))
         : base.rects.map((r) => ({ ...r }));
 
+    const hasOpenEdges = Boolean(ov?.openEdges && ov.openEdges.length > 0);
     const isCustomized = Boolean(
       ov &&
         (hasCustomPoly ||
           hasCustomRects ||
+          hasOpenEdges ||
           (ov.edgeRuns && ov.edgeRuns.length > 0) ||
           (ov.name && ov.name !== base.name) ||
           (ov.shortName && ov.shortName !== base.shortName) ||
@@ -2734,6 +3263,22 @@ export function resolveFloorPlanState(
     }
   );
 
+  // Collect open (wall-less) room boundaries and hidden wall overrides
+  const openEdgesByRoom = new Map<FloorPlanRoomId, Set<number>>();
+  for (const room of resolvedRooms) {
+    const rawEdges = customization.roomOverrides?.[room.id]?.openEdges;
+    if (Array.isArray(rawEdges) && rawEdges.length > 0) {
+      const validSet = new Set(
+        rawEdges.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < room.polygon.length)
+      );
+      if (validSet.size > 0) openEdgesByRoom.set(room.id, validSet);
+    }
+  }
+  const hiddenWallIds = Array.isArray(customization.hiddenWallIds)
+    ? Array.from(new Set(customization.hiddenWallIds.filter((id) => typeof id === 'string' && id.trim())))
+    : [];
+  const hiddenWallSet = new Set(hiddenWallIds);
+
   // Dynamic terrace parapets + columns + structural house walls
   const interiorRooms = resolvedRooms.filter((r) => !r.isOutdoor);
   const interiorRects = interiorRooms.flatMap((r) => r.rects);
@@ -2745,7 +3290,8 @@ export function resolveFloorPlanState(
         terraceOvest.polygon,
         interiorRects,
         customization.roomOverrides?.terrazza_ovest?.edgeRuns,
-        globalCeilingHeight
+        globalCeilingHeight,
+        openEdgesByRoom.get('terrazza_ovest')
       )
     : { parapets: [], columns: [] };
   const estRes = terraceEst
@@ -2754,12 +3300,126 @@ export function resolveFloorPlanState(
         terraceEst.polygon,
         interiorRects,
         customization.roomOverrides?.terrazza_est?.edgeRuns,
-        globalCeilingHeight
+        globalCeilingHeight,
+        openEdgesByRoom.get('terrazza_est')
       )
     : { parapets: [], columns: [] };
 
-  const dynamicParapets: FloorWallSegment[] = [...ovestRes.parapets, ...estRes.parapets];
+  const dynamicParapets: FloorWallSegment[] = [...ovestRes.parapets, ...estRes.parapets].filter(
+    (p) => !hiddenWallSet.has(p.id)
+  );
   const columns: ResolvedFloorColumn[] = [...ovestRes.columns, ...estRes.columns];
+
+  const roomsById = new Map<FloorPlanRoomId, ResolvedFloorPlanRoom>(
+    resolvedRooms.map((r) => [r.id, r])
+  );
+
+  // Build virtual open boundary lines (where physical walls are removed but room perimeter remains)
+  const openBoundariesRaw: FloorWallSegment[] = [];
+  for (const room of resolvedRooms) {
+    const openSet = openEdgesByRoom.get(room.id);
+    if (!openSet || openSet.size === 0) continue;
+    const poly = ensureClockwisePolygon(room.polygon);
+    for (const edgeIdx of Array.from(openSet).sort((a, b) => a - b)) {
+      if (edgeIdx < 0 || edgeIdx >= poly.length) continue;
+      const a = poly[edgeIdx];
+      const b = poly[(edgeIdx + 1) % poly.length];
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 0.08) continue;
+      const { nx, ny } = getPolygonEdgeNormal(poly, edgeIdx);
+      const side = describePolygonEdgeSide(nx, ny);
+      const midProbeX = (a.x + b.x) / 2 + nx * 0.15;
+      const midProbeY = (a.y + b.y) / 2 + ny * 0.15;
+      const adjacentRoom = !room.isOutdoor
+        ? interiorRooms.find(
+            (other) => other.id !== room.id && isPointInPolygon(midProbeX, midProbeY, other.polygon)
+          )
+        : undefined;
+      openBoundariesRaw.push({
+        id: `open_${room.id}_e${edgeIdx}`,
+        x1: round2(a.x),
+        y1: round2(a.y),
+        x2: round2(b.x),
+        y2: round2(b.y),
+        exterior: !adjacentRoom,
+        kind: room.isOutdoor ? 'parapet' : adjacentRoom ? 'interior' : 'exterior',
+        roomIds: adjacentRoom ? [room.id, adjacentRoom.id] : [room.id],
+        label: `Confine ${side} ${room.shortName}`,
+        polygonEdgeIndex: edgeIdx,
+      });
+    }
+  }
+
+  for (const hw of FLOORPLAN_WALLS) {
+    if (!hiddenWallSet.has(hw.id)) continue;
+    if (hw.roomIds.some((rId) => customizedInteriorRoomIds.has(rId))) continue;
+    openBoundariesRaw.push({
+      ...hw,
+      id: `open_wall_${hw.id}`,
+      label: hw.label ? `Confine (${hw.label})` : 'Confine aperto',
+    });
+  }
+
+  // Adjust Passaggio Cucina start dynamically if Soggiorno south wall was shortened/lengthened at its split corner
+  const resolvedSoggiorno = roomsById.get('soggiorno');
+  let cucinaPassageStartX: number | null = null;
+  if (resolvedSoggiorno && resolvedSoggiorno.polygon.length >= 4) {
+    const sPoly = resolvedSoggiorno.polygon;
+    for (let i = 0; i < sPoly.length; i++) {
+      const pPrev = sPoly[(i - 1 + sPoly.length) % sPoly.length];
+      const pCurr = sPoly[i];
+      const pNext = sPoly[(i + 1) % sPoly.length];
+      if (
+        Math.abs(pCurr.y - 13.4) < 0.15 &&
+        Math.abs(pPrev.y - pCurr.y) < 0.05 &&
+        Math.abs(pNext.y - pCurr.y) < 0.05 &&
+        pPrev.x > pCurr.x + 0.15 &&
+        pCurr.x > pNext.x + 0.15 &&
+        pCurr.x >= 4.0 &&
+        pCurr.x <= 7.45
+      ) {
+        cucinaPassageStartX = pCurr.x;
+        break;
+      }
+    }
+  }
+  const effectiveDoors: FloorDoorway[] = FLOORPLAN_DOORS.map((d) => {
+    const ov = customization.doorOverrides?.[d.id];
+    const baseApplied =
+      ov && Number.isFinite(ov.start) && Number.isFinite(ov.end) && ov.end - ov.start >= 0.3
+        ? { ...d, start: round2(ov.start), end: round2(ov.end) }
+        : d.id === 'd_cucina' && cucinaPassageStartX !== null && cucinaPassageStartX < d.end - 0.15
+          ? { ...d, start: round2(cucinaPassageStartX) }
+          : d;
+    const bounds = getDoorWallBounds(d, interiorRooms);
+    const span = bounds.max - bounds.min;
+    if (span >= 0.3) {
+      const len = Math.min(span, Math.max(0.3, round2(baseApplied.end - baseApplied.start)));
+      const clampedStart = round2(
+        Math.max(bounds.min, Math.min(bounds.max - len, baseApplied.start))
+      );
+      const clampedEnd = round2(Math.min(bounds.max, clampedStart + len));
+      if (clampedEnd - clampedStart >= 0.3) {
+        return { ...baseApplied, start: clampedStart, end: clampedEnd };
+      }
+    }
+    return baseApplied;
+  }).filter((door) => {
+    if (door.isWidePassage && !door.isFrenchDoor && !door.isSliding) return true;
+    const mid = (door.start + door.end) / 2;
+    const onOpenBoundary = openBoundariesRaw.some((ob) => {
+      if (door.orientation === 'v') {
+        if (Math.abs(ob.x1 - ob.x2) > 0.08 || Math.abs(ob.x1 - door.pos) > 0.1) return false;
+        const lo = Math.min(ob.y1, ob.y2);
+        const hi = Math.max(ob.y1, ob.y2);
+        return mid >= lo - 0.02 && mid <= hi + 0.02;
+      }
+      if (Math.abs(ob.y1 - ob.y2) > 0.08 || Math.abs(ob.y1 - door.pos) > 0.1) return false;
+      const lo = Math.min(ob.x1, ob.x2);
+      const hi = Math.max(ob.x1, ob.x2);
+      return mid >= lo - 0.02 && mid <= hi + 0.02;
+    });
+    return !onOpenBoundary;
+  });
 
   // Rebuild walls dynamically for any customized indoor room and clip static walls that collide
   const dynamicInteriorWalls: FloorWallSegment[] = [];
@@ -2767,23 +3427,49 @@ export function resolveFloorPlanState(
     if (!customizedInteriorRoomIds.has(room.id)) continue;
     const others = interiorRooms.filter((r) => r.id !== room.id);
     dynamicInteriorWalls.push(
-      ...buildDynamicInteriorRoomWalls(room, others, FLOORPLAN_DOORS, customization.snackDivider)
+      ...buildDynamicInteriorRoomWalls(
+        room,
+        others,
+        effectiveDoors,
+        customization.snackDivider,
+        openEdgesByRoom.get(room.id),
+        openBoundariesRaw
+      )
     );
   }
 
-  const keptStaticWalls = FLOORPLAN_WALLS.filter(
-    (w) => !w.roomIds.some((rId) => customizedInteriorRoomIds.has(rId))
+  const keptStaticWalls = adjustStaticWallsForDoors(
+    FLOORPLAN_WALLS.filter(
+      (w) =>
+        !hiddenWallSet.has(w.id) &&
+        !w.roomIds.some((rId) => customizedInteriorRoomIds.has(rId))
+    ),
+    FLOORPLAN_DOORS,
+    effectiveDoors
   );
-  const nonOverlappingStatic = subtractCollinearWallOverlaps(keptStaticWalls, dynamicInteriorWalls);
+  const nonOverlappingStatic = subtractCollinearWallOverlaps(
+    subtractCollinearWallOverlaps(keptStaticWalls, dynamicInteriorWalls, 0.02),
+    openBoundariesRaw,
+    0
+  );
 
-  const roomsById = new Map<FloorPlanRoomId, ResolvedFloorPlanRoom>(
-    resolvedRooms.map((r) => [r.id, r])
-  );
+  const visibleDynamicInteriorWalls = dynamicInteriorWalls.filter((w) => !hiddenWallSet.has(w.id));
+  for (const dw of dynamicInteriorWalls) {
+    if (hiddenWallSet.has(dw.id)) {
+      openBoundariesRaw.push({
+        ...dw,
+        id: `open_wall_${dw.id}`,
+        label: dw.label ? `Confine (${dw.label})` : 'Confine aperto',
+      });
+    }
+  }
+
   const walls = enrichWallSegments(
-    [...nonOverlappingStatic, ...dynamicInteriorWalls, ...dynamicParapets],
+    [...nonOverlappingStatic, ...visibleDynamicInteriorWalls, ...dynamicParapets],
     globalCeilingHeight,
     roomsById
   );
+  const openBoundaries = enrichWallSegments(openBoundariesRaw, globalCeilingHeight, roomsById);
 
   // Bounds across all rooms (using polygon vertices so even non-orthogonal shapes fit cleanly)
   const allPolyPts = resolvedRooms.flatMap((r) => r.polygon);
@@ -2811,8 +3497,10 @@ export function resolveFloorPlanState(
   return {
     rooms: resolvedRooms,
     walls,
+    openBoundaries,
+    hiddenWallIds,
     columns,
-    doors: FLOORPLAN_DOORS,
+    doors: effectiveDoors,
     bounds,
     ceilingHeight: globalCeilingHeight,
     totalInteriorSqm,
@@ -2942,6 +3630,17 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
         }
         if (cleanRuns.length > 0) cleanOv.edgeRuns = cleanRuns;
       }
+      if (Array.isArray(ov.openEdges) && ov.openEdges.length > 0) {
+        const cleanOpen = Array.from(
+          new Set(
+            ov.openEdges.filter(
+              (idx): idx is number =>
+                typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < 32
+            )
+          )
+        ).sort((a, b) => a - b);
+        if (cleanOpen.length > 0) cleanOv.openEdges = cleanOpen;
+      }
       if (Object.keys(cleanOv).length > 0) {
         roomOverrides[k as FloorPlanRoomId] = cleanOv;
       }
@@ -2994,9 +3693,41 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
     };
   }
 
+  const validDoorIds = new Set<string>(FLOORPLAN_DOORS.map((d) => d.id));
+  const doorOverrides: Record<string, DoorOverride> = {};
+  if (obj.doorOverrides && typeof obj.doorOverrides === 'object') {
+    for (const [k, v] of Object.entries(obj.doorOverrides)) {
+      if (!validDoorIds.has(k) || !v || typeof v !== 'object') continue;
+      const dov = v as Partial<DoorOverride>;
+      if (
+        typeof dov.start === 'number' &&
+        typeof dov.end === 'number' &&
+        Number.isFinite(dov.start) &&
+        Number.isFinite(dov.end) &&
+        dov.end - dov.start >= 0.3 &&
+        Math.abs(dov.start) < 50 &&
+        Math.abs(dov.end) < 50
+      ) {
+        doorOverrides[k] = { start: round2(dov.start), end: round2(dov.end) };
+      }
+    }
+  }
+
+  const hiddenWallIds = Array.isArray(obj.hiddenWallIds)
+    ? Array.from(
+        new Set(
+          obj.hiddenWallIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim().slice(0, 80))
+        )
+      ).slice(0, 64)
+    : [];
+
   return {
     ceilingHeight,
     roomOverrides,
+    ...(Object.keys(doorOverrides).length > 0 ? { doorOverrides } : {}),
+    ...(hiddenWallIds.length > 0 ? { hiddenWallIds } : {}),
     customSegments,
     snackDivider,
   };
