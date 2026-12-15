@@ -135,28 +135,49 @@ export interface ResolvedFloorPlanRoom extends FloorPlanRoom {
   boundingBox: FloorRect;
 }
 
+export type FloorFurnitureKind =
+  | 'double_bed'
+  | 'nightstand'
+  | 'sofa_l'
+  | 'sofa_2'
+  | 'piano'
+  | 'coffee_table'
+  | 'desk_lamp'
+  | 'desk'
+  | 'toilet'
+  | 'vanity'
+  | 'kitchen_counter'
+  | 'shelf';
+
 export interface FloorFurnitureItem {
   id: string;
   roomId: FloorPlanRoomId;
-  kind:
-    | 'double_bed'
-    | 'nightstand'
-    | 'sofa_l'
-    | 'sofa_2'
-    | 'piano'
-    | 'coffee_table'
-    | 'desk_lamp'
-    | 'toilet'
-    | 'vanity'
-    | 'kitchen_counter'
-    | 'shelf';
+  kind: FloorFurnitureKind;
   label: string;
   x: number;
   y: number;
   w: number;
   h: number;
-  /** Facing angle in radians around Y in 3D / orientation hint */
+  /** Facing angle in degrees (orientation hint) */
   facingDeg?: number;
+  /** Interactive clockwise rotation angle in degrees around center in 2D plan */
+  rotationDeg?: number;
+  /** Primary hex color (#rrggbb) */
+  color?: string;
+  /** Linked ProductResearchRecord id in Pagina Prodotti */
+  linkedProductId?: string;
+}
+
+export interface FurnitureOverride {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  rotationDeg?: number;
+  color?: string;
+  label?: string;
+  linkedProductId?: string | null;
+  roomId?: FloorPlanRoomId;
 }
 
 export interface FloorNoGoZone {
@@ -245,6 +266,8 @@ export interface HouseFloorplanCustomization {
   lockedWallIds?: string[];
   defaultDoorLeafThicknessM?: number;
   defaultDoorLeafThicknessLocked?: boolean;
+  furnitureOverrides?: Record<string, FurnitureOverride>;
+  customFurniture?: FloorFurnitureItem[];
   customSegments: CustomMeasurementSegment[];
   snackDivider: SnackDividerConfig | null;
 }
@@ -270,6 +293,7 @@ export interface ResolvedFloorPlanState {
   defaultDoorLeafThicknessLocked: boolean;
   columns: ResolvedFloorColumn[];
   doors: FloorDoorway[];
+  furniture: FloorFurnitureItem[];
   bounds: FloorPlanBounds;
   ceilingHeight: number;
   totalInteriorSqm: number;
@@ -359,6 +383,26 @@ export function formatCentimeters(meters: number): string {
     return `${cm.toFixed(1).replace('.', ',')} cm`;
   }
   return `${Math.round(cm)} cm`;
+}
+
+export function formatHumanMeasurement(meters: number): string {
+  const totalCm = Math.max(0, Math.round(meters * 1000) / 10);
+  if (totalCm < 100) {
+    if (Math.abs(totalCm - Math.round(totalCm)) >= 0.05) {
+      return `${totalCm.toFixed(1).replace('.', ',')} cm`;
+    }
+    return `${Math.round(totalCm)} cm`;
+  }
+  const m = Math.floor(totalCm / 100);
+  const remCm = Math.round((totalCm - m * 100) * 10) / 10;
+  const mPart = m === 1 ? '1 metro' : `${m} metri`;
+  if (remCm < 0.05) return mPart;
+  const cmText =
+    Math.abs(remCm - Math.round(remCm)) >= 0.05
+      ? remCm.toFixed(1).replace('.', ',')
+      : String(Math.round(remCm));
+  const cmPart = Math.abs(remCm - 1) < 0.05 ? '1 centimetro' : `${cmText} centimetri`;
+  return `${mPart} e ${cmPart}`;
 }
 
 export function snapMetric(value: number, step = 0.05): number {
@@ -1337,6 +1381,18 @@ export const FLOORPLAN_FURNITURE: FloorFurnitureItem[] = [
     facingDeg: 270,
   },
   {
+    id: 'desk_maurizio',
+    roomId: 'camera_maurizio',
+    kind: 'desk',
+    label: 'Scrivania Maurizio',
+    x: 4.38,
+    y: 0.15,
+    w: 1.2,
+    h: 0.6,
+    rotationDeg: 0,
+    color: '#18181b',
+  },
+  {
     id: 'sofa_roberta',
     roomId: 'camera_roberta',
     kind: 'sofa_2',
@@ -1462,6 +1518,44 @@ export const FLOORPLAN_FURNITURE: FloorFurnitureItem[] = [
 export const FLOORPLAN_TOTAL_SQM = Math.round(
   FLOORPLAN_ROOMS.reduce((acc, r) => acc + r.areaSqm, 0) * 10
 ) / 10;
+
+export function normalizeFurnitureRotationDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const rounded = Math.round(deg * 10) / 10;
+  const mod = ((rounded % 360) + 360) % 360;
+  return mod >= 359.95 ? 0 : mod;
+}
+
+export function describeFurnitureKind(kind: FloorFurnitureKind): string {
+  switch (kind) {
+    case 'desk':
+      return 'Scrivania';
+    case 'double_bed':
+      return 'Letto matrimoniale';
+    case 'nightstand':
+      return 'Comodino';
+    case 'sofa_l':
+      return 'Divano ad L';
+    case 'sofa_2':
+      return 'Divano';
+    case 'piano':
+      return 'Pianoforte';
+    case 'coffee_table':
+      return 'Tavolino';
+    case 'desk_lamp':
+      return 'Tavolino con lampada';
+    case 'toilet':
+      return 'Sanitari';
+    case 'vanity':
+      return 'Mobile lavabo';
+    case 'kitchen_counter':
+      return 'Piano cucina';
+    case 'shelf':
+      return 'Scaffalatura';
+    default:
+      return 'Arredo';
+  }
+}
 
 export function getFloorPlanRoom(id: FloorPlanRoomId | null | undefined): FloorPlanRoom | null {
   if (!id) return null;
@@ -1757,7 +1851,7 @@ export function isOrthogonalPolygon(pts: FloorPoint[]): boolean {
   return true;
 }
 
-function isPointInPolygon(x: number, y: number, poly: FloorPoint[]): boolean {
+export function isPointInPolygon(x: number, y: number, poly: FloorPoint[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const xi = poly[i].x;
@@ -5493,6 +5587,44 @@ export function resolveFloorPlanState(
       resolvedRooms.filter((r) => Boolean(r.isOutdoor)).reduce((acc, r) => acc + r.areaSqm, 0) * 10
     ) / 10;
 
+  const applyFurnitureOverride = (base: FloorFurnitureItem): FloorFurnitureItem => {
+    const ov = customization.furnitureOverrides?.[base.id];
+    const x = ov?.x !== undefined ? round2(ov.x) : round2(base.x);
+    const y = ov?.y !== undefined ? round2(ov.y) : round2(base.y);
+    const w = ov?.w !== undefined ? Math.max(0.15, round2(ov.w)) : round2(base.w);
+    const h = ov?.h !== undefined ? Math.max(0.15, round2(ov.h)) : round2(base.h);
+    const rotationDeg = normalizeFurnitureRotationDeg(ov?.rotationDeg ?? base.rotationDeg ?? 0);
+    const color = ov?.color ?? base.color;
+    const label = ov?.label?.trim() ? ov.label.trim() : base.label;
+    const linkedProductId =
+      ov && 'linkedProductId' in ov
+        ? ov.linkedProductId || undefined
+        : base.linkedProductId;
+
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const containingRoom = resolvedRooms.find((r) => isPointInPolygon(cx, cy, r.polygon));
+    const roomId = containingRoom?.id ?? ov?.roomId ?? base.roomId;
+
+    return {
+      ...base,
+      roomId,
+      label,
+      x,
+      y,
+      w,
+      h,
+      rotationDeg,
+      ...(color ? { color } : {}),
+      ...(linkedProductId ? { linkedProductId } : {}),
+    };
+  };
+
+  const resolvedFurniture: FloorFurnitureItem[] = [
+    ...FLOORPLAN_FURNITURE.map(applyFurnitureOverride),
+    ...(customization.customFurniture || []).map(applyFurnitureOverride),
+  ];
+
   return {
     rooms: resolvedRooms,
     walls,
@@ -5503,6 +5635,7 @@ export function resolveFloorPlanState(
     defaultDoorLeafThicknessLocked,
     columns,
     doors: effectiveDoors,
+    furniture: resolvedFurniture,
     bounds,
     ceilingHeight: globalCeilingHeight,
     totalInteriorSqm,
@@ -5823,6 +5956,109 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
       ? round3(obj.defaultDoorLeafThicknessM)
       : undefined;
 
+  const validFurnitureKinds = new Set<FloorFurnitureKind>([
+    'double_bed',
+    'nightstand',
+    'sofa_l',
+    'sofa_2',
+    'piano',
+    'coffee_table',
+    'desk_lamp',
+    'desk',
+    'toilet',
+    'vanity',
+    'kitchen_counter',
+    'shelf',
+  ]);
+  const isValidHexColor = (val: unknown): val is string =>
+    typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+
+  const furnitureOverrides: Record<string, FurnitureOverride> = {};
+  if (obj.furnitureOverrides && typeof obj.furnitureOverrides === 'object') {
+    for (const [k, v] of Object.entries(obj.furnitureOverrides).slice(0, 48)) {
+      const cleanId = k.trim().slice(0, 80);
+      if (!cleanId || !v || typeof v !== 'object') continue;
+      const fov = v as Partial<FurnitureOverride>;
+      const cleanFov: FurnitureOverride = {};
+      if (typeof fov.x === 'number' && Number.isFinite(fov.x) && Math.abs(fov.x) < 50) {
+        cleanFov.x = round2(fov.x);
+      }
+      if (typeof fov.y === 'number' && Number.isFinite(fov.y) && Math.abs(fov.y) < 50) {
+        cleanFov.y = round2(fov.y);
+      }
+      if (typeof fov.w === 'number' && Number.isFinite(fov.w) && fov.w >= 0.15 && fov.w <= 6) {
+        cleanFov.w = round2(fov.w);
+      }
+      if (typeof fov.h === 'number' && Number.isFinite(fov.h) && fov.h >= 0.15 && fov.h <= 6) {
+        cleanFov.h = round2(fov.h);
+      }
+      if (typeof fov.rotationDeg === 'number' && Number.isFinite(fov.rotationDeg)) {
+        cleanFov.rotationDeg = normalizeFurnitureRotationDeg(fov.rotationDeg);
+      }
+      if (isValidHexColor(fov.color)) {
+        cleanFov.color = fov.color.trim().toLowerCase();
+      }
+      if (typeof fov.label === 'string' && fov.label.trim()) {
+        cleanFov.label = fov.label.trim().slice(0, 60);
+      }
+      if (fov.linkedProductId === null) {
+        cleanFov.linkedProductId = null;
+      } else if (typeof fov.linkedProductId === 'string' && fov.linkedProductId.trim()) {
+        cleanFov.linkedProductId = fov.linkedProductId.trim().slice(0, 120);
+      }
+      if (typeof fov.roomId === 'string' && validRoomIds.has(fov.roomId)) {
+        cleanFov.roomId = fov.roomId as FloorPlanRoomId;
+      }
+      if (Object.keys(cleanFov).length > 0) {
+        furnitureOverrides[cleanId] = cleanFov;
+      }
+    }
+  }
+
+  const customFurniture: FloorFurnitureItem[] = Array.isArray(obj.customFurniture)
+    ? obj.customFurniture
+        .filter(
+          (f) =>
+            f &&
+            typeof f.id === 'string' &&
+            f.id.trim().length > 0 &&
+            validFurnitureKinds.has(f.kind) &&
+            typeof f.roomId === 'string' &&
+            validRoomIds.has(f.roomId) &&
+            typeof f.x === 'number' &&
+            typeof f.y === 'number' &&
+            typeof f.w === 'number' &&
+            typeof f.h === 'number' &&
+            Number.isFinite(f.x) &&
+            Number.isFinite(f.y) &&
+            Number.isFinite(f.w) &&
+            Number.isFinite(f.h) &&
+            Math.abs(f.x) < 50 &&
+            Math.abs(f.y) < 50
+        )
+        .slice(0, 24)
+        .map((f) => ({
+          id: f.id.trim().slice(0, 80),
+          roomId: f.roomId,
+          kind: f.kind,
+          label:
+            (typeof f.label === 'string' ? f.label.trim().slice(0, 60) : '') ||
+            describeFurnitureKind(f.kind),
+          x: round2(f.x),
+          y: round2(f.y),
+          w: Math.min(6, Math.max(0.15, round2(f.w))),
+          h: Math.min(6, Math.max(0.15, round2(f.h))),
+          rotationDeg:
+            typeof f.rotationDeg === 'number' && Number.isFinite(f.rotationDeg)
+              ? normalizeFurnitureRotationDeg(f.rotationDeg)
+              : 0,
+          ...(isValidHexColor(f.color) ? { color: f.color.trim().toLowerCase() } : {}),
+          ...(typeof f.linkedProductId === 'string' && f.linkedProductId.trim()
+            ? { linkedProductId: f.linkedProductId.trim().slice(0, 120) }
+            : {}),
+        }))
+    : [];
+
   return {
     ceilingHeight,
     roomOverrides,
@@ -5831,6 +6067,8 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
     ...(lockedWallIds.length > 0 ? { lockedWallIds } : {}),
     ...(defaultDoorLeafThicknessM !== undefined ? { defaultDoorLeafThicknessM } : {}),
     ...(obj.defaultDoorLeafThicknessLocked === true ? { defaultDoorLeafThicknessLocked: true } : {}),
+    ...(Object.keys(furnitureOverrides).length > 0 ? { furnitureOverrides } : {}),
+    ...(customFurniture.length > 0 ? { customFurniture } : {}),
     customSegments,
     snackDivider,
   };

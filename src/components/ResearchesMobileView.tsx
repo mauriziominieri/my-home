@@ -18,6 +18,7 @@ import {
   Link2,
   List,
   Loader2,
+  MapPin,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -100,6 +101,7 @@ import {
   updateAppSettings,
 } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
+import { FloorFurnitureItem } from '../utils/houseFloorplan';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
@@ -371,6 +373,9 @@ export interface ResearchesMobileViewProps {
   readOnly: boolean;
   writesDisabled: boolean;
   onSignIn?: () => void;
+  linkedFurnitureByResearchId?: Record<string, FloorFurnitureItem[]>;
+  onOpenFurnitureOnMap?: (furnitureId: string) => void;
+  highlightedResearchId?: string | null;
   getEffectiveItem: (item: ProductResearchRecord) => ProductResearchRecord;
   extraFamilyCount: number;
   pageTotals: {
@@ -750,6 +755,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   readOnly,
   writesDisabled,
   onSignIn,
+  linkedFurnitureByResearchId = {},
+  onOpenFurnitureOnMap,
+  highlightedResearchId = null,
   getEffectiveItem,
   extraFamilyCount,
   pageTotals,
@@ -1470,14 +1478,21 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           ? 'bg-sky-500/12 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300'
           : 'bg-slate-100 text-slate-700 dark:bg-spesa-subtle dark:text-stone-300';
 
+    const linkedFurniture = linkedFurnitureByResearchId[item.id] || [];
+    const isHighlightedHere = highlightedResearchId === item.id;
+
     const containerClass = inGroupedRoom
-      ? 'bg-transparent'
+      ? isHighlightedHere
+        ? 'bg-emerald-50/60 dark:bg-emerald-950/25 ring-2 ring-inset ring-emerald-500/60 transition-colors'
+        : 'bg-transparent'
       : `rounded-2xl border overflow-hidden transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
-          isLocalDraft || hasPendingEdits
-            ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-spesa-card'
-            : localQueueChange
-              ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-spesa-card'
-              : 'border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95'
+          isHighlightedHere
+            ? 'border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-500/40 bg-white dark:bg-spesa-card'
+            : isLocalDraft || hasPendingEdits
+              ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-spesa-card'
+              : localQueueChange
+                ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-spesa-card'
+                : 'border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95'
         }`;
 
     const attachmentLabel =
@@ -1488,7 +1503,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           : `${totalAttachmentCount} allegati`;
 
     return (
-      <article key={item.id} className={containerClass}>
+      <article id={`research-mobile-card-${item.id}`} key={item.id} className={containerClass}>
         {/* Tappable product summary area -> opens Detail & Vault sheet */}
         <div
           role="button"
@@ -1593,6 +1608,26 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     {effective.size}
                   </span>
                 )}
+              </div>
+            )}
+
+            {linkedFurniture.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {linkedFurniture.map((furn) => (
+                  <button
+                    key={furn.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('selection');
+                      onOpenFurnitureOnMap?.(furn.id);
+                    }}
+                    className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/90 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35 text-[11px] font-semibold active:scale-[0.98] transition-all"
+                  >
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="truncate max-w-[175px]">In Mappa · {furn.label}</span>
+                  </button>
+                ))}
               </div>
             )}
 
@@ -2000,6 +2035,26 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                 </a>
               </div>
+
+              {(linkedFurnitureByResearchId[baseItem.id] || []).length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(linkedFurnitureByResearchId[baseItem.id] || []).map((furn) => (
+                    <button
+                      key={furn.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setDetailItemId(null);
+                        onOpenFurnitureOnMap?.(furn.id);
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-500/35 text-xs font-semibold transition-colors"
+                    >
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Vedi in Mappa · {furn.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Site Refresh Diff Banner (if present) */}

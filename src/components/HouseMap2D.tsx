@@ -14,13 +14,13 @@ import {
   DEFAULT_DOOR_LEAF_THICKNESS_M,
   DEFAULT_VETRATA_CORNICE_M,
   EXTERIOR_WALL_THICKNESS_M,
-  FLOORPLAN_FURNITURE,
   FLOORPLAN_NO_GO_ZONES,
   FLOORPLAN_ROBOT_DOCK,
   FLOORPLAN_ROBOT_POSITION,
   FLOORPLAN_RUG,
   FloorPlanRoomId,
   FloorPoint,
+  FurnitureOverride,
   INTERIOR_WALL_THICKNESS_M,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
@@ -30,7 +30,9 @@ import {
   getDoorDefaultFinishStyle,
   getDoorEffectiveLeafThicknessM,
   getPolygonEdgeNormal,
+  getWallThicknessM,
   movePolygonVertex,
+  normalizeFurnitureRotationDeg,
   offsetPolygonEdge,
   round2,
   snapMetric,
@@ -44,9 +46,11 @@ interface HouseMap2DProps {
   selectedRoomId: FloorPlanRoomId | null;
   selectedWallId: string | null;
   selectedDoorId?: string | null;
+  selectedFurnitureId?: string | null;
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
   onSelectWall: (wallId: string | null) => void;
   onSelectDoor?: (doorId: string | null) => void;
+  onSelectFurniture?: (furnitureId: string | null) => void;
   selectedEdgeIndex?: number | null;
   onSelectEdge?: (edgeIdx: number | null) => void;
   toolMode: Map2DToolMode;
@@ -57,7 +61,9 @@ interface HouseMap2DProps {
   isDark?: boolean;
   readOnly?: boolean;
   canQuickEditSegments?: boolean;
+  allowEditLocked?: boolean;
   onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  onUpdateFurniture?: (furnitureId: string, patch: Partial<FurnitureOverride>) => void;
   onLongPressWall?: (wallId: string) => void;
   onLongPressEdge?: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
   onSaveCustomSegment?: (seg: { label: string; x1: number; y1: number; x2: number; y2: number }) => void;
@@ -86,14 +92,41 @@ type PolyDragState =
       moved: boolean;
     };
 
+type FurnitureDragState =
+  | {
+      kind: 'move';
+      pointerId: number;
+      furnitureId: string;
+      startSvg: { x: number; y: number };
+      origX: number;
+      origY: number;
+      w: number;
+      h: number;
+      rotationDeg: number;
+      moved: boolean;
+    }
+  | {
+      kind: 'rotate';
+      pointerId: number;
+      furnitureId: string;
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+      origRotDeg: number;
+      moved: boolean;
+    };
+
 export function HouseMap2D({
   plan,
   selectedRoomId,
   selectedWallId,
   selectedDoorId = null,
+  selectedFurnitureId = null,
   onSelectRoom,
   onSelectWall,
   onSelectDoor,
+  onSelectFurniture,
   selectedEdgeIndex = null,
   onSelectEdge,
   toolMode,
@@ -104,7 +137,9 @@ export function HouseMap2D({
   isDark = false,
   readOnly = false,
   canQuickEditSegments = !readOnly,
+  allowEditLocked = false,
   onUpdateRoomPolygon,
+  onUpdateFurniture,
   onLongPressWall,
   onLongPressEdge,
   onSaveCustomSegment,
@@ -128,6 +163,14 @@ export function HouseMap2D({
     roomId: FloorPlanRoomId;
     polygon: FloorPoint[];
     deltaMeters?: number;
+  } | null>(null);
+
+  const furnitureDragRef = useRef<FurnitureDragState | null>(null);
+  const [furnitureDragPreview, setFurnitureDragPreview] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    rotationDeg: number;
   } | null>(null);
 
   const longPressRef = useRef<{
@@ -291,7 +334,7 @@ export function HouseMap2D({
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest('button, input, label')) return;
-    if (polyDragRef.current) return;
+    if (polyDragRef.current || furnitureDragRef.current) return;
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -310,6 +353,48 @@ export function HouseMap2D({
       if (Math.hypot(e.clientX - lp.startX, e.clientY - lp.startY) > 8) {
         clearWallLongPress();
       }
+    }
+
+    // Handle furniture drag or rotation first
+    const fDrag = furnitureDragRef.current;
+    if (fDrag && fDrag.pointerId === e.pointerId) {
+      const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+      if (!svgPt) return;
+
+      if (fDrag.kind === 'move') {
+        const dx = svgPt.x - fDrag.startSvg.x;
+        const dy = svgPt.y - fDrag.startSvg.y;
+        if (Math.hypot(dx, dy) > 0.015) fDrag.moved = true;
+        const nextX = round2(snapMetric(fDrag.origX + dx, 0.01));
+        const nextY = round2(snapMetric(fDrag.origY + dy, 0.01));
+        setFurnitureDragPreview({
+          id: fDrag.furnitureId,
+          x: nextX,
+          y: nextY,
+          rotationDeg: fDrag.rotationDeg,
+        });
+        return;
+      }
+
+      // Rotate around center (0° points toward +y / south)
+      const rawDeg = (Math.atan2(-(svgPt.x - fDrag.cx), svgPt.y - fDrag.cy) * 180) / Math.PI;
+      let snappedDeg = normalizeFurnitureRotationDeg(Math.round(rawDeg / 5) * 5);
+      for (const cardinal of [0, 90, 180, 270, 360]) {
+        if (Math.abs(((rawDeg % 360) + 360) % 360 - cardinal) < 4) {
+          snappedDeg = cardinal === 360 ? 0 : cardinal;
+          break;
+        }
+      }
+      if (Math.abs(snappedDeg - fDrag.origRotDeg) >= 1) {
+        fDrag.moved = true;
+      }
+      setFurnitureDragPreview({
+        id: fDrag.furnitureId,
+        x: fDrag.x,
+        y: fDrag.y,
+        rotationDeg: snappedDeg,
+      });
+      return;
     }
 
     // Handle single-segment edge or corner vertex drag first
@@ -388,6 +473,34 @@ export function HouseMap2D({
 
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
     clearWallLongPress();
+    const fDrag = furnitureDragRef.current;
+    if (fDrag && fDrag.pointerId === e.pointerId) {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      if (
+        e.type !== 'pointercancel' &&
+        fDrag.moved &&
+        furnitureDragPreview &&
+        onUpdateFurniture
+      ) {
+        triggerHaptic('success');
+        if (fDrag.kind === 'move') {
+          onUpdateFurniture(fDrag.furnitureId, {
+            x: furnitureDragPreview.x,
+            y: furnitureDragPreview.y,
+          });
+        } else {
+          onUpdateFurniture(fDrag.furnitureId, {
+            rotationDeg: furnitureDragPreview.rotationDeg,
+          });
+        }
+      }
+      furnitureDragRef.current = null;
+      setFurnitureDragPreview(null);
+      return;
+    }
+
     const pDrag = polyDragRef.current;
     if (pDrag && pDrag.pointerId === e.pointerId) {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
@@ -440,6 +553,7 @@ export function HouseMap2D({
     if (e.target === e.currentTarget) {
       onSelectWall(null);
       onSelectDoor?.(null);
+      onSelectFurniture?.(null);
       onSelectCustomSegment?.(null);
       onSelectRoom(null);
     }
@@ -866,212 +980,330 @@ export function HouseMap2D({
               />
             )}
 
-            {/* Furniture Vectors */}
+            {/* Furniture Vectors (Draggable & Rotatable when showFurniture is active) */}
             {showFurniture &&
-              FLOORPLAN_FURNITURE.map((item) => {
-                const furnFill = isDark ? '#e2e8f0' : '#ffffff';
-                const furnStroke = isDark ? '#64748b' : '#475569';
+              plan.furniture.map((baseItem) => {
+                const live =
+                  furnitureDragPreview && furnitureDragPreview.id === baseItem.id
+                    ? furnitureDragPreview
+                    : null;
+                const item = live
+                  ? { ...baseItem, x: live.x, y: live.y, rotationDeg: live.rotationDeg }
+                  : baseItem;
+                const rotDeg = normalizeFurnitureRotationDeg(item.rotationDeg ?? 0);
+                const cx = item.x + item.w / 2;
+                const cy = item.y + item.h / 2;
+                const isFurnitureSelected = selectedFurnitureId === item.id;
+                const canInteractiveFurn = toolMode !== 'measure';
+                const canDragFurn =
+                  canInteractiveFurn &&
+                  !readOnly &&
+                  canQuickEditSegments &&
+                  Boolean(onUpdateFurniture);
+
+                const furnFill = item.color || (isDark ? '#e2e8f0' : '#ffffff');
+                const furnStroke = isFurnitureSelected
+                  ? '#0ea5e9'
+                  : isDark
+                    ? '#64748b'
+                    : '#475569';
                 const furnMuted = isDark ? '#cbd5e1' : '#e2e8f0';
 
-                switch (item.kind) {
-                  case 'double_bed':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.9}>
-                        <rect
-                          x={item.x}
-                          y={item.y}
-                          width={item.w}
-                          height={item.h}
-                          rx={0.08}
-                          fill={furnFill}
-                          fillOpacity={0.55}
-                          stroke={furnStroke}
-                          strokeWidth={0.035}
-                        />
-                        <rect
-                          x={item.x + item.w - 0.18}
-                          y={item.y + 0.04}
-                          width={0.14}
-                          height={item.h - 0.08}
-                          rx={0.04}
-                          fill={furnMuted}
-                          stroke={furnStroke}
-                          strokeWidth={0.025}
-                        />
-                        <rect
-                          x={item.x + item.w - 0.64}
-                          y={item.y + 0.18}
-                          width={0.38}
-                          height={0.68}
-                          rx={0.08}
-                          fill={furnFill}
-                          stroke={furnStroke}
-                          strokeWidth={0.025}
-                        />
-                        <rect
-                          x={item.x + item.w - 0.64}
-                          y={item.y + item.h - 0.86}
-                          width={0.38}
-                          height={0.68}
-                          rx={0.08}
-                          fill={furnFill}
-                          stroke={furnStroke}
-                          strokeWidth={0.025}
-                        />
-                        <line
-                          x1={item.x + item.w - 0.78}
-                          y1={item.y + 0.05}
-                          x2={item.x + item.w - 0.78}
-                          y2={item.y + item.h - 0.05}
-                          stroke={furnStroke}
-                          strokeWidth={0.02}
-                          strokeOpacity={0.6}
-                        />
-                      </g>
-                    );
+                const renderVector = () => {
+                  switch (item.kind) {
+                    case 'desk': {
+                      const deskFill = item.color || '#18181b';
+                      const deskBorder = isFurnitureSelected
+                        ? '#38bdf8'
+                        : isDark
+                          ? '#94a3b8'
+                          : '#09090b';
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={item.w}
+                            height={item.h}
+                            rx={0.04}
+                            fill={deskFill}
+                            fillOpacity={0.94}
+                            stroke={deskBorder}
+                            strokeWidth={isFurnitureSelected ? 0.045 : 0.032}
+                          />
+                          {/* Inner desk mat & back cable grommet for clear front/back orientation */}
+                          <rect
+                            x={item.x + item.w * 0.16}
+                            y={item.y + item.h * 0.24}
+                            width={item.w * 0.68}
+                            height={item.h * 0.62}
+                            rx={0.03}
+                            fill="#ffffff"
+                            fillOpacity={0.07}
+                            stroke="#94a3b8"
+                            strokeOpacity={0.35}
+                            strokeWidth={0.014}
+                          />
+                          <circle
+                            cx={item.x + item.w * 0.5}
+                            cy={item.y + 0.08}
+                            r={0.032}
+                            fill="#64748b"
+                            fillOpacity={0.75}
+                          />
+                        </>
+                      );
+                    }
 
-                  case 'sofa_l':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.9}>
-                        <rect
-                          x={item.x}
-                          y={item.y}
-                          width={0.92}
-                          height={item.h - 0.88}
-                          rx={0.1}
-                          fill={furnFill}
-                          fillOpacity={0.62}
-                          stroke={furnStroke}
-                          strokeWidth={0.035}
-                        />
-                        <rect
-                          x={item.x}
-                          y={item.y + item.h - 0.92}
-                          width={item.w}
-                          height={0.92}
-                          rx={0.1}
-                          fill={furnFill}
-                          fillOpacity={0.68}
-                          stroke={furnStroke}
-                          strokeWidth={0.035}
-                        />
-                        <rect
-                          x={item.x + 0.04}
-                          y={item.y + item.h - 0.24}
-                          width={item.w - 0.08}
-                          height={0.2}
-                          rx={0.05}
-                          fill={furnMuted}
-                          fillOpacity={0.55}
-                          stroke={furnStroke}
-                          strokeWidth={0.02}
-                        />
-                        <rect
-                          x={item.x + 0.04}
-                          y={item.y + 0.04}
-                          width={0.2}
-                          height={item.h - 0.12}
-                          rx={0.05}
-                          fill={furnMuted}
-                          fillOpacity={0.55}
-                          stroke={furnStroke}
-                          strokeWidth={0.02}
-                        />
-                      </g>
-                    );
+                    case 'double_bed':
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={item.w}
+                            height={item.h}
+                            rx={0.08}
+                            fill={furnFill}
+                            fillOpacity={0.55}
+                            stroke={furnStroke}
+                            strokeWidth={0.035}
+                          />
+                          <rect
+                            x={item.x + item.w - 0.18}
+                            y={item.y + 0.04}
+                            width={0.14}
+                            height={item.h - 0.08}
+                            rx={0.04}
+                            fill={furnMuted}
+                            stroke={furnStroke}
+                            strokeWidth={0.025}
+                          />
+                          <rect
+                            x={item.x + item.w - 0.64}
+                            y={item.y + 0.18}
+                            width={0.38}
+                            height={0.68}
+                            rx={0.08}
+                            fill={furnFill}
+                            stroke={furnStroke}
+                            strokeWidth={0.025}
+                          />
+                          <rect
+                            x={item.x + item.w - 0.64}
+                            y={item.y + item.h - 0.86}
+                            width={0.38}
+                            height={0.68}
+                            rx={0.08}
+                            fill={furnFill}
+                            stroke={furnStroke}
+                            strokeWidth={0.025}
+                          />
+                          <line
+                            x1={item.x + item.w - 0.78}
+                            y1={item.y + 0.05}
+                            x2={item.x + item.w - 0.78}
+                            y2={item.y + item.h - 0.05}
+                            stroke={furnStroke}
+                            strokeWidth={0.02}
+                            strokeOpacity={0.6}
+                          />
+                        </>
+                      );
 
-                  case 'sofa_2':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.9}>
-                        <rect
-                          x={item.x}
-                          y={item.y}
-                          width={item.w}
-                          height={item.h}
-                          rx={0.08}
-                          fill={furnFill}
-                          fillOpacity={0.62}
-                          stroke={furnStroke}
-                          strokeWidth={0.032}
-                        />
-                        <line
-                          x1={item.x + item.w / 2}
-                          y1={item.y + 0.06}
-                          x2={item.x + item.w / 2}
-                          y2={item.y + item.h - 0.18}
-                          stroke={furnStroke}
-                          strokeWidth={0.02}
-                          strokeOpacity={0.5}
-                        />
-                        <rect
-                          x={item.x + 0.06}
-                          y={item.y + item.h - 0.2}
-                          width={item.w - 0.12}
-                          height={0.16}
-                          rx={0.04}
-                          fill={furnMuted}
-                          stroke={furnStroke}
-                          strokeWidth={0.02}
-                        />
-                      </g>
-                    );
+                    case 'sofa_l':
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={0.92}
+                            height={item.h - 0.88}
+                            rx={0.1}
+                            fill={furnFill}
+                            fillOpacity={0.62}
+                            stroke={furnStroke}
+                            strokeWidth={0.035}
+                          />
+                          <rect
+                            x={item.x}
+                            y={item.y + item.h - 0.92}
+                            width={item.w}
+                            height={0.92}
+                            rx={0.1}
+                            fill={furnFill}
+                            fillOpacity={0.68}
+                            stroke={furnStroke}
+                            strokeWidth={0.035}
+                          />
+                          <rect
+                            x={item.x + 0.04}
+                            y={item.y + item.h - 0.24}
+                            width={item.w - 0.08}
+                            height={0.2}
+                            rx={0.05}
+                            fill={furnMuted}
+                            fillOpacity={0.55}
+                            stroke={furnStroke}
+                            strokeWidth={0.02}
+                          />
+                          <rect
+                            x={item.x + 0.04}
+                            y={item.y + 0.04}
+                            width={0.2}
+                            height={item.h - 0.12}
+                            rx={0.05}
+                            fill={furnMuted}
+                            fillOpacity={0.55}
+                            stroke={furnStroke}
+                            strokeWidth={0.02}
+                          />
+                        </>
+                      );
 
-                  case 'piano':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.95}>
-                        <rect
-                          x={item.x}
-                          y={item.y}
-                          width={item.w}
-                          height={item.h}
-                          rx={0.06}
-                          fill={furnFill}
-                          fillOpacity={0.88}
-                          stroke={furnStroke}
-                          strokeWidth={0.035}
-                        />
-                        <rect
-                          x={item.x + 0.08}
-                          y={item.y + 0.08}
-                          width={item.w - 0.16}
-                          height={item.h * 0.44}
-                          rx={0.02}
-                          fill="#1e293b"
-                          fillOpacity={0.12}
-                        />
-                        {pianoKeys.map((kIdx) => {
-                          const kw = (item.w - 0.2) / pianoKeys.length;
-                          const kx = item.x + 0.1 + kIdx * kw;
-                          const hasSharp = kIdx % 7 !== 2 && kIdx % 7 !== 6 && kIdx < pianoKeys.length - 1;
-                          return (
-                            <g key={kIdx}>
-                              <rect
-                                x={kx}
-                                y={item.y + 0.08}
-                                width={kw}
-                                height={item.h - 0.16}
-                                fill="#ffffff"
-                                stroke="#334155"
-                                strokeWidth={0.015}
-                              />
-                              {hasSharp && (
+                    case 'sofa_2':
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={item.w}
+                            height={item.h}
+                            rx={0.08}
+                            fill={furnFill}
+                            fillOpacity={0.62}
+                            stroke={furnStroke}
+                            strokeWidth={0.032}
+                          />
+                          <line
+                            x1={item.x + item.w / 2}
+                            y1={item.y + 0.06}
+                            x2={item.x + item.w / 2}
+                            y2={item.y + item.h - 0.18}
+                            stroke={furnStroke}
+                            strokeWidth={0.02}
+                            strokeOpacity={0.5}
+                          />
+                          <rect
+                            x={item.x + 0.06}
+                            y={item.y + item.h - 0.2}
+                            width={item.w - 0.12}
+                            height={0.16}
+                            rx={0.04}
+                            fill={furnMuted}
+                            stroke={furnStroke}
+                            strokeWidth={0.02}
+                          />
+                        </>
+                      );
+
+                    case 'piano':
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={item.w}
+                            height={item.h}
+                            rx={0.06}
+                            fill={furnFill}
+                            fillOpacity={0.88}
+                            stroke={furnStroke}
+                            strokeWidth={0.035}
+                          />
+                          <rect
+                            x={item.x + 0.08}
+                            y={item.y + 0.08}
+                            width={item.w - 0.16}
+                            height={item.h * 0.44}
+                            rx={0.02}
+                            fill="#1e293b"
+                            fillOpacity={0.12}
+                          />
+                          {pianoKeys.map((kIdx) => {
+                            const kw = (item.w - 0.2) / pianoKeys.length;
+                            const kx = item.x + 0.1 + kIdx * kw;
+                            const hasSharp = kIdx % 7 !== 2 && kIdx % 7 !== 6 && kIdx < pianoKeys.length - 1;
+                            return (
+                              <g key={kIdx}>
                                 <rect
-                                  x={kx + kw * 0.65}
+                                  x={kx}
                                   y={item.y + 0.08}
-                                  width={kw * 0.62}
-                                  height={(item.h - 0.16) * 0.58}
-                                  fill="#0f172a"
+                                  width={kw}
+                                  height={item.h - 0.16}
+                                  fill="#ffffff"
+                                  stroke="#334155"
+                                  strokeWidth={0.015}
                                 />
-                              )}
-                            </g>
-                          );
-                        })}
-                      </g>
-                    );
+                                {hasSharp && (
+                                  <rect
+                                    x={kx + kw * 0.65}
+                                    y={item.y + 0.08}
+                                    width={kw * 0.62}
+                                    height={(item.h - 0.16) * 0.58}
+                                    fill="#0f172a"
+                                  />
+                                )}
+                              </g>
+                            );
+                          })}
+                        </>
+                      );
 
-                  case 'desk_lamp':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.9}>
+                    case 'desk_lamp':
+                      return (
+                        <>
+                          <rect
+                            x={item.x}
+                            y={item.y}
+                            width={item.w}
+                            height={item.h}
+                            rx={0.06}
+                            fill={furnFill}
+                            fillOpacity={0.62}
+                            stroke={furnStroke}
+                            strokeWidth={0.03}
+                          />
+                          <circle
+                            cx={item.x + 0.28}
+                            cy={item.y + item.h * 0.48}
+                            r={0.14}
+                            fill="#fef3c7"
+                            stroke={furnStroke}
+                            strokeWidth={0.024}
+                          />
+                        </>
+                      );
+
+                    case 'toilet':
+                      return (
+                        <>
+                          <rect
+                            x={item.x + item.w - 0.24}
+                            y={item.y + 0.04}
+                            width={0.22}
+                            height={item.h - 0.08}
+                            rx={0.04}
+                            fill={furnFill}
+                            fillOpacity={0.8}
+                            stroke={furnStroke}
+                            strokeWidth={0.028}
+                          />
+                          <ellipse
+                            cx={item.x + item.w * 0.38}
+                            cy={item.y + item.h / 2}
+                            rx={item.w * 0.32}
+                            ry={item.h * 0.42}
+                            fill={furnFill}
+                            fillOpacity={0.8}
+                            stroke={furnStroke}
+                            strokeWidth={0.028}
+                          />
+                        </>
+                      );
+
+                    default:
+                      return (
                         <rect
                           x={item.x}
                           y={item.y}
@@ -1079,65 +1311,138 @@ export function HouseMap2D({
                           height={item.h}
                           rx={0.06}
                           fill={furnFill}
-                          fillOpacity={0.62}
-                          stroke={furnStroke}
-                          strokeWidth={0.03}
-                        />
-                        <circle
-                          cx={item.x + 0.28}
-                          cy={item.y + item.h * 0.48}
-                          r={0.14}
-                          fill="#fef3c7"
-                          stroke={furnStroke}
-                          strokeWidth={0.024}
-                        />
-                      </g>
-                    );
-
-                  case 'toilet':
-                    return (
-                      <g key={item.id} pointerEvents="none" opacity={0.9}>
-                        <rect
-                          x={item.x + item.w - 0.24}
-                          y={item.y + 0.04}
-                          width={0.22}
-                          height={item.h - 0.08}
-                          rx={0.04}
-                          fill={furnFill}
-                          fillOpacity={0.8}
+                          fillOpacity={item.color ? 0.85 : 0.55}
                           stroke={furnStroke}
                           strokeWidth={0.028}
                         />
-                        <ellipse
-                          cx={item.x + item.w * 0.38}
-                          cy={item.y + item.h / 2}
-                          rx={item.w * 0.32}
-                          ry={item.h * 0.42}
-                          fill={furnFill}
-                          fillOpacity={0.8}
-                          stroke={furnStroke}
-                          strokeWidth={0.028}
-                        />
-                      </g>
-                    );
+                      );
+                  }
+                };
 
-                  default:
-                    return (
-                      <rect
-                        key={item.id}
-                        x={item.x}
-                        y={item.y}
-                        width={item.w}
-                        height={item.h}
-                        rx={0.06}
-                        fill={furnFill}
-                        fillOpacity={0.55}
-                        stroke={furnStroke}
-                        strokeWidth={0.028}
+                return (
+                  <g
+                    key={item.id}
+                    transform={rotDeg !== 0 ? `rotate(${rotDeg} ${cx} ${cy})` : undefined}
+                    opacity={live ? 0.88 : 0.95}
+                    pointerEvents={canInteractiveFurn ? 'auto' : 'none'}
+                    style={
+                      canDragFurn
+                        ? { cursor: live ? 'grabbing' : 'grab' }
+                        : canInteractiveFurn
+                          ? { cursor: 'pointer' }
+                          : undefined
+                    }
+                    onPointerDown={(e) => {
+                      if (!canInteractiveFurn) return;
+                      if (e.pointerType === 'mouse' && e.button !== 0) return;
+                      e.stopPropagation();
+                      triggerHaptic('selection');
+                      onSelectFurniture?.(item.id);
+                      if (!canDragFurn) return;
+                      const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+                      if (!svgPt) return;
+                      viewportRef.current?.setPointerCapture?.(e.pointerId);
+                      furnitureDragRef.current = {
+                        kind: 'move',
+                        pointerId: e.pointerId,
+                        furnitureId: item.id,
+                        startSvg: svgPt,
+                        origX: item.x,
+                        origY: item.y,
+                        w: item.w,
+                        h: item.h,
+                        rotationDeg: rotDeg,
+                        moved: false,
+                      };
+                    }}
+                  >
+                    <title>{`${item.label} (${formatCentimeters(item.w)} × ${formatCentimeters(item.h)})`}</title>
+                    {/* Solid transparent hit target so even non-rectangular items grab cleanly */}
+                    <rect
+                      x={item.x}
+                      y={item.y}
+                      width={item.w}
+                      height={item.h}
+                      fill="transparent"
+                    />
+                    {renderVector()}
+
+                    {item.linkedProductId && !isFurnitureSelected && (
+                      <circle
+                        cx={item.x + item.w - 0.08}
+                        cy={item.y + 0.08}
+                        r={0.045}
+                        fill="#10b981"
+                        stroke="#ffffff"
+                        strokeWidth={0.018}
                         pointerEvents="none"
                       />
-                    );
-                }
+                    )}
+
+                    {isFurnitureSelected && (
+                      <g>
+                        <rect
+                          x={item.x - 0.035}
+                          y={item.y - 0.035}
+                          width={item.w + 0.07}
+                          height={item.h + 0.07}
+                          rx={0.07}
+                          fill="none"
+                          stroke="#0ea5e9"
+                          strokeWidth={0.045}
+                          strokeDasharray="0.12 0.06"
+                          pointerEvents="none"
+                        />
+                        {canDragFurn && (
+                          <g
+                            style={{ cursor: 'crosshair' }}
+                            onPointerDown={(e) => {
+                              if (e.pointerType === 'mouse' && e.button !== 0) return;
+                              e.stopPropagation();
+                              triggerHaptic('selection');
+                              viewportRef.current?.setPointerCapture?.(e.pointerId);
+                              furnitureDragRef.current = {
+                                kind: 'rotate',
+                                pointerId: e.pointerId,
+                                furnitureId: item.id,
+                                x: item.x,
+                                y: item.y,
+                                cx,
+                                cy,
+                                origRotDeg: rotDeg,
+                                moved: false,
+                              };
+                            }}
+                          >
+                            <line
+                              x1={cx}
+                              y1={item.y + item.h + 0.035}
+                              x2={cx}
+                              y2={item.y + item.h + 0.28}
+                              stroke="#0ea5e9"
+                              strokeWidth={0.032}
+                              pointerEvents="none"
+                            />
+                            <circle
+                              cx={cx}
+                              cy={item.y + item.h + 0.31}
+                              r={0.18}
+                              fill="transparent"
+                            />
+                            <circle
+                              cx={cx}
+                              cy={item.y + item.h + 0.31}
+                              r={0.095}
+                              fill="#0ea5e9"
+                              stroke="#ffffff"
+                              strokeWidth={0.03}
+                            />
+                          </g>
+                        )}
+                      </g>
+                    )}
+                  </g>
+                );
               })}
 
             {/* Piano Snack / Custom Kitchen Boundary Divider */}
@@ -2079,6 +2384,99 @@ export function HouseMap2D({
               );
             })}
 
+            {/* Top-pass Full-Corner Highlight for Selected/Holding Wall */}
+            {plan.walls
+              .filter((w) => selectedWallId === w.id || holdingWallId === w.id)
+              .map((w) => {
+                const isHolding = holdingWallId === w.id;
+                const isParapet = w.kind === 'parapet';
+                const dx = w.x2 - w.x1;
+                const dy = w.y2 - w.y1;
+                const len = Math.hypot(dx, dy);
+                let x1 = w.x1;
+                let y1 = w.y1;
+                let x2 = w.x2;
+                let y2 = w.y2;
+                if (!isParapet && len >= 0.02) {
+                  const isH = Math.abs(dy) < 0.015;
+                  const isV = Math.abs(dx) < 0.015;
+                  if (isH || isV) {
+                    const tx = dx / len;
+                    const ty = dy / len;
+                    const hasCollinearAt = (px: number, py: number) =>
+                      plan.walls.some((other) => {
+                        if (other.id === w.id || other.kind === 'parapet') return false;
+                        const odx = other.x2 - other.x1;
+                        const ody = other.y2 - other.y1;
+                        const olen = Math.hypot(odx, ody);
+                        if (olen < 0.02) return false;
+                        if (Math.abs((odx / olen) * tx + (ody / olen) * ty) < 0.98) return false;
+                        return (
+                          Math.hypot(px - other.x1, py - other.y1) < 0.03 ||
+                          Math.hypot(px - other.x2, py - other.y2) < 0.03
+                        );
+                      });
+                    const getCornerExt = (px: number, py: number) => {
+                      if (hasCollinearAt(px, py)) return 0;
+                      for (const other of plan.walls) {
+                        if (other.id === w.id || other.kind === 'parapet') continue;
+                        const oIsH = Math.abs(other.y1 - other.y2) < 0.015;
+                        const oIsV = Math.abs(other.x1 - other.x2) < 0.015;
+                        if ((isH && !oIsV) || (isV && !oIsH)) continue;
+                        if (
+                          Math.hypot(px - other.x1, py - other.y1) < 0.02 ||
+                          Math.hypot(px - other.x2, py - other.y2) < 0.02
+                        ) {
+                          return getWallThicknessM(other) / 2;
+                        }
+                      }
+                      return 0;
+                    };
+                    const e1 = getCornerExt(w.x1, w.y1);
+                    const e2 = getCornerExt(w.x2, w.y2);
+                    x1 -= tx * e1;
+                    y1 -= ty * e1;
+                    x2 += tx * e2;
+                    y2 += ty * e2;
+                  }
+                }
+                const isWallLocked = Boolean(plan.lockedWallIds?.includes(w.id));
+                return (
+                  <g key={`${w.id}-top-hl`} pointerEvents="none">
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={isHolding ? '#3b82f6' : '#f59e0b'}
+                      strokeOpacity={isHolding ? 0.5 : 0.35}
+                      strokeWidth={isHolding ? 0.38 : 0.32}
+                      strokeLinecap={isParapet ? 'round' : 'butt'}
+                    />
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={isHolding ? '#2563eb' : '#f59e0b'}
+                      strokeWidth={0.16}
+                      strokeDasharray={isParapet ? '0.22 0.09' : undefined}
+                      strokeLinecap={isParapet ? 'round' : 'butt'}
+                    />
+                    {isWallLocked && (
+                      <circle
+                        cx={w.midX}
+                        cy={w.midY}
+                        r={0.068}
+                        fill="#10b981"
+                        stroke="#ffffff"
+                        strokeWidth={0.022}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
             {/* Terrace Architectural Columns */}
             {plan.columns.map((col) => {
               const deg = (col.angleRad * 180) / Math.PI;
@@ -2491,6 +2889,7 @@ export function HouseMap2D({
                       const mx = (a.x + b.x) / 2;
                       const my = (a.y + b.y) / 2;
                       const { nx, ny, length } = getPolygonEdgeNormal(poly, edgeIdx);
+                      const isEdgeLocked = !allowEditLocked && selectedRoomObj.lockedEdges.includes(edgeIdx);
                       const isEdgeSel = selectedEdgeIndex === edgeIdx;
                       const isMostlyVert = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
                       const labelX = mx + nx * 0.34;
@@ -2506,7 +2905,7 @@ export function HouseMap2D({
                               y1={a.y}
                               x2={b.x}
                               y2={b.y}
-                              stroke="#f59e0b"
+                              stroke={isEdgeLocked ? '#10b981' : '#f59e0b'}
                               strokeWidth={0.22}
                               strokeOpacity={0.45}
                               strokeLinecap="round"
@@ -2518,7 +2917,7 @@ export function HouseMap2D({
                             y1={a.y}
                             x2={b.x}
                             y2={b.y}
-                            stroke={isEdgeSel ? '#d97706' : '#f59e0b'}
+                            stroke={isEdgeLocked ? '#10b981' : isEdgeSel ? '#d97706' : '#f59e0b'}
                             strokeWidth={isEdgeSel ? 0.13 : 0.075}
                             strokeLinecap="round"
                             pointerEvents="none"
@@ -2567,92 +2966,102 @@ export function HouseMap2D({
                                   ? `rotate(-90 ${labelX} ${labelY})`
                                   : `rotate(${readableDeg} ${labelX} ${labelY})`
                               }
-                              fill={isEdgeSel ? '#b45309' : isDark ? '#fde68a' : '#92400e'}
+                              fill={isEdgeLocked ? '#059669' : isEdgeSel ? '#b45309' : isDark ? '#fde68a' : '#92400e'}
                               stroke={isDark ? '#0f172a' : '#ffffff'}
                               strokeWidth={0.07}
                               paintOrder="stroke"
                               pointerEvents="none"
                             >
-                              #{edgeIdx + 1} · {formatMeters(length)}
+                              {isEdgeLocked ? '🔒 ' : ''}#{edgeIdx + 1} · {formatMeters(length)}
                             </text>
                           )}
 
-                          {/* Midpoint edge shift handle */}
-                          <g
-                            transform={`translate(${mx}, ${my}) rotate(${deg})`}
-                            style={{ cursor: isMostlyVert ? 'ew-resize' : 'ns-resize' }}
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              const svgPt = clientToSvgPoint(e.clientX, e.clientY);
-                              if (!svgPt) return;
-                              triggerHaptic('selection');
-                              onSelectEdge?.(edgeIdx);
-                              viewportRef.current?.setPointerCapture?.(e.pointerId);
-                              polyDragRef.current = {
-                                kind: 'edge',
-                                pointerId: e.pointerId,
-                                roomId: selectedRoomObj.id,
-                                edgeIndex: edgeIdx,
-                                startSvg: svgPt,
-                                origPolygon: poly.map((p) => ({ ...p })),
-                                nx,
-                                ny,
-                                moved: false,
-                              };
-                            }}
-                          >
-                            <rect
-                              x={-0.19}
-                              y={-0.11}
-                              width={0.38}
-                              height={0.22}
-                              rx={0.08}
-                              fill={isEdgeSel ? '#d97706' : '#f59e0b'}
-                              stroke="#ffffff"
-                              strokeWidth={0.035}
-                            />
-                            <line
-                              x1={-0.09}
-                              y1={0}
-                              x2={0.09}
-                              y2={0}
-                              stroke="#ffffff"
-                              strokeWidth={0.03}
-                              strokeLinecap="round"
-                            />
-                          </g>
+                          {/* Midpoint edge shift handle (hidden when edge is locked & !allowEditLocked) */}
+                          {!isEdgeLocked && (
+                            <g
+                              transform={`translate(${mx}, ${my}) rotate(${deg})`}
+                              style={{ cursor: isMostlyVert ? 'ew-resize' : 'ns-resize' }}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+                                if (!svgPt) return;
+                                triggerHaptic('selection');
+                                onSelectEdge?.(edgeIdx);
+                                viewportRef.current?.setPointerCapture?.(e.pointerId);
+                                polyDragRef.current = {
+                                  kind: 'edge',
+                                  pointerId: e.pointerId,
+                                  roomId: selectedRoomObj.id,
+                                  edgeIndex: edgeIdx,
+                                  startSvg: svgPt,
+                                  origPolygon: poly.map((p) => ({ ...p })),
+                                  nx,
+                                  ny,
+                                  moved: false,
+                                };
+                              }}
+                            >
+                              <rect
+                                x={-0.19}
+                                y={-0.11}
+                                width={0.38}
+                                height={0.22}
+                                rx={0.08}
+                                fill={isEdgeSel ? '#d97706' : '#f59e0b'}
+                                stroke="#ffffff"
+                                strokeWidth={0.035}
+                              />
+                              <line
+                                x1={-0.09}
+                                y1={0}
+                                x2={0.09}
+                                y2={0}
+                                stroke="#ffffff"
+                                strokeWidth={0.03}
+                                strokeLinecap="round"
+                              />
+                            </g>
+                          )}
                         </g>
                       );
                     })}
 
-                    {/* Corner / Split Vertex Drag Handles */}
-                    {poly.map((pt, vertexIdx) => (
-                      <circle
-                        key={`poly-v-${vertexIdx}`}
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={0.14}
-                        fill="#4f46e5"
-                        stroke="#ffffff"
-                        strokeWidth={0.038}
-                        style={{ cursor: 'move' }}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          triggerHaptic('selection');
-                          viewportRef.current?.setPointerCapture?.(e.pointerId);
-                          polyDragRef.current = {
-                            kind: 'vertex',
-                            pointerId: e.pointerId,
-                            roomId: selectedRoomObj.id,
-                            vertexIndex: vertexIdx,
-                            origPolygon: poly.map((p) => ({ ...p })),
-                            moved: false,
-                          };
-                        }}
-                      >
-                        <title>{`Vertice ${vertexIdx + 1} (${formatMeters(pt.x)}, ${formatMeters(pt.y)})`}</title>
-                      </circle>
-                    ))}
+                    {/* Corner / Split Vertex Drag Handles (skip corners touching locked edges when !allowEditLocked) */}
+                    {poly.map((pt, vertexIdx) => {
+                      const prevEdgeIdx = (vertexIdx - 1 + poly.length) % poly.length;
+                      const touchesLockedEdge =
+                        !allowEditLocked &&
+                        (selectedRoomObj.lockedEdges.includes(vertexIdx) ||
+                          selectedRoomObj.lockedEdges.includes(prevEdgeIdx));
+                      if (touchesLockedEdge) return null;
+                      return (
+                        <circle
+                          key={`poly-v-${vertexIdx}`}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={0.14}
+                          fill="#4f46e5"
+                          stroke="#ffffff"
+                          strokeWidth={0.038}
+                          style={{ cursor: 'move' }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic('selection');
+                            viewportRef.current?.setPointerCapture?.(e.pointerId);
+                            polyDragRef.current = {
+                              kind: 'vertex',
+                              pointerId: e.pointerId,
+                              roomId: selectedRoomObj.id,
+                              vertexIndex: vertexIdx,
+                              origPolygon: poly.map((p) => ({ ...p })),
+                              moved: false,
+                            };
+                          }}
+                        >
+                          <title>{`Vertice ${vertexIdx + 1} (${formatMeters(pt.x)}, ${formatMeters(pt.y)})`}</title>
+                        </circle>
+                      );
+                    })}
                   </g>
                 );
               })()}

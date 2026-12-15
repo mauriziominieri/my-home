@@ -823,9 +823,13 @@ import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
 import { HouseMapView } from './components/HouseMapView';
 import {
+  FloorFurnitureItem,
   floorplanCustomizationToArticlePayload,
   HOUSE_FLOORPLAN_DOC_ID,
   HouseFloorplanCustomization,
+  parseFloorplanCustomizationFromArticles,
+  readLocalFloorplanCustomization,
+  resolveFloorPlanState,
 } from './utils/houseFloorplan';
 import { SettingsView } from './components/SettingsView';
 import {
@@ -1907,6 +1911,17 @@ export default function App() {
     section: 'start_page';
     nonce: number;
   } | null>(null);
+  const [liveFloorplanFurniture, setLiveFloorplanFurniture] = useState<FloorFurnitureItem[] | null>(
+    null
+  );
+  const [mapFocusFurnitureRequest, setMapFocusFurnitureRequest] = useState<{
+    furnitureId: string;
+    nonce: number;
+  } | null>(null);
+  const [researchesFocusRequest, setResearchesFocusRequest] = useState<{
+    researchId: string;
+    nonce: number;
+  } | null>(null);
 
   const navigateToSection = useCallback((section: NavSection) => {
     hasUserNavigatedRef.current = true;
@@ -1978,6 +1993,25 @@ export default function App() {
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
   const latestHomeArticlesRef = useRef<HomeArticleRecord[]>([]);
   latestHomeArticlesRef.current = homeArticles;
+  const floorplanArticles = useMemo(
+    () => (user ? homeArticles : publicFloorplanArticle ? [publicFloorplanArticle] : []),
+    [homeArticles, publicFloorplanArticle, user]
+  );
+  const resolvedFloorplanFurniture = useMemo(() => {
+    if (liveFloorplanFurniture) return liveFloorplanFurniture;
+    const fromCloud = parseFloorplanCustomizationFromArticles(floorplanArticles);
+    const local = readLocalFloorplanCustomization();
+    return resolveFloorPlanState(fromCloud ?? local).furniture;
+  }, [floorplanArticles, liveFloorplanFurniture]);
+  const linkedFurnitureByResearchId = useMemo(() => {
+    const map: Record<string, FloorFurnitureItem[]> = {};
+    for (const furn of resolvedFloorplanFurniture) {
+      if (!furn.linkedProductId) continue;
+      if (!map[furn.linkedProductId]) map[furn.linkedProductId] = [];
+      map[furn.linkedProductId].push(furn);
+    }
+    return map;
+  }, [resolvedFloorplanFurniture]);
   const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>(() => {
     const ownerHint = readCachedPublicOwnerUid();
     const cached = readCachedSpesaArticles();
@@ -11898,15 +11932,17 @@ export default function App() {
           {activeNav === 'mappa' && (
             <HouseMapView
               homeConfig={effectiveHomeConfig}
-              articles={
-                user
-                  ? homeArticles
-                  : publicFloorplanArticle
-                    ? [publicFloorplanArticle]
-                    : []
-              }
+              articles={floorplanArticles}
               articlesLoaded={Boolean(user && homeArticlesLoaded)}
+              researches={productResearches}
               onNavigate={navigateToSection}
+              onOpenProductResearch={(researchId) => {
+                setResearchesFocusRequest({ researchId, nonce: Date.now() });
+                navigateToSection('ricerche');
+              }}
+              focusFurnitureRequest={mapFocusFurnitureRequest}
+              onConsumeFocusFurniture={() => setMapFocusFurnitureRequest(null)}
+              onFurnitureChange={setLiveFloorplanFurniture}
               readOnly={!canEdit}
               onSaveFloorplanCustomization={handleSaveFloorplanCustomization}
             />
@@ -11946,6 +11982,13 @@ export default function App() {
               researchDocuments={researchDocuments}
               readOnly={!canEdit}
               onSignIn={handleSignIn}
+              linkedFurnitureByResearchId={linkedFurnitureByResearchId}
+              onOpenFurnitureOnMap={(furnitureId) => {
+                setMapFocusFurnitureRequest({ furnitureId, nonce: Date.now() });
+                navigateToSection('mappa');
+              }}
+              focusResearchRequest={researchesFocusRequest}
+              onConsumeFocusResearch={() => setResearchesFocusRequest(null)}
               onAddResearch={handleAddProductResearch}
               onUpdateResearch={handleUpdateProductResearch}
               onDeleteResearch={handleDeleteProductResearch}

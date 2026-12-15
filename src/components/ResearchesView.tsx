@@ -18,6 +18,7 @@ import {
   Link2,
   List,
   Loader2,
+  MapPin,
   Paperclip,
   Pencil,
   Pin,
@@ -166,12 +167,17 @@ import {
   parseResearchQueueDiffDetails,
   ResearchSiteRefreshDiff,
 } from '../utils/researchDiff';
+import { FloorFurnitureItem } from '../utils/houseFloorplan';
 
 interface ResearchesViewProps {
   researches: ProductResearchRecord[];
   researchDocuments: HomeDocumentRecord[];
   readOnly?: boolean;
   onSignIn?: () => void;
+  linkedFurnitureByResearchId?: Record<string, FloorFurnitureItem[]>;
+  onOpenFurnitureOnMap?: (furnitureId: string) => void;
+  focusResearchRequest?: { researchId: string; nonce: number } | null;
+  onConsumeFocusResearch?: () => void;
   onAddResearch: (
     item: Omit<ProductResearchRecord, 'id' | 'ownerId' | 'createdAtMs'>
   ) => Promise<string | void>;
@@ -1245,6 +1251,10 @@ export function ResearchesView({
   researchDocuments,
   readOnly = false,
   onSignIn,
+  linkedFurnitureByResearchId = {},
+  onOpenFurnitureOnMap,
+  focusResearchRequest = null,
+  onConsumeFocusResearch,
   onAddResearch,
   onUpdateResearch,
   onDeleteResearch,
@@ -1498,6 +1508,41 @@ export function ResearchesView({
   );
   const collapsedRoomsRef = useRef(collapsedRooms);
   collapsedRoomsRef.current = collapsedRooms;
+  const [highlightedResearchId, setHighlightedResearchId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusResearchRequest?.researchId) return;
+    const targetId = focusResearchRequest.researchId;
+    const target = allResearches.find((r) => r.id === targetId);
+    if (target) {
+      setSearchText('');
+      setStatusFilter('all');
+      setCategoryFilter('all');
+      setOnlyExtraFamily(false);
+      setSelectedRooms([]);
+      setBrandFilter('all');
+      setStoreFilter('all');
+      const roomKey = normalizeResearchRoom(getEffectiveItem(target).room) || 'none';
+      setCollapsedRooms((prev) => (prev[roomKey] ? { ...prev, [roomKey]: false } : prev));
+      setHighlightedResearchId(target.id);
+    }
+    onConsumeFocusResearch?.();
+    if (!target || typeof window === 'undefined') return;
+    const scrollTimer = window.setTimeout(() => {
+      const mobileViewport = window.matchMedia('(max-width: 767px)').matches;
+      const el = document.getElementById(
+        mobileViewport ? `research-mobile-card-${target.id}` : `research-card-${target.id}`
+      );
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 90);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedResearchId((curr) => (curr === target.id ? null : curr));
+    }, 2800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusResearchRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return subscribeAppSettings((next) => {
@@ -6066,6 +6111,9 @@ export function ResearchesView({
           readOnly={readOnly}
           writesDisabled={writesDisabled}
           onSignIn={onSignIn}
+          linkedFurnitureByResearchId={linkedFurnitureByResearchId}
+          onOpenFurnitureOnMap={onOpenFurnitureOnMap}
+          highlightedResearchId={highlightedResearchId}
           getEffectiveItem={getEffectiveItem}
           extraFamilyCount={extraFamilyCount}
           pageTotals={pageTotals}
@@ -8708,6 +8756,19 @@ export function ResearchesView({
                     <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
 
+                  {(linkedFurnitureByResearchId[item.id] || []).map((furn) => (
+                    <button
+                      key={furn.id}
+                      type="button"
+                      onClick={() => onOpenFurnitureOnMap?.(furn.id)}
+                      title={`Mostra "${furn.label}" nella mappa della casa`}
+                      className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 dark:text-emerald-300 dark:hover:text-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:border-emerald-500/35 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <MapPin className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+                      <span className="truncate max-w-[140px]">Mappa · {furn.label}</span>
+                    </button>
+                  ))}
+
                   {inListFooter && (
                     <button
                       type="button"
@@ -8846,11 +8907,13 @@ export function ResearchesView({
                 id={`research-card-${item.id}`}
                 key={item.id}
                 className={`bg-white dark:bg-slate-900 border rounded-xl overflow-hidden flex flex-col transition-colors shadow-xs dark:shadow-none ${
-                  isLocalDraft || hasPendingEdits
-                    ? 'border-sky-400 dark:border-sky-400/75 ring-1 ring-sky-500/20'
-                    : localQueueChange
-                      ? 'border-amber-400/85 dark:border-amber-500/65 ring-1 ring-amber-400/25'
-                      : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+                  highlightedResearchId === item.id
+                    ? 'border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-500/40'
+                    : isLocalDraft || hasPendingEdits
+                      ? 'border-sky-400 dark:border-sky-400/75 ring-1 ring-sky-500/20'
+                      : localQueueChange
+                        ? 'border-amber-400/85 dark:border-amber-500/65 ring-1 ring-amber-400/25'
+                        : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
                 }`}
               >
                 <div className={isList ? 'flex flex-row items-start flex-1 min-w-0' : 'flex flex-col flex-1 min-w-0'}>

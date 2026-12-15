@@ -7,11 +7,14 @@ import {
   Check,
   Compass,
   Crosshair,
+  ExternalLink,
+  Link2,
   Lock,
   Map as MapIcon,
   Minus,
   Plus,
   RotateCcw,
+  RotateCw,
   Ruler,
   Save,
   Settings,
@@ -23,42 +26,50 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { HomeArticleRecord, HomeSystemConfig, NavSection } from '../types/home';
+import {
+  HomeArticleRecord,
+  HomeSystemConfig,
+  NavSection,
+  ProductResearchRecord,
+} from '../types/home';
 import {
   DEFAULT_DOOR_LEAF_THICKNESS_M,
   DEFAULT_VETRATA_CORNICE_M,
   DoorFinishStyle,
   DoorLockedFields,
-  DoorOverride,
   DoorWallAdaptationPreview,
   EdgeResizeAdaptationPreview,
   FLOORPLAN_CEILING_HEIGHT_M,
+  FLOORPLAN_FURNITURE,
   FloorDoorway,
+  FloorFurnitureItem,
+  FloorFurnitureKind,
   FloorPlanRoomId,
   FloorPoint,
+  FurnitureOverride,
   HouseFloorplanCustomization,
   ResolvedFloorPlanRoom,
   ResolvedFloorPlanState,
   ResolvedWallSegment,
   applyDoorAndSpalleAdaptation,
   describeDoorKind,
+  describeFurnitureKind,
   describePolygonEdgeAnchorLabels,
   findAdjacentDoorForWall,
   findDoorRoomAndEdge,
   findMatchingPolygonEdgeIndex,
-  formatCentimeters,
-  formatMeters,
+  formatHumanMeasurement,
   getDefaultFloorplanCustomization,
   getDoorDefaultFinishStyle,
   getDoorEffectiveLeafThicknessM,
   getDoorWallBounds,
   getPolygonEdgeNormal,
-  getPolygonEdgeSubSegments,
   getWallThicknessM,
   inspectDoorWallAdaptation,
   inspectEdgeResizeAdaptation,
   isDoorFieldLocked,
   isDoorOnRoomBoundary,
+  normalizeFurnitureRotationDeg,
   parseFloorplanCustomizationFromArticles,
   readLocalFloorplanCustomization,
   resizePolygonEdgeLength,
@@ -69,6 +80,7 @@ import {
   sanitizeFloorplanCustomization,
   writeLocalFloorplanCustomization,
 } from '../utils/houseFloorplan';
+import { formatEuroIt } from '../utils/researchHelpers';
 import { triggerHaptic } from '../utils/haptics';
 import { HouseMap2D, Map2DToolMode } from './HouseMap2D';
 import { HouseMap3D } from './HouseMap3D';
@@ -80,7 +92,12 @@ interface HouseMapViewProps {
   homeConfig?: Omit<HomeSystemConfig, 'ownerId'> | HomeSystemConfig;
   articles?: HomeArticleRecord[];
   articlesLoaded?: boolean;
+  researches?: ProductResearchRecord[];
   onNavigate?: (section: NavSection) => void;
+  onOpenProductResearch?: (researchId: string) => void;
+  focusFurnitureRequest?: { furnitureId: string; nonce: number } | null;
+  onConsumeFocusFurniture?: () => void;
+  onFurnitureChange?: (furniture: FloorFurnitureItem[]) => void;
   readOnly?: boolean;
   onSaveFloorplanCustomization?: (cfg: HouseFloorplanCustomization) => Promise<void> | void;
 }
@@ -157,6 +174,11 @@ function findMatchingWallAfterUpdate(
 export function HouseMapView({
   articles = [],
   articlesLoaded = false,
+  researches = [],
+  onOpenProductResearch,
+  focusFurnitureRequest = null,
+  onConsumeFocusFurniture,
+  onFurnitureChange,
   readOnly = false,
   onSaveFloorplanCustomization,
 }: HouseMapViewProps) {
@@ -171,15 +193,15 @@ export function HouseMapView({
   const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
   const [selectedCustomSegmentId, setSelectedCustomSegmentId] = useState<string | null>(null);
+  const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
 
-  const [wallCmDraft, setWallCmDraft] = useState('');
-  const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
-  const [spallaAnchor, setSpallaAnchor] = useState<'start' | 'end'>('start');
   const [toolMode, setToolMode] = useState<Map2DToolMode>('select');
 
   const [showFurniture, setShowFurniture] = useState(false);
+  const prevShowFurnitureRef = useRef(showFurniture);
   const [showLabels, setShowLabels] = useState(false);
   const [showMeasurements, setShowMeasurements] = useState(false);
+  const [allowEditLocked, setAllowEditLocked] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [desktopSettingsOpen, setDesktopSettingsOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{
@@ -303,14 +325,16 @@ export function HouseMapView({
     const restored = sanitizeFloorplanCustomization(dbBaseline);
     const restoredJson = JSON.stringify(restored);
     const prev = customizationRef.current;
-    if (JSON.stringify(prev) === restoredJson) return;
 
-    triggerHaptic('selection');
-    setUndoStack((stack) => [...stack.slice(-29), prev]);
+    setUndoStack([]);
     dirtyInSessionRef.current = false;
     setOptimisticSavedJson(null);
     setJustSavedDb(false);
     setDbSaveError(null);
+
+    if (JSON.stringify(prev) === restoredJson) return;
+
+    triggerHaptic('selection');
     customizationRef.current = restored;
     setCustomization(restored);
     writeLocalFloorplanCustomization(restored);
@@ -319,6 +343,9 @@ export function HouseMapView({
     }
     setSelectedWallId(null);
     setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
+    setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
   }
 
   function commitCustomization(
@@ -423,6 +450,10 @@ export function HouseMapView({
 
   const plan = useMemo(() => resolveFloorPlanState(customization), [customization]);
 
+  useEffect(() => {
+    onFurnitureChange?.(plan.furniture);
+  }, [onFurnitureChange, plan.furniture]);
+
   const selectedRoom = useMemo(
     () => (selectedRoomId ? plan.rooms.find((r) => r.id === selectedRoomId) || null : null),
     [plan.rooms, selectedRoomId]
@@ -450,6 +481,40 @@ export function HouseMapView({
         : null,
     [plan.customSegments, selectedCustomSegmentId]
   );
+
+  const selectedFurniture = useMemo(
+    () =>
+      showFurniture && selectedFurnitureId
+        ? plan.furniture.find((f) => f.id === selectedFurnitureId) || null
+        : null,
+    [plan.furniture, selectedFurnitureId, showFurniture]
+  );
+
+  useEffect(() => {
+    const wasShowing = prevShowFurnitureRef.current;
+    prevShowFurnitureRef.current = showFurniture;
+    if (wasShowing && !showFurniture) {
+      setSelectedFurnitureId(null);
+    }
+  }, [showFurniture]);
+
+  useEffect(() => {
+    if (!focusFurnitureRequest?.furnitureId) return;
+    const target = plan.furniture.find((f) => f.id === focusFurnitureRequest.furnitureId);
+    setShowFurniture(true);
+    setSelectedRoomId(null);
+    setSelectedWallId(null);
+    setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
+    setSelectedCustomSegmentId(null);
+    if (target) {
+      setSelectedFurnitureId(target.id);
+      if (target.roomId) {
+        setFocusRequest({ roomId: target.roomId, nonce: focusFurnitureRequest.nonce });
+      }
+    }
+    onConsumeFocusFurniture?.();
+  }, [focusFurnitureRequest, onConsumeFocusFurniture, plan.furniture]);
 
   // Pick the room matching the clicked wall whose polygon edge length is closest to the wall length
   const activeEditableRoom = useMemo<ResolvedFloorPlanRoom | null>(() => {
@@ -514,30 +579,13 @@ export function HouseMapView({
     );
   }, [activeEdgeIndex, plan.openBoundaries, selectedDoor, selectedRoom, selectedWall]);
 
-  useEffect(() => {
-    if (selectedWall) {
-      setWallCmDraft(formatCmInputValue(selectedWall.length));
-      if (selectedWallAdjacentDoor) {
-        setSpallaAnchor(selectedWallAdjacentDoor.side === 'before' ? 'end' : 'start');
-      } else {
-        setEdgeAnchor('start');
-      }
-      return;
-    }
-    if (activeOpenBoundary) {
-      setWallCmDraft(formatCmInputValue(activeOpenBoundary.length));
-      setEdgeAnchor('start');
-      return;
-    }
-    setWallCmDraft('');
-  }, [activeOpenBoundary, selectedWall, selectedWallAdjacentDoor]);
-
   function handleSelectRoom(roomId: FloorPlanRoomId | null) {
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
     setSelectedDoorId(null);
     setSelectedEdgeIndex(null);
     setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
     if (!roomId && toolMode === 'edit_room') {
       setToolMode('select');
     }
@@ -551,6 +599,7 @@ export function HouseMapView({
       return;
     }
     setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
     const wall = plan.walls.find((w) => w.id === wallId);
     if (!wall || wall.roomIds.length === 0) return;
 
@@ -591,6 +640,7 @@ export function HouseMapView({
     if (!doorId) return;
     setSelectedWallId(null);
     setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
     const door = plan.doors.find((d) => d.id === doorId);
     if (!door) return;
     const loc = findDoorRoomAndEdge(door, plan.rooms, selectedRoomId);
@@ -600,8 +650,181 @@ export function HouseMapView({
     }
   }
 
+  function handleSelectFurniture(furnitureId: string | null) {
+    if (furnitureId && !showFurniture) return;
+    setSelectedFurnitureId(furnitureId);
+    if (!furnitureId) return;
+    setSelectedRoomId(null);
+    setSelectedWallId(null);
+    setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
+    setSelectedCustomSegmentId(null);
+  }
+
+  function handleUpdateFurniture(
+    furnitureId: string,
+    patch: Partial<Omit<FurnitureOverride, 'linkedProductId'>> & {
+      linkedProductId?: string | null;
+    }
+  ) {
+    if (!canModify) return;
+    commitCustomization((prev) => {
+      const customList = prev.customFurniture || [];
+      const customIdx = customList.findIndex((f) => f.id === furnitureId);
+      if (customIdx >= 0) {
+        const existing = customList[customIdx];
+        const nextLinked =
+          patch.linkedProductId === null
+            ? undefined
+            : patch.linkedProductId !== undefined
+              ? patch.linkedProductId || undefined
+              : existing.linkedProductId;
+        const updated: FloorFurnitureItem = {
+          ...existing,
+          ...(patch.label !== undefined ? { label: patch.label } : {}),
+          ...(patch.x !== undefined ? { x: round2(patch.x) } : {}),
+          ...(patch.y !== undefined ? { y: round2(patch.y) } : {}),
+          ...(patch.w !== undefined ? { w: Math.max(0.2, round2(patch.w)) } : {}),
+          ...(patch.h !== undefined ? { h: Math.max(0.2, round2(patch.h)) } : {}),
+          ...(patch.rotationDeg !== undefined
+            ? { rotationDeg: normalizeFurnitureRotationDeg(patch.rotationDeg) }
+            : {}),
+          ...(patch.color !== undefined ? { color: patch.color } : {}),
+          ...(nextLinked ? { linkedProductId: nextLinked } : {}),
+        };
+        if (!nextLinked) delete updated.linkedProductId;
+        const nextCustom = [...customList];
+        nextCustom[customIdx] = updated;
+        return { ...prev, customFurniture: nextCustom };
+      }
+
+      const baseItem = FLOORPLAN_FURNITURE.find((f) => f.id === furnitureId);
+      if (!baseItem) return prev;
+      const prevOverrides = { ...(prev.furnitureOverrides || {}) };
+      const prevOv = prevOverrides[furnitureId] || {};
+      const nextLinked =
+        patch.linkedProductId === null
+          ? undefined
+          : patch.linkedProductId !== undefined
+            ? patch.linkedProductId || undefined
+            : prevOv.linkedProductId;
+      const merged: FurnitureOverride = {
+        ...prevOv,
+        ...(patch.label !== undefined ? { label: patch.label } : {}),
+        ...(patch.x !== undefined ? { x: round2(patch.x) } : {}),
+        ...(patch.y !== undefined ? { y: round2(patch.y) } : {}),
+        ...(patch.w !== undefined ? { w: Math.max(0.2, round2(patch.w)) } : {}),
+        ...(patch.h !== undefined ? { h: Math.max(0.2, round2(patch.h)) } : {}),
+        ...(patch.rotationDeg !== undefined
+          ? { rotationDeg: normalizeFurnitureRotationDeg(patch.rotationDeg) }
+          : {}),
+        ...(patch.color !== undefined ? { color: patch.color } : {}),
+        ...(nextLinked ? { linkedProductId: nextLinked } : {}),
+      };
+      if (!nextLinked) delete merged.linkedProductId;
+      if (merged.label === baseItem.label) delete merged.label;
+      if (merged.x !== undefined && Math.abs(merged.x - baseItem.x) < 0.005) delete merged.x;
+      if (merged.y !== undefined && Math.abs(merged.y - baseItem.y) < 0.005) delete merged.y;
+      if (merged.w !== undefined && Math.abs(merged.w - baseItem.w) < 0.005) delete merged.w;
+      if (merged.h !== undefined && Math.abs(merged.h - baseItem.h) < 0.005) delete merged.h;
+      if (
+        merged.rotationDeg !== undefined &&
+        merged.rotationDeg === normalizeFurnitureRotationDeg(baseItem.rotationDeg ?? 0)
+      ) {
+        delete merged.rotationDeg;
+      }
+      if (merged.color !== undefined && merged.color === baseItem.color) delete merged.color;
+
+      if (Object.keys(merged).length === 0) {
+        delete prevOverrides[furnitureId];
+      } else {
+        prevOverrides[furnitureId] = merged;
+      }
+      return {
+        ...prev,
+        furnitureOverrides: Object.keys(prevOverrides).length > 0 ? prevOverrides : undefined,
+      };
+    });
+  }
+
+  function handleResetFurniture(furnitureId: string) {
+    if (!canModify) return;
+    triggerHaptic('selection');
+    commitCustomization((prev) => {
+      if (!prev.furnitureOverrides?.[furnitureId]) return prev;
+      const nextOverrides = { ...prev.furnitureOverrides };
+      delete nextOverrides[furnitureId];
+      return {
+        ...prev,
+        furnitureOverrides: Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
+      };
+    });
+  }
+
+  function handleAddCustomFurniture(options: {
+    roomId: FloorPlanRoomId;
+    kind: FloorFurnitureKind;
+    label: string;
+    w: number;
+    h: number;
+    color?: string;
+    linkedProductId?: string;
+  }) {
+    if (!canModify) return;
+    const room = plan.rooms.find((r) => r.id === options.roomId);
+    const w = Math.max(0.2, round2(options.w));
+    const h = Math.max(0.2, round2(options.h));
+    const cx = room ? room.labelPos.x : 2.5;
+    const cy = room ? room.labelPos.y : 2.5;
+    const id = `furn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newItem: FloorFurnitureItem = {
+      id,
+      roomId: options.roomId,
+      kind: options.kind,
+      label: options.label.trim() || describeFurnitureKind(options.kind),
+      x: round2(cx - w / 2),
+      y: round2(cy - h / 2),
+      w,
+      h,
+      rotationDeg: 0,
+      ...(options.color ? { color: options.color } : {}),
+      ...(options.linkedProductId ? { linkedProductId: options.linkedProductId } : {}),
+    };
+    triggerHaptic('success');
+    commitCustomization((prev) => ({
+      ...prev,
+      customFurniture: [...(prev.customFurniture || []), newItem],
+    }));
+    setShowFurniture(true);
+    setSelectedRoomId(null);
+    setSelectedWallId(null);
+    setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
+    setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(id);
+  }
+
+  function handleDeleteCustomFurniture(furnitureId: string) {
+    if (!canModify) return;
+    triggerHaptic('selection');
+    commitCustomization((prev) => {
+      const nextList = (prev.customFurniture || []).filter((f) => f.id !== furnitureId);
+      return {
+        ...prev,
+        customFurniture: nextList.length > 0 ? nextList : undefined,
+      };
+    });
+    if (selectedFurnitureId === furnitureId) {
+      setSelectedFurnitureId(null);
+    }
+  }
+
   function handleLongPressWall(wallId: string) {
     handleSelectWall(wallId);
+    const wall = plan.walls.find((w) => w.id === wallId);
+    if (wall && isWallSegmentLocked(wall) && !allowEditLocked) {
+      return;
+    }
     window.setTimeout(() => {
       wallInputRef.current?.focus();
       wallInputRef.current?.select();
@@ -614,6 +837,11 @@ export function HouseMapView({
     setSelectedDoorId(null);
     setSelectedEdgeIndex(edgeIdx);
     setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
+    const rm = plan.rooms.find((r) => r.id === roomId);
+    if (rm && rm.lockedEdges.includes(edgeIdx) && !allowEditLocked) {
+      return;
+    }
     window.setTimeout(() => {
       wallInputRef.current?.focus();
       wallInputRef.current?.select();
@@ -622,6 +850,25 @@ export function HouseMapView({
 
   function handleUpdateRoomPolygon(roomId: FloorPlanRoomId, polygon: FloorPoint[]) {
     if (!canModify) return;
+    if (!allowEditLocked) {
+      const prevRoom = plan.rooms.find((r) => r.id === roomId);
+      if (prevRoom && prevRoom.lockedEdges.length > 0 && prevRoom.polygon.length === polygon.length) {
+        const n = prevRoom.polygon.length;
+        for (const eIdx of prevRoom.lockedEdges) {
+          if (eIdx < 0 || eIdx >= n) continue;
+          const prevA = prevRoom.polygon[eIdx];
+          const prevB = prevRoom.polygon[(eIdx + 1) % n];
+          const nextA = polygon[eIdx];
+          const nextB = polygon[(eIdx + 1) % n];
+          if (
+            Math.hypot(prevA.x - nextA.x, prevA.y - nextA.y) > 0.002 ||
+            Math.hypot(prevB.x - nextB.x, prevB.y - nextB.y) > 0.002
+          ) {
+            return;
+          }
+        }
+      }
+    }
     commitCustomization((prev) => ({
       ...prev,
       roomOverrides: {
@@ -666,9 +913,10 @@ export function HouseMapView({
 
   function handleToggleWallLock(wall: ResolvedWallSegment) {
     if (!canModify) return;
-    triggerHaptic('selection');
     const adj = findAdjacentDoorForWall(wall, plan.doors);
     const currentlyLocked = isWallSegmentLocked(wall);
+    if (currentlyLocked && !allowEditLocked) return;
+    triggerHaptic('selection');
 
     if (adj) {
       const field: keyof DoorLockedFields =
@@ -739,6 +987,10 @@ export function HouseMapView({
 
   function handleToggleEdgeLock(roomId: FloorPlanRoomId, edgeIdx: number) {
     if (!canModify) return;
+    const isCurrentlyLocked = Boolean(
+      customizationRef.current.roomOverrides[roomId]?.lockedEdges?.includes(edgeIdx)
+    );
+    if (isCurrentlyLocked && !allowEditLocked) return;
     triggerHaptic('selection');
     commitCustomization((prev) => {
       const cur = prev.roomOverrides[roomId]?.lockedEdges || [];
@@ -761,9 +1013,11 @@ export function HouseMapView({
   function handleApplyWallSegmentMeasure(
     wall: ResolvedWallSegment,
     targetCm: number,
-    lockConfirmed: boolean
+    lockConfirmed: boolean,
+    anchor: 'start' | 'end' = 'start'
   ) {
     if (!canModify) return;
+    if (isWallSegmentLocked(wall) && !allowEditLocked) return;
     const safeCm = Math.max(0, Math.min(2000, Math.round(targetCm * 10) / 10));
     const targetM = round3(safeCm / 100);
     triggerHaptic('success');
@@ -779,11 +1033,11 @@ export function HouseMapView({
       const spBeforeM = adj.side === 'before' ? targetM : oppSpallaM;
       const spAfterM = adj.side === 'after' ? targetM : oppSpallaM;
       const newTotalM = round3(spBeforeM + doorW + spAfterM);
-      const preview = inspectDoorWallAdaptation(plan, adj.door, newTotalM, spallaAnchor);
+      const preview = inspectDoorWallAdaptation(plan, adj.door, newTotalM, anchor);
       const chosenAnchor =
-        preview.lockConflicts.length > 0 && preview.recommendedAnchorSide !== spallaAnchor
+        preview.lockConflicts.length > 0 && preview.recommendedAnchorSide !== anchor
           ? preview.recommendedAnchorSide
-          : spallaAnchor;
+          : anchor;
       const spField: keyof DoorLockedFields =
         adj.side === 'before' ? 'spallaBefore' : 'spallaAfter';
 
@@ -829,12 +1083,12 @@ export function HouseMapView({
         activeEditableRoom.id,
         activeEdgeIndex,
         targetEdgeM,
-        edgeAnchor
+        anchor
       );
       const chosenAnchor =
-        adaptPreview.lockConflicts.length > 0 && adaptPreview.recommendedAnchor !== edgeAnchor
+        adaptPreview.lockConflicts.length > 0 && adaptPreview.recommendedAnchor !== anchor
           ? adaptPreview.recommendedAnchor
-          : edgeAnchor;
+          : anchor;
 
       let remappedWallId: string | null = wall.id;
       commitCustomization((prev) => {
@@ -911,6 +1165,8 @@ export function HouseMapView({
     lockedFields?: DoorLockedFields;
   }) {
     if (!canModify) return;
+    const door = plan.doors.find((d) => d.id === options.doorId);
+    if (door?.locked && !allowEditLocked) return;
     triggerHaptic('success');
     commitCustomization((prev) => {
       const updated = applyDoorAndSpalleAdaptation(prev, plan, options);
@@ -922,6 +1178,7 @@ export function HouseMapView({
     if (!canModify) return;
     const door = plan.doors.find((d) => d.id === doorId);
     if (!door) return;
+    if (isDoorFieldLocked(door, field) && !allowEditLocked) return;
     triggerHaptic('selection');
     commitCustomization((prev) => {
       const prevOv = prev.doorOverrides?.[doorId];
@@ -958,6 +1215,7 @@ export function HouseMapView({
     if (!canModify) return;
     const door = plan.doors.find((d) => d.id === doorId);
     if (!door) return;
+    if (door.locked && !allowEditLocked) return;
     triggerHaptic('selection');
     commitCustomization((prev) => {
       const prevOv = prev.doorOverrides?.[doorId];
@@ -983,24 +1241,11 @@ export function HouseMapView({
     });
   }
 
-  function handleResetDoor(doorId: string) {
-    if (!canModify) return;
-    triggerHaptic('selection');
-    commitCustomization((prev) => {
-      if (!prev.doorOverrides || !prev.doorOverrides[doorId]) return prev;
-      const nextDoors = { ...prev.doorOverrides };
-      delete nextDoors[doorId];
-      return {
-        ...prev,
-        doorOverrides: Object.keys(nextDoors).length > 0 ? nextDoors : undefined,
-      };
-    });
-  }
-
   function handleHideWallSegment(wallId: string) {
     if (!canModify) return;
     const wall = plan.walls.find((w) => w.id === wallId);
     if (!wall) return;
+    if (isWallSegmentLocked(wall) && !allowEditLocked) return;
     triggerHaptic('selection');
 
     const preferredRoomId =
@@ -1037,6 +1282,12 @@ export function HouseMapView({
 
   function handleRestoreOpenBoundary(ob: ResolvedWallSegment) {
     if (!canModify) return;
+    if (!allowEditLocked && ob.polygonEdgeIndex !== undefined) {
+      const isAnyObEdgeLocked = ob.roomIds.some((rId) =>
+        plan.rooms.find((r) => r.id === rId)?.lockedEdges.includes(ob.polygonEdgeIndex!)
+      );
+      if (isAnyObEdgeLocked) return;
+    }
     triggerHaptic('success');
     const wallIdToRestore = ob.id.startsWith('open_wall_')
       ? ob.id.slice('open_wall_'.length)
@@ -1071,6 +1322,14 @@ export function HouseMapView({
 
   handleDeleteKeyRef.current = (e: KeyboardEvent) => {
     if (!canModify) return;
+    if (
+      selectedFurnitureId &&
+      (customization.customFurniture || []).some((f) => f.id === selectedFurnitureId)
+    ) {
+      e.preventDefault();
+      handleDeleteCustomFurniture(selectedFurnitureId);
+      return;
+    }
     if (selectedWallId && plan.walls.some((w) => w.id === selectedWallId)) {
       e.preventDefault();
       handleHideWallSegment(selectedWallId);
@@ -1103,10 +1362,19 @@ export function HouseMapView({
     return false;
   }
 
+  const hasAnyLockedMeasure =
+    (customization.lockedWallIds?.length || 0) > 0 ||
+    Object.values(customization.roomOverrides).some((ov) => (ov?.lockedEdges?.length || 0) > 0) ||
+    Object.values(customization.doorOverrides || {}).some(
+      (dov) => dov.locked || (dov.lockedFields && Object.values(dov.lockedFields).some(Boolean))
+    );
+
   const hasAnyCustomization =
     Math.abs(customization.ceilingHeight - FLOORPLAN_CEILING_HEIGHT_M) > 0.01 ||
     Object.keys(customization.roomOverrides).length > 0 ||
     Object.keys(customization.doorOverrides || {}).length > 0 ||
+    Object.keys(customization.furnitureOverrides || {}).length > 0 ||
+    (customization.customFurniture?.length || 0) > 0 ||
     (customization.hiddenWallIds?.length || 0) > 0 ||
     (customization.lockedWallIds?.length || 0) > 0 ||
     customization.customSegments.length > 0 ||
@@ -1233,6 +1501,42 @@ export function HouseMapView({
           </button>
 
           {canModify && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowEditLocked}
+              onClick={() => {
+                triggerHaptic('selection');
+                setAllowEditLocked((v) => !v);
+              }}
+              className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {allowEditLocked ? (
+                  <Unlock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                ) : (
+                  <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                )}
+                <span className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                  Modifica misure sicure
+                </span>
+              </div>
+              <span
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                  allowEditLocked ? 'bg-amber-500' : 'bg-slate-300 dark:bg-spesa-control'
+                }`}
+                aria-hidden="true"
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                    allowEditLocked ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+          )}
+
+          {canModify && (
             <div className="min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-sm font-semibold text-slate-900 dark:text-stone-100">
                 Altezza soffitto (m)
@@ -1258,7 +1562,7 @@ export function HouseMapView({
           )}
         </div>
 
-        {canModify && hasAnyCustomization && (
+        {canModify && hasAnyCustomization && (allowEditLocked || !hasAnyLockedMeasure) && (
           <button
             type="button"
             onClick={() => {
@@ -1276,26 +1580,498 @@ export function HouseMapView({
     </SwipeableSheet>
   ) : null;
 
+  const indoorTotalSqm = useMemo(
+    () => plan.rooms.filter((r) => !r.isOutdoor).reduce((acc, r) => acc + r.areaSqm, 0),
+    [plan.rooms]
+  );
+
+  const inspectorNode = (() => {
+    if (selectedFurniture) {
+      const isCustomFurn = (customization.customFurniture || []).some(
+        (f) => f.id === selectedFurniture.id
+      );
+      const hasOverride = Boolean(customization.furnitureOverrides?.[selectedFurniture.id]);
+      const furnRoom = selectedFurniture.roomId
+        ? plan.rooms.find((r) => r.id === selectedFurniture.roomId) || null
+        : null;
+      return (
+        <FurnitureInspector
+          key={selectedFurniture.id}
+          furniture={selectedFurniture}
+          roomName={furnRoom?.shortName || null}
+          researches={researches}
+          canModify={canModify}
+          isCustom={isCustomFurn}
+          hasOverride={hasOverride}
+          onUpdate={(patch) => handleUpdateFurniture(selectedFurniture.id, patch)}
+          onReset={() => handleResetFurniture(selectedFurniture.id)}
+          onDelete={() => handleDeleteCustomFurniture(selectedFurniture.id)}
+          onOpenProductResearch={onOpenProductResearch}
+          onClose={() => {
+            triggerHaptic('selection');
+            setSelectedFurnitureId(null);
+          }}
+        />
+      );
+    }
+
+    if (selectedWall) {
+      return (
+        <WallSegmentInspector
+          key={selectedWall.id}
+          plan={plan}
+          wall={selectedWall}
+          adjacentDoor={selectedWallAdjacentDoor}
+          activeEditableRoom={activeEditableRoom}
+          activeEdgeIndex={activeEdgeIndex}
+          wallLocked={isWallSegmentLocked(selectedWall)}
+          allowEditLocked={allowEditLocked}
+          canModify={canModify}
+          inputRef={wallInputRef}
+          onApply={handleApplyWallSegmentMeasure}
+          onToggleLock={handleToggleWallLock}
+          onHide={handleHideWallSegment}
+          onClose={() => {
+            triggerHaptic('selection');
+            setSelectedWallId(null);
+            setSelectedEdgeIndex(null);
+          }}
+        />
+      );
+    }
+
+    if (selectedDoor) {
+      const widthM = round3(selectedDoor.end - selectedDoor.start);
+      const doorH =
+        selectedDoor.heightM ??
+        (selectedDoor.isFrenchDoor ? 2.4 : selectedDoor.isWindow ? 2.25 : 2.1);
+      const showDoorLeafThickness =
+        !selectedDoor.isWidePassage && !selectedDoor.isFrenchDoor && !selectedDoor.isWindow;
+      const curLeafThickM = getDoorEffectiveLeafThicknessM(
+        selectedDoor,
+        plan.defaultDoorLeafThicknessM ?? DEFAULT_DOOR_LEAF_THICKNESS_M
+      );
+      const curFrameTopM =
+        selectedDoor.frameTopM ?? (selectedDoor.isFrenchDoor ? DEFAULT_VETRATA_CORNICE_M : 0);
+      const curFrameSideM =
+        selectedDoor.frameSideM ?? (selectedDoor.isFrenchDoor ? DEFAULT_VETRATA_CORNICE_M : 0);
+      const isDoorFullyLocked = Boolean(selectedDoor.locked);
+      const isDoorViewOnly = isDoorFullyLocked && !allowEditLocked;
+      const doorBounds = getDoorWallBounds(selectedDoor, plan.rooms, plan.walls);
+      const doorWallTotalM = Math.max(0.3, round3(doorBounds.max - doorBounds.min));
+
+      if (isDoorViewOnly) {
+        return (
+          <section
+            aria-label="Misure apertura sicura"
+            className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+          >
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                    {selectedDoor.label || describeDoorKind(selectedDoor)}
+                  </h2>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>Sicura</span>
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setSelectedDoorId(null);
+                }}
+                aria-label="Chiudi dettagli apertura"
+                className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-4 gap-y-3">
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">Larghezza</div>
+                <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                  {formatHumanMeasurement(widthM)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">Altezza</div>
+                <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                  {formatHumanMeasurement(doorH)}
+                </div>
+              </div>
+              {showDoorLeafThickness && (
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">Spessore</div>
+                  <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                    {formatHumanMeasurement(curLeafThickM)}
+                  </div>
+                </div>
+              )}
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">Cornice lati</div>
+                <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                  {curFrameSideM > 0 ? formatHumanMeasurement(curFrameSideM) : '0 cm'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">Cornice sopra</div>
+                <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                  {curFrameTopM > 0 ? formatHumanMeasurement(curFrameTopM) : '0 cm'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400">Parete totale</div>
+                <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                  {formatHumanMeasurement(doorWallTotalM)}
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      }
+
+      const adjacentRooms = plan.rooms
+        .filter((r) => isDoorOnRoomBoundary(selectedDoor, r))
+        .map((r) => r.shortName)
+        .join(' · ');
+
+      return (
+        <section
+          aria-label="Dettagli e modifica apertura"
+          className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+        >
+          <div className="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                  {selectedDoor.label || describeDoorKind(selectedDoor)}
+                </h2>
+                {selectedDoor.locked && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>Sicura</span>
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+                {describeDoorKind(selectedDoor)}
+                {adjacentRooms ? ` · ${adjacentRooms}` : ''}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {canModify && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleDoorLock(selectedDoor.id)}
+                  title={selectedDoor.locked ? 'Sblocca apertura' : 'Segna come sicura'}
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                    selectedDoor.locked
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
+                  }`}
+                >
+                  {selectedDoor.locked ? (
+                    <Lock className="w-3.5 h-3.5" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline lg:hidden xl:inline">
+                    {selectedDoor.locked ? 'Sicura' : 'Segna sicura'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setSelectedDoorId(null);
+                }}
+                aria-label="Chiudi dettagli apertura"
+                className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {canModify && (
+            <SimpleDoorMeasureEditor
+              key={selectedDoor.id}
+              plan={plan}
+              door={selectedDoor}
+              allowEditLocked={allowEditLocked}
+              onApply={handleApplyDoorAndSpalle}
+              onToggleFieldLock={handleToggleDoorFieldLock}
+            />
+          )}
+        </section>
+      );
+    }
+
+    if (activeOpenBoundary && selectedRoom && activeEdgeIndex !== null) {
+      const isEdgeLocked = selectedRoom.lockedEdges.includes(activeEdgeIndex);
+      return (
+        <OpenBoundaryInspector
+          key={`${selectedRoom.id}_${activeEdgeIndex}_${activeOpenBoundary.id}`}
+          room={selectedRoom}
+          edgeIndex={activeEdgeIndex}
+          boundary={activeOpenBoundary}
+          isEdgeLocked={isEdgeLocked}
+          allowEditLocked={allowEditLocked}
+          canModify={canModify}
+          inputRef={wallInputRef}
+          onToggleEdgeLock={handleToggleEdgeLock}
+          onRestoreOpenBoundary={handleRestoreOpenBoundary}
+          onCommitResize={(targetM, lockAfter) => {
+            triggerHaptic('success');
+            commitCustomization((prev) => {
+              const resized = !selectedRoom.isOutdoor
+                ? resizeRoomEdgeWithPropagation(prev, plan, {
+                    roomId: selectedRoom.id,
+                    edgeIndex: activeEdgeIndex,
+                    targetLengthM: targetM,
+                    anchor: 'start',
+                    syncTouchingWalls: true,
+                  })
+                : {
+                    ...prev,
+                    roomOverrides: {
+                      ...prev.roomOverrides,
+                      [selectedRoom.id]: {
+                        ...prev.roomOverrides[selectedRoom.id],
+                        polygon: resizePolygonEdgeLength(
+                          selectedRoom.polygon,
+                          activeEdgeIndex,
+                          targetM,
+                          'start'
+                        ),
+                        rects: undefined,
+                      },
+                    },
+                  };
+              if (!resized) return prev;
+              if (!lockAfter) return resized;
+              const curEdges = resized.roomOverrides[selectedRoom.id]?.lockedEdges || [];
+              const nextEdges = Array.from(new Set([...curEdges, activeEdgeIndex])).sort(
+                (a, b) => a - b
+              );
+              return {
+                ...resized,
+                roomOverrides: {
+                  ...resized.roomOverrides,
+                  [selectedRoom.id]: {
+                    ...resized.roomOverrides[selectedRoom.id],
+                    lockedEdges: nextEdges,
+                  },
+                },
+              };
+            });
+          }}
+          onClose={() => setSelectedEdgeIndex(null)}
+        />
+      );
+    }
+
+    if (selectedCustomSegment) {
+      const dx = Math.abs(selectedCustomSegment.x2 - selectedCustomSegment.x1);
+      const dy = Math.abs(selectedCustomSegment.y2 - selectedCustomSegment.y1);
+      const len = Math.hypot(dx, dy);
+      return (
+        <section
+          aria-label="Dettagli misura righello"
+          className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+        >
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Ruler className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                {selectedCustomSegment.label}
+              </h2>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {canModify && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCustomSegment(selectedCustomSegment.id)}
+                  aria-label="Elimina misura"
+                  className="w-8 h-8 rounded-lg text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/15 inline-flex items-center justify-center"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedCustomSegmentId(null)}
+                aria-label="Chiudi misura"
+                className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="col-span-2 sm:col-span-1">
+              <div className="text-[11px] text-slate-500 dark:text-stone-400">Distanza</div>
+              <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                {formatHumanMeasurement(len)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500 dark:text-stone-400">ΔX</div>
+              <div className="text-xs sm:text-sm font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                {formatHumanMeasurement(dx)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500 dark:text-stone-400">ΔY</div>
+              <div className="text-xs sm:text-sm font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                {formatHumanMeasurement(dy)}
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    if (selectedRoom) {
+      const roomDoors = plan.doors.filter((d) => isDoorOnRoomBoundary(d, selectedRoom));
+      const roomFurniture = showFurniture
+        ? plan.furniture.filter((f) => f.roomId === selectedRoom.id)
+        : [];
+      return (
+        <RoomDetailsInspector
+          room={selectedRoom}
+          roomDoors={roomDoors}
+          roomFurniture={roomFurniture}
+          showFurniture={showFurniture}
+          canModify={canModify}
+          researches={researches}
+          onFocus3D={() => {
+            triggerHaptic('selection');
+            if (viewMode === '2d') setViewMode('3d');
+            setFocusRequest({ roomId: selectedRoom.id, nonce: Date.now() });
+          }}
+          onClose={() => handleSelectRoom(null)}
+          onSelectDoor={handleSelectDoor}
+          onSelectFurniture={(fId) => {
+            triggerHaptic('selection');
+            handleSelectFurniture(fId);
+          }}
+          onAddFurniture={(opts) => handleAddCustomFurniture(opts)}
+        />
+      );
+    }
+
+    return (
+      <section
+        aria-label="Riepilogo planimetria"
+        className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+      >
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100">
+              Planimetria
+            </h2>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400">
+              Seleziona una parete, porta o stanza
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+              {indoorTotalSqm.toFixed(1).replace('.', ',')} m²
+            </div>
+            <div className="text-[11px] tabular-nums text-slate-400">
+              Soffitto {formatHumanMeasurement(customization.ceilingHeight)}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2">
+          <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+            {plan.rooms.map((rm) => (
+              <button
+                key={rm.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  handleSelectRoom(rm.id);
+                }}
+                className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+              >
+                <span className="font-medium text-slate-800 dark:text-stone-200 truncate">
+                  {rm.name}
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
+                  {rm.areaSqm.toFixed(1).replace('.', ',')} m²
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {plan.customSegments.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-1">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
+                Righello
+              </div>
+              {plan.customSegments.map((seg) => {
+                const len = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => setSelectedCustomSegmentId(seg.id)}
+                    className="w-full py-1 flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300"
+                  >
+                    <span className="truncate font-medium">{seg.label}</span>
+                    <span className="font-bold tabular-nums">{formatHumanMeasurement(len)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  })();
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {typeof document !== 'undefined' && mobileSettingsPortalNode
         ? createPortal(mobileSettingsPortalNode, document.body)
         : null}
 
-      {/* Minimal Top Bar: Title — View Switcher — Save / Undo / Settings */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Compass className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
-            Mappa Casa
-          </h1>
+      {/* Minimal Architectural Studio Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-0.5">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Compass className="w-4 h-4 text-slate-700 dark:text-stone-300 shrink-0" />
+            <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
+              Mappa Casa
+            </h1>
+          </div>
+          {selectedRoom && (
+            <span className="hidden sm:inline text-xs text-slate-500 dark:text-stone-400 truncate">
+              · {selectedRoom.shortName} ·{' '}
+              <span className="font-mono tabular-nums">
+                {selectedRoom.areaSqm.toFixed(1).replace('.', ',')} m²
+              </span>
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <div
             role="group"
             aria-label="Modalità vista mappa"
-            className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08]"
+            className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08]"
           >
             <button
               type="button"
@@ -1304,9 +2080,9 @@ export function HouseMapView({
                 setViewMode('2d');
               }}
               aria-pressed={viewMode === '2d'}
-              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === '2d'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-stone-100 shadow-xs'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
                   : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -1321,9 +2097,9 @@ export function HouseMapView({
                 setViewMode('3d');
               }}
               aria-pressed={viewMode === '3d'}
-              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === '3d'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-stone-100 shadow-xs'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
                   : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -1338,9 +2114,9 @@ export function HouseMapView({
                 setViewMode('split');
               }}
               aria-pressed={viewMode === 'split'}
-              className={`hidden lg:inline-flex min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden lg:inline-flex min-h-[32px] px-2.5 py-1 rounded-[10px] text-xs font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'split'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-stone-100 shadow-xs'
+                  ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
                   : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -1354,7 +2130,7 @@ export function HouseMapView({
               type="button"
               onClick={() => handleUndo()}
               title="Annulla ultima modifica (Ctrl+Z)"
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Undo2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="hidden sm:inline">Annulla</span>
@@ -1367,7 +2143,7 @@ export function HouseMapView({
                 type="button"
                 onClick={() => void handleSaveNowToDb()}
                 disabled={savingToDb}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>{savingToDb ? 'Salvataggio...' : 'Salva su DB'}</span>
@@ -1377,7 +2153,7 @@ export function HouseMapView({
                 onClick={() => handleRestoreFromDb()}
                 disabled={savingToDb}
                 title="Ripristina la versione salvata su DB"
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Ripristina</span>
@@ -1386,10 +2162,25 @@ export function HouseMapView({
           )}
 
           {!readOnly && onSaveFloorplanCustomization && !hasPendingDbChanges && justSavedDb && (
-            <span className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+            <span className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>Salvato</span>
             </span>
+          )}
+
+          {canModify && allowEditLocked && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setAllowEditLocked(false);
+              }}
+              title="Blocca di nuovo la modifica delle misure sicure"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Unlock className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Modifica sicure</span>
+            </button>
           )}
 
           {/* Compact Settings Button (Mobile sheet / Desktop popover) */}
@@ -1400,11 +2191,11 @@ export function HouseMapView({
               setMobileSettingsOpen(true);
             }}
             aria-label="Opzioni Mappa"
-            className="md:hidden relative w-10 h-10 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+            className="md:hidden relative w-9 h-9 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
           >
             <Settings className="w-4 h-4 shrink-0" />
             {activeLayerCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold tabular-nums inline-flex items-center justify-center">
                 {activeLayerCount}
               </span>
             )}
@@ -1419,11 +2210,11 @@ export function HouseMapView({
               }}
               aria-expanded={desktopSettingsOpen}
               aria-label="Opzioni Mappa"
-              className="relative w-10 h-[38px] rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
+              className="relative w-9 h-[36px] rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-spesa-card hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0"
             >
               <Settings className="w-4 h-4 shrink-0" />
               {activeLayerCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold tabular-nums inline-flex items-center justify-center">
                   {activeLayerCount}
                 </span>
               )}
@@ -1483,6 +2274,29 @@ export function HouseMapView({
                 </button>
 
                 {canModify && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setAllowEditLocked((v) => !v);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-100"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {allowEditLocked ? (
+                        <Unlock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      <span>Modifica misure sicure</span>
+                    </span>
+                    <span className={allowEditLocked ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}>
+                      {allowEditLocked ? 'Attivo' : 'Off'}
+                    </span>
+                  </button>
+                )}
+
+                {canModify && (
                   <div className="px-3 py-2 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-slate-700 dark:text-stone-200">
                       Altezza casa (m)
@@ -1507,7 +2321,7 @@ export function HouseMapView({
                   </div>
                 )}
 
-                {canModify && hasAnyCustomization && (
+                {canModify && hasAnyCustomization && (allowEditLocked || !hasAnyLockedMeasure) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1541,908 +2355,745 @@ export function HouseMapView({
         </div>
       )}
 
-      {/* Main 2D / 3D Canvas Viewport */}
-      <div
-        className={`grid gap-4 ${
-          viewMode === 'split' ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'
-        }`}
-      >
-        {(viewMode === '2d' || viewMode === 'split') && (
-          <section
-            aria-label="Mappa 2D"
-            className={`rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card overflow-hidden shadow-xs flex flex-col ${
-              viewMode === 'split'
-                ? 'lg:col-span-5 h-[48vh] min-h-[320px] sm:h-[540px] lg:h-[640px]'
-                : 'h-[52vh] min-h-[340px] sm:h-[58vh] sm:min-h-[460px] lg:h-[66vh] max-h-[780px]'
-            }`}
-          >
-            <div className="flex-1 min-h-0">
-              <HouseMap2D
-                plan={plan}
-                selectedRoomId={selectedRoomId}
-                selectedWallId={selectedWallId}
-                selectedDoorId={selectedDoorId}
-                onSelectRoom={handleSelectRoom}
-                onSelectWall={handleSelectWall}
-                onSelectDoor={handleSelectDoor}
-                selectedEdgeIndex={selectedEdgeIndex}
-                onSelectEdge={(edgeIdx) => {
-                  setSelectedDoorId(null);
-                  setSelectedEdgeIndex(edgeIdx);
-                  setSelectedWallId(null);
-                }}
-                toolMode={toolMode}
-                onChangeToolMode={(mode) => {
-                  if (!canModify && mode === 'edit_room') return;
-                  setToolMode(mode);
-                  if (mode === 'edit_room' && selectedEdgeIndex === null) {
-                    setSelectedEdgeIndex(0);
-                  }
-                }}
-                showFurniture={showFurniture}
-                showLabels={showLabels}
-                showMeasurements={showMeasurements}
-                isDark={isDark}
-                readOnly={!canModify}
-                canQuickEditSegments={canModify}
-                onUpdateRoomPolygon={handleUpdateRoomPolygon}
-                onLongPressWall={handleLongPressWall}
-                onLongPressEdge={handleLongPressEdge}
-                onSaveCustomSegment={handleSaveCustomSegment}
-                selectedCustomSegmentId={selectedCustomSegmentId}
-                onSelectCustomSegment={(id) => {
-                  setSelectedDoorId(null);
-                  setSelectedCustomSegmentId(id);
-                }}
-              />
-            </div>
-          </section>
-        )}
-
-        {(viewMode === '3d' || viewMode === 'split') && (
-          <section
-            aria-label="Mappa 3D"
-            className={`rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card overflow-hidden shadow-xs flex flex-col ${
-              viewMode === 'split'
-                ? 'lg:col-span-7 h-[48vh] min-h-[320px] sm:h-[540px] lg:h-[640px]'
-                : 'h-[52vh] min-h-[340px] sm:h-[58vh] sm:min-h-[460px] lg:h-[66vh] max-h-[780px]'
-            }`}
-          >
-            <div className="flex-1 min-h-0">
-              <HouseMap3D
-                plan={plan}
-                selectedRoomId={selectedRoomId}
-                selectedWallId={selectedWallId}
-                selectedDoorId={selectedDoorId}
-                selectedEdgeIndex={activeEdgeIndex}
-                onSelectRoom={handleSelectRoom}
-                onSelectWall={handleSelectWall}
-                onSelectDoor={handleSelectDoor}
-                onSelectEdge={(roomId, edgeIdx) => {
-                  setSelectedDoorId(null);
-                  setSelectedRoomId(roomId);
-                  setSelectedWallId(null);
-                  setSelectedCustomSegmentId(null);
-                  setSelectedEdgeIndex(edgeIdx);
-                }}
-                showFurniture={showFurniture}
-                showLabels={showLabels}
-                showMeasurements={showMeasurements}
-                isDark={isDark}
-                readOnly={!canModify}
-                canQuickEditSegments={canModify}
-                onUpdateRoomPolygon={handleUpdateRoomPolygon}
-                onLongPressWall={handleLongPressWall}
-                focusRequest={focusRequest}
-              />
-            </div>
-          </section>
-        )}
-      </div>
-
-      {/* Single Clean Segment Inspector & Direct Measurement Editor */}
-      {selectedWall ? (
-        (() => {
-          const wallLocked = isWallSegmentLocked(selectedWall);
-          const adj = selectedWallAdjacentDoor;
-          const roomNames = selectedWall.roomIds
-            .map((rId) => plan.rooms.find((r) => r.id === rId)?.shortName)
-            .filter(Boolean)
-            .join(' / ');
-          const parsedCm = parseCmInputValue(wallCmDraft);
-          const curCm = Math.round(selectedWall.length * 1000) / 10;
-          const isValidCm =
-            parsedCm !== null &&
-            parsedCm >= (adj ? 0 : 20) &&
-            parsedCm <= 2000;
-          const deltaCm = isValidCm ? Math.round((parsedCm! - curCm) * 10) / 10 : 0;
-          const hasLenChange = isValidCm && Math.abs(deltaCm) >= 0.05;
-
-          const bounds = adj ? getDoorWallBounds(adj.door, plan.rooms, plan.walls) : null;
-          const doorW = adj ? Math.max(0.3, round3(adj.door.end - adj.door.start)) : 0;
-          const oppSpallaM =
-            adj && bounds
-              ? Math.max(
-                  0,
-                  round3(adj.side === 'before' ? bounds.max - adj.door.end : adj.door.start - bounds.min)
-                )
-              : 0;
-
-          const spallaPreview =
-            adj && isValidCm
-              ? inspectDoorWallAdaptation(
-                  plan,
-                  adj.door,
-                  round3(parsedCm! / 100 + doorW + oppSpallaM),
-                  spallaAnchor
-                )
-              : null;
-
-          const edgeLen =
-            !adj && activeEditableRoom && activeEdgeIndex !== null
-              ? getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length
-              : 0;
-          const edgeTargetM =
-            !adj && isValidCm && activeEditableRoom && activeEdgeIndex !== null
-              ? Math.abs(edgeLen - selectedWall.length) < 0.025
-                ? Math.max(0.2, round3(parsedCm! / 100))
-                : Math.max(0.2, round3(edgeLen + (parsedCm! / 100 - selectedWall.length)))
-              : 0;
-          const edgePreview: EdgeResizeAdaptationPreview | null =
-            !adj && isValidCm && activeEditableRoom && activeEdgeIndex !== null && !activeEditableRoom.isOutdoor
-              ? inspectEdgeResizeAdaptation(
-                  plan,
-                  activeEditableRoom.id,
-                  activeEdgeIndex,
-                  edgeTargetM,
-                  edgeAnchor
-                )
-              : null;
-
-          const activeAnchor = adj ? spallaAnchor : edgeAnchor;
-          const setActiveAnchor = adj ? setSpallaAnchor : setEdgeAnchor;
-          const activeLockConflicts = adj
-            ? spallaPreview?.lockConflicts || []
-            : edgePreview?.lockConflicts || [];
-          const recommendedAnchor = adj
-            ? spallaPreview?.recommendedAnchorSide ?? spallaAnchor
-            : edgePreview?.recommendedAnchor ?? edgeAnchor;
-          const adaptedRoomsList = adj
-            ? spallaPreview?.localRoomNames || []
-            : edgePreview?.adjacentRoomNames || [];
-
-          const anchorStartLabel =
-            adj
-              ? adj.door.orientation === 'h'
-                ? 'Fermo sx (Ovest)'
-                : 'Fermo Nord'
-              : activeEditableRoom && activeEdgeIndex !== null
-                ? `Fermo: ${describePolygonEdgeAnchorLabels(activeEditableRoom.polygon, activeEdgeIndex).startLabel}`
-                : 'Fermo inizio';
-          const anchorEndLabel =
-            adj
-              ? adj.door.orientation === 'h'
-                ? 'Fermo dx (Est)'
-                : 'Fermo Sud'
-              : activeEditableRoom && activeEdgeIndex !== null
-                ? `Fermo: ${describePolygonEdgeAnchorLabels(activeEditableRoom.polygon, activeEdgeIndex).endLabel}`
-                : 'Fermo fine';
-
-          const edgeParts =
-            activeEditableRoom && activeEdgeIndex !== null
-              ? getPolygonEdgeSubSegments(
-                  activeEditableRoom,
-                  activeEdgeIndex,
-                  plan.walls.filter((w) => w.roomIds.includes(activeEditableRoom.id)),
-                  (plan.openBoundaries || []).filter((ob) =>
-                    ob.roomIds.includes(activeEditableRoom.id)
-                  ),
-                  plan.doors.filter((d) => isDoorOnRoomBoundary(d, activeEditableRoom))
-                )
-              : [];
-
-          return (
+      {/* Viewport-Locked Studio Frame: Side-by-Side on Desktop, Uniform Dock on Mobile */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-3.5 lg:h-[calc(100dvh-160px)] lg:min-h-[520px] lg:max-h-[820px]">
+        <div
+          className={`lg:col-span-8 xl:col-span-9 min-h-0 ${
+            viewMode === 'split' ? 'grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-3' : 'flex flex-col'
+          }`}
+        >
+          {(viewMode === '2d' || viewMode === 'split') && (
             <section
-              aria-label="Dettagli e modifica segmento"
-              className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-2.5"
+              aria-label="Mappa 2D"
+              className={`rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white dark:bg-spesa-card shadow-xs overflow-hidden flex flex-col ${
+                viewMode === 'split'
+                  ? 'lg:col-span-5 h-[calc(50dvh-180px)] min-h-[180px] max-h-[300px] lg:h-full lg:max-h-none'
+                  : 'h-[calc(100dvh-382px)] min-h-[220px] max-h-[440px] lg:h-full lg:max-h-none flex-1'
+              }`}
             >
-              {/* Compact Header + Inline Characteristics */}
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
-                      {selectedWall.label || 'Segmento parete'}
-                    </h2>
-                    <span className="text-xs text-slate-500 dark:text-stone-400">
-                      {selectedWall.kind === 'parapet'
-                        ? 'Parapetto'
-                        : selectedWall.exterior
-                          ? 'Perimetrale'
-                          : 'Interna'}
-                      {roomNames ? ` · ${roomNames}` : ''}
-                    </span>
-                    <span
-                      className={`text-xs font-semibold ${
-                        wallLocked
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-500 dark:text-stone-400'
-                      }`}
-                    >
-                      · {wallLocked ? 'Sicura' : 'Libera'}
-                    </span>
-                  </div>
-
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-stone-300 font-mono tabular-nums">
-                    <span>
-                      Lung.{' '}
-                      <strong className="text-slate-900 dark:text-white">
-                        {formatCentimeters(selectedWall.length)}
-                      </strong>{' '}
-                      <span className="text-slate-400">({formatMeters(selectedWall.length)})</span>
-                    </span>
-                    <span>H {formatMeters(selectedWall.heightM)}</span>
-                    <span>Sp. {formatCentimeters(getWallThicknessM(selectedWall))}</span>
-                    <span>{selectedWall.orientation === 'h' ? 'Est–Ovest' : 'Nord–Sud'}</span>
-                    {adj ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectDoor(adj.door.id)}
-                        className="font-sans font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-                      >
-                        Adiacente: {adj.door.label || 'Apertura'} ({formatCentimeters(doorW)})
-                      </button>
-                    ) : (
-                      <span>Continua {formatMeters(selectedWall.continuousLength)}</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {canModify && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleWallLock(selectedWall)}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                          wallLocked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
-                        }`}
-                      >
-                        {wallLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                        <span>{wallLocked ? 'Sicura' : 'Segna sicura'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleHideWallSegment(selectedWall.id)}
-                        title="Elimina parete fisica mantenendo il perimetro"
-                        className="min-h-[34px] px-2.5 py-1 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 whitespace-nowrap"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Elimina</span>
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setSelectedWallId(null);
-                      setSelectedEdgeIndex(null);
-                    }}
-                    aria-label="Chiudi dettagli segmento"
-                    className="w-8 h-8 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Direct Tape-Measure Input & Adaptation */}
-              {canModify && (adj || (activeEditableRoom && activeEdgeIndex !== null)) && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!isValidCm) return;
-                    handleApplyWallSegmentMeasure(selectedWall, parsedCm!, false);
-                  }}
-                  className="pt-2 border-t border-slate-100 dark:border-white/[0.07] space-y-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label
-                        htmlFor="wall-cm-input"
-                        className="text-xs font-semibold text-slate-600 dark:text-stone-300 whitespace-nowrap"
-                      >
-                        Misura reale:
-                      </label>
-                      <div className="h-9 px-1 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label="Riduci di 0,5 cm"
-                          onClick={() => {
-                            const next = Math.max(
-                              adj ? 0 : 20,
-                              Math.round(((parsedCm ?? curCm) - 0.5) * 10) / 10
-                            );
-                            setWallCmDraft(String(next));
-                          }}
-                          className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <input
-                          ref={wallInputRef}
-                          id="wall-cm-input"
-                          type="number"
-                          inputMode="decimal"
-                          min={adj ? 0 : 20}
-                          max={2000}
-                          step={0.5}
-                          value={wallCmDraft}
-                          onChange={(e) => setWallCmDraft(e.target.value)}
-                          className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
-                        />
-                        <span className="text-xs font-semibold text-slate-400 pr-1">cm</span>
-                        <button
-                          type="button"
-                          aria-label="Aumenta di 0,5 cm"
-                          onClick={() => {
-                            const next = Math.min(
-                              2000,
-                              Math.round(((parsedCm ?? curCm) + 0.5) * 10) / 10
-                            );
-                            setWallCmDraft(String(next));
-                          }}
-                          className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!isValidCm}
-                        onClick={() => {
-                          if (!isValidCm) return;
-                          handleApplyWallSegmentMeasure(selectedWall, parsedCm!, true);
-                        }}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Imposta sicura e applica</span>
-                      </button>
-
-                      <button
-                        type="submit"
-                        disabled={!isValidCm || !hasLenChange}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>Applica</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Adaptation direction & lock conflict info (only when changing length) */}
-                  {hasLenChange && (
-                    <div className="space-y-1.5 text-xs text-slate-600 dark:text-stone-300">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-slate-500 dark:text-stone-400">Lato fermo:</span>
-                        <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10">
-                          <button
-                            type="button"
-                            onClick={() => setActiveAnchor('start')}
-                            className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
-                              activeAnchor === 'start'
-                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-stone-300'
-                            }`}
-                          >
-                            {anchorStartLabel}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveAnchor('end')}
-                            className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
-                              activeAnchor === 'end'
-                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-stone-300'
-                            }`}
-                          >
-                            {anchorEndLabel}
-                          </button>
-                        </div>
-
-                        {adaptedRoomsList.length > 0 && activeLockConflicts.length === 0 && (
-                          <span>
-                            Si adegua:{' '}
-                            <strong className="text-slate-900 dark:text-white">
-                              {adaptedRoomsList.join(', ')}
-                            </strong>
-                          </span>
-                        )}
-                      </div>
-
-                      {activeLockConflicts.length > 0 && (
-                        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 px-2.5 py-1.5 text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {recommendedAnchor !== activeAnchor
-                                ? `Lato bloccato (${activeLockConflicts.join(', ')}): verrà adattato il lato libero.`
-                                : `Entrambi i lati hanno misure sicure (${activeLockConflicts.join(', ')}). Sblocca un tratto adiacente se vuoi evitare sovrapposizioni.`}
-                            </span>
-                          </span>
-                          {recommendedAnchor !== activeAnchor && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveAnchor(recommendedAnchor)}
-                              className="px-2 py-0.5 rounded-lg bg-amber-600 text-white font-semibold shrink-0"
-                            >
-                              Usa lato libero
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </form>
-              )}
-
-              {/* Quick Sibling Segment Hopping */}
-              {edgeParts.length > 1 && (
-                <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-500 dark:text-stone-400 mr-0.5">
-                    Sulla stessa parete:
-                  </span>
-                  {edgeParts.map((part) => {
-                    const isCur = part.kind === 'wall' && part.id === selectedWall.id;
-                    return (
-                      <button
-                        key={part.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          if (part.kind === 'door') handleSelectDoor(part.id);
-                          else if (part.kind === 'wall') handleSelectWall(part.id);
-                        }}
-                        className={`px-2 py-0.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition-colors ${
-                          isCur
-                            ? 'bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-500/20 dark:border-amber-400 dark:text-amber-200'
-                            : part.kind === 'door'
-                              ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 dark:bg-sky-500/15 dark:border-sky-500/30 dark:text-sky-200'
-                              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/10 dark:text-stone-200'
-                        }`}
-                      >
-                        <span className="truncate max-w-[130px]">{part.label}</span>
-                        <span className="font-mono font-bold tabular-nums">
-                          {formatCentimeters(part.lengthM)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          );
-        })()
-      ) : selectedDoor ? (
-        (() => {
-          const widthM = round3(selectedDoor.end - selectedDoor.start);
-          const doorH =
-            selectedDoor.heightM ??
-            (selectedDoor.isFrenchDoor ? 2.4 : selectedDoor.isWindow ? 2.25 : 2.1);
-          const lintelHeightM = Math.max(
-            0,
-            round2((plan.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M) - doorH)
-          );
-          const doorBounds = getDoorWallBounds(selectedDoor, plan.rooms, plan.walls);
-          const wallSpanM = round3(doorBounds.max - doorBounds.min);
-          const adjacentRooms = plan.rooms
-            .filter((r) => isDoorOnRoomBoundary(selectedDoor, r))
-            .map((r) => r.shortName)
-            .join(' · ');
-          const isCustomizedDoor = Boolean(customization.doorOverrides?.[selectedDoor.id]);
-          const isAnyLocked = Boolean(
-            selectedDoor.locked ||
-              (selectedDoor.lockedFields &&
-                Object.values(selectedDoor.lockedFields).some(Boolean))
-          );
-          const loc = findDoorRoomAndEdge(selectedDoor, plan.rooms, selectedRoomId);
-          const edgeParts = loc
-            ? getPolygonEdgeSubSegments(
-                loc.room,
-                loc.edgeIndex,
-                plan.walls.filter((w) => w.roomIds.includes(loc.room.id)),
-                (plan.openBoundaries || []).filter((ob) => ob.roomIds.includes(loc.room.id)),
-                plan.doors.filter((d) => isDoorOnRoomBoundary(d, loc.room))
-              )
-            : [];
-
-          return (
-            <section
-              aria-label="Dettagli e modifica apertura"
-              className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-2.5"
-            >
-              {/* Single Tight Header with Inline Specs (no redundant 4-box summary strip) */}
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
-                      {selectedDoor.label || describeDoorKind(selectedDoor)}
-                    </h2>
-                    <span className="text-xs text-slate-500 dark:text-stone-400">
-                      {describeDoorKind(selectedDoor)}
-                      {adjacentRooms ? ` · ${adjacentRooms}` : ''}
-                    </span>
-                    <span
-                      className={`text-xs font-semibold ${
-                        isAnyLocked
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-500 dark:text-stone-400'
-                      }`}
-                    >
-                      ·{' '}
-                      {selectedDoor.locked
-                        ? 'Tutta sicura'
-                        : isAnyLocked
-                          ? 'Parz. sicura'
-                          : 'Libera'}
-                    </span>
-                  </div>
-
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums">
-                    <span>Parete {formatCentimeters(wallSpanM)}</span>
-                    <span>
-                      {lintelHeightM > 0.04
-                        ? `Sopraporta ${formatCentimeters(widthM)} × ${formatCentimeters(lintelHeightM)}`
-                        : 'Fino al soffitto'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {canModify && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDoorLock(selectedDoor.id)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                        selectedDoor.locked
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
-                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
-                      }`}
-                    >
-                      {selectedDoor.locked ? (
-                        <Lock className="w-3.5 h-3.5" />
-                      ) : (
-                        <Unlock className="w-3.5 h-3.5" />
-                      )}
-                      <span>{selectedDoor.locked ? 'Sicura' : 'Segna sicura'}</span>
-                    </button>
-                  )}
-
-                  {canModify && isCustomizedDoor && (
-                    <button
-                      type="button"
-                      onClick={() => handleResetDoor(selectedDoor.id)}
-                      title="Ripristina misure originali"
-                      className="min-h-[34px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] inline-flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Ripristina</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setSelectedDoorId(null);
-                    }}
-                    aria-label="Chiudi dettagli apertura"
-                    className="w-8 h-8 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {canModify && (
-                <SimpleDoorMeasureEditor
+              <div className="flex-1 min-h-0">
+                <HouseMap2D
                   plan={plan}
-                  door={selectedDoor}
-                  onApply={handleApplyDoorAndSpalle}
-                  onToggleFieldLock={handleToggleDoorFieldLock}
+                  selectedRoomId={selectedRoomId}
+                  selectedWallId={selectedWallId}
+                  selectedDoorId={selectedDoorId}
+                  selectedFurnitureId={selectedFurnitureId}
+                  onSelectRoom={handleSelectRoom}
+                  onSelectWall={handleSelectWall}
+                  onSelectDoor={handleSelectDoor}
+                  onSelectFurniture={handleSelectFurniture}
+                  selectedEdgeIndex={selectedEdgeIndex}
+                  onSelectEdge={(edgeIdx) => {
+                    setSelectedDoorId(null);
+                    setSelectedFurnitureId(null);
+                    setSelectedEdgeIndex(edgeIdx);
+                    setSelectedWallId(null);
+                  }}
+                  toolMode={toolMode}
+                  onChangeToolMode={(mode) => {
+                    if (!canModify && mode === 'edit_room') return;
+                    setToolMode(mode);
+                    if (mode === 'edit_room' && selectedEdgeIndex === null) {
+                      setSelectedEdgeIndex(0);
+                    }
+                  }}
+                  showFurniture={showFurniture}
+                  showLabels={showLabels}
+                  showMeasurements={showMeasurements}
+                  isDark={isDark}
+                  readOnly={!canModify}
+                  canQuickEditSegments={canModify}
+                  allowEditLocked={allowEditLocked}
+                  onUpdateRoomPolygon={handleUpdateRoomPolygon}
+                  onUpdateFurniture={handleUpdateFurniture}
+                  onLongPressWall={handleLongPressWall}
+                  onLongPressEdge={handleLongPressEdge}
+                  onSaveCustomSegment={handleSaveCustomSegment}
+                  selectedCustomSegmentId={selectedCustomSegmentId}
+                  onSelectCustomSegment={(id) => {
+                    setSelectedDoorId(null);
+                    setSelectedFurnitureId(null);
+                    setSelectedCustomSegmentId(id);
+                  }}
                 />
-              )}
-
-              {edgeParts.length > 1 && (
-                <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-500 dark:text-stone-400 mr-0.5">
-                    Sulla stessa parete:
-                  </span>
-                  {edgeParts.map((part) => {
-                    const isCur = part.kind === 'door' && part.id === selectedDoor.id;
-                    return (
-                      <button
-                        key={part.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          if (part.kind === 'door') handleSelectDoor(part.id);
-                          else if (part.kind === 'wall') handleSelectWall(part.id);
-                        }}
-                        className={`px-2 py-0.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition-colors ${
-                          isCur
-                            ? 'bg-sky-100 border-sky-400 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-sky-100'
-                            : part.kind === 'door'
-                              ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900 dark:bg-sky-500/10 dark:border-sky-500/30 dark:text-sky-200'
-                              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/10 dark:text-stone-200'
-                        }`}
-                      >
-                        <span className="truncate max-w-[130px]">{part.label}</span>
-                        <span className="font-mono font-bold tabular-nums">
-                          {formatCentimeters(part.lengthM)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              </div>
             </section>
-          );
-        })()
-      ) : activeOpenBoundary && selectedRoom && activeEdgeIndex !== null ? (
-        (() => {
-          const isEdgeLocked = selectedRoom.lockedEdges.includes(activeEdgeIndex);
-          const parsedCm = parseCmInputValue(wallCmDraft);
-          const curCm = Math.round(activeOpenBoundary.length * 1000) / 10;
-          const isValidCm = parsedCm !== null && parsedCm >= 20 && parsedCm <= 2000;
-          const hasLenChange = isValidCm && Math.abs(parsedCm! - curCm) >= 0.05;
+          )}
 
-          const applyOpenEdgeResize = (lockAfter: boolean) => {
-            if (!canModify || !isValidCm) return;
-            const targetM = Math.max(0.2, round3(parsedCm! / 100));
-            triggerHaptic('success');
-            commitCustomization((prev) => {
-              const resized = !selectedRoom.isOutdoor
-                ? resizeRoomEdgeWithPropagation(prev, plan, {
-                    roomId: selectedRoom.id,
-                    edgeIndex: activeEdgeIndex,
-                    targetLengthM: targetM,
-                    anchor: edgeAnchor,
-                    syncTouchingWalls: true,
-                  })
-                : {
-                    ...prev,
-                    roomOverrides: {
-                      ...prev.roomOverrides,
-                      [selectedRoom.id]: {
-                        ...prev.roomOverrides[selectedRoom.id],
-                        polygon: resizePolygonEdgeLength(
-                          selectedRoom.polygon,
-                          activeEdgeIndex,
-                          targetM,
-                          edgeAnchor
-                        ),
-                        rects: undefined,
-                      },
-                    },
-                  };
-              if (!resized) return prev;
-              if (!lockAfter) return resized;
-              const curEdges = resized.roomOverrides[selectedRoom.id]?.lockedEdges || [];
-              const nextEdges = Array.from(new Set([...curEdges, activeEdgeIndex])).sort(
-                (a, b) => a - b
-              );
-              return {
-                ...resized,
-                roomOverrides: {
-                  ...resized.roomOverrides,
-                  [selectedRoom.id]: {
-                    ...resized.roomOverrides[selectedRoom.id],
-                    lockedEdges: nextEdges,
-                  },
-                },
-              };
-            });
-          };
-
-          return (
+          {(viewMode === '3d' || viewMode === 'split') && (
             <section
-              aria-label="Dettagli confine aperto"
-              className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs space-y-2.5"
+              aria-label="Mappa 3D"
+              className={`rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white dark:bg-spesa-card shadow-xs overflow-hidden flex flex-col ${
+                viewMode === 'split'
+                  ? 'lg:col-span-7 h-[calc(50dvh-180px)] min-h-[180px] max-h-[300px] lg:h-full lg:max-h-none'
+                  : 'h-[calc(100dvh-382px)] min-h-[220px] max-h-[440px] lg:h-full lg:max-h-none flex-1'
+              }`}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100">
-                      {activeOpenBoundary.label || `Segmento #${activeEdgeIndex + 1}`}
-                    </h2>
-                    <span className="text-xs text-violet-700 dark:text-violet-300 font-medium">
-                      Confine aperto · {selectedRoom.name}
-                    </span>
-                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-stone-400">
-                      · {formatCentimeters(activeOpenBoundary.length)} ({formatMeters(activeOpenBoundary.length)})
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {canModify && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleEdgeLock(selectedRoom.id, activeEdgeIndex)}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
-                          isEdgeLocked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
-                        }`}
-                      >
-                        {isEdgeLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                        <span>{isEdgeLocked ? 'Sicura' : 'Segna sicura'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRestoreOpenBoundary(activeOpenBoundary)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Ripristina parete</span>
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedEdgeIndex(null)}
-                    aria-label="Chiudi dettagli confine"
-                    className="w-8 h-8 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white inline-flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {canModify && (
-                <div className="pt-2 border-t border-slate-100 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
-                  <div className="h-9 px-2 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
-                    <input
-                      ref={wallInputRef}
-                      type="number"
-                      inputMode="decimal"
-                      min={20}
-                      max={2000}
-                      step={0.5}
-                      value={wallCmDraft}
-                      onChange={(e) => setWallCmDraft(e.target.value)}
-                      className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
-                    />
-                    <span className="text-xs font-semibold text-slate-400">cm</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!isValidCm}
-                      onClick={() => applyOpenEdgeResize(true)}
-                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Imposta sicura e applica</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!isValidCm || !hasLenChange}
-                      onClick={() => applyOpenEdgeResize(false)}
-                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Applica</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
-          );
-        })()
-      ) : selectedCustomSegment ? (
-        (() => {
-          const dx = Math.abs(selectedCustomSegment.x2 - selectedCustomSegment.x1);
-          const dy = Math.abs(selectedCustomSegment.y2 - selectedCustomSegment.y1);
-          const len = Math.hypot(dx, dy);
-          return (
-            <section
-              aria-label="Dettagli misura righello"
-              className="rounded-2xl border border-stone-200/90 dark:border-white/[0.08] bg-white dark:bg-spesa-card p-3 sm:p-4 shadow-xs flex flex-wrap items-center justify-between gap-2.5"
-            >
-              <div className="flex items-center gap-2.5">
-                <Ruler className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div>
-                  <div className="text-xs text-slate-500 dark:text-stone-400">
-                    Righello · ΔX {formatMeters(dx)} · ΔY {formatMeters(dy)}
-                  </div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-stone-100">
-                    {selectedCustomSegment.label}:{' '}
-                    <span className="font-mono tabular-nums">
-                      {formatCentimeters(len)} ({formatMeters(len)})
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {canModify && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCustomSegment(selectedCustomSegment.id)}
-                    className="min-h-[34px] px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Elimina</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomSegmentId(null)}
-                  aria-label="Chiudi misura"
-                  className="w-8 h-8 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div className="flex-1 min-h-0">
+                <HouseMap3D
+                  plan={plan}
+                  selectedRoomId={selectedRoomId}
+                  selectedWallId={selectedWallId}
+                  selectedDoorId={selectedDoorId}
+                  selectedEdgeIndex={activeEdgeIndex}
+                  selectedFurnitureId={selectedFurnitureId}
+                  onSelectRoom={handleSelectRoom}
+                  onSelectWall={handleSelectWall}
+                  onSelectDoor={handleSelectDoor}
+                  onSelectEdge={(roomId, edgeIdx) => {
+                    setSelectedDoorId(null);
+                    setSelectedFurnitureId(null);
+                    setSelectedRoomId(roomId);
+                    setSelectedWallId(null);
+                    setSelectedCustomSegmentId(null);
+                    setSelectedEdgeIndex(edgeIdx);
+                  }}
+                  onSelectFurniture={handleSelectFurniture}
+                  showFurniture={showFurniture}
+                  showLabels={showLabels}
+                  showMeasurements={showMeasurements}
+                  isDark={isDark}
+                  readOnly={!canModify}
+                  canQuickEditSegments={canModify}
+                  allowEditLocked={allowEditLocked}
+                  onUpdateRoomPolygon={handleUpdateRoomPolygon}
+                  onUpdateFurniture={handleUpdateFurniture}
+                  onLongPressWall={handleLongPressWall}
+                  focusRequest={focusRequest}
+                />
               </div>
             </section>
-          );
-        })()
-      ) : (
-        <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-stone-400">
-          <span>
-            {selectedRoom
-              ? `${selectedRoom.name} (${selectedRoom.areaSqm.toFixed(1).replace('.', ',')} m²) · Clicca un segmento o un'apertura in 2D/3D per modificarla e fissarla come sicura.`
-              : "Clicca un segmento di parete o un'apertura sulla mappa 2D o 3D per modificarne le misure."}
-          </span>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedRoom && (
+        {/* Fixed-Height Inspector Rail (Desktop) / Uniform Fixed-Height Dock (Mobile) */}
+        <aside
+          aria-label="Dettagli e misure"
+          className="lg:col-span-4 xl:col-span-3 min-h-0 h-[238px] sm:h-[228px] lg:h-full rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white dark:bg-spesa-card shadow-xs overflow-hidden flex flex-col"
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">{inspectorNode}</div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+interface WallSegmentInspectorProps {
+  plan: ResolvedFloorPlanState;
+  wall: ResolvedWallSegment;
+  adjacentDoor: { door: FloorDoorway; side: 'before' | 'after' } | null;
+  activeEditableRoom: ResolvedFloorPlanRoom | null;
+  activeEdgeIndex: number | null;
+  wallLocked: boolean;
+  allowEditLocked: boolean;
+  canModify: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onApply: (
+    wall: ResolvedWallSegment,
+    targetCm: number,
+    lockConfirmed: boolean,
+    anchor: 'start' | 'end'
+  ) => void;
+  onToggleLock: (wall: ResolvedWallSegment) => void;
+  onHide: (wallId: string) => void;
+  onClose: () => void;
+}
+
+function WallSegmentInspector({
+  plan,
+  wall,
+  adjacentDoor,
+  activeEditableRoom,
+  activeEdgeIndex,
+  wallLocked,
+  allowEditLocked,
+  canModify,
+  inputRef,
+  onApply,
+  onToggleLock,
+  onHide,
+  onClose,
+}: WallSegmentInspectorProps) {
+  const [cmDraft, setCmDraft] = useState(() => formatCmInputValue(wall.length));
+  const [anchor, setAnchor] = useState<'start' | 'end'>(() =>
+    adjacentDoor ? (adjacentDoor.side === 'before' ? 'end' : 'start') : 'start'
+  );
+
+  useEffect(() => {
+    setCmDraft(formatCmInputValue(wall.length));
+  }, [wall.length]);
+
+  const isWallEditBlocked = wallLocked && !allowEditLocked;
+  const bounds = adjacentDoor ? getDoorWallBounds(adjacentDoor.door, plan.rooms, plan.walls) : null;
+  const totalWallM = bounds
+    ? Math.max(wall.length, round3(bounds.max - bounds.min))
+    : wall.continuousSpanCount > 1
+      ? Math.max(wall.length, wall.continuousLength)
+      : wall.length;
+  const hasTotalWallDiff = totalWallM > wall.length + 0.015;
+
+  if (isWallEditBlocked) {
+    return (
+      <section
+        aria-label="Misure segmento sicuro"
+        className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+      >
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              {wall.label || 'Segmento parete'}
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+              <Lock className="w-3 h-3 shrink-0" />
+              <span>Sicura</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi dettagli segmento"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-4 gap-y-3">
+          <div>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400">Lunghezza</div>
+            <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+              {formatHumanMeasurement(wall.length)}
+            </div>
+          </div>
+          {hasTotalWallDiff && (
+            <div>
+              <div className="text-[11px] text-slate-500 dark:text-stone-400">Parete totale</div>
+              <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+                {formatHumanMeasurement(totalWallM)}
+              </div>
+            </div>
+          )}
+          <div>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400">Altezza</div>
+            <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+              {formatHumanMeasurement(wall.heightM)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400">Spessore</div>
+            <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+              {formatHumanMeasurement(getWallThicknessM(wall))}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const roomNames = wall.roomIds
+    .map((rId) => plan.rooms.find((r) => r.id === rId)?.shortName)
+    .filter(Boolean)
+    .join(' / ');
+  const parsedCm = parseCmInputValue(cmDraft);
+  const curCm = Math.round(wall.length * 1000) / 10;
+  const isValidCm = parsedCm !== null && parsedCm >= (adjacentDoor ? 0 : 20) && parsedCm <= 2000;
+  const deltaCm = isValidCm ? Math.round((parsedCm! - curCm) * 10) / 10 : 0;
+  const hasLenChange = isValidCm && Math.abs(deltaCm) >= 0.05;
+
+  const doorW = adjacentDoor ? Math.max(0.3, round3(adjacentDoor.door.end - adjacentDoor.door.start)) : 0;
+  const oppSpallaM =
+    adjacentDoor && bounds
+      ? Math.max(
+          0,
+          round3(
+            adjacentDoor.side === 'before'
+              ? bounds.max - adjacentDoor.door.end
+              : adjacentDoor.door.start - bounds.min
+          )
+        )
+      : 0;
+
+  const spallaPreview =
+    adjacentDoor && isValidCm && hasLenChange
+      ? inspectDoorWallAdaptation(
+          plan,
+          adjacentDoor.door,
+          round3(parsedCm! / 100 + doorW + oppSpallaM),
+          anchor
+        )
+      : null;
+
+  const edgeLen =
+    !adjacentDoor && activeEditableRoom && activeEdgeIndex !== null
+      ? getPolygonEdgeNormal(activeEditableRoom.polygon, activeEdgeIndex).length
+      : 0;
+  const edgeTargetM =
+    !adjacentDoor && isValidCm && activeEditableRoom && activeEdgeIndex !== null
+      ? Math.abs(edgeLen - wall.length) < 0.025
+        ? Math.max(0.2, round3(parsedCm! / 100))
+        : Math.max(0.2, round3(edgeLen + (parsedCm! / 100 - wall.length)))
+      : 0;
+  const edgePreview: EdgeResizeAdaptationPreview | null =
+    !adjacentDoor &&
+    isValidCm &&
+    hasLenChange &&
+    activeEditableRoom &&
+    activeEdgeIndex !== null &&
+    !activeEditableRoom.isOutdoor
+      ? inspectEdgeResizeAdaptation(plan, activeEditableRoom.id, activeEdgeIndex, edgeTargetM, anchor)
+      : null;
+
+  const activeLockConflicts = adjacentDoor
+    ? spallaPreview?.lockConflicts || []
+    : edgePreview?.lockConflicts || [];
+  const recommendedAnchor = adjacentDoor
+    ? spallaPreview?.recommendedAnchorSide ?? anchor
+    : edgePreview?.recommendedAnchor ?? anchor;
+
+  const anchorStartLabel = adjacentDoor
+    ? adjacentDoor.door.orientation === 'h'
+      ? 'Sinistra'
+      : 'Nord'
+    : activeEditableRoom && activeEdgeIndex !== null
+      ? describePolygonEdgeAnchorLabels(activeEditableRoom.polygon, activeEdgeIndex).startLabel
+      : 'Inizio';
+  const anchorEndLabel = adjacentDoor
+    ? adjacentDoor.door.orientation === 'h'
+      ? 'Destra'
+      : 'Sud'
+    : activeEditableRoom && activeEdgeIndex !== null
+      ? describePolygonEdgeAnchorLabels(activeEditableRoom.polygon, activeEdgeIndex).endLabel
+      : 'Fine';
+
+  return (
+    <section
+      aria-label="Dettagli e modifica segmento"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              {wall.label || 'Segmento parete'}
+            </h2>
+            {wallLocked && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Sicura</span>
+              </span>
+            )}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+            {wall.kind === 'parapet'
+              ? 'Parapetto'
+              : wall.exterior
+                ? 'Perimetrale'
+                : 'Interna'}
+            {roomNames ? ` · ${roomNames}` : ''}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {canModify && (
+            <>
               <button
                 type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  if (viewMode === '2d') setViewMode('3d');
-                  setFocusRequest({ roomId: selectedRoom.id, nonce: Date.now() });
-                }}
-                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
+                onClick={() => onToggleLock(wall)}
+                title={wallLocked ? 'Sblocca parete' : 'Segna come sicura'}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  wallLocked
+                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
+                }`}
               >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>Centra {selectedRoom.shortName} in 3D</span>
+                {wallLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline lg:hidden xl:inline">
+                  {wallLocked ? 'Sicura' : 'Segna sicura'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onHide(wall.id)}
+                title="Elimina parete"
+                aria-label="Elimina parete"
+                className="w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 inline-flex items-center justify-center shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi dettagli segmento"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Segment Specifications */}
+      <div className="px-3.5 py-2 grid grid-cols-3 gap-2.5 shrink-0">
+        <div>
+          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+            Lunghezza
+          </div>
+          <div className="text-xs sm:text-[13px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(wall.length)}
+          </div>
+          {hasTotalWallDiff && (
+            <div className="text-[11px] font-medium tabular-nums text-slate-500 dark:text-stone-400 leading-tight mt-0.5">
+              Tot. {formatHumanMeasurement(totalWallM)}
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+            Altezza
+          </div>
+          <div className="text-xs sm:text-[13px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(wall.heightM)}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+            Spessore
+          </div>
+          <div className="text-xs sm:text-[13px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(getWallThicknessM(wall))}
+          </div>
+        </div>
+      </div>
+
+      {/* Direct Measure Input */}
+      {canModify && (adjacentDoor || (activeEditableRoom && activeEdgeIndex !== null)) && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!isValidCm) return;
+            onApply(wall, parsedCm!, false, anchor);
+          }}
+          className="px-3.5 py-2.5 space-y-2 flex-1 flex flex-col justify-between"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="wall-cm-input"
+                className="text-xs font-semibold text-slate-600 dark:text-stone-300"
+              >
+                Misura reale
+              </label>
+              <div className="h-9 px-1 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Riduci di 0,5 cm"
+                  onClick={() => {
+                    const next = Math.max(
+                      adjacentDoor ? 0 : 20,
+                      Math.round(((parsedCm ?? curCm) - 0.5) * 10) / 10
+                    );
+                    setCmDraft(String(next));
+                  }}
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  ref={inputRef}
+                  id="wall-cm-input"
+                  type="number"
+                  inputMode="decimal"
+                  min={adjacentDoor ? 0 : 20}
+                  max={2000}
+                  step={0.5}
+                  value={cmDraft}
+                  onChange={(e) => setCmDraft(e.target.value)}
+                  className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
+                />
+                <span className="text-xs font-semibold text-slate-400 pr-1">cm</span>
+                <button
+                  type="button"
+                  aria-label="Aumenta di 0,5 cm"
+                  onClick={() => {
+                    const next = Math.min(2000, Math.round(((parsedCm ?? curCm) + 0.5) * 10) / 10);
+                    setCmDraft(String(next));
+                  }}
+                  className="w-7 h-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 inline-flex items-center justify-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {hasLenChange && (
+              <div className="space-y-1.5 text-xs text-slate-600 dark:text-stone-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-stone-400">Lato fisso</span>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setAnchor('start')}
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
+                        anchor === 'start'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {anchorStartLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAnchor('end')}
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
+                        anchor === 'end'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {anchorEndLabel}
+                    </button>
+                  </div>
+                </div>
+
+                {activeLockConflicts.length > 0 && (
+                  <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {recommendedAnchor !== anchor
+                          ? `Lato bloccato (${activeLockConflicts.join(', ')})`
+                          : `Lati bloccati (${activeLockConflicts.join(', ')})`}
+                      </span>
+                    </span>
+                    {recommendedAnchor !== anchor && (
+                      <button
+                        type="button"
+                        onClick={() => setAnchor(recommendedAnchor)}
+                        className="px-2 py-0.5 rounded bg-amber-600 text-white font-semibold shrink-0"
+                      >
+                        Adatta libero
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+            {!wallLocked && (
+              <button
+                type="button"
+                disabled={!isValidCm}
+                onClick={() => {
+                  if (!isValidCm) return;
+                  onApply(wall, parsedCm!, true, anchor);
+                }}
+                className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Imposta sicura e applica</span>
               </button>
             )}
 
-            {plan.customSegments.map((seg) => {
-              const len = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
-              return (
-                <button
-                  key={seg.id}
-                  type="button"
-                  onClick={() => setSelectedCustomSegmentId(seg.id)}
-                  className="px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-medium inline-flex items-center gap-1"
-                >
-                  <span>{seg.label}:</span>
-                  <span className="font-mono font-bold">{formatCentimeters(len)}</span>
-                </button>
-              );
-            })}
+            <button
+              type="submit"
+              disabled={!isValidCm || !hasLenChange}
+              className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>Applica</span>
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+interface OpenBoundaryInspectorProps {
+  room: ResolvedFloorPlanRoom;
+  edgeIndex: number;
+  boundary: ResolvedWallSegment;
+  isEdgeLocked: boolean;
+  allowEditLocked: boolean;
+  canModify: boolean;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onToggleEdgeLock: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
+  onRestoreOpenBoundary: (ob: ResolvedWallSegment) => void;
+  onCommitResize: (targetM: number, lockAfter: boolean) => void;
+  onClose: () => void;
+}
+
+function OpenBoundaryInspector({
+  room,
+  edgeIndex,
+  boundary,
+  isEdgeLocked,
+  allowEditLocked,
+  canModify,
+  inputRef,
+  onToggleEdgeLock,
+  onRestoreOpenBoundary,
+  onCommitResize,
+  onClose,
+}: OpenBoundaryInspectorProps) {
+  const [cmDraft, setCmDraft] = useState(() => formatCmInputValue(boundary.length));
+
+  useEffect(() => {
+    setCmDraft(formatCmInputValue(boundary.length));
+  }, [boundary.length]);
+
+  const isEdgeEditBlocked = isEdgeLocked && !allowEditLocked;
+
+  if (isEdgeEditBlocked) {
+    return (
+      <section
+        aria-label="Misure confine aperto sicuro"
+        className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+      >
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              {boundary.label || `Segmento #${edgeIndex + 1}`}
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+              <Lock className="w-3 h-3 shrink-0" />
+              <span>Sicura</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi dettagli confine"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5">
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">Lunghezza</div>
+          <div className="text-sm sm:text-[15px] font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(boundary.length)}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const parsedCm = parseCmInputValue(cmDraft);
+  const curCm = Math.round(boundary.length * 1000) / 10;
+  const isValidCm = parsedCm !== null && parsedCm >= 20 && parsedCm <= 2000;
+  const hasLenChange = isValidCm && Math.abs(parsedCm! - curCm) >= 0.05;
+
+  return (
+    <section
+      aria-label="Dettagli confine aperto"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+            {boundary.label || `Segmento #${edgeIndex + 1}`}
+          </h2>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+            Confine aperto · {room.shortName} ·{' '}
+            <span className="tabular-nums">{formatHumanMeasurement(boundary.length)}</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {canModify && (
+            <>
+              <button
+                type="button"
+                onClick={() => onToggleEdgeLock(room.id, edgeIndex)}
+                title={isEdgeLocked ? 'Sblocca confine' : 'Segna come sicura'}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                  isEdgeLocked
+                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-white/[0.05] dark:border-white/15 dark:text-stone-200'
+                }`}
+              >
+                {isEdgeLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => onRestoreOpenBoundary(boundary)}
+                className="h-8 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Parete</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi dettagli confine"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {canModify && (
+        <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-600 dark:text-stone-300">
+              Lunghezza
+            </span>
+            <div className="h-9 px-2 rounded-xl border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 inline-flex items-center gap-1">
+              <input
+                ref={inputRef}
+                type="number"
+                inputMode="decimal"
+                min={20}
+                max={2000}
+                step={0.5}
+                value={cmDraft}
+                onChange={(e) => setCmDraft(e.target.value)}
+                className="w-20 bg-transparent text-sm font-mono font-bold tabular-nums text-center text-slate-900 dark:text-white focus:outline-none"
+              />
+              <span className="text-xs font-semibold text-slate-400">cm</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {!isEdgeLocked && (
+              <button
+                type="button"
+                disabled={!isValidCm}
+                onClick={() => onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), true)}
+                className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Imposta sicura e applica</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!isValidCm || !hasLenChange}
+              onClick={() => onCommitResize(Math.max(0.2, round3(parsedCm! / 100)), false)}
+              className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Applica</span>
+            </button>
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
 interface SimpleDoorMeasureEditorProps {
   plan: ResolvedFloorPlanState;
   door: FloorDoorway;
+  allowEditLocked: boolean;
   onApply: (options: {
     doorId: string;
     spallaBeforeM: number;
@@ -2464,6 +3115,7 @@ interface SimpleDoorMeasureEditorProps {
 function SimpleDoorMeasureEditor({
   plan,
   door,
+  allowEditLocked,
   onApply,
   onToggleFieldLock,
 }: SimpleDoorMeasureEditorProps) {
@@ -2561,9 +3213,9 @@ function SimpleDoorMeasureEditor({
       finishStyleDraft !== curFinishStyle);
 
   const preview: DoorWallAdaptationPreview | null = useMemo(() => {
-    if (!isValid) return null;
+    if (!isValid || !wallChanges) return null;
     return inspectDoorWallAdaptation(plan, door, newTotalM, anchorSide);
-  }, [anchorSide, door, isValid, newTotalM, plan]);
+  }, [anchorSide, door, isValid, newTotalM, plan, wallChanges]);
 
   const beforeLocked = isDoorFieldLocked(door, 'spallaBefore');
   const widthLocked = isDoorFieldLocked(door, 'width');
@@ -2598,12 +3250,15 @@ function SimpleDoorMeasureEditor({
     triggerHaptic('selection');
   };
 
-  const beforeLabel = door.orientation === 'h' ? 'Spalla sx' : 'Spalla Nord';
-  const afterLabel = door.orientation === 'h' ? 'Spalla dx' : 'Spalla Sud';
-  const startAnchorLabel = door.orientation === 'h' ? 'Fermo sx' : 'Fermo Nord';
-  const endAnchorLabel = door.orientation === 'h' ? 'Fermo dx' : 'Fermo Sud';
+  const beforeLabel = door.orientation === 'h' ? 'Spalla sx' : 'Spalla N';
+  const afterLabel = door.orientation === 'h' ? 'Spalla dx' : 'Spalla S';
+  const startAnchorLabel = door.orientation === 'h' ? 'Sinistra' : 'Nord';
+  const endAnchorLabel = door.orientation === 'h' ? 'Destra' : 'Sud';
 
-  const safeSumCm = Math.max(1, (beforeCm ?? curBeforeM * 100) + (widthCm ?? curWidthM * 100) + (afterCm ?? curAfterM * 100));
+  const safeSumCm = Math.max(
+    1,
+    (beforeCm ?? curBeforeM * 100) + (widthCm ?? curWidthM * 100) + (afterCm ?? curAfterM * 100)
+  );
   const beforePct = Math.max(0, ((beforeCm ?? curBeforeM * 100) / safeSumCm) * 100);
   const widthPct = Math.max(0, ((widthCm ?? curWidthM * 100) / safeSumCm) * 100);
   const afterPct = Math.max(0, 100 - beforePct - widthPct);
@@ -2648,386 +3303,1077 @@ function SimpleDoorMeasureEditor({
         e.preventDefault();
         applyWithOptions(false);
       }}
-      className="pt-2 border-t border-slate-100 dark:border-white/[0.07] space-y-2"
+      className="flex-1 flex flex-col justify-between divide-y divide-slate-200/70 dark:divide-white/[0.07]"
     >
-      {/* Unified 3-part Wall Split Strip [ Spalla sx | Apertura | Spalla dx ] */}
-      <div className="rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50/75 dark:bg-slate-950/70 overflow-hidden">
-        <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-white/10">
-          <div
-            className={`px-2 sm:px-3 py-1.5 transition-colors ${
-              beforeLocked ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : ''
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 truncate">
-                {beforeLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => onToggleFieldLock(door.id, 'spallaBefore')}
-                aria-label={`${beforeLabel}: ${beforeLocked ? 'Sicura' : 'Libera'}`}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0 ${
-                  beforeLocked
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-500 hover:bg-slate-200/70 dark:text-stone-400 dark:hover:bg-white/10'
-                }`}
-              >
-                {beforeLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-                <span className="hidden sm:inline">{beforeLocked ? 'Sicura' : 'Libera'}</span>
-              </button>
-            </div>
-            <div className="flex items-baseline gap-1 mt-0.5">
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={1500}
-                step={0.5}
-                value={beforeCmDraft}
-                onChange={(e) => setBeforeCmDraft(e.target.value)}
-                className="w-full min-w-0 bg-transparent text-sm sm:text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-400 shrink-0">cm</span>
-            </div>
-          </div>
-
-          <div
-            className={`px-2 sm:px-3 py-1.5 transition-colors ${
-              widthLocked ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : 'bg-sky-50/40 dark:bg-sky-950/20'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 truncate">
-                Larghezza
-              </span>
-              <button
-                type="button"
-                onClick={() => onToggleFieldLock(door.id, 'width')}
-                aria-label={`Larghezza: ${widthLocked ? 'Sicura' : 'Libera'}`}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0 ${
-                  widthLocked
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-sky-700 hover:bg-sky-200/60 dark:text-sky-300 dark:hover:bg-white/10'
-                }`}
-              >
-                {widthLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-                <span className="hidden sm:inline">{widthLocked ? 'Sicura' : 'Libera'}</span>
-              </button>
-            </div>
-            <div className="flex items-baseline gap-1 mt-0.5">
-              <input
-                type="number"
-                inputMode="decimal"
-                min={30}
-                max={1500}
-                step={0.5}
-                value={widthCmDraft}
-                onChange={(e) => setWidthCmDraft(e.target.value)}
-                className="w-full min-w-0 bg-transparent text-sm sm:text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-400 shrink-0">cm</span>
-            </div>
-          </div>
-
-          <div
-            className={`px-2 sm:px-3 py-1.5 transition-colors ${
-              afterLocked ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : ''
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 truncate">
-                {afterLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => onToggleFieldLock(door.id, 'spallaAfter')}
-                aria-label={`${afterLabel}: ${afterLocked ? 'Sicura' : 'Libera'}`}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-0.5 shrink-0 ${
-                  afterLocked
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-500 hover:bg-slate-200/70 dark:text-stone-400 dark:hover:bg-white/10'
-                }`}
-              >
-                {afterLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-                <span className="hidden sm:inline">{afterLocked ? 'Sicura' : 'Libera'}</span>
-              </button>
-            </div>
-            <div className="flex items-baseline gap-1 mt-0.5">
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={1500}
-                step={0.5}
-                value={afterCmDraft}
-                onChange={(e) => setAfterCmDraft(e.target.value)}
-                className="w-full min-w-0 bg-transparent text-sm sm:text-base font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-400 shrink-0">cm</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Slim proportional wall-split bar */}
-        <div className="flex h-1 w-full bg-slate-200 dark:bg-white/10" aria-hidden="true">
-          <div
-            className={beforeLocked ? 'bg-emerald-500' : 'bg-amber-500/80'}
-            style={{ width: `${beforePct}%` }}
-          />
-          <div className="bg-sky-500" style={{ width: `${widthPct}%` }} />
-          <div
-            className={afterLocked ? 'bg-emerald-500' : 'bg-amber-500/80'}
-            style={{ width: `${afterPct}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Compact Technical Spec Bar (zero empty columns, no nested boxes) */}
-      <div
-        className={`grid grid-cols-2 ${
-          showLeafThickness ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
-        } gap-1.5`}
-      >
-        {showLeafThickness && (
-          <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/75 dark:bg-slate-950/70">
-            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
-              <span className="truncate">Spessore anta</span>
-              <button
-                type="button"
-                onClick={() => onToggleFieldLock(door.id, 'leafThickness')}
-                aria-label="Blocca spessore anta"
-                className={`p-0.5 rounded ${
-                  leafThickLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
-                }`}
-              >
-                {leafThickLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-              </button>
-            </div>
-            <div className="flex items-baseline gap-1">
-              <input
-                type="number"
-                inputMode="decimal"
-                min={1.5}
-                max={15}
-                step={0.5}
-                value={leafThickCmDraft}
-                onChange={(e) => setLeafThickCmDraft(e.target.value)}
-                className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-400">cm</span>
-            </div>
-          </div>
-        )}
-
-        <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/75 dark:bg-slate-950/70">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
-            <span className="truncate">Cornice lati</span>
-            <button
-              type="button"
-              onClick={() => onToggleFieldLock(door.id, 'frameSide')}
-              aria-label="Blocca cornice laterale"
-              className={`p-0.5 rounded ${
-                frameSideLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              {frameSideLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-            </button>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={40}
-              step={0.5}
-              value={frameSideCmDraft}
-              onChange={(e) => setFrameSideCmDraft(e.target.value)}
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-            />
-            <span className="text-[11px] text-slate-400">cm</span>
-          </div>
-        </div>
-
-        <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/75 dark:bg-slate-950/70">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
-            <span className="truncate">Cornice sopra</span>
-            <button
-              type="button"
-              onClick={() => onToggleFieldLock(door.id, 'frameTop')}
-              aria-label="Blocca cornice superiore"
-              className={`p-0.5 rounded ${
-                frameTopLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              {frameTopLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-            </button>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={40}
-              step={0.5}
-              value={frameTopCmDraft}
-              onChange={(e) => setFrameTopCmDraft(e.target.value)}
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-            />
-            <span className="text-[11px] text-slate-400">cm</span>
-          </div>
-        </div>
-
-        <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/75 dark:bg-slate-950/70">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
-            <span className="truncate">Altezza</span>
-            <button
-              type="button"
-              onClick={() => onToggleFieldLock(door.id, 'height')}
-              aria-label="Blocca altezza apertura"
-              className={`p-0.5 rounded ${
-                heightLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              {heightLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-            </button>
-          </div>
-          <div className="flex items-baseline gap-1">
-            <input
-              type="number"
-              inputMode="decimal"
-              min={1.2}
-              max={3.5}
-              step={0.01}
-              value={heightMDraft}
-              onChange={(e) => setHeightMDraft(e.target.value)}
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
-            />
-            <span className="text-[11px] text-slate-400">m</span>
-          </div>
-        </div>
-
-        <div
-          className={`px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/75 dark:bg-slate-950/70 ${
-            showLeafThickness ? 'col-span-2 sm:col-span-1' : 'col-span-2 sm:col-span-1'
-          }`}
-        >
-          <span className="text-[11px] text-slate-500 dark:text-stone-400 block truncate">
-            Finitura
-          </span>
-          <select
-            aria-label="Finitura porta o cornice"
-            value={finishStyleDraft}
-            onChange={(e) => setFinishStyleDraft(e.target.value as DoorFinishStyle)}
-            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 dark:text-stone-100 focus:outline-none cursor-pointer"
-          >
-            <option value="white_silver">Bianca + argento</option>
-            <option value="beige_brown">Beige marroncino</option>
-            <option value="dark_slate">Antracite</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Adaptation Feedback when wall length changes */}
-      {wallChanges && preview && (
-        <div className="space-y-1.5 text-xs text-slate-600 dark:text-stone-300">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-slate-500 dark:text-stone-400">Lato fermo:</span>
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setAnchorSide('start')}
-                  className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
-                    anchorSide === 'start'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-stone-300'
-                  }`}
-                >
-                  {startAnchorLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAnchorSide('end')}
-                  className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
-                    anchorSide === 'end'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-stone-300'
-                  }`}
-                >
-                  {endAnchorLabel}
-                </button>
+      <div className="divide-y divide-slate-200/70 dark:divide-white/[0.07]">
+        {/* Unified 3-part Wall Split Strip */}
+        <div>
+          <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-white/10">
+            <div className={`px-2.5 py-1.5 ${beforeLocked ? 'bg-emerald-50/45 dark:bg-emerald-950/15' : ''}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                  {beforeLabel}
+                </span>
+                {beforeLocked && !allowEditLocked ? (
+                  <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label={`${beforeLabel}: Sicura`} />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFieldLock(door.id, 'spallaBefore')}
+                    aria-label={`${beforeLabel}: ${beforeLocked ? 'Sicura' : 'Libera'}`}
+                    className={`p-0.5 rounded ${
+                      beforeLocked
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
+                    }`}
+                  >
+                    {beforeLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                  </button>
+                )}
               </div>
-              {preview.localRoomNames.length > 0 && preview.lockConflicts.length === 0 && (
-                <span>
-                  Si adegua:{' '}
-                  <strong className="text-slate-900 dark:text-white">
-                    {preview.localRoomNames.join(', ')}
-                  </strong>
-                </span>
-              )}
+              <div className="flex items-baseline gap-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={1500}
+                  step={0.5}
+                  disabled={beforeLocked && !allowEditLocked}
+                  value={beforeCmDraft}
+                  onChange={(e) => setBeforeCmDraft(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+                />
+                <span className="text-[10px] text-slate-400 shrink-0">cm</span>
+              </div>
             </div>
 
-            {canKeepWallFixedOnSpalle && (
-              <button
-                type="button"
-                onClick={handleKeepWallFixedAdjustSpalle}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] text-xs font-semibold text-slate-700 dark:text-stone-200"
-              >
-                Tieni parete fissa (adatta spalle libere)
-              </button>
-            )}
+            <div className={`px-2.5 py-1.5 ${widthLocked ? 'bg-emerald-50/45 dark:bg-emerald-950/15' : 'bg-sky-50/35 dark:bg-sky-950/15'}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-sky-700 dark:text-sky-300 truncate">
+                  Larghezza
+                </span>
+                {widthLocked && !allowEditLocked ? (
+                  <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label="Larghezza: Sicura" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFieldLock(door.id, 'width')}
+                    aria-label={`Larghezza: ${widthLocked ? 'Sicura' : 'Libera'}`}
+                    className={`p-0.5 rounded ${
+                      widthLocked
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-sky-600 hover:text-sky-800 dark:text-sky-300'
+                    }`}
+                  >
+                    {widthLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-baseline gap-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={30}
+                  max={1500}
+                  step={0.5}
+                  disabled={widthLocked && !allowEditLocked}
+                  value={widthCmDraft}
+                  onChange={(e) => setWidthCmDraft(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+                />
+                <span className="text-[10px] text-slate-400 shrink-0">cm</span>
+              </div>
+            </div>
+
+            <div className={`px-2.5 py-1.5 ${afterLocked ? 'bg-emerald-50/45 dark:bg-emerald-950/15' : ''}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                  {afterLabel}
+                </span>
+                {afterLocked && !allowEditLocked ? (
+                  <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label={`${afterLabel}: Sicura`} />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFieldLock(door.id, 'spallaAfter')}
+                    aria-label={`${afterLabel}: ${afterLocked ? 'Sicura' : 'Libera'}`}
+                    className={`p-0.5 rounded ${
+                      afterLocked
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
+                    }`}
+                  >
+                    {afterLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-baseline gap-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={1500}
+                  step={0.5}
+                  disabled={afterLocked && !allowEditLocked}
+                  value={afterCmDraft}
+                  onChange={(e) => setAfterCmDraft(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+                />
+                <span className="text-[10px] text-slate-400 shrink-0">cm</span>
+              </div>
+            </div>
           </div>
 
-          {preview.lockConflicts.length > 0 && (
-            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 px-2.5 py-1.5 text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {preview.recommendedAnchorSide !== anchorSide
-                    ? `Lato bloccato (${preview.lockConflicts.join(', ')}): verrà adattato il lato libero.`
-                    : `Entrambi i lati hanno misure sicure (${preview.lockConflicts.join(', ')}).`}
-                </span>
-              </span>
-              {preview.recommendedAnchorSide !== anchorSide && (
-                <button
-                  type="button"
-                  onClick={() => setAnchorSide(preview.recommendedAnchorSide)}
-                  className="px-2 py-0.5 rounded-lg bg-amber-600 text-white font-semibold shrink-0"
-                >
-                  Usa lato libero
-                </button>
-              )}
+          <div className="flex h-1 w-full bg-slate-200 dark:bg-white/10" aria-hidden="true">
+            <div
+              className={beforeLocked ? 'bg-emerald-500' : 'bg-amber-500/80'}
+              style={{ width: `${beforePct}%` }}
+            />
+            <div className="bg-sky-500" style={{ width: `${widthPct}%` }} />
+            <div
+              className={afterLocked ? 'bg-emerald-500' : 'bg-amber-500/80'}
+              style={{ width: `${afterPct}%` }}
+            />
+          </div>
+
+          <div className="px-3 py-1 bg-slate-50/80 dark:bg-white/[0.03] flex items-center justify-between gap-2 text-[11px] border-t border-slate-200/60 dark:border-white/[0.06]">
+            <span className="font-medium text-slate-500 dark:text-stone-400">Parete totale</span>
+            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+              {formatHumanMeasurement(newTotalM)}
+            </span>
+          </div>
+        </div>
+
+        {/* Hairline Technical Specifications Grid */}
+        <div className="px-3 py-1.5 grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-2 gap-x-3 gap-y-1.5">
+          {showLeafThickness && (
+            <div>
+              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
+                <span className="truncate">Spessore</span>
+                {leafThickLocked && !allowEditLocked ? (
+                  <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label="Spessore: Sicura" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFieldLock(door.id, 'leafThickness')}
+                    aria-label="Blocca spessore"
+                    className={`p-0.5 rounded ${
+                      leafThickLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
+                    }`}
+                  >
+                    {leafThickLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-baseline gap-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={1.5}
+                  max={15}
+                  step={0.5}
+                  disabled={leafThickLocked && !allowEditLocked}
+                  value={leafThickCmDraft}
+                  onChange={(e) => setLeafThickCmDraft(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+                />
+                <span className="text-[10px] text-slate-400">cm</span>
+              </div>
             </div>
           )}
+
+          <div>
+            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
+              <span className="truncate">Altezza</span>
+              {heightLocked && !allowEditLocked ? (
+                <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label="Altezza: Sicura" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleFieldLock(door.id, 'height')}
+                  aria-label="Blocca altezza"
+                  className={`p-0.5 rounded ${
+                    heightLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  {heightLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                </button>
+              )}
+            </div>
+            <div className="flex items-baseline gap-0.5">
+              <input
+                type="number"
+                inputMode="decimal"
+                min={1.2}
+                max={3.5}
+                step={0.01}
+                disabled={heightLocked && !allowEditLocked}
+                value={heightMDraft}
+                onChange={(e) => setHeightMDraft(e.target.value)}
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+              />
+              <span className="text-[10px] text-slate-400">m</span>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
+              <span className="truncate">Cornice lati</span>
+              {frameSideLocked && !allowEditLocked ? (
+                <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label="Cornice lati: Sicura" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleFieldLock(door.id, 'frameSide')}
+                  aria-label="Blocca cornice laterale"
+                  className={`p-0.5 rounded ${
+                    frameSideLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  {frameSideLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                </button>
+              )}
+            </div>
+            <div className="flex items-baseline gap-0.5">
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={40}
+                step={0.5}
+                disabled={frameSideLocked && !allowEditLocked}
+                value={frameSideCmDraft}
+                onChange={(e) => setFrameSideCmDraft(e.target.value)}
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+              />
+              <span className="text-[10px] text-slate-400">cm</span>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-stone-400">
+              <span className="truncate">Cornice sopra</span>
+              {frameTopLocked && !allowEditLocked ? (
+                <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-label="Cornice sopra: Sicura" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleFieldLock(door.id, 'frameTop')}
+                  aria-label="Blocca cornice superiore"
+                  className={`p-0.5 rounded ${
+                    frameTopLocked ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  {frameTopLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                </button>
+              )}
+            </div>
+            <div className="flex items-baseline gap-0.5">
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={40}
+                step={0.5}
+                disabled={frameTopLocked && !allowEditLocked}
+                value={frameTopCmDraft}
+                onChange={(e) => setFrameTopCmDraft(e.target.value)}
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none disabled:opacity-75"
+              />
+              <span className="text-[10px] text-slate-400">cm</span>
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+            <span className="text-[11px] text-slate-500 dark:text-stone-400 block truncate">
+              Finitura
+            </span>
+            <select
+              aria-label="Finitura porta o cornice"
+              value={finishStyleDraft}
+              onChange={(e) => setFinishStyleDraft(e.target.value as DoorFinishStyle)}
+              className="w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 dark:text-stone-100 focus:outline-none cursor-pointer"
+            >
+              <option value="white_silver">Bianca + argento</option>
+              <option value="beige_brown">Beige marroncino</option>
+              <option value="dark_slate">Antracite</option>
+            </select>
+          </div>
         </div>
-      )}
+
+        {/* Adaptation Controls (shown strictly when user changes total wall span) */}
+        {wallChanges && preview && (
+          <div className="px-3 py-2 space-y-1.5 text-xs text-slate-600 dark:text-stone-300">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-500 dark:text-stone-400">Lato fisso</span>
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setAnchorSide('start')}
+                    className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
+                      anchorSide === 'start'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {startAnchorLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnchorSide('end')}
+                    className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-colors ${
+                      anchorSide === 'end'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {endAnchorLabel}
+                  </button>
+                </div>
+              </div>
+
+              {canKeepWallFixedOnSpalle && (
+                <button
+                  type="button"
+                  onClick={handleKeepWallFixedAdjustSpalle}
+                  className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] text-[11px] font-semibold text-slate-700 dark:text-stone-200"
+                >
+                  Adatta spalle
+                </button>
+              )}
+            </div>
+
+            {preview.lockConflicts.length > 0 && (
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 px-2.5 py-1 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Lato bloccato ({preview.lockConflicts.join(', ')})</span>
+                </span>
+                {preview.recommendedAnchorSide !== anchorSide && (
+                  <button
+                    type="button"
+                    onClick={() => setAnchorSide(preview.recommendedAnchorSide)}
+                    className="px-2 py-0.5 rounded bg-amber-600 text-white font-semibold shrink-0"
+                  >
+                    Adatta libero
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Compact Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-stone-400">
-          Totale parete: <strong className="text-slate-800 dark:text-stone-200">{formatCentimeters(newTotalM)}</strong> ({formatMeters(newTotalM)})
-        </span>
-
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="px-3 py-1.5 flex items-center justify-end gap-1.5 shrink-0">
+        {!door.locked && (
           <button
             type="button"
             disabled={!isValid}
             onClick={() => applyWithOptions(true)}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
           >
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>Imposta sicura e applica</span>
           </button>
+        )}
+        <button
+          type="submit"
+          disabled={!isValid || !changedAny}
+          className="min-h-[32px] px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Applica</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+interface RoomDetailsInspectorProps {
+  room: ResolvedFloorPlanRoom;
+  roomDoors: FloorDoorway[];
+  roomFurniture: FloorFurnitureItem[];
+  showFurniture: boolean;
+  canModify: boolean;
+  researches: ProductResearchRecord[];
+  onFocus3D: () => void;
+  onClose: () => void;
+  onSelectDoor: (doorId: string) => void;
+  onSelectFurniture: (furnitureId: string) => void;
+  onAddFurniture: (options: {
+    roomId: FloorPlanRoomId;
+    kind: FloorFurnitureKind;
+    label: string;
+    w: number;
+    h: number;
+    color?: string;
+    linkedProductId?: string;
+  }) => void;
+}
+
+const CUSTOM_FURNITURE_KIND_OPTIONS: { value: FloorFurnitureKind; label: string; w: number; h: number }[] = [
+  { value: 'desk', label: 'Scrivania', w: 1.2, h: 0.6 },
+  { value: 'coffee_table', label: 'Tavolo', w: 1.0, h: 0.6 },
+  { value: 'shelf', label: 'Libreria / Scaffale', w: 1.2, h: 0.4 },
+  { value: 'sofa_2', label: 'Divano', w: 1.5, h: 0.85 },
+  { value: 'double_bed', label: 'Letto', w: 2.0, h: 1.6 },
+];
+
+function RoomDetailsInspector({
+  room,
+  roomDoors,
+  roomFurniture,
+  showFurniture,
+  canModify,
+  researches,
+  onFocus3D,
+  onClose,
+  onSelectDoor,
+  onSelectFurniture,
+  onAddFurniture,
+}: RoomDetailsInspectorProps) {
+  const [addingOpen, setAddingOpen] = useState(false);
+  const [draftKind, setDraftKind] = useState<FloorFurnitureKind>('desk');
+  const [draftLabel, setDraftLabel] = useState('Scrivania');
+  const [draftWidthCm, setDraftWidthCm] = useState('120');
+  const [draftDepthCm, setDraftDepthCm] = useState('60');
+  const [draftColor, setDraftColor] = useState('#18181b');
+  const [draftProductId, setDraftProductId] = useState('');
+
+  return (
+    <section
+      aria-label="Dettagli stanza"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+            {room.name}
+          </h2>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">
+            {room.isOutdoor ? 'Spazio esterno' : 'Ambiente interno'}
+          </div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
           <button
-            type="submit"
-            disabled={!isValid || !changedAny}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            type="button"
+            onClick={onFocus3D}
+            className="h-8 px-2.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Check className="w-3.5 h-3.5 shrink-0" />
-            <span>Applica</span>
+            <Crosshair className="w-3.5 h-3.5 shrink-0" />
+            <span>Inquadra 3D</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Deseleziona stanza"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-stone-400 dark:hover:bg-white/10 inline-flex items-center justify-center"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
-    </form>
+
+      <div className="px-3.5 py-2 grid grid-cols-3 gap-3 shrink-0">
+        <div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">Superficie</div>
+          <div className="text-xs sm:text-sm font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {room.areaSqm.toFixed(1).replace('.', ',')} m²
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">Perimetro</div>
+          <div className="text-xs sm:text-sm font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(room.perimeterM)}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400">Soffitto</div>
+          <div className="text-xs sm:text-sm font-bold tabular-nums leading-snug text-slate-900 dark:text-white">
+            {formatHumanMeasurement(room.ceilingHeight)}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-3">
+        {showFurniture && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
+                Arredi ({roomFurniture.length})
+              </span>
+              {canModify && !addingOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setAddingOpen(true);
+                  }}
+                  className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Aggiungi arredo</span>
+                </button>
+              )}
+            </div>
+
+            {addingOpen && canModify && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const wCm = parseCmInputValue(draftWidthCm) ?? 120;
+                  const hCm = parseCmInputValue(draftDepthCm) ?? 60;
+                  onAddFurniture({
+                    roomId: room.id,
+                    kind: draftKind,
+                    label: draftLabel,
+                    w: Math.max(20, wCm) / 100,
+                    h: Math.max(20, hCm) / 100,
+                    color: draftColor,
+                    linkedProductId: draftProductId || undefined,
+                  });
+                  setAddingOpen(false);
+                }}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-2.5 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 dark:text-stone-200">Nuovo arredo</span>
+                  <button
+                    type="button"
+                    onClick={() => setAddingOpen(false)}
+                    aria-label="Annulla aggiunta"
+                    className="p-0.5 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={draftKind}
+                    onChange={(e) => {
+                      const nextK = e.target.value as FloorFurnitureKind;
+                      setDraftKind(nextK);
+                      const preset = CUSTOM_FURNITURE_KIND_OPTIONS.find((o) => o.value === nextK);
+                      if (preset) {
+                        setDraftLabel(preset.label);
+                        setDraftWidthCm(String(Math.round(preset.w * 100)));
+                        setDraftDepthCm(String(Math.round(preset.h * 100)));
+                      }
+                    }}
+                    className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-stone-100"
+                  >
+                    {CUSTOM_FURNITURE_KIND_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    maxLength={40}
+                    value={draftLabel}
+                    onChange={(e) => setDraftLabel(e.target.value)}
+                    placeholder="Nome arredo"
+                    className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-stone-100"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 items-center">
+                  <div className="flex items-center gap-1 h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900">
+                    <span className="text-[10px] text-slate-400">L</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={600}
+                      step={1}
+                      value={draftWidthCm}
+                      onChange={(e) => setDraftWidthCm(e.target.value)}
+                      className="w-full min-w-0 bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900">
+                    <span className="text-[10px] text-slate-400">P</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={600}
+                      step={1}
+                      value={draftDepthCm}
+                      onChange={(e) => setDraftDepthCm(e.target.value)}
+                      className="w-full min-w-0 bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
+                  <label className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 inline-flex items-center justify-between gap-1 cursor-pointer">
+                    <span className="text-[10px] text-slate-500">Colore</span>
+                    <input
+                      type="color"
+                      value={draftColor}
+                      onChange={(e) => setDraftColor(e.target.value)}
+                      className="w-5 h-5 border-0 p-0 bg-transparent cursor-pointer"
+                    />
+                  </label>
+                </div>
+                {researches.length > 0 && (
+                  <select
+                    value={draftProductId}
+                    onChange={(e) => setDraftProductId(e.target.value)}
+                    className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-stone-100"
+                  >
+                    <option value="">Collega a un prodotto (opzionale)</option>
+                    {researches.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="submit"
+                  className="w-full h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Inserisci in stanza</span>
+                </button>
+              </form>
+            )}
+
+            {roomFurniture.length > 0 && (
+              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {roomFurniture.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => onSelectFurniture(f.id)}
+                    className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    <span className="truncate font-medium text-slate-800 dark:text-stone-200 inline-flex items-center gap-1.5 min-w-0">
+                      <Armchair className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">{f.label}</span>
+                      {f.linkedProductId && (
+                        <Link2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      )}
+                    </span>
+                    <span className="font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
+                      {Math.round(f.w * 100)}×{Math.round(f.h * 100)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {roomDoors.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
+              Aperture ({roomDoors.length})
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {roomDoors.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => onSelectDoor(d.id)}
+                  className="w-full py-1.5 flex items-center justify-between gap-2 text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                >
+                  <span className="truncate font-medium text-slate-800 dark:text-stone-200 inline-flex items-center gap-1.5 min-w-0">
+                    {d.locked && <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                    <span className="truncate">{d.label || describeDoorKind(d)}</span>
+                  </span>
+                  <span className="font-semibold tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
+                    {formatHumanMeasurement(d.end - d.start)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {roomDoors.length === 0 && roomFurniture.length === 0 && (
+          <p className="text-xs text-slate-500 dark:text-stone-400 leading-relaxed">
+            Tocca un segmento di parete o un’apertura in 2D o 3D per ispezionarne le misure.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+interface FurnitureInspectorProps {
+  furniture: FloorFurnitureItem;
+  roomName: string | null;
+  researches: ProductResearchRecord[];
+  canModify: boolean;
+  isCustom: boolean;
+  hasOverride: boolean;
+  onUpdate: (
+    patch: Partial<Omit<FurnitureOverride, 'linkedProductId'>> & {
+      linkedProductId?: string | null;
+    }
+  ) => void;
+  onReset: () => void;
+  onDelete: () => void;
+  onOpenProductResearch?: (researchId: string) => void;
+  onClose: () => void;
+}
+
+function FurnitureInspector({
+  furniture,
+  roomName,
+  researches,
+  canModify,
+  isCustom,
+  hasOverride,
+  onUpdate,
+  onReset,
+  onDelete,
+  onOpenProductResearch,
+  onClose,
+}: FurnitureInspectorProps) {
+  const rotDeg = normalizeFurnitureRotationDeg(furniture.rotationDeg ?? 0);
+  const [rotDraft, setRotDraft] = useState(() => String(Math.round(rotDeg)));
+  const [wCmDraft, setWCmDraft] = useState(() => formatCmInputValue(furniture.w));
+  const [hCmDraft, setHCmDraft] = useState(() => formatCmInputValue(furniture.h));
+
+  useEffect(() => {
+    setRotDraft(String(Math.round(rotDeg)));
+  }, [rotDeg]);
+
+  useEffect(() => {
+    setWCmDraft(formatCmInputValue(furniture.w));
+    setHCmDraft(formatCmInputValue(furniture.h));
+  }, [furniture.w, furniture.h]);
+
+  const linkedProduct = useMemo(
+    () =>
+      furniture.linkedProductId
+        ? researches.find((r) => r.id === furniture.linkedProductId) || null
+        : null,
+    [furniture.linkedProductId, researches]
+  );
+
+  const sortedResearches = useMemo(() => {
+    return [...researches].sort((a, b) => {
+      const aFurn = a.category === 'casa_arredo' ? 0 : 1;
+      const bFurn = b.category === 'casa_arredo' ? 0 : 1;
+      if (aFurn !== bFurn) return aFurn - bFurn;
+      return a.title.localeCompare(b.title, 'it');
+    });
+  }, [researches]);
+
+  const commitSizeDrafts = () => {
+    const wCm = parseCmInputValue(wCmDraft);
+    const hCm = parseCmInputValue(hCmDraft);
+    const patch: Partial<FurnitureOverride> = {};
+    if (wCm !== null && wCm >= 20 && wCm <= 600 && Math.abs(wCm / 100 - furniture.w) >= 0.005) {
+      patch.w = round2(wCm / 100);
+    }
+    if (hCm !== null && hCm >= 20 && hCm <= 600 && Math.abs(hCm / 100 - furniture.h) >= 0.005) {
+      patch.h = round2(hCm / 100);
+    }
+    if (Object.keys(patch).length > 0) {
+      triggerHaptic('selection');
+      onUpdate(patch);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Dettagli arredo"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Armchair className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              {furniture.label}
+            </h2>
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+            {describeFurnitureKind(furniture.kind)}
+            {roomName ? ` · ${roomName}` : ''}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {canModify && !isCustom && hasOverride && (
+            <button
+              type="button"
+              onClick={onReset}
+              title="Ripristina posizione e impostazioni originali"
+              aria-label="Ripristina arredo"
+              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-stone-300 inline-flex items-center justify-center shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {canModify && isCustom && (
+            <button
+              type="button"
+              onClick={onDelete}
+              title="Elimina arredo"
+              aria-label="Elimina arredo"
+              className="w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 inline-flex items-center justify-center shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi dettagli arredo"
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
+        {/* Dimensions & Angle */}
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+              Larghezza
+            </div>
+            {canModify ? (
+              <div className="flex items-baseline gap-0.5 border-b border-slate-200 dark:border-white/15 pb-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={20}
+                  max={600}
+                  step={1}
+                  aria-label="Larghezza arredo in cm"
+                  value={wCmDraft}
+                  onChange={(e) => setWCmDraft(e.target.value)}
+                  onBlur={commitSizeDrafts}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitSizeDrafts();
+                    }
+                  }}
+                  className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                />
+                <span className="text-[10px] text-slate-400">cm</span>
+              </div>
+            ) : (
+              <div className="text-xs sm:text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatHumanMeasurement(furniture.w)}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+              Profondità
+            </div>
+            {canModify ? (
+              <div className="flex items-baseline gap-0.5 border-b border-slate-200 dark:border-white/15 pb-0.5">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={20}
+                  max={600}
+                  step={1}
+                  aria-label="Profondità arredo in cm"
+                  value={hCmDraft}
+                  onChange={(e) => setHCmDraft(e.target.value)}
+                  onBlur={commitSizeDrafts}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitSizeDrafts();
+                    }
+                  }}
+                  className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                />
+                <span className="text-[10px] text-slate-400">cm</span>
+              </div>
+            ) : (
+              <div className="text-xs sm:text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                {formatHumanMeasurement(furniture.h)}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 dark:text-stone-400">
+              Rotazione
+            </div>
+            {canModify ? (
+              <div className="flex items-baseline gap-0.5 border-b border-slate-200 dark:border-white/15 pb-0.5">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={359}
+                  step={5}
+                  aria-label="Angolo di rotazione"
+                  value={rotDraft}
+                  onChange={(e) => setRotDraft(e.target.value)}
+                  onBlur={() => {
+                    const v = Number(rotDraft);
+                    if (Number.isFinite(v)) {
+                      onUpdate({ rotationDeg: normalizeFurnitureRotationDeg(v) });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const v = Number(rotDraft);
+                      if (Number.isFinite(v)) {
+                        onUpdate({ rotationDeg: normalizeFurnitureRotationDeg(v) });
+                      }
+                    }
+                  }}
+                  className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                />
+                <span className="text-[10px] text-slate-400">°</span>
+              </div>
+            ) : (
+              <div className="text-xs sm:text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                {Math.round(rotDeg)}°
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Quick Rotation Steps & Color */}
+        {canModify && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1">
+              {[
+                { label: '-90°', delta: -90 },
+                { label: '-15°', delta: -15 },
+                { label: '+15°', delta: 15 },
+                { label: '+90°', delta: 90 },
+              ].map((step) => (
+                <button
+                  key={step.label}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onUpdate({ rotationDeg: normalizeFurnitureRotationDeg(rotDeg + step.delta) });
+                  }}
+                  className="h-7 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-[11px] font-semibold tabular-nums text-slate-700 dark:text-stone-200 inline-flex items-center gap-0.5"
+                >
+                  <RotateCw
+                    className={`w-3 h-3 shrink-0 ${step.delta < 0 ? '-scale-x-100' : ''}`}
+                  />
+                  <span>{step.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <label
+              title="Colore arredo"
+              className="h-7 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-stone-300 cursor-pointer"
+            >
+              <span
+                className="w-3.5 h-3.5 rounded-full border border-slate-300 dark:border-white/25 shrink-0"
+                style={{ backgroundColor: furniture.color || '#18181b' }}
+              />
+              <span>Colore</span>
+              <input
+                type="color"
+                value={furniture.color || '#18181b'}
+                onChange={(e) => onUpdate({ color: e.target.value })}
+                className="sr-only"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* Linked Product from Pagina Prodotti */}
+        <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 inline-flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>Prodotto collegato</span>
+            </span>
+            {linkedProduct && canModify && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onUpdate({ linkedProductId: null });
+                }}
+                className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+              >
+                Scollega
+              </button>
+            )}
+          </div>
+
+          {canModify && researches.length > 0 && (
+            <select
+              aria-label="Collega un prodotto della pagina Prodotti"
+              value={furniture.linkedProductId || ''}
+              onChange={(e) => {
+                triggerHaptic('selection');
+                onUpdate({ linkedProductId: e.target.value || null });
+              }}
+              className="w-full h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-stone-100 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">Nessun prodotto collegato</option>
+              {sortedResearches.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                  {item.store ? ` (${item.store})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {linkedProduct ? (
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] p-2 flex items-center gap-2.5">
+              {linkedProduct.imageUrl && (
+                <img
+                  src={linkedProduct.imageUrl}
+                  alt={linkedProduct.title}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-lg object-contain bg-white border border-slate-200 shrink-0"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-900 dark:text-stone-100 line-clamp-1">
+                  {linkedProduct.title}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+                  {linkedProduct.store}
+                  {typeof (linkedProduct.paidPriceEur ?? linkedProduct.priceEur) === 'number'
+                    ? ` · ${formatEuroIt((linkedProduct.paidPriceEur ?? linkedProduct.priceEur)!)}`
+                    : ''}
+                </div>
+              </div>
+              {onOpenProductResearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onOpenProductResearch(linkedProduct.id);
+                  }}
+                  className="h-7 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <span>Apri</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 dark:text-stone-500">
+              {researches.length > 0
+                ? 'Seleziona un prodotto sopra oppure sposta e ruota l’arredo in 2D e 3D.'
+                : 'Trascina per spostare o usa la maniglia davanti per ruotare in 2D e 3D.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
