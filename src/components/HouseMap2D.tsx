@@ -13,7 +13,6 @@ import {
 import {
   DEFAULT_DOOR_LEAF_THICKNESS_M,
   DEFAULT_VETRATA_CORNICE_M,
-  EXTERIOR_WALL_THICKNESS_M,
   FLOORPLAN_NO_GO_ZONES,
   FLOORPLAN_ROBOT_DOCK,
   FLOORPLAN_ROBOT_POSITION,
@@ -21,7 +20,6 @@ import {
   FloorPlanRoomId,
   FloorPoint,
   FurnitureOverride,
-  INTERIOR_WALL_THICKNESS_M,
   MultiSelectTarget,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
@@ -775,7 +773,7 @@ export function HouseMap2D({
       const isH = Math.abs(w.y1 - w.y2) < 0.015;
       const isV = Math.abs(w.x1 - w.x2) < 0.015;
       if (!isH && !isV) continue;
-      const thick = w.exterior ? EXTERIOR_WALL_THICKNESS_M : INTERIOR_WALL_THICKNESS_M;
+      const thick = getWallThicknessM(w, plan);
       const entry = {
         wall: w,
         thick,
@@ -1870,6 +1868,20 @@ export function HouseMap2D({
                     ? `${lockPrefix}${formatMeters(len)} · Fin.`
                     : `${lockPrefix}${formatMeters(len)}`;
               const doorTooltip = `${door.label || describeDoorKind(door)}: L ${formatMeters(len)} (${formatCentimeters(len)}) · H ${formatMeters(doorH)}${!door.isWidePassage && !isGlazed ? ` · Anta ${formatCentimeters(leafThick)}` : ''}${frameTop > 0 ? ` (+${formatCentimeters(frameTop)} cornice = ${formatMeters(doorH + frameTop)})` : ''}${visualFrameSide > 0 ? ` · cornice lati ${formatCentimeters(visualFrameSide)}` : ''}${isDoorLocked ? ' · Misura sicura' : isDoorAutoSafe ? ' · Dedotta sicura' : ''}`;
+              const matchedDoorWall = plan.walls.find(
+                (w) =>
+                  w.kind !== 'parapet' &&
+                  w.orientation === door.orientation &&
+                  Math.abs((w.orientation === 'v' ? w.x1 : w.y1) - door.pos) < 0.06
+              );
+              const doorWallThick = matchedDoorWall
+                ? getWallThicknessM(matchedDoorWall, plan)
+                : door.isWindow || door.isFrenchDoor || door.id === 'd_ingresso'
+                  ? plan.exteriorWallThicknessM
+                  : plan.interiorWallThicknessM;
+              const winSillOffset = Math.max(0.045, doorWallThick / 2 - 0.004);
+              const corniceBandThick = doorWallThick + 0.03;
+              const corniceHalfThick = corniceBandThick / 2;
 
               if (door.orientation === 'v') {
                 const leafLen = isDoubleHinged ? (len / 2) * 0.84 : len * 0.72;
@@ -1921,17 +1933,17 @@ export function HouseMap2D({
                       {door.isWindow ? (
                         <>
                           <line
-                            x1={door.pos - 0.068}
+                            x1={door.pos - winSillOffset}
                             y1={door.start}
-                            x2={door.pos - 0.068}
+                            x2={door.pos - winSillOffset}
                             y2={door.end}
                             stroke={wallSillColor}
                             strokeWidth={0.024}
                           />
                           <line
-                            x1={door.pos + 0.068}
+                            x1={door.pos + winSillOffset}
                             y1={door.start}
-                            x2={door.pos + 0.068}
+                            x2={door.pos + winSillOffset}
                             y2={door.end}
                             stroke={wallSillColor}
                             strokeWidth={0.024}
@@ -1986,9 +1998,9 @@ export function HouseMap2D({
                       {visualFrameSide > 0 && (
                         <>
                           <rect
-                            x={door.pos - 0.085}
+                            x={door.pos - corniceHalfThick}
                             y={door.start - visualFrameSide}
-                            width={0.17}
+                            width={corniceBandThick}
                             height={visualFrameSide}
                             rx={0.012}
                             fill={corniceFill}
@@ -1997,9 +2009,9 @@ export function HouseMap2D({
                             fillOpacity={isDoorSelected ? 0.65 : 0.88}
                           />
                           <rect
-                            x={door.pos - 0.085}
+                            x={door.pos - corniceHalfThick}
                             y={door.end}
-                            width={0.17}
+                            width={corniceBandThick}
                             height={visualFrameSide}
                             rx={0.012}
                             fill={corniceFill}
@@ -2238,17 +2250,17 @@ export function HouseMap2D({
                       <>
                         <line
                           x1={door.start}
-                          y1={door.pos - 0.068}
+                          y1={door.pos - winSillOffset}
                           x2={door.end}
-                          y2={door.pos - 0.068}
+                          y2={door.pos - winSillOffset}
                           stroke={wallSillColor}
                           strokeWidth={0.024}
                         />
                         <line
                           x1={door.start}
-                          y1={door.pos + 0.068}
+                          y1={door.pos + winSillOffset}
                           x2={door.end}
-                          y2={door.pos + 0.068}
+                          y2={door.pos + winSillOffset}
                           stroke={wallSillColor}
                           strokeWidth={0.024}
                         />
@@ -2303,9 +2315,9 @@ export function HouseMap2D({
                       <>
                         <rect
                           x={door.start - visualFrameSide}
-                          y={door.pos - 0.085}
+                          y={door.pos - corniceHalfThick}
                           width={visualFrameSide}
-                          height={0.17}
+                          height={corniceBandThick}
                           rx={0.012}
                           fill={corniceFill}
                           stroke={corniceStroke}
@@ -2314,9 +2326,9 @@ export function HouseMap2D({
                         />
                         <rect
                           x={door.end}
-                          y={door.pos - 0.085}
+                          y={door.pos - corniceHalfThick}
                           width={visualFrameSide}
-                          height={0.17}
+                          height={corniceBandThick}
                           rx={0.012}
                           fill={corniceFill}
                           stroke={corniceStroke}
@@ -2636,13 +2648,7 @@ export function HouseMap2D({
                     x2={w.x2}
                     y2={w.y2}
                     stroke={baseStrokeColor}
-                    strokeWidth={
-                      isParapet
-                        ? 0.08
-                        : w.exterior
-                          ? EXTERIOR_WALL_THICKNESS_M
-                          : INTERIOR_WALL_THICKNESS_M
-                    }
+                    strokeWidth={isParapet ? 0.08 : getWallThicknessM(w, plan)}
                     strokeDasharray={isParapet ? '0.22 0.09' : undefined}
                     strokeLinecap={isParapet ? 'round' : 'butt'}
                     pointerEvents="none"
@@ -2723,9 +2729,7 @@ export function HouseMap2D({
                 const badgeY = badgeSeg ? (badgeSeg.y1 + badgeSeg.y2) / 2 : w.midY;
                 const hlWidth = isParapet
                   ? 0.14
-                  : w.exterior
-                    ? EXTERIOR_WALL_THICKNESS_M + 0.02
-                    : INTERIOR_WALL_THICKNESS_M + 0.04;
+                  : getWallThicknessM(w, plan) + (w.exterior ? 0.02 : 0.04);
                 return (
                   <g key={`${w.id}-top-hl`} pointerEvents="none">
                     {visSegs.map((seg, sIdx) => (

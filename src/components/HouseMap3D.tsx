@@ -13,7 +13,6 @@ import {
 import {
   DEFAULT_DOOR_LEAF_THICKNESS_M,
   DEFAULT_VETRATA_CORNICE_M,
-  EXTERIOR_WALL_THICKNESS_M,
   FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_NO_GO_ZONES,
   FLOORPLAN_PARAPET_HEIGHT_M,
@@ -26,7 +25,6 @@ import {
   FloorPlanRoomId,
   FloorPoint,
   FurnitureOverride,
-  INTERIOR_WALL_THICKNESS_M,
   MultiSelectTarget,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
@@ -2283,7 +2281,7 @@ export function HouseMap3D({
       for (const wId of highlightedWallIds) {
         const w = currentPlan.walls.find((seg) => seg.id === wId);
         if (!w || w.kind === 'parapet') continue;
-        const thick = getWallThicknessM(w);
+        const thick = getWallThicknessM(w, currentPlan);
         const visSegs = getWallVisibleSegments(w, selRoom);
         for (const seg of visSegs) {
           const sdx = seg.x2 - seg.x1;
@@ -2579,7 +2577,7 @@ export function HouseMap3D({
             y2: ow.y2,
             isH,
             isV,
-            thick: getWallThicknessM(ow),
+            thick: getWallThicknessM(ow, currentPlan),
           });
         }
       }
@@ -2679,7 +2677,7 @@ export function HouseMap3D({
           continue;
         }
 
-        const thick = getWallThicknessM(w);
+        const thick = getWallThicknessM(w, currentPlan);
         const isH = Math.abs(dz) < 0.015;
         const isV = Math.abs(dx) < 0.015;
         const ext1 = getLCornerEndpointExt(w.x1, w.y1, isH, isV);
@@ -2809,16 +2807,17 @@ export function HouseMap3D({
         const ny = tx;
         const wallMidX = (w.x1 + w.x2) / 2;
         const wallMidY = (w.y1 + w.y2) / 2;
-        const thick = getWallThicknessM(w);
+        const thick = getWallThicknessM(w, currentPlan);
         const isH = Math.abs(dz) < 0.015;
         const isV = Math.abs(dx) < 0.015;
         const midX = mapTo3dX(wallMidX);
         const midZ = mapTo3dZ(wallMidY);
         const angle = -Math.atan2(dz, dx);
+        const bbProbeDist = Math.max(0.16, thick / 2 + 0.05);
 
         for (const side of [-1, 1] as const) {
-          const sx = wallMidX + side * nx * 0.16;
-          const sy = wallMidY + side * ny * 0.16;
+          const sx = wallMidX + side * nx * bbProbeDist;
+          const sy = wallMidY + side * ny * bbProbeDist;
           const isIndoorFace = indoorRooms.some((r) => isPointInPolygon(sx, sy, r.polygon));
           if (!isIndoorFace) continue;
 
@@ -3091,6 +3090,7 @@ export function HouseMap3D({
         len: number,
         midCoord: number,
         sillH = 0,
+        wallThick = currentPlan.interiorWallThicknessM,
         frameTracker?: THREE.Mesh[]
       ) => {
         const frameTop =
@@ -3109,7 +3109,7 @@ export function HouseMap3D({
               : 0);
         if (frameTop <= 0 && frameSide <= 0) return;
 
-        const casingDepth = door.id === 'd_ingresso' ? 0.175 : 0.162;
+        const casingDepth = wallThick + 0.025;
         const totalCasingSpan = len + frameSide * 2;
         const clampedTopH =
           frameTop > 0 ? Math.max(0.01, Math.min(frameTop, Math.max(0.01, ceilingH - doorH))) : 0;
@@ -3267,10 +3267,24 @@ export function HouseMap3D({
         };
         doorVisualMap.set(door.id, dvEntry);
 
+        const matchedDoorWall = currentPlan.walls.find(
+          (w) =>
+            w.kind !== 'parapet' &&
+            w.orientation === door.orientation &&
+            Math.abs((w.orientation === 'v' ? w.x1 : w.y1) - door.pos) < 0.06
+        );
+        const doorThick =
+          matchedDoorWall
+            ? getWallThicknessM(matchedDoorWall, currentPlan)
+            : door.isWindow || door.isFrenchDoor || door.id === 'd_ingresso'
+              ? currentPlan.exteriorWallThicknessM
+              : currentPlan.interiorWallThicknessM;
+
+        const thresholdDepth = doorThick + 0.05;
         const thresholdGeo =
           door.orientation === 'v'
-            ? new THREE.BoxGeometry(0.22, 0.016, len)
-            : new THREE.BoxGeometry(len, 0.016, 0.22);
+            ? new THREE.BoxGeometry(thresholdDepth, 0.016, len)
+            : new THREE.BoxGeometry(len, 0.016, thresholdDepth);
         const floorStripMesh = new THREE.Mesh(thresholdGeo, doorLockedStripMat);
         floorStripMesh.position.set(
           mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -3282,10 +3296,11 @@ export function HouseMap3D({
         dvEntry.floorStrip = floorStripMesh;
 
         if (door.isWidePassage && !door.isFrenchDoor && !door.isSliding) {
+          const wideHitDepth = Math.max(0.3, doorThick + 0.08);
           const hitGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.3, 2.2, Math.max(0.2, len - 0.04))
-              : new THREE.BoxGeometry(Math.max(0.2, len - 0.04), 2.2, 0.3);
+              ? new THREE.BoxGeometry(wideHitDepth, 2.2, Math.max(0.2, len - 0.04))
+              : new THREE.BoxGeometry(Math.max(0.2, len - 0.04), 2.2, wideHitDepth);
           const wideHit = new THREE.Mesh(hitGeo, doorHitMat);
           wideHit.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -3309,19 +3324,6 @@ export function HouseMap3D({
           door,
           currentPlan.defaultDoorLeafThicknessM ?? DEFAULT_DOOR_LEAF_THICKNESS_M
         );
-
-        const matchedDoorWall = currentPlan.walls.find(
-          (w) =>
-            w.kind !== 'parapet' &&
-            w.orientation === door.orientation &&
-            Math.abs((w.orientation === 'v' ? w.x1 : w.y1) - door.pos) < 0.06
-        );
-        const doorThick =
-          matchedDoorWall
-            ? getWallThicknessM(matchedDoorWall)
-            : door.isWindow || door.isFrenchDoor || door.id === 'd_ingresso'
-              ? EXTERIOR_WALL_THICKNESS_M
-              : INTERIOR_WALL_THICKNESS_M;
 
         // Overhead lintel above door/window (visible when high walls are active & clickable in 3D)
         if (lintelH > 0.04) {
@@ -3354,10 +3356,11 @@ export function HouseMap3D({
         const hitCenterY = sillH + openingH / 2;
 
         // Invisible clickable doorway/window hit box (Layer 1)
+        const hitDepth = Math.max(0.32, doorThick + 0.08);
         const hitGeo =
           door.orientation === 'v'
-            ? new THREE.BoxGeometry(0.32, openingH, Math.max(0.2, len - 0.04))
-            : new THREE.BoxGeometry(Math.max(0.2, len - 0.04), openingH, 0.32);
+            ? new THREE.BoxGeometry(hitDepth, openingH, Math.max(0.2, len - 0.04))
+            : new THREE.BoxGeometry(Math.max(0.2, len - 0.04), openingH, hitDepth);
         const hitMesh = new THREE.Mesh(hitGeo, doorHitMat);
         hitMesh.position.set(
           mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -3370,7 +3373,7 @@ export function HouseMap3D({
         hitMeshes.push(hitMesh);
 
         // Perimeter outer cornice (white for doors, warm brownish-beige for vetrate & windows)
-        renderDoorCornice(door, casingMat, doorH, len, midCoord, sillH, dvEntry.frames);
+        renderDoorCornice(door, casingMat, doorH, len, midCoord, sillH, doorThick, dvEntry.frames);
 
         if (door.isWindow) {
           // Bathroom / exterior window with solid masonry wall below sill (0..sillH) & inward-opening glazed sash
@@ -3400,9 +3403,10 @@ export function HouseMap3D({
           const winEndY = door.orientation === 'v' ? door.end : door.pos;
           const winTx = door.orientation === 'h' ? 1 : 0;
           const winTy = door.orientation === 'v' ? 1 : 0;
+          const winBbProbeDist = Math.max(0.16, doorThick / 2 + 0.05);
           for (const side of [-1, 1] as const) {
-            const sx = winMidX + side * winNx * 0.16;
-            const sy = winMidY + side * winNy * 0.16;
+            const sx = winMidX + side * winNx * winBbProbeDist;
+            const sy = winMidY + side * winNy * winBbProbeDist;
             if (!indoorRooms.some((r) => isPointInPolygon(sx, sy, r.polygon))) continue;
             const wAdj1 = computeBaseboardEndpointAdj(
               null,
@@ -3450,10 +3454,11 @@ export function HouseMap3D({
             hitMeshes.push(winBb);
           }
 
+          const sillDepth = doorThick + 0.045;
           const sillLedgeGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.18, 0.032, len + 0.04)
-              : new THREE.BoxGeometry(len + 0.04, 0.032, 0.18);
+              ? new THREE.BoxGeometry(sillDepth, 0.032, len + 0.04)
+              : new THREE.BoxGeometry(len + 0.04, 0.032, sillDepth);
           const sillLedge = new THREE.Mesh(sillLedgeGeo, wallCapMat);
           sillLedge.position.set(
             mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
@@ -3462,10 +3467,14 @@ export function HouseMap3D({
           );
           doorsPivot.add(sillLedge);
 
+          const winFrameDepth = Math.min(
+            Math.max(0.09, doorThick - 0.02),
+            Math.max(0.115, doorThick * 0.65)
+          );
           const topBar = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.115),
+              ? new THREE.BoxGeometry(winFrameDepth, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, winFrameDepth),
             frameMat
           );
           topBar.position.set(
@@ -3478,8 +3487,8 @@ export function HouseMap3D({
 
           const bottomBar = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.115),
+              ? new THREE.BoxGeometry(winFrameDepth, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, winFrameDepth),
             frameMat
           );
           bottomBar.position.set(
@@ -3492,8 +3501,8 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, openingH, frameThick)
-              : new THREE.BoxGeometry(frameThick, openingH, 0.115);
+              ? new THREE.BoxGeometry(winFrameDepth, openingH, frameThick)
+              : new THREE.BoxGeometry(frameThick, openingH, winFrameDepth);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
             const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
@@ -3596,10 +3605,15 @@ export function HouseMap3D({
           const leafLen = len / 2 + 0.02;
           const glassH = Math.max(0.4, doorH - 0.09);
 
+          const vetrataFrameDepth = Math.min(
+            Math.max(0.09, doorThick - 0.02),
+            Math.max(0.115, doorThick * 0.65)
+          );
+          const vetrataSillDepth = Math.max(0.1, vetrataFrameDepth - 0.015);
           const topFrame = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.115),
+              ? new THREE.BoxGeometry(vetrataFrameDepth, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, vetrataFrameDepth),
             frameMat
           );
           topFrame.position.set(
@@ -3612,8 +3626,8 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, doorH, frameThick)
-              : new THREE.BoxGeometry(frameThick, doorH, 0.115);
+              ? new THREE.BoxGeometry(vetrataFrameDepth, doorH, frameThick)
+              : new THREE.BoxGeometry(frameThick, doorH, vetrataFrameDepth);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
             const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
@@ -3628,8 +3642,8 @@ export function HouseMap3D({
 
           const sill = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, 0.016, len)
-              : new THREE.BoxGeometry(len, 0.016, 0.1),
+              ? new THREE.BoxGeometry(vetrataSillDepth, 0.016, len)
+              : new THREE.BoxGeometry(len, 0.016, vetrataSillDepth),
             doorTrackMat
           );
           sill.position.set(
@@ -3826,10 +3840,15 @@ export function HouseMap3D({
           const leafWidth = isDoubleLeaf ? innerSpan / 2 : innerSpan;
           const leafHeight = Math.max(0.8, doorH - frameThick);
 
+          const hingedVetrataDepth = Math.min(
+            Math.max(0.09, doorThick - 0.02),
+            Math.max(0.115, doorThick * 0.65)
+          );
+          const hingedSillDepth = Math.max(0.1, hingedVetrataDepth - 0.015);
           const topFrame = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, frameThick, len)
-              : new THREE.BoxGeometry(len, frameThick, 0.115),
+              ? new THREE.BoxGeometry(hingedVetrataDepth, frameThick, len)
+              : new THREE.BoxGeometry(len, frameThick, hingedVetrataDepth),
             frameMat
           );
           topFrame.position.set(
@@ -3842,8 +3861,8 @@ export function HouseMap3D({
 
           const jambGeo =
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.115, doorH, frameThick)
-              : new THREE.BoxGeometry(frameThick, doorH, 0.115);
+              ? new THREE.BoxGeometry(hingedVetrataDepth, doorH, frameThick)
+              : new THREE.BoxGeometry(frameThick, doorH, hingedVetrataDepth);
           [door.start + frameThick / 2, door.end - frameThick / 2].forEach((coord) => {
             const j = new THREE.Mesh(jambGeo, frameMat);
             j.position.set(
@@ -3858,8 +3877,8 @@ export function HouseMap3D({
 
           const sill = new THREE.Mesh(
             door.orientation === 'v'
-              ? new THREE.BoxGeometry(0.1, 0.016, len)
-              : new THREE.BoxGeometry(len, 0.016, 0.1),
+              ? new THREE.BoxGeometry(hingedSillDepth, 0.016, len)
+              : new THREE.BoxGeometry(len, 0.016, hingedSillDepth),
             doorTrackMat
           );
           sill.position.set(
@@ -4036,7 +4055,8 @@ export function HouseMap3D({
           if (door.orientation === 'h') {
             const isWest = door.slideDirection !== 'east';
             const dirSign = isWest ? -1 : 1;
-            const trackYPos = door.pos - 0.055;
+            const trackOffset = doorThick / 2 + 0.015;
+            const trackYPos = door.pos - trackOffset;
             const trackMin = Math.min(door.start + dirSign * len * 0.85 - len / 2, door.start) - 0.06;
             const trackMax = Math.max(door.end + dirSign * len * 0.85 + len / 2, door.end) + 0.06;
 
@@ -4117,7 +4137,8 @@ export function HouseMap3D({
           } else {
             const isNorth = door.slideDirection === 'north';
             const dirSign = isNorth ? -1 : 1;
-            const trackXPos = door.pos + 0.055;
+            const trackOffset = doorThick / 2 + 0.015;
+            const trackXPos = door.pos + trackOffset;
             const trackMin = Math.min(door.start, midCoord + dirSign * len * 0.84 - len / 2) - 0.06;
             const trackMax = Math.max(door.end, midCoord + dirSign * len * 0.84 + len / 2) + 0.06;
 
@@ -4206,7 +4227,7 @@ export function HouseMap3D({
 
           // Inner jamb reveal for clean white frame
           const innerJambThick = 0.022;
-          const innerJambDepth = door.id === 'd_ingresso' ? 0.145 : 0.135;
+          const innerJambDepth = doorThick + 0.015;
           const topInnerJamb = new THREE.Mesh(
             door.orientation === 'v'
               ? new THREE.BoxGeometry(innerJambDepth, innerJambThick, len)
@@ -4239,7 +4260,7 @@ export function HouseMap3D({
 
           if (door.id === 'd_ingresso') {
             const sill = new THREE.Mesh(
-              new THREE.BoxGeometry(len, 0.018, 0.14),
+              new THREE.BoxGeometry(len, 0.018, doorThick),
               doorTrackMat
             );
             sill.position.set(mapTo3dX(midCoord), 0.01, mapTo3dZ(door.pos));
@@ -5384,7 +5405,7 @@ export function HouseMap3D({
         } catch {
           // ignore
         }
-        const bounds = getDoorWallBounds(door, currentPlan.rooms, currentPlan.walls);
+        const bounds = getDoorWallBounds(door, currentPlan.rooms, currentPlan.walls, currentPlan);
         const tx = door.orientation === 'h' ? 1 : 0;
         const ty = door.orientation === 'v' ? 1 : 0;
         const nx = door.orientation === 'h' ? 0 : 1;
