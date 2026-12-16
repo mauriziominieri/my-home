@@ -823,6 +823,7 @@ import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
 import { HouseMapView } from './components/HouseMapView';
 import {
+  enforceImmutableVerifiedRoomMeasures,
   FloorFurnitureItem,
   floorplanCustomizationToArticlePayload,
   HOUSE_FLOORPLAN_DOC_ID,
@@ -830,6 +831,7 @@ import {
   parseFloorplanCustomizationFromArticles,
   readLocalFloorplanCustomization,
   resolveFloorPlanState,
+  sanitizeFloorplanCustomization,
 } from './utils/houseFloorplan';
 import { SettingsView } from './components/SettingsView';
 import {
@@ -9547,9 +9549,14 @@ export default function App() {
 
   async function handleSaveFloorplanCustomization(cfg: HouseFloorplanCustomization) {
     if (!canEdit) return;
+    const existingCloud = parseFloorplanCustomizationFromArticles(latestHomeArticlesRef.current);
+    const immutableCfg = enforceImmutableVerifiedRoomMeasures(
+      sanitizeFloorplanCustomization(cfg),
+      existingCloud
+    );
     await handleUpdateArticle(
       HOUSE_FLOORPLAN_DOC_ID,
-      floorplanCustomizationToArticlePayload(cfg)
+      floorplanCustomizationToArticlePayload(immutableCfg)
     );
   }
 

@@ -40,6 +40,7 @@ import {
   getDoorEffectiveLeafThicknessM,
   getDoorWallBounds,
   getPolygonEdgeNormal,
+  getWallDisplayLabel,
   getWallThicknessM,
   getWallVisibleLengthM,
   getWallVisibleSegments,
@@ -52,6 +53,7 @@ import {
   offsetPolygonEdge,
   resizePolygonEdgeLength,
   resolveWallClickRoom,
+  resolveWallFaceFromPoint,
   snapMetric,
   unmapFrom3dXZ,
 } from '../utils/houseFloorplan';
@@ -83,6 +85,9 @@ interface HouseMap3DProps {
   allowEditLocked?: boolean;
   autoSafeWallIds?: string[];
   autoSafeDoorIds?: string[];
+  mismatchWallIds?: string[];
+  mismatchDoorIds?: string[];
+  mismatchOpenBoundaryIds?: string[];
   validateRoomPolygonChange?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => string[];
   onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
   validateWallMeasureDrag?: (
@@ -104,7 +109,7 @@ interface HouseMap3DProps {
   onMoveMultiSelection?: (dx: number, dy: number) => void;
   validateMoveMultiSelection?: (dx: number, dy: number) => string[];
   onUpdateFurniture?: (furnitureId: string, patch: Partial<FurnitureOverride>) => void;
-  onLongPressWall?: (wallId: string) => void;
+  onLongPressWall?: (wallId: string, preferredRoomId?: FloorPlanRoomId | null) => void;
   focusRequest?: { roomId: FloorPlanRoomId; nonce: number } | null;
 }
 
@@ -1250,6 +1255,9 @@ export function HouseMap3D({
   allowEditLocked = false,
   autoSafeWallIds = [],
   autoSafeDoorIds = [],
+  mismatchWallIds = [],
+  mismatchDoorIds = [],
+  mismatchOpenBoundaryIds = [],
   validateRoomPolygonChange,
   onUpdateRoomPolygon,
   validateWallMeasureDrag,
@@ -1313,6 +1321,12 @@ export function HouseMap3D({
   autoSafeWallIdsRef.current = autoSafeWallIds;
   const autoSafeDoorIdsRef = useRef<string[]>(autoSafeDoorIds);
   autoSafeDoorIdsRef.current = autoSafeDoorIds;
+  const mismatchWallIdsRef = useRef<string[]>(mismatchWallIds);
+  mismatchWallIdsRef.current = mismatchWallIds;
+  const mismatchDoorIdsRef = useRef<string[]>(mismatchDoorIds);
+  mismatchDoorIdsRef.current = mismatchDoorIds;
+  const mismatchOpenBoundaryIdsRef = useRef<string[]>(mismatchOpenBoundaryIds);
+  mismatchOpenBoundaryIdsRef.current = mismatchOpenBoundaryIds;
   const validateRoomPolygonChangeRef = useRef(validateRoomPolygonChange);
   validateRoomPolygonChangeRef.current = validateRoomPolygonChange;
   const onSelectRoomRef = useRef(onSelectRoom);
@@ -1507,10 +1521,24 @@ export function HouseMap3D({
       roughness: 0.5,
       metalness: 0.1,
     });
+    const wallMismatchMat = new THREE.MeshStandardMaterial({
+      color: 0xf0abfc,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.36,
+      roughness: 0.48,
+      metalness: 0.08,
+    });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.1 });
     const wallCapUnsafeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5, metalness: 0.14 });
     const wallCapAutoSafeMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5, metalness: 0.14 });
     const wallCapSelectedMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, metalness: 0.2 });
+    const wallCapMismatchMat = new THREE.MeshStandardMaterial({
+      color: 0xa21caf,
+      emissive: 0x86198f,
+      emissiveIntensity: 0.26,
+      roughness: 0.45,
+      metalness: 0.16,
+    });
     const columnMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, metalness: 0.05 });
     const columnCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.15 });
     const battiscopaMat = new THREE.MeshStandardMaterial({
@@ -1533,6 +1561,13 @@ export function HouseMap3D({
       emissive: 0x16a34a,
       emissiveIntensity: 0.24,
       roughness: 0.45,
+      metalness: 0.18,
+    });
+    const parapetMismatchMat = new THREE.MeshStandardMaterial({
+      color: 0xe879f9,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.34,
+      roughness: 0.42,
       metalness: 0.18,
     });
     const parapetGlassMat = new THREE.MeshStandardMaterial({
@@ -1663,6 +1698,44 @@ export function HouseMap3D({
       transparent: true,
       opacity: 0.82,
     });
+    const doorMismatchFrameMat = new THREE.MeshStandardMaterial({
+      color: 0xa21caf,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.36,
+      roughness: 0.42,
+      metalness: 0.16,
+    });
+    const doorMismatchLeafMat = new THREE.MeshStandardMaterial({
+      color: 0xf0abfc,
+      emissive: 0xd946ef,
+      emissiveIntensity: 0.28,
+      roughness: 0.46,
+      metalness: 0.08,
+    });
+    const doorMismatchGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf5d0fe,
+      emissive: 0xd946ef,
+      emissiveIntensity: 0.24,
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.1,
+      metalness: 0.1,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      depthWrite: false,
+    });
+    const doorMismatchStripMat = new THREE.MeshStandardMaterial({
+      color: 0xd946ef,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.42,
+      roughness: 0.34,
+      metalness: 0.16,
+    });
+    const doorMismatchSwingLineMat = new THREE.LineBasicMaterial({
+      color: 0xd946ef,
+      transparent: true,
+      opacity: 0.88,
+    });
 
     const openBoundaryMat = new THREE.MeshStandardMaterial({
       color: 0x7c3aed,
@@ -1672,6 +1745,13 @@ export function HouseMap3D({
       metalness: 0.14,
       transparent: true,
       opacity: 0.88,
+    });
+    const openBoundaryMismatchMat = new THREE.MeshStandardMaterial({
+      color: 0xe879f9,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.38,
+      roughness: 0.4,
+      metalness: 0.16,
     });
     const openBoundarySelectedMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
@@ -2487,6 +2567,7 @@ export function HouseMap3D({
       }
     >();
     const openBoundaryMeshEntries: {
+      id: string;
       roomIds: FloorPlanRoomId[];
       edgeIdx?: number;
       dashes: THREE.Mesh[];
@@ -2672,42 +2753,54 @@ export function HouseMap3D({
       const lockedWallSet = new Set(currentPlan.lockedWallIds || []);
       const autoSafeSet = new Set(autoSafeWallIdsRef.current || []);
       const autoSafeDoorSet = new Set(autoSafeDoorIdsRef.current || []);
+      const mismatchWallSet = new Set(mismatchWallIdsRef.current || []);
+      const mismatchDoorSet = new Set(mismatchDoorIdsRef.current || []);
+      const mismatchOpenSet = new Set(mismatchOpenBoundaryIdsRef.current || []);
 
       // Keep base walls in their status materials; draw selected amber highlight strictly over room-visible sub-spans
       disposeGroupGeometries(selectedWallOverlayGroup);
       for (const [wId, entry] of wallMeshMap.entries()) {
         const isSel = highlightedWallIds.has(wId);
+        const isMismatch = mismatchWallSet.has(wId);
         const isLocked = lockedWallSet.has(wId);
         const isAutoSafe = !isLocked && autoSafeSet.has(wId);
         if (entry.isParapet) {
           entry.body.material = isSel
             ? parapetSelectedMat
-            : isLocked
-              ? parapetCurbMat
-              : isAutoSafe
-                ? parapetAutoSafeMat
-                : parapetUnsafeMat;
-          if (entry.cap) {
-            entry.cap.material = isSel
-              ? parapetSelectedMat
+            : isMismatch
+              ? parapetMismatchMat
               : isLocked
-                ? parapetRailMat
+                ? parapetCurbMat
                 : isAutoSafe
                   ? parapetAutoSafeMat
                   : parapetUnsafeMat;
+          if (entry.cap) {
+            entry.cap.material = isSel
+              ? parapetSelectedMat
+              : isMismatch
+                ? parapetMismatchMat
+                : isLocked
+                  ? parapetRailMat
+                  : isAutoSafe
+                    ? parapetAutoSafeMat
+                    : parapetUnsafeMat;
           }
         } else {
-          entry.body.material = isLocked
-            ? wallMat
-            : isAutoSafe
-              ? wallAutoSafeMat
-              : wallUnsafeMat;
-          if (entry.cap) {
-            entry.cap.material = isLocked
-              ? wallCapMat
+          entry.body.material = isMismatch
+            ? wallMismatchMat
+            : isLocked
+              ? wallMat
               : isAutoSafe
-                ? wallCapAutoSafeMat
-                : wallCapUnsafeMat;
+                ? wallAutoSafeMat
+                : wallUnsafeMat;
+          if (entry.cap) {
+            entry.cap.material = isMismatch
+              ? wallCapMismatchMat
+              : isLocked
+                ? wallCapMat
+                : isAutoSafe
+                  ? wallCapAutoSafeMat
+                  : wallCapUnsafeMat;
           }
         }
       }
@@ -2768,20 +2861,40 @@ export function HouseMap3D({
 
       for (const [dId, dv] of doorVisualMap.entries()) {
         const isDoorSel = multiDoorIds.size > 0 ? multiDoorIds.has(dId) : dId === selDoor;
+        const isDoorMismatch = mismatchDoorSet.has(dId);
         const isDoorLocked = Boolean(dv.door.locked || dv.door.lockedFields?.width);
         const isDoorAutoSafe = !isDoorLocked && autoSafeDoorSet.has(dId);
 
-        const nextFrameMat = isDoorAutoSafe ? doorAutoSafeFrameMat : dv.defaultFrameMat;
-        const nextLeafMat = isDoorAutoSafe ? doorAutoSafeLeafMat : dv.defaultLeafMat;
-        const nextGlassMat = isDoorAutoSafe ? doorAutoSafeGlassMat : vetrataGlassMat;
-        const nextLineMat = isDoorAutoSafe ? doorAutoSafeSwingLineMat : doorSwingLineMat;
+        const nextFrameMat = isDoorMismatch
+          ? doorMismatchFrameMat
+          : isDoorAutoSafe
+            ? doorAutoSafeFrameMat
+            : dv.defaultFrameMat;
+        const nextLeafMat = isDoorMismatch
+          ? doorMismatchLeafMat
+          : isDoorAutoSafe
+            ? doorAutoSafeLeafMat
+            : dv.defaultLeafMat;
+        const nextGlassMat = isDoorMismatch
+          ? doorMismatchGlassMat
+          : isDoorAutoSafe
+            ? doorAutoSafeGlassMat
+            : vetrataGlassMat;
+        const nextLineMat = isDoorMismatch
+          ? doorMismatchSwingLineMat
+          : isDoorAutoSafe
+            ? doorAutoSafeSwingLineMat
+            : doorSwingLineMat;
 
         for (const f of dv.frames) f.material = nextFrameMat;
         for (const l of dv.leaves) l.material = nextLeafMat;
         for (const g of dv.glassPanes) g.material = nextGlassMat;
         for (const ln of dv.floorLines) ln.material = nextLineMat;
         if (dv.floorStrip) {
-          if (isDoorAutoSafe && !isDoorSel) {
+          if (isDoorMismatch && !isDoorSel) {
+            dv.floorStrip.material = doorMismatchStripMat;
+            dv.floorStrip.visible = true;
+          } else if (isDoorAutoSafe && !isDoorSel) {
             dv.floorStrip.material = doorAutoSafeStripMat;
             dv.floorStrip.visible = true;
           } else {
@@ -2792,14 +2905,17 @@ export function HouseMap3D({
 
       for (const [dId, lintelMesh] of lintelMeshMap.entries()) {
         const isDoorSel = multiDoorIds.size > 0 ? multiDoorIds.has(dId) : dId === selDoor;
+        const isDoorMismatch = mismatchDoorSet.has(dId);
         const dv = doorVisualMap.get(dId);
         const isDoorLocked = Boolean(dv?.door.locked || dv?.door.lockedFields?.width);
         const isDoorAutoSafe = !isDoorLocked && autoSafeDoorSet.has(dId);
         lintelMesh.material = isDoorSel
           ? wallSelectedMat
-          : isDoorAutoSafe
-            ? wallAutoSafeMat
-            : wallMat;
+          : isDoorMismatch
+            ? wallMismatchMat
+            : isDoorAutoSafe
+              ? wallAutoSafeMat
+              : wallMat;
       }
 
       for (const entry of openBoundaryMeshEntries) {
@@ -2813,8 +2929,13 @@ export function HouseMap3D({
               activeEdge !== null &&
               entry.roomIds.includes(activeEdge.room.id) &&
               entry.edgeIdx === activeEdge.edgeIdx;
+        const isMismatchOb = mismatchOpenSet.has(entry.id);
         for (const dash of entry.dashes) {
-          dash.material = isSel ? openBoundarySelectedMat : openBoundaryMat;
+          dash.material = isSel
+            ? openBoundarySelectedMat
+            : isMismatchOb
+              ? openBoundaryMismatchMat
+              : openBoundaryMat;
         }
       }
 
@@ -3011,6 +3132,7 @@ export function HouseMap3D({
 
         dynamicOpenBoundariesGroup.add(obUnit);
         openBoundaryMeshEntries.push({
+          id: ob.id,
           roomIds: ob.roomIds,
           edgeIdx: ob.polygonEdgeIndex,
           dashes,
@@ -3166,6 +3288,7 @@ export function HouseMap3D({
         cap.layers.enable(1);
         cap.userData.wallId = w.id;
         wallUnit.add(cap);
+        hitMeshes.push(cap);
 
         if (w.id === 'w_matrimoniale_nord' && isH) {
           const ceilH = currentPlan.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M;
@@ -5416,7 +5539,7 @@ export function HouseMap3D({
           const visible = _projVec.z >= -1 && _projVec.z <= 1;
           next.push({
             id: `wall:${w.id}`,
-            label: w.label || 'Segmento parete',
+            label: getWallDisplayLabel(w, visRoomId),
             x: ((_projVec.x + 1) / 2) * width,
             y: ((-_projVec.y + 1) / 2) * height,
             visible,
@@ -6668,6 +6791,43 @@ export function HouseMap3D({
           ? (hits[0]?.object?.userData?.wallId as string | undefined)
           : undefined;
       if (hitWallId) {
+        const lpHit = hits[0];
+        const lpWall = planRef.current.walls.find((seg) => seg.id === hitWallId);
+        let lpFaceRoom: FloorPlanRoomId | null = null;
+        if (lpWall) {
+          let lpFaceSide: WallFaceDirection | null = null;
+          if (lpHit.face) {
+            lpHit.object.updateWorldMatrix(true, false);
+            _hitWorldNormal.copy(lpHit.face.normal).transformDirection(lpHit.object.matrixWorld);
+            if (Math.abs(_hitWorldNormal.y) < 0.5) {
+              if (lpWall.orientation === 'v' && Math.abs(_hitWorldNormal.x) >= 0.5) {
+                lpFaceSide = _hitWorldNormal.x < 0 ? 'west' : 'east';
+              } else if (lpWall.orientation === 'h' && Math.abs(_hitWorldNormal.z) >= 0.5) {
+                lpFaceSide = _hitWorldNormal.z < 0 ? 'north' : 'south';
+              } else if (lpWall.orientation === 'diag') {
+                lpFaceSide =
+                  Math.abs(_hitWorldNormal.x) >= Math.abs(_hitWorldNormal.z)
+                    ? _hitWorldNormal.x < 0
+                      ? 'west'
+                      : 'east'
+                    : _hitWorldNormal.z < 0
+                      ? 'north'
+                      : 'south';
+              }
+            }
+          }
+          const lpPt2d = unmapFrom3dXZ(lpHit.point.x, lpHit.point.z);
+          if (!lpFaceSide) {
+            lpFaceSide = resolveWallFaceFromPoint(lpWall, lpPt2d.x, lpPt2d.y);
+          }
+          lpFaceRoom = resolveWallClickRoom(
+            lpWall,
+            lpFaceSide,
+            lpPt2d.x,
+            lpPt2d.y,
+            selectedRoomIdRef.current
+          );
+        }
         longPressTimerId = window.setTimeout(() => {
           longPressTimerId = null;
           downPt = null;
@@ -6676,7 +6836,7 @@ export function HouseMap3D({
             if (!disposed) controls.enabled = true;
           });
           triggerHaptic('selection');
-          onLongPressWallRef.current?.(hitWallId);
+          onLongPressWallRef.current?.(hitWallId, lpFaceRoom);
         }, 460);
       }
     };
@@ -6786,14 +6946,23 @@ export function HouseMap3D({
             hitObj.updateWorldMatrix(true, false);
             _hitWorldNormal.copy(hits[0].face.normal).transformDirection(hitObj.matrixWorld);
             if (Math.abs(_hitWorldNormal.y) < 0.5) {
-              if (Math.abs(_hitWorldNormal.x) >= Math.abs(_hitWorldNormal.z)) {
+              if (hitWall?.orientation === 'v' && Math.abs(_hitWorldNormal.x) >= 0.5) {
                 hitFaceSide = _hitWorldNormal.x < 0 ? 'west' : 'east';
-              } else {
+              } else if (hitWall?.orientation === 'h' && Math.abs(_hitWorldNormal.z) >= 0.5) {
                 hitFaceSide = _hitWorldNormal.z < 0 ? 'north' : 'south';
+              } else if (!hitWall || hitWall.orientation === 'diag') {
+                if (Math.abs(_hitWorldNormal.x) >= Math.abs(_hitWorldNormal.z)) {
+                  hitFaceSide = _hitWorldNormal.x < 0 ? 'west' : 'east';
+                } else {
+                  hitFaceSide = _hitWorldNormal.z < 0 ? 'north' : 'south';
+                }
               }
             }
           }
           const pt2d = unmapFrom3dXZ(hits[0].point.x, hits[0].point.z);
+          if (hitWall && !hitFaceSide) {
+            hitFaceSide = resolveWallFaceFromPoint(hitWall, pt2d.x, pt2d.y);
+          }
           const curSelRoom = selectedRoomIdRef.current;
           const resolvedFaceRoom = hitWall
             ? resolveWallClickRoom(hitWall, hitFaceSide, pt2d.x, pt2d.y, curSelRoom)
@@ -6922,11 +7091,14 @@ export function HouseMap3D({
       wallUnsafeMat.dispose();
       wallAutoSafeMat.dispose();
       wallSelectedMat.dispose();
+      wallMismatchMat.dispose();
       wallCapUnsafeMat.dispose();
       wallCapAutoSafeMat.dispose();
       wallCapSelectedMat.dispose();
+      wallCapMismatchMat.dispose();
       parapetUnsafeMat.dispose();
       parapetAutoSafeMat.dispose();
+      parapetMismatchMat.dispose();
       parapetSelectedMat.dispose();
       battiscopaMat.dispose();
       gizmoEndMat.dispose();
@@ -6963,7 +7135,13 @@ export function HouseMap3D({
       doorAutoSafeGlassMat.dispose();
       doorAutoSafeStripMat.dispose();
       doorAutoSafeSwingLineMat.dispose();
+      doorMismatchFrameMat.dispose();
+      doorMismatchLeafMat.dispose();
+      doorMismatchGlassMat.dispose();
+      doorMismatchStripMat.dispose();
+      doorMismatchSwingLineMat.dispose();
       openBoundaryMat.dispose();
+      openBoundaryMismatchMat.dispose();
       openBoundarySelectedMat.dispose();
       openBoundaryHitMat.dispose();
       masterWallpaperMat.dispose();
@@ -7004,6 +7182,9 @@ export function HouseMap3D({
     allowEditLocked,
     autoSafeWallIds,
     autoSafeDoorIds,
+    mismatchWallIds,
+    mismatchDoorIds,
+    mismatchOpenBoundaryIds,
   ]);
 
   useEffect(() => {
@@ -7043,13 +7224,27 @@ export function HouseMap3D({
         </div>
         {(() => {
           const autoSafeSet3D = new Set(autoSafeWallIds);
+          const mismatchWallSet3D = new Set(mismatchWallIds);
           const hasUnsafeWalls = plan.walls.some(
-            (w) => !plan.lockedWallIds.includes(w.id) && !autoSafeSet3D.has(w.id)
+            (w) =>
+              !mismatchWallSet3D.has(w.id) &&
+              !plan.lockedWallIds.includes(w.id) &&
+              !autoSafeSet3D.has(w.id)
           );
           const hasDeduced = autoSafeWallIds.length > 0 || autoSafeDoorIds.length > 0;
-          if (!hasUnsafeWalls && !hasDeduced) return null;
+          const hasMismatch =
+            mismatchWallIds.length > 0 ||
+            mismatchDoorIds.length > 0 ||
+            mismatchOpenBoundaryIds.length > 0;
+          if (!hasUnsafeWalls && !hasDeduced && !hasMismatch) return null;
           return (
             <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-semibold text-slate-700 dark:text-stone-200 flex items-center gap-2">
+              {hasMismatch && (
+                <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-fuchsia-500 dark:bg-fuchsia-400 inline-block" />
+                  <span>Difformità metro</span>
+                </span>
+              )}
               {hasUnsafeWalls && (
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2.5 h-2.5 rounded-xs bg-red-600 dark:bg-red-400 inline-block" />

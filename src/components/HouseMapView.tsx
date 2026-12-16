@@ -17,6 +17,7 @@ import {
   Map as MapIcon,
   Minus,
   Move,
+  Pencil,
   Plus,
   RotateCcw,
   RotateCw,
@@ -49,12 +50,14 @@ import {
   EvaluatedTapeMeasureItem,
   FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_FURNITURE,
+  FLOORPLAN_ROOMS,
   FloorDoorway,
   FloorFurnitureItem,
   FloorFurnitureKind,
   FloorPlanRoomId,
   FloorPoint,
   FurnitureOverride,
+  HOUSE_FLOORPLAN_STATE_MAX_CHARS,
   HouseFloorplanCustomization,
   INTERIOR_WALL_THICKNESS_M,
   MultiSelectTarget,
@@ -62,6 +65,8 @@ import {
   ResolvedFloorPlanState,
   ResolvedWallSegment,
   USER_VERIFIED_ROOM_MEASURES,
+  VerifiedRoomMeasuresMap,
+  VerifiedTapeMeasureSpec,
   applyDoorAndSpalleAdaptation,
   applyDoorLengthAsSegment,
   buildWallMeasureEditCandidate,
@@ -73,18 +78,22 @@ import {
   diagnoseDeducedWallChange,
   doesWallLieOnRoomPolygon,
   doesWallMatchRoomEdgeForLock,
+  enforceImmutableVerifiedRoomMeasures,
   ensureClockwisePolygon,
+  evaluateAllVerifiedMeasures,
   evaluateRoomVerifiedMeasures,
   findAdjacentDoorSpallaForWall,
   findDoorRoomAndEdge,
   findExtendedRoomDoorForWall,
   findMatchingPolygonEdgeIndex,
+  formatCompactSchedaMeasure,
   formatHumanMeasurement,
   getDefaultFloorplanCustomization,
   getDoorDefaultFinishStyle,
   getDoorEffectiveLeafThicknessM,
   getDoorWallBounds,
   getPolygonEdgeNormal,
+  getWallDisplayLabel,
   getWallThicknessM,
   getWallVisibleLengthM,
   getWallVisibleSegments,
@@ -93,6 +102,7 @@ import {
   inspectWallMeasureEdit,
   isDoorFieldLocked,
   isDoorOnRoomBoundary,
+  isHardcodedVerifiedRoom,
   lockWallsInCustomization,
   moveSelectedComponentsGroup,
   normalizeFurnitureRotationDeg,
@@ -255,6 +265,7 @@ export function HouseMapView({
     key: string;
     nonce: number;
   } | null>(null);
+  const [schedaEditorRoomId, setSchedaEditorRoomId] = useState<FloorPlanRoomId | null>(null);
   const [isDark, setIsDark] = useState<boolean>(readIsDarkMode);
 
   const settingsPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -277,8 +288,31 @@ export function HouseMapView({
     [cloudCustomization]
   );
 
+  const optimisticSavedBaseline = useMemo(() => {
+    if (!optimisticSavedJson) return null;
+    try {
+      return sanitizeFloorplanCustomization(JSON.parse(optimisticSavedJson));
+    } catch {
+      return null;
+    }
+  }, [optimisticSavedJson]);
+
+  const immutableDbBaseline = useMemo<HouseFloorplanCustomization | null>(
+    () => optimisticSavedBaseline ?? cloudCustomization,
+    [cloudCustomization, optimisticSavedBaseline]
+  );
+  const immutableDbBaselineRef = useRef<HouseFloorplanCustomization | null>(immutableDbBaseline);
+  immutableDbBaselineRef.current = immutableDbBaseline;
+
+  const isRoomSheetLockedInDb = (roomId: FloorPlanRoomId): boolean =>
+    isHardcodedVerifiedRoom(roomId) ||
+    Boolean(immutableDbBaselineRef.current?.verifiedRoomMeasures?.[roomId]?.length);
+
   const [customization, setCustomization] = useState<HouseFloorplanCustomization>(() => {
-    return cloudCustomization || readLocalFloorplanCustomization();
+    const local = readLocalFloorplanCustomization();
+    return cloudCustomization
+      ? enforceImmutableVerifiedRoomMeasures(cloudCustomization, cloudCustomization)
+      : local;
   });
   const [undoStack, setUndoStack] = useState<HouseFloorplanCustomization[]>([]);
 
@@ -326,6 +360,16 @@ export function HouseMapView({
       writeLocalFloorplanCustomization(cloudCustomization);
       writeSyncedFloorplanHash(cloudCustomizationJson);
       setCustomization(cloudCustomization);
+    } else {
+      const mergedWithDbImmutable = enforceImmutableVerifiedRoomMeasures(
+        sanitizeFloorplanCustomization(customizationRef.current),
+        cloudCustomization
+      );
+      if (JSON.stringify(mergedWithDbImmutable) !== currentJson) {
+        customizationRef.current = mergedWithDbImmutable;
+        writeLocalFloorplanCustomization(mergedWithDbImmutable);
+        setCustomization(mergedWithDbImmutable);
+      }
     }
   }, [cloudCustomization, cloudCustomizationJson]);
 
@@ -342,14 +386,24 @@ export function HouseMapView({
 
   async function handleSaveNowToDb() {
     if (readOnly || !onSaveFloorplanCustomization || savingToDb) return;
-    const snapshot = sanitizeFloorplanCustomization(customizationRef.current);
+    const snapshot = enforceImmutableVerifiedRoomMeasures(
+      sanitizeFloorplanCustomization(customizationRef.current),
+      immutableDbBaselineRef.current
+    );
     const snapshotJson = JSON.stringify(snapshot);
+    if (snapshotJson.length > HOUSE_FLOORPLAN_STATE_MAX_CHARS) {
+      setDbSaveError(
+        `Limite salvataggio superato (${snapshotJson.length}/${HOUSE_FLOORPLAN_STATE_MAX_CHARS} caratteri).`
+      );
+      return;
+    }
     setSavingToDb(true);
     setDbSaveError(null);
     try {
       await onSaveFloorplanCustomization(snapshot);
       dirtyInSessionRef.current = false;
       customizationRef.current = snapshot;
+      setCustomization(snapshot);
       writeLocalFloorplanCustomization(snapshot);
       writeSyncedFloorplanHash(snapshotJson);
       if (cloudCustomizationJson !== snapshotJson) {
@@ -360,8 +414,12 @@ export function HouseMapView({
       triggerHaptic('success');
       setJustSavedDb(true);
       window.setTimeout(() => setJustSavedDb(false), 2000);
-    } catch {
-      setDbSaveError('Salvataggio su DB non riuscito. Riprova tra poco.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Salvataggio su DB non riuscito. Riprova tra poco.';
+      setDbSaveError(msg);
     } finally {
       setSavingToDb(false);
     }
@@ -369,7 +427,10 @@ export function HouseMapView({
 
   function handleRestoreFromDb() {
     if (readOnly) return;
-    const restored = sanitizeFloorplanCustomization(dbBaseline);
+    const restored = enforceImmutableVerifiedRoomMeasures(
+      sanitizeFloorplanCustomization(dbBaseline),
+      immutableDbBaselineRef.current
+    );
     const restoredJson = JSON.stringify(restored);
     const prev = customizationRef.current;
 
@@ -395,14 +456,23 @@ export function HouseMapView({
     setSelectedFurnitureId(null);
     setMultiSelection([]);
     setDeducedConflictNotice(null);
+    setSchedaEditorRoomId(null);
   }
 
   function commitCustomization(
     updater: (prev: HouseFloorplanCustomization) => HouseFloorplanCustomization
   ) {
     const prev = customizationRef.current;
-    const next = sanitizeFloorplanCustomization(updater(prev));
-    if (JSON.stringify(next) === JSON.stringify(prev)) return;
+    const candidate = sanitizeFloorplanCustomization(updater(prev));
+    const next = enforceImmutableVerifiedRoomMeasures(candidate, immutableDbBaselineRef.current);
+    const nextJson = JSON.stringify(next);
+    if (nextJson.length > HOUSE_FLOORPLAN_STATE_MAX_CHARS) {
+      setDbSaveError(
+        `Limite salvataggio mappa raggiunto (${nextJson.length}/${HOUSE_FLOORPLAN_STATE_MAX_CHARS} caratteri).`
+      );
+      return;
+    }
+    if (nextJson === JSON.stringify(prev)) return;
 
     dirtyInSessionRef.current = true;
     setOptimisticSavedJson(null);
@@ -417,7 +487,10 @@ export function HouseMapView({
   function handleUndo() {
     if (!canModify || undoStackRef.current.length === 0) return;
     const prevSnapshot = undoStackRef.current[undoStackRef.current.length - 1];
-    const restored = sanitizeFloorplanCustomization(prevSnapshot);
+    const restored = enforceImmutableVerifiedRoomMeasures(
+      sanitizeFloorplanCustomization(prevSnapshot),
+      immutableDbBaselineRef.current
+    );
     const restoredJson = JSON.stringify(restored);
 
     triggerHaptic('selection');
@@ -503,6 +576,19 @@ export function HouseMapView({
   }, [desktopSettingsOpen]);
 
   const plan = useMemo(() => resolveFloorPlanState(customization), [customization]);
+
+  const verifiedEvaluation = useMemo(
+    () => evaluateAllVerifiedMeasures(plan, customization.verifiedRoomMeasures),
+    [plan, customization.verifiedRoomMeasures]
+  );
+
+  const creatableSchedaRoomIds = useMemo(
+    () =>
+      FLOORPLAN_ROOMS.map((r) => r.id).filter(
+        (id) => !isHardcodedVerifiedRoom(id) && !immutableDbBaseline?.verifiedRoomMeasures?.[id]?.length
+      ),
+    [immutableDbBaseline]
+  );
 
   const deducedSafe = useMemo(
     () => computeDeducedSafeWalls(plan, customization),
@@ -759,6 +845,7 @@ export function HouseMapView({
   }
 
   function handleSelectRoom(roomId: FloorPlanRoomId | null) {
+    setSchedaEditorRoomId(null);
     setMultiSelection([]);
     setSelectedRoomId(roomId);
     setSelectedWallId(null);
@@ -772,6 +859,7 @@ export function HouseMapView({
   }
 
   function handleSelectWall(wallId: string | null, preferredRoomOverride?: FloorPlanRoomId | null) {
+    setSchedaEditorRoomId(null);
     setMultiSelection([]);
     setSelectedWallId(wallId);
     setSelectedDoorId(null);
@@ -831,6 +919,7 @@ export function HouseMapView({
   }
 
   function handleSelectDoor(doorId: string | null) {
+    setSchedaEditorRoomId(null);
     setMultiSelection([]);
     setSelectedDoorId(doorId);
     if (!doorId) return;
@@ -848,6 +937,7 @@ export function HouseMapView({
 
   function handleInspectConflictTarget(item: DeducedWallConflictItem, enableSafeEdit = true) {
     triggerHaptic('selection');
+    setSchedaEditorRoomId(null);
     if (enableSafeEdit) {
       setAllowEditLocked(true);
     }
@@ -876,6 +966,7 @@ export function HouseMapView({
 
   function handleSelectFurniture(furnitureId: string | null) {
     if (furnitureId && !showFurniture) return;
+    setSchedaEditorRoomId(null);
     setMultiSelection([]);
     setSelectedFurnitureId(furnitureId);
     if (!furnitureId) return;
@@ -884,6 +975,102 @@ export function HouseMapView({
     setSelectedDoorId(null);
     setSelectedEdgeIndex(null);
     setSelectedCustomSegmentId(null);
+  }
+
+  function handleSaveSchedaDraft(roomId: FloorPlanRoomId, specs: VerifiedTapeMeasureSpec[]) {
+    if (!canModify || isRoomSheetLockedInDb(roomId)) return;
+    triggerHaptic('success');
+    const normalized = specs.slice(0, 32).map((s, idx) => ({
+      id: s.id,
+      order: idx + 1,
+      targetKind: s.targetKind,
+      targetId: s.targetId,
+      label: s.label.trim().slice(0, 72) || `Segmento #${idx + 1}`,
+      expectedM: round3(Math.max(0.01, s.expectedM)),
+    }));
+    commitCustomization((prev) => {
+      const nextMap: VerifiedRoomMeasuresMap = { ...(prev.verifiedRoomMeasures || {}) };
+      if (normalized.length === 0) {
+        delete nextMap[roomId];
+      } else {
+        nextMap[roomId] = normalized;
+      }
+      if (Object.keys(nextMap).length === 0) {
+        const { verifiedRoomMeasures: _removed, ...rest } = prev;
+        return rest;
+      }
+      return {
+        ...prev,
+        verifiedRoomMeasures: nextMap,
+      };
+    });
+    setSchedaEditorRoomId(null);
+    handleSelectRoom(roomId);
+  }
+
+  function handleDeleteSchedaDraft(roomId: FloorPlanRoomId) {
+    if (!canModify || isRoomSheetLockedInDb(roomId)) return;
+    triggerHaptic('selection');
+    commitCustomization((prev) => {
+      if (!prev.verifiedRoomMeasures?.[roomId]) return prev;
+      const nextMap: VerifiedRoomMeasuresMap = { ...prev.verifiedRoomMeasures };
+      delete nextMap[roomId];
+      if (Object.keys(nextMap).length === 0) {
+        const { verifiedRoomMeasures: _removed, ...rest } = prev;
+        return rest;
+      }
+      return {
+        ...prev,
+        verifiedRoomMeasures: nextMap,
+      };
+    });
+    if (schedaEditorRoomId === roomId) {
+      setSchedaEditorRoomId(null);
+    }
+  }
+
+  function handleSelectVerifiedTarget(roomId: FloorPlanRoomId, item: EvaluatedTapeMeasureItem) {
+    triggerHaptic('selection');
+    setSchedaEditorRoomId(null);
+    setMultiSelection([]);
+    setSelectedCustomSegmentId(null);
+    setSelectedFurnitureId(null);
+    setSelectedRoomId(roomId);
+
+    const targetId = item.resolvedTargetId || item.targetId;
+    if (item.targetKind === 'door') {
+      const door = plan.doors.find((d) => d.id === targetId);
+      if (door) {
+        setSelectedWallId(null);
+        setSelectedDoorId(door.id);
+        const loc = findDoorRoomAndEdge(door, plan.rooms, roomId);
+        setSelectedEdgeIndex(loc ? loc.edgeIndex : null);
+        return;
+      }
+    } else if (item.targetKind === 'wall') {
+      const wall = plan.walls.find((w) => w.id === targetId);
+      if (wall) {
+        setSelectedDoorId(null);
+        setSelectedWallId(wall.id);
+        const rm = plan.rooms.find((r) => r.id === roomId);
+        const edgeIdx = rm ? findMatchingPolygonEdgeIndex(rm.polygon, wall) : null;
+        setSelectedEdgeIndex(edgeIdx);
+        return;
+      }
+    } else if (item.targetKind === 'open') {
+      const rm = plan.rooms.find((r) => r.id === roomId);
+      const ob = (plan.openBoundaries || []).find((o) => o.id === targetId);
+      const edgeIdx =
+        ob && rm ? (ob.polygonEdgeIndex ?? findMatchingPolygonEdgeIndex(rm.polygon, ob)) : null;
+      setSelectedWallId(null);
+      setSelectedDoorId(null);
+      setSelectedEdgeIndex(edgeIdx);
+      return;
+    }
+
+    setSelectedWallId(null);
+    setSelectedDoorId(null);
+    setSelectedEdgeIndex(null);
   }
 
   function handleUpdateFurniture(
@@ -1044,8 +1231,8 @@ export function HouseMapView({
     }
   }
 
-  function handleLongPressWall(wallId: string) {
-    handleSelectWall(wallId);
+  function handleLongPressWall(wallId: string, preferredRoomOverride?: FloorPlanRoomId | null) {
+    handleSelectWall(wallId, preferredRoomOverride);
     setExternalLongPressRequest({ key: `wall:${wallId}`, nonce: Date.now() });
     const wall = plan.walls.find((w) => w.id === wallId);
     if (wall && isWallSegmentLocked(wall) && !allowEditLocked) {
@@ -1877,6 +2064,7 @@ export function HouseMapView({
     (customization.customFurniture?.length || 0) > 0 ||
     (customization.hiddenWallIds?.length || 0) > 0 ||
     (customization.lockedWallIds?.length || 0) > 0 ||
+    Object.keys(customization.verifiedRoomMeasures || {}).length > 0 ||
     customization.customSegments.length > 0 ||
     customization.snackDivider !== null;
 
@@ -2119,7 +2307,12 @@ export function HouseMapView({
             type="button"
             onClick={() => {
               triggerHaptic('selection');
-              commitCustomization(() => getDefaultFloorplanCustomization());
+              commitCustomization((prev) => ({
+                ...getDefaultFloorplanCustomization(),
+                ...(prev.verifiedRoomMeasures
+                  ? { verifiedRoomMeasures: prev.verifiedRoomMeasures }
+                  : {}),
+              }));
               setMobileSettingsOpen(false);
             }}
             className="w-full min-h-[46px] px-4 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center justify-center gap-2"
@@ -2251,6 +2444,24 @@ export function HouseMapView({
       );
     }
 
+    if (canModify && schedaEditorRoomId !== null) {
+      return (
+        <SchedaMetroEditor
+          key={schedaEditorRoomId}
+          plan={plan}
+          initialRoomId={schedaEditorRoomId}
+          availableRoomIds={creatableSchedaRoomIds}
+          existingMeasures={customization.verifiedRoomMeasures}
+          isWallSegmentLocked={isWallSegmentLocked}
+          onSave={handleSaveSchedaDraft}
+          onCancel={() => {
+            triggerHaptic('selection');
+            setSchedaEditorRoomId(null);
+          }}
+        />
+      );
+    }
+
     if (selectedRoom) {
       const roomWalls = plan.walls.filter(
         (w) =>
@@ -2264,6 +2475,7 @@ export function HouseMapView({
         (ob) => ob.roomIds.includes(selectedRoom.id) && ob.length >= 0.015
       );
       const roomDoors = plan.doors.filter((d) => isDoorOnRoomBoundary(d, selectedRoom));
+      const roomLockedInDb = isRoomSheetLockedInDb(selectedRoom.id);
       return (
         <RoomDetailsInspector
           plan={plan}
@@ -2272,6 +2484,8 @@ export function HouseMapView({
           roomOpenBoundaries={roomOpenBoundaries}
           roomDoors={roomDoors}
           lockedWallIds={plan.lockedWallIds || []}
+          customVerifiedMeasures={customization.verifiedRoomMeasures}
+          isSheetLockedInDb={roomLockedInDb}
           selectedWall={selectedWall}
           selectedDoor={selectedDoor}
           activeOpenBoundary={activeOpenBoundary}
@@ -2297,6 +2511,18 @@ export function HouseMapView({
             setSelectedWallId(null);
             setSelectedEdgeIndex(edgeIdx);
           }}
+          onSelectVerifiedItem={(item) => handleSelectVerifiedTarget(selectedRoom.id, item)}
+          onOpenSchedaEditor={
+            canModify && !roomLockedInDb
+              ? () => {
+                  triggerHaptic('selection');
+                  setSchedaEditorRoomId(selectedRoom.id);
+                }
+              : undefined
+          }
+          onDeleteSchedaDraft={
+            canModify && !roomLockedInDb ? () => handleDeleteSchedaDraft(selectedRoom.id) : undefined
+          }
           onApplyWallMeasure={handleApplyWallSegmentMeasure}
           onApplyDoorSegmentLength={handleApplyDoorSegmentLength}
           onCommitOpenBoundaryResize={(edgeIdx, targetM, lockAfter, chosenAnchor = 'start') => {
@@ -2378,6 +2604,7 @@ export function HouseMapView({
           displayRoom={wallDisplayRoom}
           activeEditableRoom={activeEditableRoom}
           activeEdgeIndex={activeEdgeIndex}
+          customVerifiedMeasures={customization.verifiedRoomMeasures}
           wallLocked={selectedWallLocked}
           isAutoSafe={!selectedWallLocked && autoSafeWallIdSet.has(selectedWall.id)}
           allowEditLocked={allowEditLocked}
@@ -2460,11 +2687,9 @@ export function HouseMapView({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
-
           <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden">
             {plan.rooms.map((rm) => {
-              const verifiedItems = evaluateRoomVerifiedMeasures(plan, rm.id);
-              const verifiedExactCount = verifiedItems.filter((it) => it.isExact).length;
+              const roomSummary = verifiedEvaluation.byRoom[rm.id];
               return (
                 <button
                   key={rm.id}
@@ -2479,15 +2704,15 @@ export function HouseMapView({
                     <span className="block font-medium text-slate-900 dark:text-stone-100 truncate">
                       {rm.name}
                     </span>
-                    {verifiedItems.length > 0 && (
+                    {roomSummary && roomSummary.totalCount > 0 && (
                       <span
                         className={`block text-[10px] font-medium ${
-                          verifiedExactCount === verifiedItems.length
+                          roomSummary.isAllOk
                             ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-amber-700 dark:text-amber-400'
+                            : 'text-fuchsia-700 dark:text-fuchsia-300'
                         }`}
                       >
-                        Metro: {verifiedExactCount}/{verifiedItems.length} verificati
+                        Metro: {roomSummary.exactCount}/{roomSummary.totalCount} verificati
                       </span>
                     )}
                   </span>
@@ -2499,39 +2724,60 @@ export function HouseMapView({
             })}
           </div>
 
-          {USER_VERIFIED_ROOM_MEASURES.camera_maurizio &&
-            (() => {
-              const maurizioVerified = evaluateRoomVerifiedMeasures(plan, 'camera_maurizio');
-              const maurizioExactCount = maurizioVerified.filter((m) => m.isExact).length;
-              const allOk = maurizioExactCount === maurizioVerified.length;
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400 inline-flex items-center gap-1.5">
+                <Ruler className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Schede metro</span>
+              </span>
+              {canModify && creatableSchedaRoomIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setSchedaEditorRoomId(creatableSchedaRoomIds[0]);
+                  }}
+                  className="h-7 px-2.5 rounded-lg border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                >
+                  <Plus className="w-3 h-3 shrink-0" />
+                  <span>Nuova scheda</span>
+                </button>
+              )}
+            </div>
+
+            {verifiedEvaluation.roomIds.map((rId) => {
+              const summary = verifiedEvaluation.byRoom[rId];
+              const rm = plan.rooms.find((r) => r.id === rId);
+              if (!summary || !rm) return null;
+              const lockedInDb = isRoomSheetLockedInDb(rId);
               return (
-                <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02] p-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold text-slate-800 dark:text-stone-200 inline-flex items-center gap-1.5 min-w-0 truncate">
-                      <Ruler className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span className="truncate">Metro Camera Maurizio</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        handleSelectRoom('camera_maurizio');
-                      }}
-                      className={`text-[10.5px] font-semibold tabular-nums shrink-0 hover:underline ${
-                        allOk
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-amber-700 dark:text-amber-400'
-                      }`}
-                    >
-                      {maurizioExactCount}/{maurizioVerified.length} OK · Apri
-                    </button>
-                  </div>
-                  <div className="text-[10.5px] font-mono tabular-nums text-slate-600 dark:text-stone-300 leading-relaxed">
-                    61 · 19 · 81,5 · 10 · 2,43 · 1,505 · 1,415 · 68,5
-                  </div>
-                </div>
+                <SchedaMetroCard
+                  key={rId}
+                  room={rm}
+                  items={summary.items}
+                  isLockedInDb={lockedInDb}
+                  canModify={canModify}
+                  showOpenRoomAction
+                  onOpenRoom={() => {
+                    triggerHaptic('selection');
+                    handleSelectRoom(rId);
+                  }}
+                  onSelectItem={(item) => handleSelectVerifiedTarget(rId, item)}
+                  onEditDraft={
+                    canModify && !lockedInDb
+                      ? () => {
+                          triggerHaptic('selection');
+                          setSchedaEditorRoomId(rId);
+                        }
+                      : undefined
+                  }
+                  onDeleteDraft={
+                    canModify && !lockedInDb ? () => handleDeleteSchedaDraft(rId) : undefined
+                  }
+                />
               );
-            })()}
+            })}
+          </div>
 
           {plan.customSegments.length > 0 && (
             <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-1">
@@ -2898,7 +3144,12 @@ export function HouseMapView({
                     type="button"
                     onClick={() => {
                       triggerHaptic('selection');
-                      commitCustomization(() => getDefaultFloorplanCustomization());
+                      commitCustomization((prev) => ({
+                        ...getDefaultFloorplanCustomization(),
+                        ...(prev.verifiedRoomMeasures
+                          ? { verifiedRoomMeasures: prev.verifiedRoomMeasures }
+                          : {}),
+                      }));
                       setDesktopSettingsOpen(false);
                     }}
                     className="w-full px-3 py-2 rounded-xl border-t border-slate-100 dark:border-white/[0.06] text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 inline-flex items-center gap-2"
@@ -3043,6 +3294,9 @@ export function HouseMapView({
                   allowEditLocked={allowEditLocked}
                   autoSafeWallIds={deducedSafe.autoSafeWallIds}
                   autoSafeDoorIds={deducedSafe.autoSafeDoorIds}
+                  mismatchWallIds={verifiedEvaluation.mismatchWallIds}
+                  mismatchDoorIds={verifiedEvaluation.mismatchDoorIds}
+                  mismatchOpenBoundaryIds={verifiedEvaluation.mismatchOpenBoundaryIds}
                   validateRoomPolygonChange={validateRoomPolygonChange}
                   onUpdateRoomPolygon={handleUpdateRoomPolygon}
                   validateWallMeasureDrag={validateWallMeasureDrag}
@@ -3084,6 +3338,7 @@ interface WallSegmentInspectorProps {
   displayRoom?: ResolvedFloorPlanRoom | null;
   activeEditableRoom: ResolvedFloorPlanRoom | null;
   activeEdgeIndex: number | null;
+  customVerifiedMeasures?: VerifiedRoomMeasuresMap | null;
   wallLocked: boolean;
   isAutoSafe: boolean;
   allowEditLocked: boolean;
@@ -3114,6 +3369,7 @@ function WallSegmentInspector({
   displayRoom,
   activeEditableRoom,
   activeEdgeIndex,
+  customVerifiedMeasures,
   wallLocked,
   isAutoSafe,
   allowEditLocked,
@@ -3326,7 +3582,7 @@ function WallSegmentInspector({
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-              {wall.label || 'Segmento parete'}
+              {getWallDisplayLabel(wall, measureRoom?.id, customVerifiedMeasures)}
             </h2>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-stone-400 shrink-0">
               <Lock className="w-3 h-3 shrink-0" />
@@ -3787,7 +4043,7 @@ function WallSegmentInspector({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-              {wall.label || 'Segmento parete'}
+              {getWallDisplayLabel(wall, measureRoom?.id, customVerifiedMeasures)}
             </h2>
             {wallLocked ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-stone-400 shrink-0">
@@ -5178,6 +5434,8 @@ interface RoomDetailsInspectorProps {
   roomOpenBoundaries: ResolvedWallSegment[];
   roomDoors: FloorDoorway[];
   lockedWallIds: string[];
+  customVerifiedMeasures?: VerifiedRoomMeasuresMap | null;
+  isSheetLockedInDb?: boolean;
   selectedWall: ResolvedWallSegment | null;
   selectedDoor: FloorDoorway | null;
   activeOpenBoundary: ResolvedWallSegment | null;
@@ -5191,6 +5449,9 @@ interface RoomDetailsInspectorProps {
   onSelectDoor: (doorId: string) => void;
   onSelectWall: (wallId: string) => void;
   onSelectOpenBoundary: (edgeIdx: number) => void;
+  onSelectVerifiedItem?: (item: EvaluatedTapeMeasureItem) => void;
+  onOpenSchedaEditor?: () => void;
+  onDeleteSchedaDraft?: () => void;
   onApplyWallMeasure: (
     wall: ResolvedWallSegment,
     targetCm: number,
@@ -5301,14 +5562,14 @@ type MeasureRowEntry =
       itemKey: string;
       kind: 'open';
       order: number;
-      isVerified: false;
-      isExact?: undefined;
+      isVerified: boolean;
+      isExact?: boolean;
       label: string;
       lengthM: number;
-      expectedM?: undefined;
+      expectedM?: number;
       isLocked: boolean;
       edgeIndex: number;
-      boundary: ResolvedWallSegment;
+      boundary: ResolvedWallSegment | null;
       sortKey: number;
     };
 
@@ -5319,6 +5580,8 @@ function RoomDetailsInspector({
   roomOpenBoundaries,
   roomDoors,
   lockedWallIds,
+  customVerifiedMeasures,
+  isSheetLockedInDb = false,
   selectedWall,
   selectedDoor,
   activeOpenBoundary,
@@ -5332,6 +5595,9 @@ function RoomDetailsInspector({
   onSelectDoor,
   onSelectWall,
   onSelectOpenBoundary,
+  onSelectVerifiedItem,
+  onOpenSchedaEditor,
+  onDeleteSchedaDraft,
   onApplyWallMeasure,
   onApplyDoorSegmentLength,
   onCommitOpenBoundaryResize,
@@ -5356,14 +5622,15 @@ function RoomDetailsInspector({
   const lockedWallSet = useMemo(() => new Set(lockedWallIds), [lockedWallIds]);
 
   const verifiedMeasures: EvaluatedTapeMeasureItem[] = useMemo(
-    () => evaluateRoomVerifiedMeasures(plan, room.id),
-    [plan, room.id]
+    () => evaluateRoomVerifiedMeasures(plan, room.id, customVerifiedMeasures),
+    [plan, room.id, customVerifiedMeasures]
   );
 
   const { verifiedRows, unverifiedRows, allRows } = useMemo(() => {
     const vRows: MeasureRowEntry[] = [];
     const coveredWallIds = new Set<string>();
     const coveredDoorIds = new Set<string>();
+    const coveredOpenEdgeIndices = new Set<number>();
 
     for (const vm of verifiedMeasures) {
       if (vm.targetKind === 'door') {
@@ -5386,6 +5653,31 @@ function RoomDetailsInspector({
           expectedM: vm.expectedM,
           isLocked: vm.isLocked,
           door,
+          sortKey: vm.order,
+        });
+      } else if (vm.targetKind === 'open') {
+        const targetObId = vm.resolvedTargetId || vm.targetId;
+        const ob =
+          roomOpenBoundaries.find((o) => o.id === targetObId) ||
+          (plan.openBoundaries || []).find((o) => o.id === targetObId) ||
+          null;
+        const edgeIdx =
+          ob !== null
+            ? (ob.polygonEdgeIndex ?? findMatchingPolygonEdgeIndex(room.polygon, ob) ?? 0)
+            : 0;
+        coveredOpenEdgeIndices.add(edgeIdx);
+        vRows.push({
+          itemKey: `open:${edgeIdx}`,
+          kind: 'open',
+          order: vm.order,
+          isVerified: true,
+          isExact: vm.isExact,
+          label: vm.label,
+          lengthM: vm.actualM ?? vm.expectedM,
+          expectedM: vm.expectedM,
+          isLocked: vm.isLocked,
+          edgeIndex: edgeIdx,
+          boundary: ob,
           sortKey: vm.order,
         });
       } else {
@@ -5436,6 +5728,7 @@ function RoomDetailsInspector({
     for (const ob of roomOpenBoundaries) {
       const edgeIdx =
         ob.polygonEdgeIndex ?? findMatchingPolygonEdgeIndex(room.polygon, ob) ?? 0;
+      if (coveredOpenEdgeIndices.has(edgeIdx)) continue;
       uRows.push({
         itemKey: `open:${edgeIdx}`,
         kind: 'open',
@@ -5488,6 +5781,7 @@ function RoomDetailsInspector({
     isWallSegmentLocked,
     lockedWallSet,
     plan.doors,
+    plan.openBoundaries,
     plan.walls,
     room.id,
     room.lockedEdges,
@@ -5625,8 +5919,8 @@ function RoomDetailsInspector({
 
     const rowSurfaceClass = isSpecMismatch
       ? selected
-        ? 'bg-amber-100/80 dark:bg-amber-500/20'
-        : 'bg-amber-50/45 hover:bg-amber-100/45 dark:bg-amber-950/15 dark:hover:bg-amber-500/10'
+        ? 'bg-fuchsia-100/85 dark:bg-fuchsia-500/20 border-l-2 border-l-fuchsia-600'
+        : 'bg-fuchsia-50/75 hover:bg-fuchsia-100/60 dark:bg-fuchsia-950/25 dark:hover:bg-fuchsia-500/15 border-l-2 border-l-fuchsia-500'
       : isRowGreen
         ? selected
           ? 'bg-emerald-100/80 dark:bg-emerald-500/20'
@@ -5636,13 +5930,13 @@ function RoomDetailsInspector({
           : 'bg-white hover:bg-slate-50 dark:bg-transparent dark:hover:bg-white/[0.03]';
 
     const valueColorClass = isSpecMismatch
-      ? 'text-amber-800 dark:text-amber-300'
+      ? 'text-fuchsia-800 dark:text-fuchsia-300'
       : isRowGreen
         ? 'text-emerald-800 dark:text-emerald-300'
         : 'text-slate-800 dark:text-stone-100';
 
     const orderColorClass = isSpecMismatch
-      ? 'text-amber-700/80 dark:text-amber-400/80'
+      ? 'text-fuchsia-700 dark:text-fuchsia-300'
       : isRowGreen
         ? 'text-emerald-700/80 dark:text-emerald-400/85'
         : 'text-slate-400 dark:text-stone-500';
@@ -5906,8 +6200,9 @@ function RoomDetailsInspector({
             <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           )}
           {isSpecMismatch && row.lengthM !== undefined && (
-            <span className="text-[10px] text-amber-700 dark:text-amber-300">
-              ({formatHumanMeasurement(row.lengthM)})
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-fuchsia-700 dark:text-fuchsia-300">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span>mappa {formatHumanMeasurement(row.lengthM)}</span>
             </span>
           )}
         </span>
@@ -5973,15 +6268,15 @@ function RoomDetailsInspector({
             <Ruler className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Misure reali col metro</span>
           </span>
-          {verifiedRows.length > 0 && (
+        {verifiedRows.length > 0 && (
             <span
               className={`text-[10.5px] font-mono font-semibold tabular-nums ${
                 verifiedExactCount === verifiedRows.length
                   ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-400'
+                  : 'text-fuchsia-700 dark:text-fuchsia-300'
               }`}
             >
-              {verifiedExactCount}/{verifiedRows.length}
+              {verifiedExactCount}/{verifiedRows.length} OK
             </span>
           )}
         </div>
@@ -6001,6 +6296,34 @@ function RoomDetailsInspector({
           <p className="text-[11px] text-slate-400 dark:text-stone-500 px-0.5 leading-snug">
             Tieni premuta una voce per modificare la misura.
           </p>
+        )}
+
+        {verifiedMeasures.length > 0 ? (
+          <div className="pt-1">
+            <SchedaMetroCard
+              room={room}
+              items={verifiedMeasures}
+              isLockedInDb={isSheetLockedInDb}
+              canModify={canModify}
+              showOpenRoomAction={false}
+              onSelectItem={onSelectVerifiedItem}
+              onEditDraft={onOpenSchedaEditor}
+              onDeleteDraft={onDeleteSchedaDraft}
+            />
+          </div>
+        ) : (
+          canModify &&
+          onOpenSchedaEditor &&
+          !isSheetLockedInDb && (
+            <button
+              type="button"
+              onClick={onOpenSchedaEditor}
+              className="w-full h-9 px-3 rounded-xl border border-dashed border-emerald-400/70 dark:border-emerald-500/40 bg-emerald-50/50 hover:bg-emerald-100/60 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Aggiungi scheda metro {room.shortName}</span>
+            </button>
+          )
         )}
       </div>
     </section>
@@ -6381,5 +6704,624 @@ function FurnitureInspector({
         </div>
       </div>
     </section>
+  );
+}
+
+interface SchedaMetroCardProps {
+  room: Pick<ResolvedFloorPlanRoom, 'id' | 'name' | 'shortName'>;
+  items: EvaluatedTapeMeasureItem[];
+  isLockedInDb: boolean;
+  canModify: boolean;
+  showOpenRoomAction: boolean;
+  onOpenRoom?: () => void;
+  onSelectItem?: (item: EvaluatedTapeMeasureItem) => void;
+  onEditDraft?: () => void;
+  onDeleteDraft?: () => void;
+}
+
+function SchedaMetroCard({
+  room,
+  items,
+  isLockedInDb,
+  canModify,
+  showOpenRoomAction,
+  onOpenRoom,
+  onSelectItem,
+  onEditDraft,
+  onDeleteDraft,
+}: SchedaMetroCardProps) {
+  if (items.length === 0) return null;
+  const exactCount = items.filter((it) => it.isExact).length;
+  const mismatchCount = items.length - exactCount;
+  const allOk = mismatchCount === 0;
+  const badgeText = `${exactCount}/${items.length} OK`;
+
+  return (
+    <div
+      className={`rounded-xl border p-2.5 space-y-2 ${
+        allOk
+          ? 'border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02]'
+          : 'border-fuchsia-300/85 dark:border-fuchsia-500/40 bg-fuchsia-50/55 dark:bg-fuchsia-950/20'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Ruler
+            className={`w-3.5 h-3.5 shrink-0 ${
+              allOk
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-fuchsia-600 dark:text-fuchsia-400'
+            }`}
+          />
+          <span className="text-[11px] font-semibold text-slate-800 dark:text-stone-100 truncate">
+            Metro {room.shortName}
+          </span>
+          {isLockedInDb ? (
+            <span
+              title="Scheda salvata e bloccata su DB: misure permanenti"
+              className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-slate-500 dark:text-stone-400 shrink-0"
+            >
+              <Lock className="w-2.5 h-2.5 shrink-0" />
+              <span>Fissa</span>
+            </span>
+          ) : (
+            <span className="text-[9.5px] font-semibold text-indigo-600 dark:text-indigo-300 shrink-0">
+              Bozza
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {canModify && !isLockedInDb && onEditDraft && (
+            <button
+              type="button"
+              onClick={onEditDraft}
+              title="Modifica bozza scheda"
+              aria-label={`Modifica bozza scheda ${room.shortName}`}
+              className="w-6 h-6 rounded-md text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 dark:text-stone-400 dark:hover:text-indigo-300 dark:hover:bg-indigo-500/15 inline-flex items-center justify-center"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          )}
+          {canModify && !isLockedInDb && onDeleteDraft && (
+            <button
+              type="button"
+              onClick={onDeleteDraft}
+              title="Elimina bozza scheda"
+              aria-label={`Elimina bozza scheda ${room.shortName}`}
+              className="w-6 h-6 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-stone-400 dark:hover:text-rose-300 dark:hover:bg-rose-500/15 inline-flex items-center justify-center"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+          {showOpenRoomAction && onOpenRoom ? (
+            <button
+              type="button"
+              onClick={onOpenRoom}
+              className={`text-[10.5px] font-semibold tabular-nums shrink-0 hover:underline ${
+                allOk
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-fuchsia-700 dark:text-fuchsia-300'
+              }`}
+            >
+              {badgeText} · Apri
+            </button>
+          ) : (
+            <span
+              className={`text-[10.5px] font-semibold tabular-nums shrink-0 ${
+                allOk
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-fuchsia-700 dark:text-fuchsia-300'
+              }`}
+            >
+              {badgeText}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Compact sequential strip with clickable mismatch indicators */}
+      <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-mono tabular-nums leading-relaxed">
+        {items.map((item) => {
+          const valText = formatCompactSchedaMeasure(item.expectedM);
+          const actualText =
+            item.actualM !== null ? formatCompactSchedaMeasure(item.actualM) : '—';
+          const isMismatch = !item.isExact;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              disabled={!onSelectItem}
+              onClick={() => onSelectItem?.(item)}
+              title={
+                isMismatch
+                  ? `${item.label} · Scheda: ${formatHumanMeasurement(item.expectedM)} · Mappa: ${
+                      item.actualM !== null ? formatHumanMeasurement(item.actualM) : 'assente'
+                    }`
+                  : `${item.label} · ${formatHumanMeasurement(item.expectedM)} (corrisponde)`
+              }
+              className={`px-1.5 py-0.5 rounded-md border inline-flex items-center gap-1 transition-colors ${
+                onSelectItem ? 'cursor-pointer' : 'cursor-default'
+              } ${
+                isMismatch
+                  ? 'border-fuchsia-400/90 dark:border-fuchsia-500/60 bg-fuchsia-100/90 hover:bg-fuchsia-200/80 dark:bg-fuchsia-500/25 dark:hover:bg-fuchsia-500/35 text-fuchsia-950 dark:text-fuchsia-100 font-bold'
+                  : 'border-slate-200/80 dark:border-white/[0.08] bg-white/80 hover:bg-white dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-slate-700 dark:text-stone-200'
+              }`}
+            >
+              <span>{valText}</span>
+              {isMismatch && (
+                <span className="text-[9.5px] font-semibold text-fuchsia-700 dark:text-fuchsia-200">
+                  ≠{actualText}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {mismatchCount > 0 && (
+        <div className="rounded-lg border border-fuchsia-300/75 dark:border-fuchsia-500/35 bg-white/80 dark:bg-fuchsia-950/35 px-2 py-1.5 space-y-1">
+          <div className="flex items-center gap-1 text-[10.5px] font-semibold text-fuchsia-800 dark:text-fuchsia-200">
+            <AlertTriangle className="w-3 h-3 shrink-0" />
+            <span>
+              {mismatchCount === 1
+                ? '1 misura non corrisponde alla mappa'
+                : `${mismatchCount} misure non corrispondono alla mappa`}
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            {items
+              .filter((it) => !it.isExact)
+              .map((it) => (
+                <button
+                  key={`mm_${it.id}`}
+                  type="button"
+                  disabled={!onSelectItem}
+                  onClick={() => onSelectItem?.(it)}
+                  className="w-full text-left flex items-center justify-between gap-2 text-[10.5px] py-0.5 hover:underline text-fuchsia-900 dark:text-fuchsia-100"
+                >
+                  <span className="truncate font-medium">
+                    #{it.order} {it.label}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums shrink-0">
+                    Metro {formatHumanMeasurement(it.expectedM)} · Mappa{' '}
+                    {it.actualM !== null ? formatHumanMeasurement(it.actualM) : '—'}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface SchedaDraftCandidate {
+  key: string;
+  targetKind: 'wall' | 'door' | 'open';
+  targetId: string;
+  defaultLabel: string;
+  mapLengthM: number;
+  sortKey: number;
+  selected: boolean;
+  label: string;
+  cmInput: string;
+}
+
+interface SchedaMetroEditorProps {
+  plan: ResolvedFloorPlanState;
+  initialRoomId: FloorPlanRoomId;
+  availableRoomIds: FloorPlanRoomId[];
+  existingMeasures?: VerifiedRoomMeasuresMap | null;
+  isWallSegmentLocked: (wall: ResolvedWallSegment) => boolean;
+  onSave: (roomId: FloorPlanRoomId, specs: VerifiedTapeMeasureSpec[]) => void;
+  onCancel: () => void;
+}
+
+function buildSchedaCandidatesForRoom(
+  plan: ResolvedFloorPlanState,
+  roomId: FloorPlanRoomId,
+  existingSpecs?: VerifiedTapeMeasureSpec[]
+): SchedaDraftCandidate[] {
+  const room = plan.rooms.find((r) => r.id === roomId);
+  if (!room) return [];
+
+  const raw: Omit<SchedaDraftCandidate, 'selected' | 'label' | 'cmInput'>[] = [];
+
+  const roomWalls = plan.walls.filter(
+    (w) =>
+      w.roomIds.includes(roomId) &&
+      getWallVisibleLengthM(w, roomId) >= 0.015 &&
+      (!room.isCustomized || w.id.startsWith('w_custom') || doesWallLieOnRoomPolygon(w, room))
+  );
+  for (const w of roomWalls) {
+    raw.push({
+      key: `wall:${w.id}`,
+      targetKind: 'wall',
+      targetId: w.id,
+      defaultLabel: getWallDisplayLabel(w, roomId),
+      mapLengthM: getWallVisibleLengthM(w, roomId),
+      sortKey: getRoomPerimeterSortKey(room.polygon, w, roomId),
+    });
+  }
+
+  const roomObs = (plan.openBoundaries || []).filter(
+    (ob) => ob.roomIds.includes(roomId) && ob.length >= 0.015
+  );
+  for (const ob of roomObs) {
+    raw.push({
+      key: `open:${ob.id}`,
+      targetKind: 'open',
+      targetId: ob.id,
+      defaultLabel: ob.label || `Confine aperto ${room.shortName}`,
+      mapLengthM: round3(ob.length),
+      sortKey: getRoomPerimeterSortKey(room.polygon, ob, roomId),
+    });
+  }
+
+  const roomDoors = plan.doors.filter((d) => isDoorOnRoomBoundary(d, room));
+  for (const d of roomDoors) {
+    const dCoords = {
+      x1: d.orientation === 'h' ? d.start : d.pos,
+      y1: d.orientation === 'v' ? d.start : d.pos,
+      x2: d.orientation === 'h' ? d.end : d.pos,
+      y2: d.orientation === 'v' ? d.end : d.pos,
+    };
+    raw.push({
+      key: `door:${d.id}`,
+      targetKind: 'door',
+      targetId: d.id,
+      defaultLabel: d.label || `${describeDoorKind(d)} (luce)`,
+      mapLengthM: round3(d.end - d.start),
+      sortKey: getRoomPerimeterSortKey(room.polygon, dCoords, roomId) + 0.004,
+    });
+  }
+
+  raw.sort((a, b) => a.sortKey - b.sortKey);
+
+  if (existingSpecs && existingSpecs.length > 0) {
+    const ordered: SchedaDraftCandidate[] = [];
+    const usedKeys = new Set<string>();
+
+    for (const spec of [...existingSpecs].sort((a, b) => a.order - b.order)) {
+      const match =
+        raw.find((r) => r.targetKind === spec.targetKind && r.targetId === spec.targetId) ||
+        raw.find(
+          (r) =>
+            r.targetKind === spec.targetKind &&
+            r.defaultLabel.toLowerCase() === spec.label.toLowerCase()
+        ) ||
+        null;
+      if (match) {
+        usedKeys.add(match.key);
+        ordered.push({
+          ...match,
+          selected: true,
+          label: spec.label,
+          cmInput: formatCmInputValue(spec.expectedM),
+        });
+      } else {
+        const key = `${spec.targetKind}:${spec.targetId}`;
+        usedKeys.add(key);
+        ordered.push({
+          key,
+          targetKind: spec.targetKind,
+          targetId: spec.targetId,
+          defaultLabel: spec.label,
+          mapLengthM: spec.expectedM,
+          sortKey: 999,
+          selected: true,
+          label: spec.label,
+          cmInput: formatCmInputValue(spec.expectedM),
+        });
+      }
+    }
+
+    for (const item of raw) {
+      if (usedKeys.has(item.key)) continue;
+      ordered.push({
+        ...item,
+        selected: false,
+        label: item.defaultLabel,
+        cmInput: '',
+      });
+    }
+    return ordered;
+  }
+
+  return raw.map((item) => ({
+    ...item,
+    selected: true,
+    label: item.defaultLabel,
+    cmInput: '',
+  }));
+}
+
+function SchedaMetroEditor({
+  plan,
+  initialRoomId,
+  availableRoomIds,
+  existingMeasures,
+  onSave,
+  onCancel,
+}: SchedaMetroEditorProps) {
+  const [roomId, setRoomId] = useState<FloorPlanRoomId>(initialRoomId);
+  const [candidates, setCandidates] = useState<SchedaDraftCandidate[]>(() =>
+    buildSchedaCandidatesForRoom(plan, initialRoomId, existingMeasures?.[initialRoomId])
+  );
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleRoomChange = (nextRoomId: FloorPlanRoomId) => {
+    setRoomId(nextRoomId);
+    setCandidates(buildSchedaCandidatesForRoom(plan, nextRoomId, existingMeasures?.[nextRoomId]));
+    setFormError(null);
+  };
+
+  const selectedCount = candidates.filter((c) => c.selected).length;
+  const roomObj = plan.rooms.find((r) => r.id === roomId) || null;
+  const roomOptions = availableRoomIds.includes(roomId)
+    ? availableRoomIds
+    : [roomId, ...availableRoomIds];
+
+  const handleFillAllFromMap = () => {
+    triggerHaptic('selection');
+    setFormError(null);
+    setCandidates((prev) =>
+      prev.map((c) =>
+        c.selected && !c.cmInput.trim()
+          ? { ...c, cmInput: formatCmInputValue(c.mapLengthM) }
+          : c
+      )
+    );
+  };
+
+  const moveCandidate = (index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= candidates.length) return;
+    triggerHaptic('selection');
+    setCandidates((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(targetIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosen = candidates.filter((c) => c.selected);
+    if (chosen.length === 0) {
+      setFormError('Seleziona almeno un segmento da misurare col metro.');
+      return;
+    }
+
+    const specs: VerifiedTapeMeasureSpec[] = [];
+    for (let i = 0; i < chosen.length; i++) {
+      const c = chosen[i];
+      const cm = parseCmInputValue(c.cmInput);
+      if (cm === null || cm <= 0 || cm > 2500) {
+        setFormError(`Inserisci una misura valida in cm per «${c.label || c.defaultLabel}».`);
+        return;
+      }
+      specs.push({
+        id: `tm_${roomId}_${i + 1}`,
+        order: i + 1,
+        targetKind: c.targetKind,
+        targetId: c.targetId,
+        label: (c.label || c.defaultLabel).trim().slice(0, 72),
+        expectedM: round3(cm / 100),
+      });
+    }
+
+    setFormError(null);
+    onSave(roomId, specs);
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      aria-label="Nuova scheda metro stanza"
+      className="flex flex-col h-full divide-y divide-slate-200/70 dark:divide-white/[0.07]"
+    >
+      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Ruler className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+              Scheda metro
+            </h2>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+              {roomObj?.name || roomId} · {selectedCount} selezionati
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Chiudi editor scheda metro"
+          className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
+        <div className="space-y-1">
+          <label
+            htmlFor="scheda-room-select"
+            className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400 block"
+          >
+            Stanza
+          </label>
+          <select
+            id="scheda-room-select"
+            value={roomId}
+            onChange={(e) => handleRoomChange(e.target.value as FloorPlanRoomId)}
+            className="w-full h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
+          >
+            {roomOptions.map((id) => {
+              const rm = plan.rooms.find((r) => r.id === id);
+              return (
+                <option key={id} value={id}>
+                  {rm?.name || id}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        <div className="rounded-xl border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/85 dark:bg-amber-950/30 px-2.5 py-2 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
+          <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <span>
+            Dopo «Salva su DB», le misure della scheda diventano definitive e non potranno più essere modificate.
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+            Misure rilevate (cm)
+          </span>
+          <button
+            type="button"
+            onClick={handleFillAllFromMap}
+            className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            Compila vuoti da mappa
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/85 dark:border-white/[0.08] divide-y divide-slate-200/70 dark:divide-white/[0.06] overflow-hidden">
+          {candidates.map((cand, idx) => (
+            <div
+              key={cand.key}
+              className={`px-2.5 py-2 space-y-1.5 ${
+                cand.selected
+                  ? 'bg-white dark:bg-transparent'
+                  : 'bg-slate-50/70 dark:bg-white/[0.02] opacity-65'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cand.selected}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormError(null);
+                      setCandidates((prev) =>
+                        prev.map((row, rIdx) => (rIdx === idx ? { ...row, selected: checked } : row))
+                      );
+                    }}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={cand.label}
+                    maxLength={72}
+                    disabled={!cand.selected}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCandidates((prev) =>
+                        prev.map((row, rIdx) => (rIdx === idx ? { ...row, label: val } : row))
+                      );
+                    }}
+                    aria-label={`Etichetta ${cand.defaultLabel}`}
+                    className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 dark:text-stone-100 focus:outline-none truncate"
+                  />
+                </label>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveCandidate(idx, -1)}
+                    aria-label="Sposta su"
+                    className="w-6 h-6 rounded text-slate-400 hover:text-slate-700 disabled:opacity-30 inline-flex items-center justify-center"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === candidates.length - 1}
+                    onClick={() => moveCandidate(idx, 1)}
+                    aria-label="Sposta giù"
+                    className="w-6 h-6 rounded text-slate-400 hover:text-slate-700 disabled:opacity-30 inline-flex items-center justify-center"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              {cand.selected && (
+                <div className="flex items-center gap-2 pl-6">
+                  <div className="flex-1 flex items-center gap-1 h-8 px-2 rounded-lg border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-slate-950 focus-within:ring-2 focus-within:ring-emerald-500/30">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={1}
+                      max={2500}
+                      step="any"
+                      placeholder={formatCmInputValue(cand.mapLengthM)}
+                      value={cand.cmInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormError(null);
+                        setCandidates((prev) =>
+                          prev.map((row, rIdx) => (rIdx === idx ? { ...row, cmInput: val } : row))
+                        );
+                      }}
+                      aria-label={`Misura metro in cm per ${cand.label}`}
+                      className="w-full min-w-0 bg-transparent text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <span className="text-[10.5px] text-slate-400 shrink-0">cm</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError(null);
+                      setCandidates((prev) =>
+                        prev.map((row, rIdx) =>
+                          rIdx === idx
+                            ? { ...row, cmInput: formatCmInputValue(cand.mapLengthM) }
+                            : row
+                        )
+                      );
+                    }}
+                    title={`Usa misura attuale mappa (${formatHumanMeasurement(cand.mapLengthM)})`}
+                    className="h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-[10.5px] font-mono font-semibold text-slate-600 dark:text-stone-300 shrink-0 whitespace-nowrap"
+                  >
+                    ={formatCmInputValue(cand.mapLengthM)}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {formError && (
+          <div className="rounded-lg border border-rose-200 dark:border-rose-500/35 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 dark:text-rose-200">
+            {formError}
+          </div>
+        )}
+      </div>
+
+      <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.05] hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-stone-200"
+        >
+          Annulla
+        </button>
+        <button
+          type="submit"
+          disabled={selectedCount === 0}
+          className="flex-1 h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>Salva bozza scheda</span>
+        </button>
+      </div>
+    </form>
   );
 }

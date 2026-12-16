@@ -307,6 +307,7 @@ export interface HouseFloorplanCustomization {
   customSegments: CustomMeasurementSegment[];
   snackDivider: SnackDividerConfig | null;
   appliedPresets?: string[];
+  verifiedRoomMeasures?: Partial<Record<FloorPlanRoomId, VerifiedTapeMeasureSpec[]>>;
 }
 
 export interface FloorPlanBounds {
@@ -399,6 +400,7 @@ export function isDoorFieldLocked(
 
 export const HOUSE_FLOORPLAN_CUSTOM_STORAGE_KEY = 'myhome_house_floorplan_custom_v1';
 export const HOUSE_FLOORPLAN_DOC_ID = 'house_floorplan_state';
+export const HOUSE_FLOORPLAN_STATE_MAX_CHARS = 11800;
 export const SYSTEM_ROOM_MAPPA = '__mappa__';
 
 /** Fixed 3D origin centered on main building footprint so adding/resizing terraces never jumps camera origin */
@@ -1655,7 +1657,7 @@ export function getFloorPlanRoom(id: FloorPlanRoomId | null | undefined): FloorP
 export interface VerifiedTapeMeasureSpec {
   id: string;
   order: number;
-  targetKind: 'wall' | 'door';
+  targetKind: 'wall' | 'door' | 'open';
   targetId: string;
   label: string;
   expectedM: number;
@@ -1669,9 +1671,9 @@ export interface EvaluatedTapeMeasureItem extends VerifiedTapeMeasureSpec {
   isLocked: boolean;
 }
 
-export const USER_VERIFIED_ROOM_MEASURES: Partial<
-  Record<FloorPlanRoomId, VerifiedTapeMeasureSpec[]>
-> = {
+export type VerifiedRoomMeasuresMap = Partial<Record<FloorPlanRoomId, VerifiedTapeMeasureSpec[]>>;
+
+export const USER_VERIFIED_ROOM_MEASURES: VerifiedRoomMeasuresMap = {
   camera_maurizio: [
     {
       id: 'tm_maurizio_1',
@@ -1740,6 +1742,75 @@ export const USER_VERIFIED_ROOM_MEASURES: Partial<
   ],
 };
 
+export function formatCompactSchedaMeasure(meters: number): string {
+  const totalCm = Math.max(0, Math.round(meters * 1000) / 10);
+  if (totalCm < 100) {
+    if (Math.abs(totalCm - Math.round(totalCm)) >= 0.05) {
+      return totalCm.toFixed(1).replace('.', ',');
+    }
+    return String(Math.round(totalCm));
+  }
+  const fixed3 = round3(meters).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  return fixed3.replace('.', ',');
+}
+
+export function isHardcodedVerifiedRoom(roomId: FloorPlanRoomId): boolean {
+  return Boolean(USER_VERIFIED_ROOM_MEASURES[roomId]?.length);
+}
+
+export function getRoomVerifiedMeasureSpecs(
+  roomId: FloorPlanRoomId,
+  customMeasures?: VerifiedRoomMeasuresMap | null
+): VerifiedTapeMeasureSpec[] {
+  const hardcoded = USER_VERIFIED_ROOM_MEASURES[roomId];
+  if (hardcoded && hardcoded.length > 0) return hardcoded;
+  const custom = customMeasures?.[roomId];
+  return custom && custom.length > 0 ? custom : [];
+}
+
+export function getVerifiedMeasureRoomIds(
+  customMeasures?: VerifiedRoomMeasuresMap | null
+): FloorPlanRoomId[] {
+  const ids: FloorPlanRoomId[] = [];
+  for (const rm of FLOORPLAN_ROOMS) {
+    if (getRoomVerifiedMeasureSpecs(rm.id, customMeasures).length > 0) {
+      ids.push(rm.id);
+    }
+  }
+  return ids;
+}
+
+export function enforceImmutableVerifiedRoomMeasures(
+  candidate: HouseFloorplanCustomization,
+  dbBaseline: HouseFloorplanCustomization | null | undefined
+): HouseFloorplanCustomization {
+  const nextVerified: VerifiedRoomMeasuresMap = {};
+
+  for (const rm of FLOORPLAN_ROOMS) {
+    if (isHardcodedVerifiedRoom(rm.id)) continue;
+    const savedSpecs = dbBaseline?.verifiedRoomMeasures?.[rm.id];
+    if (savedSpecs && savedSpecs.length > 0) {
+      nextVerified[rm.id] = savedSpecs.map((s) => ({ ...s }));
+      continue;
+    }
+    const draftSpecs = candidate.verifiedRoomMeasures?.[rm.id];
+    if (draftSpecs && draftSpecs.length > 0) {
+      nextVerified[rm.id] = draftSpecs.map((s) => ({ ...s }));
+    }
+  }
+
+  if (Object.keys(nextVerified).length === 0) {
+    if (!candidate.verifiedRoomMeasures) return candidate;
+    const { verifiedRoomMeasures: _removed, ...rest } = candidate;
+    return rest;
+  }
+
+  return {
+    ...candidate,
+    verifiedRoomMeasures: nextVerified,
+  };
+}
+
 export function doesWallLieOnRoomPolygon(
   wall: Pick<FloorWallSegment, 'x1' | 'y1' | 'x2' | 'y2'>,
   room: Pick<ResolvedFloorPlanRoom, 'polygon'>,
@@ -1779,9 +1850,10 @@ export function doesWallLieOnRoomPolygon(
 
 export function evaluateRoomVerifiedMeasures(
   plan: ResolvedFloorPlanState,
-  roomId: FloorPlanRoomId
+  roomId: FloorPlanRoomId,
+  customMeasures?: VerifiedRoomMeasuresMap | null
 ): EvaluatedTapeMeasureItem[] {
-  const specs = USER_VERIFIED_ROOM_MEASURES[roomId];
+  const specs = getRoomVerifiedMeasureSpecs(roomId, customMeasures);
   if (!specs || specs.length === 0) return [];
   const lockedSet = new Set(plan.lockedWallIds || []);
   const roomObj = plan.rooms.find((r) => r.id === roomId) || null;
@@ -1797,6 +1869,38 @@ export function evaluateRoomVerifiedMeasures(
       return {
         ...spec,
         resolvedTargetId: door?.id,
+        actualM,
+        deltaCm,
+        isExact,
+        isLocked,
+      };
+    }
+
+    if (spec.targetKind === 'open') {
+      const openList = plan.openBoundaries || [];
+      const ob =
+        openList.find((item) => item.id === spec.targetId) ||
+        openList.find(
+          (item) =>
+            item.roomIds.includes(roomId) &&
+            item.label &&
+            item.label.toLowerCase() === spec.label.toLowerCase()
+        ) ||
+        null;
+      const actualM = ob ? round3(ob.length) : null;
+      const deltaCm =
+        actualM !== null ? Math.round((actualM - spec.expectedM) * 1000) / 10 : null;
+      const isExact = actualM !== null && Math.abs(actualM - spec.expectedM) < 0.0015;
+      const edgeIdx =
+        ob && roomObj
+          ? (ob.polygonEdgeIndex ?? findMatchingPolygonEdgeIndex(roomObj.polygon, ob))
+          : null;
+      const isLocked = Boolean(
+        roomObj && edgeIdx !== null && roomObj.lockedEdges.includes(edgeIdx)
+      );
+      return {
+        ...spec,
+        resolvedTargetId: ob?.id,
         actualM,
         deltaCm,
         isExact,
@@ -1835,6 +1939,11 @@ export function evaluateRoomVerifiedMeasures(
     if (!wall) {
       wall =
         plan.walls.find((w) => w.id === spec.targetId) ||
+        plan.walls.find(
+          (w) =>
+            w.roomIds.includes(roomId) &&
+            (w.id.startsWith(`${spec.targetId}_clip`) || w.id.startsWith(`${spec.targetId}_uncust_`))
+        ) ||
         plan.walls.find(
           (w) =>
             w.roomIds.includes(roomId) &&
@@ -1879,6 +1988,65 @@ export function evaluateRoomVerifiedMeasures(
       isLocked,
     };
   });
+}
+
+export interface RoomVerifiedMeasureSummary {
+  roomId: FloorPlanRoomId;
+  items: EvaluatedTapeMeasureItem[];
+  exactCount: number;
+  totalCount: number;
+  isAllOk: boolean;
+}
+
+export interface AllVerifiedMeasuresEvaluation {
+  roomIds: FloorPlanRoomId[];
+  byRoom: Partial<Record<FloorPlanRoomId, RoomVerifiedMeasureSummary>>;
+  mismatchWallIds: string[];
+  mismatchDoorIds: string[];
+  mismatchOpenBoundaryIds: string[];
+  mismatchCount: number;
+}
+
+export function evaluateAllVerifiedMeasures(
+  plan: ResolvedFloorPlanState,
+  customMeasures?: VerifiedRoomMeasuresMap | null
+): AllVerifiedMeasuresEvaluation {
+  const roomIds = getVerifiedMeasureRoomIds(customMeasures);
+  const byRoom: Partial<Record<FloorPlanRoomId, RoomVerifiedMeasureSummary>> = {};
+  const mismatchWallSet = new Set<string>();
+  const mismatchDoorSet = new Set<string>();
+  const mismatchOpenSet = new Set<string>();
+  let mismatchCount = 0;
+
+  for (const roomId of roomIds) {
+    const items = evaluateRoomVerifiedMeasures(plan, roomId, customMeasures);
+    const exactCount = items.filter((it) => it.isExact).length;
+    byRoom[roomId] = {
+      roomId,
+      items,
+      exactCount,
+      totalCount: items.length,
+      isAllOk: exactCount === items.length,
+    };
+    for (const it of items) {
+      if (it.isExact) continue;
+      mismatchCount += 1;
+      const targetId = it.resolvedTargetId || it.targetId;
+      if (!targetId) continue;
+      if (it.targetKind === 'wall') mismatchWallSet.add(targetId);
+      else if (it.targetKind === 'door') mismatchDoorSet.add(targetId);
+      else if (it.targetKind === 'open') mismatchOpenSet.add(targetId);
+    }
+  }
+
+  return {
+    roomIds,
+    byRoom,
+    mismatchWallIds: Array.from(mismatchWallSet),
+    mismatchDoorIds: Array.from(mismatchDoorSet),
+    mismatchOpenBoundaryIds: Array.from(mismatchOpenSet),
+    mismatchCount,
+  };
 }
 
 export const MAURIZIO_SAFE_PRESET_ID = 'maurizio_safe_ext30_v2_2026_12_16';
@@ -7872,6 +8040,55 @@ function getRoomInwardWallFaceDirection(
       : 'south';
 }
 
+export function resolveWallFaceFromPoint(
+  wall: Pick<FloorWallSegment, 'x1' | 'y1' | 'x2' | 'y2'> & { orientation?: 'h' | 'v' | 'diag' },
+  clickX: number,
+  clickY: number
+): WallFaceDirection {
+  const dx = wall.x2 - wall.x1;
+  const dy = wall.y2 - wall.y1;
+  const orientation =
+    wall.orientation ?? (Math.abs(dy) < 0.015 ? 'h' : Math.abs(dx) < 0.015 ? 'v' : 'diag');
+
+  if (orientation === 'v') {
+    const midX = (wall.x1 + wall.x2) / 2;
+    return clickX <= midX ? 'west' : 'east';
+  }
+  if (orientation === 'h') {
+    const midY = (wall.y1 + wall.y2) / 2;
+    return clickY <= midY ? 'north' : 'south';
+  }
+
+  const len = Math.hypot(dx, dy) || 1;
+  const perpX = -dy / len;
+  const perpY = dx / len;
+  const signed = (clickX - wall.x1) * perpX + (clickY - wall.y1) * perpY;
+  const sideX = signed >= 0 ? perpX : -perpX;
+  const sideY = signed >= 0 ? perpY : -perpY;
+  return Math.abs(sideX) >= Math.abs(sideY)
+    ? sideX <= 0
+      ? 'west'
+      : 'east'
+    : sideY <= 0
+      ? 'north'
+      : 'south';
+}
+
+export function getWallDisplayLabel(
+  wall: Pick<FloorWallSegment, 'id' | 'label'>,
+  roomId?: FloorPlanRoomId | null,
+  customMeasures?: VerifiedRoomMeasuresMap | null
+): string {
+  if (roomId) {
+    const specs = getRoomVerifiedMeasureSpecs(roomId, customMeasures);
+    const matched = specs.find(
+      (s) => s.targetKind === 'wall' && s.targetId === wall.id
+    );
+    if (matched?.label) return matched.label;
+  }
+  return wall.label || 'Segmento parete';
+}
+
 export function resolveWallClickRoom(
   wall: ResolvedWallSegment,
   hitFaceSide: WallFaceDirection | null,
@@ -9245,6 +9462,55 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
       ).slice(0, 16)
     : [];
 
+  const verifiedRoomMeasures: VerifiedRoomMeasuresMap = {};
+  if (obj.verifiedRoomMeasures && typeof obj.verifiedRoomMeasures === 'object') {
+    for (const [k, rawList] of Object.entries(obj.verifiedRoomMeasures)) {
+      if (!validRoomIds.has(k) || !Array.isArray(rawList)) continue;
+      const rmId = k as FloorPlanRoomId;
+      if (isHardcodedVerifiedRoom(rmId)) continue;
+      const cleanSpecs: VerifiedTapeMeasureSpec[] = [];
+      const seenIds = new Set<string>();
+      for (const item of rawList.slice(0, 32)) {
+        if (!item || typeof item !== 'object') continue;
+        const spec = item as Partial<VerifiedTapeMeasureSpec>;
+        const targetKind =
+          spec.targetKind === 'door' || spec.targetKind === 'open' || spec.targetKind === 'wall'
+            ? spec.targetKind
+            : null;
+        if (!targetKind) continue;
+        const targetId =
+          typeof spec.targetId === 'string' ? spec.targetId.trim().slice(0, 80) : '';
+        const label = typeof spec.label === 'string' ? spec.label.trim().slice(0, 60) : '';
+        if (!targetId || !label) continue;
+        if (
+          typeof spec.expectedM !== 'number' ||
+          !Number.isFinite(spec.expectedM) ||
+          spec.expectedM < 0.01 ||
+          spec.expectedM > 50
+        ) {
+          continue;
+        }
+        const rawId =
+          typeof spec.id === 'string' && spec.id.trim()
+            ? spec.id.trim().slice(0, 40)
+            : `tm_${cleanSpecs.length + 1}`;
+        const uniqueId = seenIds.has(rawId) ? `${rawId}_${cleanSpecs.length + 1}` : rawId;
+        seenIds.add(uniqueId);
+        cleanSpecs.push({
+          id: uniqueId,
+          order: cleanSpecs.length + 1,
+          targetKind,
+          targetId,
+          label,
+          expectedM: round3(spec.expectedM),
+        });
+      }
+      if (cleanSpecs.length > 0) {
+        verifiedRoomMeasures[rmId] = cleanSpecs;
+      }
+    }
+  }
+
   return {
     ceilingHeight,
     roomOverrides,
@@ -9260,6 +9526,7 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
     customSegments,
     snackDivider,
     ...(appliedPresets.length > 0 ? { appliedPresets } : {}),
+    ...(Object.keys(verifiedRoomMeasures).length > 0 ? { verifiedRoomMeasures } : {}),
   };
 }
 
@@ -9306,6 +9573,13 @@ export function parseFloorplanCustomizationFromArticles(
 export function floorplanCustomizationToArticlePayload(
   cfg: HouseFloorplanCustomization
 ): Omit<HomeArticleRecord, 'id'> {
+  const serialized = JSON.stringify(cfg);
+  if (serialized.length > HOUSE_FLOORPLAN_STATE_MAX_CHARS) {
+    throw new Error(
+      `Configurazione mappa troppo grande (${serialized.length}/${HOUSE_FLOORPLAN_STATE_MAX_CHARS} caratteri).`
+    );
+  }
+  const sheetCount = getVerifiedMeasureRoomIds(cfg.verifiedRoomMeasures).length;
   return {
     name: 'Configurazione Mappa Casa',
     brand: 'Sistema',
@@ -9313,8 +9587,8 @@ export function floorplanCustomizationToArticlePayload(
     category: 'altro',
     room: SYSTEM_ROOM_MAPPA,
     familyWarranty: false,
-    specs: `H ${cfg.ceilingHeight.toFixed(2).replace('.', ',')} m · ${cfg.customSegments.length} quote`,
-    manualExtractText: JSON.stringify(cfg).slice(0, 11800),
+    specs: `H ${cfg.ceilingHeight.toFixed(2).replace('.', ',')} m · ${cfg.customSegments.length} quote · ${sheetCount} schede metro`,
+    manualExtractText: serialized,
   };
 }
 

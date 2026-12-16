@@ -29,6 +29,7 @@ import {
   getDoorDefaultFinishStyle,
   getDoorEffectiveLeafThicknessM,
   getPolygonEdgeNormal,
+  getWallDisplayLabel,
   getWallThicknessM,
   getWallVisibleLengthM,
   getWallVisibleSegments,
@@ -36,6 +37,8 @@ import {
   movePolygonVertex,
   normalizeFurnitureRotationDeg,
   offsetPolygonEdge,
+  resolveWallClickRoom,
+  resolveWallFaceFromPoint,
   round2,
   snapMetric,
 } from '../utils/houseFloorplan';
@@ -51,7 +54,7 @@ interface HouseMap2DProps {
   selectedFurnitureId?: string | null;
   multiSelection?: MultiSelectTarget[];
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
-  onSelectWall: (wallId: string | null) => void;
+  onSelectWall: (wallId: string | null, preferredRoomId?: FloorPlanRoomId | null) => void;
   onSelectDoor?: (doorId: string | null) => void;
   onSelectFurniture?: (furnitureId: string | null) => void;
   onCtrlSelectTarget?: (target: MultiSelectTarget) => void;
@@ -73,7 +76,7 @@ interface HouseMap2DProps {
   onMoveMultiSelection?: (dx: number, dy: number) => void;
   validateMoveMultiSelection?: (dx: number, dy: number) => string[];
   onUpdateFurniture?: (furnitureId: string, patch: Partial<FurnitureOverride>) => void;
-  onLongPressWall?: (wallId: string) => void;
+  onLongPressWall?: (wallId: string, preferredRoomId?: FloorPlanRoomId | null) => void;
   onLongPressEdge?: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
   onSaveCustomSegment?: (seg: { label: string; x1: number; y1: number; x2: number; y2: number }) => void;
   selectedCustomSegmentId?: string | null;
@@ -2694,7 +2697,19 @@ export function HouseMap2D({
                       onPointerDown={(e) => {
                         if (e.ctrlKey || e.metaKey) return;
                         if (onLongPressWall) {
-                          startSegmentLongPress(e, w.id, () => onLongPressWall(w.id));
+                          const pt = clientToSvgPoint(e.clientX, e.clientY);
+                          const faceCount = w.faces ? Object.keys(w.faces).length : 0;
+                          const faceRoom =
+                            pt && faceCount >= 2
+                              ? resolveWallClickRoom(
+                                  w,
+                                  resolveWallFaceFromPoint(w, pt.x, pt.y),
+                                  pt.x,
+                                  pt.y,
+                                  selectedRoomId
+                                )
+                              : null;
+                          startSegmentLongPress(e, w.id, () => onLongPressWall(w.id, faceRoom));
                         }
                       }}
                       onClick={(e) => {
@@ -2710,10 +2725,28 @@ export function HouseMap2D({
                           onCtrlSelectTarget({ kind: 'wall', id: w.id });
                           return;
                         }
-                        onSelectWall(selectedWallId === w.id ? null : w.id);
+                        const pt = clientToSvgPoint(e.clientX, e.clientY);
+                        const faceCount = w.faces ? Object.keys(w.faces).length : 0;
+                        const resolvedFaceRoom =
+                          pt && faceCount >= 2
+                            ? resolveWallClickRoom(
+                                w,
+                                resolveWallFaceFromPoint(w, pt.x, pt.y),
+                                pt.x,
+                                pt.y,
+                                selectedRoomId
+                              )
+                            : null;
+                        const isSameWallAndSide =
+                          selectedWallId === w.id &&
+                          (!resolvedFaceRoom || resolvedFaceRoom === selectedRoomId);
+                        onSelectWall(
+                          isSameWallAndSide ? null : w.id,
+                          isSameWallAndSide ? undefined : resolvedFaceRoom
+                        );
                       }}
                     >
-                      <title>{`${w.label || 'Parete'}: ${formatMeters(visLen)} (${formatCentimeters(visLen)})${isWallLocked ? ' · Misura sicura' : isWallAutoSafe ? ' · Dedotta sicura' : ''}`}</title>
+                      <title>{`${getWallDisplayLabel(w, selectedRoomId)}: ${formatMeters(visLen)} (${formatCentimeters(visLen)})${isWallLocked ? ' · Misura sicura' : isWallAutoSafe ? ' · Dedotta sicura' : ''}`}</title>
                     </line>
                   )}
                 </g>
