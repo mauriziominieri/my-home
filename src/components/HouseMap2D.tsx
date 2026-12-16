@@ -390,13 +390,13 @@ export function HouseMap2D({
     if (mDrag && mDrag.pointerId === e.pointerId) {
       const svgPt = clientToSvgPoint(e.clientX, e.clientY);
       if (!svgPt) return;
-      let dx = snapMetric(svgPt.x - mDrag.startSvg.x, 0.01);
-      let dy = snapMetric(svgPt.y - mDrag.startSvg.y, 0.01);
+      let dx = snapMetric(svgPt.x - mDrag.startSvg.x, 0.001);
+      let dy = snapMetric(svgPt.y - mDrag.startSvg.y, 0.001);
       if (e.shiftKey) {
         if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
         else dx = 0;
       }
-      if (Math.hypot(dx, dy) > 0.015) mDrag.moved = true;
+      if (Math.hypot(dx, dy) > 0.002) mDrag.moved = true;
       const blockedBy =
         !allowEditLocked && validateMoveMultiSelection
           ? validateMoveMultiSelection(dx, dy)
@@ -461,20 +461,32 @@ export function HouseMap2D({
         const dx = svgPt.x - pDrag.startSvg.x;
         const dy = svgPt.y - pDrag.startSvg.y;
         const rawDelta = dx * pDrag.nx + dy * pDrag.ny;
-        if (Math.abs(rawDelta) > 0.02) pDrag.moved = true;
+        if (Math.abs(rawDelta) > 0.002) pDrag.moved = true;
 
         const origEdgeStart = pDrag.origPolygon[pDrag.edgeIndex];
-        let snappedDelta = snapMetric(rawDelta, 0.01);
+        let snappedDelta = snapMetric(rawDelta, 0.001);
 
         // Snap axis-aligned edges against nearby walls/corners
         if (Math.abs(pDrag.nx) > 0.99) {
           const targetX = origEdgeStart.x + pDrag.nx * rawDelta;
-          const snappedX = snapAxis(targetX, snapTargets.xs);
-          snappedDelta = round2((snappedX - origEdgeStart.x) * pDrag.nx);
+          let snappedX = snapMetric(targetX, 0.001);
+          for (const c of snapTargets.xs) {
+            if (Math.abs(c - targetX) < 0.08) {
+              snappedX = Math.round(c * 1000) / 1000;
+              break;
+            }
+          }
+          snappedDelta = Math.round((snappedX - origEdgeStart.x) * pDrag.nx * 1000) / 1000;
         } else if (Math.abs(pDrag.ny) > 0.99) {
           const targetY = origEdgeStart.y + pDrag.ny * rawDelta;
-          const snappedY = snapAxis(targetY, snapTargets.ys);
-          snappedDelta = round2((snappedY - origEdgeStart.y) * pDrag.ny);
+          let snappedY = snapMetric(targetY, 0.001);
+          for (const c of snapTargets.ys) {
+            if (Math.abs(c - targetY) < 0.08) {
+              snappedY = Math.round(c * 1000) / 1000;
+              break;
+            }
+          }
+          snappedDelta = Math.round((snappedY - origEdgeStart.y) * pDrag.ny * 1000) / 1000;
         }
 
         const nextPoly = offsetPolygonEdge(pDrag.origPolygon, pDrag.edgeIndex, snappedDelta);
@@ -548,7 +560,7 @@ export function HouseMap2D({
         multiDragPreview &&
         onMoveMultiSelection &&
         !(multiDragPreview.blockedBy && multiDragPreview.blockedBy.length > 0) &&
-        (Math.abs(multiDragPreview.dx) >= 0.005 || Math.abs(multiDragPreview.dy) >= 0.005)
+        (Math.abs(multiDragPreview.dx) >= 0.0005 || Math.abs(multiDragPreview.dy) >= 0.0005)
       ) {
         onMoveMultiSelection(multiDragPreview.dx, multiDragPreview.dy);
       }
@@ -2833,7 +2845,7 @@ export function HouseMap2D({
                 const cy = multiSelectionCentroid.y + dy;
                 return (
                   <g>
-                    {multiDragPreview && (Math.abs(dx) > 0.005 || Math.abs(dy) > 0.005) && (
+                    {multiDragPreview && (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) && (
                       <g pointerEvents="none">
                         {multiSelection.map((item) => {
                           if (item.kind === 'wall') {

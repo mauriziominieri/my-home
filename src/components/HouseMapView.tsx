@@ -47,6 +47,7 @@ import {
   DoorWallAdaptationPreview,
   EXTERIOR_WALL_THICKNESS_M,
   EdgeResizeAdaptationPreview,
+  EvaluatedTapeMeasureItem,
   FLOORPLAN_CEILING_HEIGHT_M,
   FLOORPLAN_FURNITURE,
   FloorDoorway,
@@ -61,15 +62,18 @@ import {
   ResolvedFloorPlanRoom,
   ResolvedFloorPlanState,
   ResolvedWallSegment,
+  USER_VERIFIED_ROOM_MEASURES,
   applyDoorAndSpalleAdaptation,
   buildWallMeasureEditCandidate,
   computeDeducedSafeWalls,
   describeDoorKind,
   describeFurnitureKind,
   describePolygonEdgeAnchorLabels,
+  describeWallFaceDirection,
   diagnoseDeducedWallChange,
   doesWallMatchRoomEdgeForLock,
   ensureClockwisePolygon,
+  evaluateRoomVerifiedMeasures,
   findAdjacentDoorSpallaForWall,
   findDoorRoomAndEdge,
   findExtendedRoomDoorForWall,
@@ -762,7 +766,7 @@ export function HouseMapView({
     }
   }
 
-  function handleSelectWall(wallId: string | null) {
+  function handleSelectWall(wallId: string | null, preferredRoomOverride?: FloorPlanRoomId | null) {
     setMultiSelection([]);
     setSelectedWallId(wallId);
     setSelectedDoorId(null);
@@ -775,12 +779,19 @@ export function HouseMapView({
     const wall = plan.walls.find((w) => w.id === wallId);
     if (!wall || wall.roomIds.length === 0) return;
 
-    const stayInCurrentRoom = Boolean(selectedRoomId && wall.roomIds.includes(selectedRoomId));
-    let preferredRoomId: FloorPlanRoomId = stayInCurrentRoom
-      ? selectedRoomId!
-      : wall.roomIds[0];
+    const hasExplicitPref = Boolean(
+      preferredRoomOverride && wall.roomIds.includes(preferredRoomOverride)
+    );
+    const stayInCurrentRoom = Boolean(
+      !hasExplicitPref && selectedRoomId && wall.roomIds.includes(selectedRoomId)
+    );
+    let preferredRoomId: FloorPlanRoomId = hasExplicitPref
+      ? preferredRoomOverride!
+      : stayInCurrentRoom
+        ? selectedRoomId!
+        : wall.roomIds[0];
 
-    if (!stayInCurrentRoom) {
+    if (!hasExplicitPref && !stayInCurrentRoom) {
       let bestScore = Infinity;
       for (const rId of wall.roomIds) {
         const rm = plan.rooms.find((r) => r.id === rId);
@@ -1344,6 +1355,75 @@ export function HouseMapView({
           deltaCm: deducedDiagnostic.deltaCm,
           causalItems: deducedDiagnostic.causalItems,
         });
+      }
+    }
+  }
+
+  function validateWallMeasureDrag(
+    wallId: string,
+    roomId: FloorPlanRoomId,
+    targetVisibleCm: number,
+    anchor: 'start' | 'end'
+  ): string[] {
+    if (allowEditLocked) return [];
+    const wall = plan.walls.find((w) => w.id === wallId);
+    if (!wall) return ['Parete non trovata'];
+    const room = plan.rooms.find((r) => r.id === roomId) || null;
+    const edgeIdx = room ? findMatchingPolygonEdgeIndex(room.polygon, wall) : null;
+    const safeCm = Math.max(5, Math.round(targetVisibleCm * 10) / 10);
+    const curCm = Math.round(getWallVisibleLengthM(wall, roomId) * 1000) / 10;
+    if (Math.abs(safeCm - curCm) < 0.05) return [];
+    const preview = inspectWallMeasureEdit(plan, customizationRef.current, {
+      wall,
+      targetVisibleCm: safeCm,
+      anchor,
+      displayRoomId: roomId,
+      activeRoom: room,
+      activeEdgeIndex: edgeIdx,
+    });
+    return preview.lockConflicts;
+  }
+
+  function handleCommitWallMeasureDrag(
+    wallId: string,
+    roomId: FloorPlanRoomId,
+    targetVisibleCm: number,
+    anchor: 'start' | 'end'
+  ) {
+    if (!canModify) return;
+    const wall = plan.walls.find((w) => w.id === wallId);
+    if (!wall) return;
+    if (isWallSegmentLocked(wall) && !allowEditLocked) return;
+    const safeCm = Math.max(5, Math.round(targetVisibleCm * 10) / 10);
+    const room = plan.rooms.find((r) => r.id === roomId) || null;
+    const edgeIdx = room ? findMatchingPolygonEdgeIndex(room.polygon, wall) : null;
+
+    let remappedWallId: string | null = wall.id;
+    let didApply = false;
+    commitCustomization((prev) => {
+      const { nextCustomization } = buildWallMeasureEditCandidate(prev, plan, {
+        wall,
+        targetVisibleCm: safeCm,
+        anchor,
+        displayRoomId: roomId,
+        activeRoom: room,
+        activeEdgeIndex: edgeIdx,
+      });
+      if (!nextCustomization) return prev;
+      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, nextCustomization).length > 0) {
+        return prev;
+      }
+      didApply = true;
+      const nextPlan = resolveFloorPlanState(nextCustomization);
+      const matched = findMatchingWallAfterUpdate(nextPlan, wall, roomId);
+      remappedWallId = matched?.id || null;
+      return nextCustomization;
+    });
+
+    if (didApply) {
+      triggerHaptic('success');
+      if (remappedWallId) {
+        setSelectedWallId(remappedWallId);
       }
     }
   }
@@ -2388,6 +2468,8 @@ export function HouseMapView({
           <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden">
             {plan.rooms.map((rm) => {
               const roomAutoCount = deducedSafe.wallsByRoom[rm.id]?.length || 0;
+              const verifiedItems = evaluateRoomVerifiedMeasures(plan, rm.id);
+              const verifiedExactCount = verifiedItems.filter((it) => it.isExact).length;
               return (
                 <button
                   key={rm.id}
@@ -2402,6 +2484,17 @@ export function HouseMapView({
                     <span className="block font-medium text-slate-900 dark:text-stone-100 truncate">
                       {rm.name}
                     </span>
+                    {verifiedItems.length > 0 && (
+                      <span
+                        className={`block text-[10px] font-medium ${
+                          verifiedExactCount === verifiedItems.length
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        Metro: {verifiedExactCount}/{verifiedItems.length} verificati
+                      </span>
+                    )}
                     {roomAutoCount > 0 && (
                       <span className="block text-[10px] font-medium text-green-700 dark:text-green-400">
                         {roomAutoCount} {roomAutoCount === 1 ? 'misura dedotta' : 'misure dedotte'}
@@ -2415,6 +2508,40 @@ export function HouseMapView({
               );
             })}
           </div>
+
+          {USER_VERIFIED_ROOM_MEASURES.camera_maurizio &&
+            (() => {
+              const maurizioVerified = evaluateRoomVerifiedMeasures(plan, 'camera_maurizio');
+              const maurizioExactCount = maurizioVerified.filter((m) => m.isExact).length;
+              const allOk = maurizioExactCount === maurizioVerified.length;
+              return (
+                <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-stone-200 inline-flex items-center gap-1.5 min-w-0 truncate">
+                      <Ruler className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">Metro Camera Maurizio</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        handleSelectRoom('camera_maurizio');
+                      }}
+                      className={`text-[10.5px] font-semibold tabular-nums shrink-0 hover:underline ${
+                        allOk
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {maurizioExactCount}/{maurizioVerified.length} OK · Apri
+                    </button>
+                  </div>
+                  <div className="text-[10.5px] font-mono tabular-nums text-slate-600 dark:text-stone-300 leading-relaxed">
+                    61 · 19 · 81,5 · 10 · 2,43 · 1,505 · 1,415 · 68,5
+                  </div>
+                </div>
+              );
+            })()}
 
           {plan.customSegments.length > 0 && (
             <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-1">
@@ -2928,6 +3055,8 @@ export function HouseMapView({
                   autoSafeDoorIds={deducedSafe.autoSafeDoorIds}
                   validateRoomPolygonChange={validateRoomPolygonChange}
                   onUpdateRoomPolygon={handleUpdateRoomPolygon}
+                  validateWallMeasureDrag={validateWallMeasureDrag}
+                  onCommitWallMeasureDrag={handleCommitWallMeasureDrag}
                   onUpdateDoorRange={handleUpdateDoorRange}
                   validateDoorRangeChange={validateDoorRangeChange}
                   onMoveDoorPerpendicular={handleMoveDoorPerpendicular}
@@ -3075,7 +3204,12 @@ function WallSegmentInspector({
 
   const otherRoomVisibleMeasures = useMemo(() => {
     const curId = measureRoom?.id;
-    const out: { roomId: FloorPlanRoomId; label: string; lengthM: number }[] = [];
+    const out: {
+      roomId: FloorPlanRoomId;
+      label: string;
+      faceLabel?: string;
+      lengthM: number;
+    }[] = [];
     for (const rId of wall.roomIds) {
       if (rId === curId) continue;
       const rm = plan.rooms.find((r) => r.id === rId);
@@ -3083,7 +3217,13 @@ function WallSegmentInspector({
       const len = getWallVisibleLengthM(wall, rId);
       if (len < 0.015) continue;
       if (Math.abs(len - visLenM) < 0.015) continue;
-      out.push({ roomId: rId, label: rm.shortName, lengthM: len });
+      const faceDir = wall.faceByRoomId?.[rId];
+      out.push({
+        roomId: rId,
+        label: rm.shortName,
+        ...(faceDir ? { faceLabel: describeWallFaceDirection(faceDir) } : {}),
+        lengthM: len,
+      });
     }
     return out;
   }, [measureRoom?.id, plan.rooms, visLenM, wall]);
@@ -3153,7 +3293,7 @@ function WallSegmentInspector({
             )}
             {otherRoomVisibleMeasures.map((item) => (
               <span key={item.roomId} className="whitespace-nowrap">
-                Lato {item.label}:{' '}
+                {item.faceLabel ? `Lato ${item.faceLabel} (${item.label})` : `Lato ${item.label}`}:{' '}
                 <strong className="font-mono font-semibold text-slate-700 dark:text-stone-200">
                   {formatHumanMeasurement(item.lengthM)}
                 </strong>
@@ -3401,7 +3541,7 @@ function WallSegmentInspector({
           )}
           {otherRoomVisibleMeasures.map((item) => (
             <span key={item.roomId} className="whitespace-nowrap">
-              Lato {item.label}:{' '}
+              {item.faceLabel ? `Lato ${item.faceLabel} (${item.label})` : `Lato ${item.label}`}:{' '}
               <strong className="font-mono font-semibold text-slate-700 dark:text-stone-200">
                 {formatHumanMeasurement(item.lengthM)}
               </strong>
@@ -5680,6 +5820,12 @@ function RoomDetailsInspector({
     return items.sort((a, b) => a.sortKey - b.sortKey);
   }, [room.id, room.polygon, roomOpenBoundaries, roomWalls]);
 
+  const verifiedMeasures: EvaluatedTapeMeasureItem[] = useMemo(
+    () => evaluateRoomVerifiedMeasures(plan, room.id),
+    [plan, room.id]
+  );
+  const verifiedExactCount = verifiedMeasures.filter((m) => m.isExact).length;
+
   return (
     <section
       aria-label="Dettagli stanza"
@@ -5822,6 +5968,85 @@ function RoomDetailsInspector({
                 Conferma dedotte
               </button>
             )}
+          </div>
+        )}
+
+        {verifiedMeasures.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-0.5 gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400 inline-flex items-center gap-1">
+                <Ruler className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Misure reali col metro</span>
+              </span>
+              <span
+                className={`text-[10.5px] font-mono font-semibold tabular-nums ${
+                  verifiedExactCount === verifiedMeasures.length
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {verifiedExactCount}/{verifiedMeasures.length}{' '}
+                {verifiedExactCount === verifiedMeasures.length ? 'esatte' : 'da verificare'}
+              </span>
+            </div>
+            <div className="rounded-xl border border-emerald-500/25 dark:border-emerald-500/20 bg-emerald-50/40 dark:bg-emerald-950/15 divide-y divide-emerald-200/60 dark:divide-emerald-500/15 overflow-hidden">
+              {verifiedMeasures.map((vm) => {
+                const isSelectedTarget =
+                  (vm.targetKind === 'wall' && selectedWall?.id === vm.targetId) ||
+                  (vm.targetKind === 'door' && selectedDoor?.id === vm.targetId);
+                return (
+                  <button
+                    key={vm.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      if (vm.targetKind === 'door') {
+                        onSelectDoor(vm.targetId);
+                      } else {
+                        onSelectWall(vm.targetId);
+                      }
+                    }}
+                    className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+                      isSelectedTarget
+                        ? 'bg-emerald-100/80 dark:bg-emerald-500/20'
+                        : 'hover:bg-emerald-100/45 dark:hover:bg-emerald-500/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-[10.5px] font-semibold text-slate-400 dark:text-stone-500 tabular-nums shrink-0">
+                        #{vm.order}
+                      </span>
+                      {vm.isLocked ? (
+                        <Lock className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      ) : (
+                        <Unlock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                      )}
+                      <span className="truncate font-medium text-slate-800 dark:text-stone-100">
+                        {vm.label}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] font-semibold tabular-nums">
+                      <span
+                        className={
+                          vm.isExact
+                            ? 'text-emerald-800 dark:text-emerald-300'
+                            : 'text-amber-800 dark:text-amber-300'
+                        }
+                      >
+                        {formatHumanMeasurement(vm.expectedM)}
+                      </span>
+                      {vm.isExact ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <span className="text-[10px] text-amber-700 dark:text-amber-300">
+                          (mappa {vm.actualM !== null ? formatHumanMeasurement(vm.actualM) : '—'})
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

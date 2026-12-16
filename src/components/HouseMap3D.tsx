@@ -29,6 +29,7 @@ import {
   MultiSelectTarget,
   ResolvedFloorPlanState,
   SELECTED_ROOM_HIGHLIGHT,
+  WallFaceDirection,
   describeDoorKind,
   findAdjacentDoorForWall,
   findDoorRoomAndEdge,
@@ -50,7 +51,9 @@ import {
   normalizeFurnitureRotationDeg,
   offsetPolygonEdge,
   resizePolygonEdgeLength,
+  resolveWallClickRoom,
   snapMetric,
+  unmapFrom3dXZ,
 } from '../utils/houseFloorplan';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -65,7 +68,7 @@ interface HouseMap3DProps {
   selectedFurnitureId?: string | null;
   multiSelection?: MultiSelectTarget[];
   onSelectRoom: (roomId: FloorPlanRoomId | null) => void;
-  onSelectWall: (wallId: string | null) => void;
+  onSelectWall: (wallId: string | null, preferredRoomId?: FloorPlanRoomId | null) => void;
   onSelectDoor?: (doorId: string | null) => void;
   onSelectEdge?: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
   onSelectFurniture?: (furnitureId: string | null) => void;
@@ -82,6 +85,18 @@ interface HouseMap3DProps {
   autoSafeDoorIds?: string[];
   validateRoomPolygonChange?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => string[];
   onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
+  validateWallMeasureDrag?: (
+    wallId: string,
+    roomId: FloorPlanRoomId,
+    targetVisibleCm: number,
+    anchor: 'start' | 'end'
+  ) => string[];
+  onCommitWallMeasureDrag?: (
+    wallId: string,
+    roomId: FloorPlanRoomId,
+    targetVisibleCm: number,
+    anchor: 'start' | 'end'
+  ) => void;
   onUpdateDoorRange?: (doorId: string, nextStart: number, nextEnd: number) => void;
   validateDoorRangeChange?: (doorId: string, nextStart: number, nextEnd: number) => string[];
   onMoveDoorPerpendicular?: (doorId: string, deltaPerpM: number) => void;
@@ -97,6 +112,7 @@ const _projVec = new THREE.Vector3();
 const _targetPosGoal = new THREE.Vector3();
 const _cameraPosGoal = new THREE.Vector3();
 const _robotTargetPos = new THREE.Vector3();
+const _hitWorldNormal = new THREE.Vector3();
 
 const ROOM_CAMERA_PRESETS: Record<
   CameraPresetId,
@@ -1236,6 +1252,8 @@ export function HouseMap3D({
   autoSafeDoorIds = [],
   validateRoomPolygonChange,
   onUpdateRoomPolygon,
+  validateWallMeasureDrag,
+  onCommitWallMeasureDrag,
   onUpdateDoorRange,
   validateDoorRangeChange,
   onMoveDoorPerpendicular,
@@ -1311,6 +1329,10 @@ export function HouseMap3D({
   onCtrlSelectTargetRef.current = onCtrlSelectTarget;
   const onUpdateRoomPolygonRef = useRef(onUpdateRoomPolygon);
   onUpdateRoomPolygonRef.current = onUpdateRoomPolygon;
+  const validateWallMeasureDragRef = useRef(validateWallMeasureDrag);
+  validateWallMeasureDragRef.current = validateWallMeasureDrag;
+  const onCommitWallMeasureDragRef = useRef(onCommitWallMeasureDrag);
+  onCommitWallMeasureDragRef.current = onCommitWallMeasureDrag;
   const onUpdateDoorRangeRef = useRef(onUpdateDoorRange);
   onUpdateDoorRangeRef.current = onUpdateDoorRange;
   const validateDoorRangeChangeRef = useRef(validateDoorRangeChange);
@@ -1853,8 +1875,14 @@ export function HouseMap3D({
       kind: 'start' | 'end' | 'offset';
       roomId: FloorPlanRoomId;
       edgeIdx: number;
+      wallId?: string;
+      measureRoomId: FloorPlanRoomId;
+      useWallMeasureEdit: boolean;
       origPoly: FloorPoint[];
       origLen: number;
+      origVisLen: number;
+      origVisStart: FloorPoint;
+      origVisEnd: FloorPoint;
       tx: number;
       ty: number;
       nx: number;
@@ -2287,8 +2315,8 @@ export function HouseMap3D({
         return;
       }
 
-      // 3. Single Wall / Polygon Edge Gizmo
-      if (!onUpdateRoomPolygonRef.current) {
+      // 3. Single Wall / Polygon Edge Gizmo (place blue spheres at room-visible endpoints)
+      if (!onUpdateRoomPolygonRef.current && !onCommitWallMeasureDragRef.current) {
         gizmoGroup.visible = false;
         return;
       }
@@ -2300,11 +2328,47 @@ export function HouseMap3D({
       const poly = activeEdge.room.polygon;
       const a = poly[activeEdge.edgeIdx];
       const b = poly[(activeEdge.edgeIdx + 1) % poly.length];
+      let gx1 = a.x;
+      let gy1 = a.y;
+      let gx2 = b.x;
+      let gy2 = b.y;
+      const selWallId = selectedWallIdRef.current;
+      if (selWallId) {
+        const selW = currentPlan.walls.find((w) => w.id === selWallId);
+        if (selW) {
+          const visRoomId =
+            selectedRoomIdRef.current && selW.roomIds.includes(selectedRoomIdRef.current)
+              ? selectedRoomIdRef.current
+              : activeEdge.room.id;
+          const visSegs = getWallVisibleSegments(selW, visRoomId);
+          if (visSegs.length > 0) {
+            const mainVis = visSegs.reduce((best, s) =>
+              Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > Math.hypot(best.x2 - best.x1, best.y2 - best.y1)
+                ? s
+                : best
+            );
+            const { tx, ty } = getPolygonEdgeNormal(poly, activeEdge.edgeIdx);
+            const t1 = (mainVis.x1 - a.x) * tx + (mainVis.y1 - a.y) * ty;
+            const t2 = (mainVis.x2 - a.x) * tx + (mainVis.y2 - a.y) * ty;
+            if (t1 <= t2) {
+              gx1 = mainVis.x1;
+              gy1 = mainVis.y1;
+              gx2 = mainVis.x2;
+              gy2 = mainVis.y2;
+            } else {
+              gx1 = mainVis.x2;
+              gy1 = mainVis.y2;
+              gx2 = mainVis.x1;
+              gy2 = mainVis.y1;
+            }
+          }
+        }
+      }
       startHandle.container.visible = true;
       endHandle.container.visible = true;
       gizmoAxisLine.visible = true;
       offsetHandle.container.visible = true;
-      positionGizmoEndpoints(a.x, a.y, b.x, b.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      positionGizmoEndpoints(gx1, gy1, gx2, gy2, (gx1 + gx2) / 2, (gy1 + gy2) / 2);
       gizmoGroup.visible = true;
     }
 
@@ -2643,6 +2707,12 @@ export function HouseMap3D({
         if (!w || w.kind === 'parapet') continue;
         const thick = getWallThicknessM(w, currentPlan);
         const visSegs = getWallVisibleSegments(w, selRoom);
+        const faceCount = w.faces ? Object.keys(w.faces).length : 0;
+        const selFaceDir = selRoom ? w.faceByRoomId?.[selRoom] : undefined;
+        const useHalfFaceHighlight = Boolean(selFaceDir && faceCount >= 2);
+        const ovThick = useHalfFaceHighlight ? thick / 2 + 0.004 : thick + 0.004;
+        const ovCapThick = useHalfFaceHighlight ? thick / 2 + 0.008 : thick + 0.012;
+
         for (const seg of visSegs) {
           const sdx = seg.x2 - seg.x1;
           const sdz = seg.y2 - seg.y1;
@@ -2652,22 +2722,34 @@ export function HouseMap3D({
           const sMidX = mapTo3dX((seg.x1 + seg.x2) / 2);
           const sMidZ = mapTo3dZ((seg.y1 + seg.y2) / 2);
 
+          let zShift = 0;
+          if (useHalfFaceHighlight && selFaceDir) {
+            const locZx = -sdz / slen;
+            const locZz = sdx / slen;
+            const faceInX = selFaceDir === 'west' ? -1 : selFaceDir === 'east' ? 1 : 0;
+            const faceInZ = selFaceDir === 'north' ? -1 : selFaceDir === 'south' ? 1 : 0;
+            const dot = locZx * faceInX + locZz * faceInZ;
+            if (Math.abs(dot) > 0.25) {
+              zShift = (dot >= 0 ? 1 : -1) * (thick / 4 + 0.001);
+            }
+          }
+
           const ovUnit = new THREE.Group();
           ovUnit.position.set(sMidX, 0, sMidZ);
           ovUnit.rotation.y = sAngle;
 
           const ovBody = new THREE.Mesh(
-            new THREE.BoxGeometry(slen, 1.002, thick + 0.004),
+            new THREE.BoxGeometry(slen, 1.002, ovThick),
             wallSelectedMat
           );
-          ovBody.position.set(0, 0.501, 0);
+          ovBody.position.set(0, 0.501, zShift);
           ovUnit.add(ovBody);
 
           const ovCap = new THREE.Mesh(
-            new THREE.BoxGeometry(slen, 0.026, thick + 0.012),
+            new THREE.BoxGeometry(slen, 0.026, ovCapThick),
             wallCapSelectedMat
           );
-          ovCap.position.set(0, 1.012, 0);
+          ovCap.position.set(0, 1.012, zShift);
           ovUnit.add(ovCap);
 
           selectedWallOverlayGroup.add(ovUnit);
@@ -5220,11 +5302,13 @@ export function HouseMap3D({
         const visible = _projVec.z >= -1 && _projVec.z <= 1;
         const isBlocked = activeDrag.blockedBy.length > 0;
         const deltaSign = activeDrag.previewDelta >= 0 ? '+' : '';
+        const dragStartDisplayLen =
+          activeDrag.useWallMeasureEdit ? activeDrag.origVisLen : activeDrag.origLen;
         const label = isBlocked
           ? `Bloccato (${activeDrag.blockedBy.join(', ')})`
           : activeDrag.kind === 'offset'
             ? `Sposta lato: ${deltaSign}${formatMeters(activeDrag.previewDelta)}`
-            : `${formatMeters(activeDrag.origLen)} → ${formatMeters(activeDrag.previewLen)}`;
+            : `${formatMeters(dragStartDisplayLen)} → ${formatMeters(activeDrag.previewLen)}`;
         const sublabel = isBlocked
           ? 'Operazione non consentita: modifica una misura sicura'
           : activeDrag.kind === 'offset'
@@ -5298,11 +5382,26 @@ export function HouseMap3D({
       } else if (selWall) {
         const w = currentPlan.walls.find((seg) => seg.id === selWall);
         if (w) {
+          const visRoomId =
+            selectedRoomIdRef.current && w.roomIds.includes(selectedRoomIdRef.current)
+              ? selectedRoomIdRef.current
+              : w.roomIds[0];
+          const visSegs = getWallVisibleSegments(w, visRoomId);
+          const mainVis =
+            visSegs.length > 0
+              ? visSegs.reduce((best, s) =>
+                  Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > Math.hypot(best.x2 - best.x1, best.y2 - best.y1)
+                    ? s
+                    : best
+                )
+              : null;
+          const lblX = mainVis ? (mainVis.x1 + mainVis.x2) / 2 : w.midX;
+          const lblZ = mainVis ? (mainVis.y1 + mainVis.y2) / 2 : w.midY;
           const yPos =
             w.kind === 'parapet'
               ? FLOORPLAN_PARAPET_HEIGHT_M + 0.35
               : wallTopY + 0.35;
-          _projVec.set(mapTo3dX(w.midX), yPos, mapTo3dZ(w.midY));
+          _projVec.set(mapTo3dX(lblX), yPos, mapTo3dZ(lblZ));
           _projVec.project(camera);
           const visible = _projVec.z >= -1 && _projVec.z <= 1;
           next.push({
@@ -5831,7 +5930,7 @@ export function HouseMap3D({
       }
 
       // 2c. Single Wall / Edge Gizmo
-      if (!onUpdateRoomPolygonRef.current) return;
+      if (!onUpdateRoomPolygonRef.current && !onCommitWallMeasureDragRef.current) return;
       const activeEdge = resolveActiveEdge(currentPlan);
       if (!activeEdge) return;
       if (!allowEditLockedRef.current && isSelectionLocked(currentPlan, activeEdge)) return;
@@ -5841,6 +5940,38 @@ export function HouseMap3D({
       const { tx, ty, nx, ny, length } = getPolygonEdgeNormal(origPoly, edgeIdx);
       const a = origPoly[edgeIdx];
       const b = origPoly[(edgeIdx + 1) % origPoly.length];
+
+      const selWallId = selectedWallIdRef.current;
+      let origVisLen = length;
+      let visStartPt: FloorPoint = { ...a };
+      let visEndPt: FloorPoint = { ...b };
+      let measureRoomId: FloorPlanRoomId = room.id;
+
+      if (selWallId) {
+        const selW = currentPlan.walls.find((w) => w.id === selWallId);
+        if (selW) {
+          measureRoomId =
+            selectedRoomIdRef.current && selW.roomIds.includes(selectedRoomIdRef.current)
+              ? selectedRoomIdRef.current
+              : room.id;
+          const visSegs = getWallVisibleSegments(selW, measureRoomId);
+          if (visSegs.length > 0) {
+            const mainVis = visSegs.reduce((best, s) =>
+              Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > Math.hypot(best.x2 - best.x1, best.y2 - best.y1)
+                ? s
+                : best
+            );
+            const t1 = (mainVis.x1 - a.x) * tx + (mainVis.y1 - a.y) * ty;
+            const t2 = (mainVis.x2 - a.x) * tx + (mainVis.y2 - a.y) * ty;
+            visStartPt = t1 <= t2 ? { x: mainVis.x1, y: mainVis.y1 } : { x: mainVis.x2, y: mainVis.y2 };
+            visEndPt = t1 <= t2 ? { x: mainVis.x2, y: mainVis.y2 } : { x: mainVis.x1, y: mainVis.y1 };
+            origVisLen = getWallVisibleLengthM(selW, measureRoomId);
+          }
+        }
+      }
+      const useWallMeasureEdit = Boolean(
+        selWallId && kind !== 'offset' && onCommitWallMeasureDragRef.current
+      );
 
       if (
         !gizmoRaycaster.ray.intersectPlane(dragPlane, dragPlaneHit) ||
@@ -5859,13 +5990,20 @@ export function HouseMap3D({
         // ignore pointer capture issues on synthetic pointers
       }
 
+      const startDisplayLen = useWallMeasureEdit ? origVisLen : length;
       activeDrag = {
         pointerId: e.pointerId,
         kind,
         roomId: room.id,
         edgeIdx,
+        wallId: selWallId ?? undefined,
+        measureRoomId,
+        useWallMeasureEdit,
         origPoly,
         origLen: length,
+        origVisLen,
+        origVisStart: visStartPt,
+        origVisEnd: visEndPt,
         tx,
         ty,
         nx,
@@ -5873,20 +6011,22 @@ export function HouseMap3D({
         startWorldX: dragPlaneHit.x,
         startWorldZ: dragPlaneHit.z,
         previewPoly: origPoly,
-        previewLen: length,
+        previewLen: startDisplayLen,
         previewDelta: 0,
-        previewMidX: (a.x + b.x) / 2,
-        previewMidY: (a.y + b.y) / 2,
+        previewMidX: (visStartPt.x + visEndPt.x) / 2,
+        previewMidY: (visStartPt.y + visEndPt.y) / 2,
         hasChanged: false,
         blockedBy: [],
-        lastCheckedSig: origPoly.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join('|'),
+        lastCheckedSig: useWallMeasureEdit
+          ? `w:${origVisLen.toFixed(3)}`
+          : origPoly.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join('|'),
       };
       hoveredGizmoKind = kind;
       renderer.domElement.style.cursor = 'grabbing';
       setIsDraggingSegment(true);
       triggerHaptic('selection');
       syncHoverVisuals();
-      updateDragGhost(origPoly, a, b);
+      updateDragGhost(origPoly, visStartPt, visEndPt);
       requestRender();
     };
 
@@ -5953,14 +6093,14 @@ export function HouseMap3D({
         ) {
           return;
         }
-        let dx = snapMetric(dragPlaneHit.x - activeMultiDrag.startWorldX, 0.01);
-        let dy = snapMetric(dragPlaneHit.z - activeMultiDrag.startWorldZ, 0.01);
+        let dx = snapMetric(dragPlaneHit.x - activeMultiDrag.startWorldX, 0.001);
+        let dy = snapMetric(dragPlaneHit.z - activeMultiDrag.startWorldZ, 0.001);
         if (e.shiftKey) {
           if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
           else dx = 0;
         }
         const sig = `${dx.toFixed(3)},${dy.toFixed(3)}`;
-        const hasChanged = Math.abs(dx) >= 0.005 || Math.abs(dy) >= 0.005;
+        const hasChanged = Math.abs(dx) >= 0.0005 || Math.abs(dy) >= 0.0005;
         if (sig !== activeMultiDrag.lastCheckedSig) {
           activeMultiDrag.lastCheckedSig = sig;
           activeMultiDrag.blockedBy =
@@ -6010,7 +6150,7 @@ export function HouseMap3D({
 
         if (activeDoorDrag.kind === 'start') {
           subMode = 'resize_start';
-          const delta = snapMetric(projAlong, 0.01);
+          const delta = snapMetric(projAlong, 0.001);
           const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.origEnd - 0.3);
           nextStart = Math.max(
             activeDoorDrag.boundsMin,
@@ -6018,7 +6158,7 @@ export function HouseMap3D({
           );
         } else if (activeDoorDrag.kind === 'end') {
           subMode = 'resize_end';
-          const delta = snapMetric(projAlong, 0.01);
+          const delta = snapMetric(projAlong, 0.001);
           const minEnd = Math.min(activeDoorDrag.boundsMax, activeDoorDrag.origStart + 0.3);
           nextEnd = Math.min(
             activeDoorDrag.boundsMax,
@@ -6030,11 +6170,11 @@ export function HouseMap3D({
             Boolean(findDoorRoomAndEdge(activeDoorDrag.door, planRef.current.rooms));
           if (canMovePerp && Math.abs(projPerp) > Math.max(0.06, Math.abs(projAlong) * 1.35)) {
             subMode = 'perp';
-            perpDelta = snapMetric(projPerp, 0.01);
+            perpDelta = snapMetric(projPerp, 0.001);
             nextPos = Number((activeDoorDrag.origPos + perpDelta).toFixed(3));
           } else {
             subMode = 'slide';
-            const delta = snapMetric(projAlong, 0.01);
+            const delta = snapMetric(projAlong, 0.001);
             const doorW = Math.max(0.3, activeDoorDrag.origEnd - activeDoorDrag.origStart);
             const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.boundsMax - doorW);
             nextStart = Math.max(
@@ -6047,9 +6187,9 @@ export function HouseMap3D({
 
         const hasChanged =
           subMode === 'perp'
-            ? Math.abs(perpDelta) >= 0.005
-            : Math.abs(nextStart - activeDoorDrag.origStart) >= 0.005 ||
-              Math.abs(nextEnd - activeDoorDrag.origEnd) >= 0.005;
+            ? Math.abs(perpDelta) >= 0.0005
+            : Math.abs(nextStart - activeDoorDrag.origStart) >= 0.0005 ||
+              Math.abs(nextEnd - activeDoorDrag.origEnd) >= 0.0005;
 
         const sig =
           subMode === 'perp'
@@ -6114,6 +6254,75 @@ export function HouseMap3D({
         const dX = dragPlaneHit.x - activeDrag.startWorldX;
         const dY = dragPlaneHit.z - activeDrag.startWorldZ;
 
+        if (activeDrag.useWallMeasureEdit && activeDrag.wallId && activeDrag.kind !== 'offset') {
+          const proj =
+            activeDrag.kind === 'start'
+              ? -(dX * activeDrag.tx + dY * activeDrag.ty)
+              : dX * activeDrag.tx + dY * activeDrag.ty;
+          const targetVisLen = Math.max(0.05, snapMetric(activeDrag.origVisLen + proj, 0.001));
+          const previewDelta = Math.round((targetVisLen - activeDrag.origVisLen) * 1000) / 1000;
+          const targetEdgeLen = Math.max(
+            0.2,
+            Math.round((activeDrag.origLen + previewDelta) * 1000) / 1000
+          );
+          const fixedAnchor: 'start' | 'end' = activeDrag.kind === 'start' ? 'end' : 'start';
+          const nextPoly = resizePolygonEdgeLength(
+            activeDrag.origPoly,
+            activeDrag.edgeIdx,
+            targetEdgeLen,
+            fixedAnchor
+          );
+
+          const visStart: FloorPoint =
+            activeDrag.kind === 'start'
+              ? {
+                  x: activeDrag.origVisStart.x - activeDrag.tx * previewDelta,
+                  y: activeDrag.origVisStart.y - activeDrag.ty * previewDelta,
+                }
+              : activeDrag.origVisStart;
+          const visEnd: FloorPoint =
+            activeDrag.kind === 'end'
+              ? {
+                  x: activeDrag.origVisEnd.x + activeDrag.tx * previewDelta,
+                  y: activeDrag.origVisEnd.y + activeDrag.ty * previewDelta,
+                }
+              : activeDrag.origVisEnd;
+
+          const hasChanged = Math.abs(previewDelta) >= 0.0005;
+          const sig = `w:${targetVisLen.toFixed(3)}:${fixedAnchor}`;
+          if (sig !== activeDrag.lastCheckedSig) {
+            activeDrag.lastCheckedSig = sig;
+            activeDrag.blockedBy =
+              hasChanged && !allowEditLockedRef.current && validateWallMeasureDragRef.current
+                ? validateWallMeasureDragRef.current(
+                    activeDrag.wallId,
+                    activeDrag.measureRoomId,
+                    Math.round(targetVisLen * 1000) / 10,
+                    fixedAnchor
+                  )
+                : [];
+          }
+
+          activeDrag.previewPoly = nextPoly;
+          activeDrag.previewLen = targetVisLen;
+          activeDrag.previewDelta = previewDelta;
+          activeDrag.previewMidX = (visStart.x + visEnd.x) / 2;
+          activeDrag.previewMidY = (visStart.y + visEnd.y) / 2;
+          activeDrag.hasChanged = hasChanged;
+
+          positionGizmoEndpoints(
+            visStart.x,
+            visStart.y,
+            visEnd.x,
+            visEnd.y,
+            activeDrag.previewMidX,
+            activeDrag.previewMidY
+          );
+          updateDragGhost(nextPoly, visStart, visEnd, activeDrag.blockedBy.length > 0);
+          requestRender();
+          return;
+        }
+
         let nextPoly = activeDrag.origPoly;
         let previewDelta = 0;
         const a0 = activeDrag.origPoly[activeDrag.edgeIdx];
@@ -6123,8 +6332,8 @@ export function HouseMap3D({
 
         if (activeDrag.kind === 'start') {
           const proj = -(dX * activeDrag.tx + dY * activeDrag.ty);
-          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.01));
-          previewDelta = targetLen - activeDrag.origLen;
+          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.001));
+          previewDelta = Math.round((targetLen - activeDrag.origLen) * 1000) / 1000;
           nextPoly = resizePolygonEdgeLength(
             activeDrag.origPoly,
             activeDrag.edgeIdx,
@@ -6135,8 +6344,8 @@ export function HouseMap3D({
           expectedMidY -= activeDrag.ty * (previewDelta / 2);
         } else if (activeDrag.kind === 'end') {
           const proj = dX * activeDrag.tx + dY * activeDrag.ty;
-          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.01));
-          previewDelta = targetLen - activeDrag.origLen;
+          const targetLen = Math.max(0.2, snapMetric(activeDrag.origLen + proj, 0.001));
+          previewDelta = Math.round((targetLen - activeDrag.origLen) * 1000) / 1000;
           nextPoly = resizePolygonEdgeLength(
             activeDrag.origPoly,
             activeDrag.edgeIdx,
@@ -6146,7 +6355,7 @@ export function HouseMap3D({
           expectedMidX += activeDrag.tx * (previewDelta / 2);
           expectedMidY += activeDrag.ty * (previewDelta / 2);
         } else {
-          const projN = snapMetric(dX * activeDrag.nx + dY * activeDrag.ny, 0.01);
+          const projN = snapMetric(dX * activeDrag.nx + dY * activeDrag.ny, 0.001);
           previewDelta = projN;
           nextPoly = offsetPolygonEdge(activeDrag.origPoly, activeDrag.edgeIdx, projN);
           expectedMidX += activeDrag.nx * projN;
@@ -6373,14 +6582,26 @@ export function HouseMap3D({
       disposeGroupGeometries(dragGhostGroup);
       setIsDraggingSegment(false);
 
-      if (
-        commit &&
-        completed.hasChanged &&
-        completed.blockedBy.length === 0 &&
-        onUpdateRoomPolygonRef.current
-      ) {
-        triggerHaptic('success');
-        onUpdateRoomPolygonRef.current(completed.roomId, completed.previewPoly);
+      if (commit && completed.hasChanged && completed.blockedBy.length === 0) {
+        if (
+          completed.useWallMeasureEdit &&
+          completed.wallId &&
+          completed.kind !== 'offset' &&
+          onCommitWallMeasureDragRef.current
+        ) {
+          triggerHaptic('success');
+          onCommitWallMeasureDragRef.current(
+            completed.wallId,
+            completed.measureRoomId,
+            Math.round(completed.previewLen * 1000) / 10,
+            completed.kind === 'start' ? 'end' : 'start'
+          );
+        } else if (onUpdateRoomPolygonRef.current) {
+          triggerHaptic('success');
+          onUpdateRoomPolygonRef.current(completed.roomId, completed.previewPoly);
+        } else {
+          updateGizmoFromSelection();
+        }
       } else {
         updateGizmoFromSelection();
       }
@@ -6541,14 +6762,39 @@ export function HouseMap3D({
           triggerHaptic('selection');
           return;
         }
-        const hitWallId = hits[0].object.userData.wallId as string | undefined;
+        const hitObj = hits[0].object;
+        const hitWallId = hitObj.userData.wallId as string | undefined;
         if (hitWallId) {
           triggerHaptic('selection');
           if (isAdditive && onCtrlSelectTargetRef.current) {
             onCtrlSelectTargetRef.current({ kind: 'wall', id: hitWallId });
             return;
           }
-          onSelectWallRef.current(selectedWallIdRef.current === hitWallId ? null : hitWallId);
+          const hitWall = planRef.current.walls.find((seg) => seg.id === hitWallId);
+          let hitFaceSide: WallFaceDirection | null = null;
+          if (hits[0].face) {
+            hitObj.updateWorldMatrix(true, false);
+            _hitWorldNormal.copy(hits[0].face.normal).transformDirection(hitObj.matrixWorld);
+            if (Math.abs(_hitWorldNormal.y) < 0.5) {
+              if (Math.abs(_hitWorldNormal.x) >= Math.abs(_hitWorldNormal.z)) {
+                hitFaceSide = _hitWorldNormal.x < 0 ? 'west' : 'east';
+              } else {
+                hitFaceSide = _hitWorldNormal.z < 0 ? 'north' : 'south';
+              }
+            }
+          }
+          const pt2d = unmapFrom3dXZ(hits[0].point.x, hits[0].point.z);
+          const curSelRoom = selectedRoomIdRef.current;
+          const resolvedFaceRoom = hitWall
+            ? resolveWallClickRoom(hitWall, hitFaceSide, pt2d.x, pt2d.y, curSelRoom)
+            : null;
+          const isSameWallAndSide =
+            selectedWallIdRef.current === hitWallId &&
+            (!resolvedFaceRoom || resolvedFaceRoom === curSelRoom);
+          onSelectWallRef.current(
+            isSameWallAndSide ? null : hitWallId,
+            isSameWallAndSide ? undefined : resolvedFaceRoom
+          );
           return;
         }
         const openEdgeRoomId = hits[0].object.userData.openEdgeRoomId as FloorPlanRoomId | undefined;

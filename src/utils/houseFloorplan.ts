@@ -88,6 +88,26 @@ export interface FloorWallSegment {
   runItemIndex?: number;
 }
 
+export type WallFaceDirection = 'west' | 'east' | 'north' | 'south';
+
+export interface ResolvedWallFaceSegment {
+  roomId: FloorPlanRoomId;
+  startOffsetM: number;
+  endOffsetM: number;
+  visibleLengthM: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface ResolvedWallFace {
+  side: WallFaceDirection;
+  roomIds: FloorPlanRoomId[];
+  segments: ResolvedWallFaceSegment[];
+  totalVisibleLengthM: number;
+}
+
 export interface ResolvedWallSegment extends FloorWallSegment {
   length: number;
   visibleLength: number;
@@ -95,6 +115,8 @@ export interface ResolvedWallSegment extends FloorWallSegment {
   visibleSpansByRoom?: Partial<
     Record<FloorPlanRoomId, { x1: number; y1: number; x2: number; y2: number }[]>
   >;
+  faces?: Partial<Record<WallFaceDirection, ResolvedWallFace>>;
+  faceByRoomId?: Partial<Record<FloorPlanRoomId, WallFaceDirection>>;
   continuousLength: number;
   continuousSpanCount: number;
   orientation: 'h' | 'v' | 'diag';
@@ -404,6 +426,13 @@ export function mapTo3dX(x: number): number {
 
 export function mapTo3dZ(y: number): number {
   return y - FLOORPLAN_3D_ORIGIN.y;
+}
+
+export function unmapFrom3dXZ(wx: number, wz: number): { x: number; y: number } {
+  return {
+    x: wx + FLOORPLAN_3D_ORIGIN.x,
+    y: wz + FLOORPLAN_3D_ORIGIN.y,
+  };
 }
 
 export function formatMeters(meters: number, decimals = 2): string {
@@ -1623,7 +1652,163 @@ export function getFloorPlanRoom(id: FloorPlanRoomId | null | undefined): FloorP
   return FLOORPLAN_ROOMS.find((r) => r.id === id) || null;
 }
 
-export const MAURIZIO_SAFE_PRESET_ID = 'maurizio_safe_ext30_2026_12_16';
+export interface VerifiedTapeMeasureSpec {
+  id: string;
+  order: number;
+  targetKind: 'wall' | 'door';
+  targetId: string;
+  label: string;
+  expectedM: number;
+}
+
+export interface EvaluatedTapeMeasureItem extends VerifiedTapeMeasureSpec {
+  actualM: number | null;
+  deltaCm: number | null;
+  isExact: boolean;
+  isLocked: boolean;
+}
+
+export const USER_VERIFIED_ROOM_MEASURES: Partial<
+  Record<FloorPlanRoomId, VerifiedTapeMeasureSpec[]>
+> = {
+  camera_maurizio: [
+    {
+      id: 'tm_maurizio_1',
+      order: 1,
+      targetKind: 'wall',
+      targetId: 'w_maurizio_corridoio_vert',
+      label: 'Rientranza Maurizio / Corridoio',
+      expectedM: 0.61,
+    },
+    {
+      id: 'tm_maurizio_2',
+      order: 2,
+      targetKind: 'wall',
+      targetId: 'w_maurizio_corridoio_dx',
+      label: 'Spalla dx porta Maurizio',
+      expectedM: 0.19,
+    },
+    {
+      id: 'tm_maurizio_3',
+      order: 3,
+      targetKind: 'door',
+      targetId: 'd_maurizio',
+      label: 'Porta Maurizio (luce)',
+      expectedM: 0.815,
+    },
+    {
+      id: 'tm_maurizio_4',
+      order: 4,
+      targetKind: 'wall',
+      targetId: 'w_maurizio_corridoio_sx',
+      label: 'Spalla sx porta Maurizio',
+      expectedM: 0.1,
+    },
+    {
+      id: 'tm_maurizio_5',
+      order: 5,
+      targetKind: 'wall',
+      targetId: 'w_matrimoniale_maurizio',
+      label: 'Parete Matrimoniale / Maurizio',
+      expectedM: 2.43,
+    },
+    {
+      id: 'tm_maurizio_6',
+      order: 6,
+      targetKind: 'wall',
+      targetId: 'w_maurizio_nord_ovest',
+      label: 'Parete Nord Maurizio (ovest)',
+      expectedM: 1.505,
+    },
+    {
+      id: 'tm_maurizio_7',
+      order: 7,
+      targetKind: 'door',
+      targetId: 'd_vetrata_maurizio',
+      label: 'Vetrata Camera Maurizio (luce)',
+      expectedM: 1.415,
+    },
+    {
+      id: 'tm_maurizio_8',
+      order: 8,
+      targetKind: 'wall',
+      targetId: 'w_maurizio_nord_est',
+      label: 'Parete Nord Maurizio (est)',
+      expectedM: 0.685,
+    },
+  ],
+};
+
+export function evaluateRoomVerifiedMeasures(
+  plan: ResolvedFloorPlanState,
+  roomId: FloorPlanRoomId
+): EvaluatedTapeMeasureItem[] {
+  const specs = USER_VERIFIED_ROOM_MEASURES[roomId];
+  if (!specs || specs.length === 0) return [];
+  const lockedSet = new Set(plan.lockedWallIds || []);
+
+  return specs.map((spec) => {
+    if (spec.targetKind === 'door') {
+      const door = plan.doors.find((d) => d.id === spec.targetId) || null;
+      const actualM = door ? round3(door.end - door.start) : null;
+      const deltaCm =
+        actualM !== null ? Math.round((actualM - spec.expectedM) * 1000) / 10 : null;
+      const isExact = actualM !== null && Math.abs(actualM - spec.expectedM) < 0.0015;
+      const isLocked = Boolean(door && (door.locked || door.lockedFields?.width));
+      return {
+        ...spec,
+        actualM,
+        deltaCm,
+        isExact,
+        isLocked,
+      };
+    }
+
+    const wall =
+      plan.walls.find((w) => w.id === spec.targetId) ||
+      plan.walls.find(
+        (w) =>
+          w.roomIds.includes(roomId) &&
+          w.label &&
+          w.label.toLowerCase() === spec.label.toLowerCase()
+      ) ||
+      null;
+    const actualM = wall ? getWallVisibleLengthM(wall, roomId) : null;
+    const deltaCm =
+      actualM !== null ? Math.round((actualM - spec.expectedM) * 1000) / 10 : null;
+    const isExact = actualM !== null && Math.abs(actualM - spec.expectedM) < 0.0015;
+    let isLocked = Boolean(wall && lockedSet.has(wall.id));
+    if (wall && !isLocked) {
+      const adj = findAdjacentDoorSpallaForWall(wall, plan.doors, plan.rooms, roomId);
+      if (adj) {
+        isLocked = Boolean(
+          adj.door.locked ||
+            (adj.side === 'before'
+              ? adj.door.lockedFields?.spallaBefore
+              : adj.door.lockedFields?.spallaAfter)
+        );
+      }
+      if (!isLocked) {
+        const rm = plan.rooms.find((r) => r.id === roomId);
+        if (rm && rm.lockedEdges.length > 0) {
+          const ei = findMatchingPolygonEdgeIndex(rm.polygon, wall);
+          if (ei !== null && rm.lockedEdges.includes(ei) && doesWallMatchRoomEdgeForLock(wall, rm, ei)) {
+            isLocked = true;
+          }
+        }
+      }
+    }
+    return {
+      ...spec,
+      actualM,
+      deltaCm,
+      isExact,
+      isLocked,
+    };
+  });
+}
+
+export const MAURIZIO_SAFE_PRESET_ID = 'maurizio_safe_ext30_v2_2026_12_16';
 
 function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorplanCustomization {
   const prevRoomOv = base.roomOverrides || {};
@@ -1631,40 +1816,49 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     ...prevRoomOv,
   };
 
-  // Perimeter exterior wall = 30cm (half = 0.15m), interior wall = 10cm (half = 0.05m)
+  // Exact reconciled tape measurements (exterior = 30cm -> half 0.15m, interior = 10cm -> half 0.05m):
+  // 1) Rientranza 61cm, 2) Spalla dx 19cm, 3) Porta 81.5cm, 4) Spalla sx 10cm,
+  // 5) Parete Matrimoniale/Maurizio 2.43m, 6) Nord-ovest 1.505m, 7) Vetrata 1.415m, 8) Nord-est 68.5cm
   nextRoomOverrides.camera_maurizio = {
     ...prevRoomOv.camera_maurizio,
     polygon: [
       { x: 4.3, y: 0 },
-      { x: 8.045, y: 0 },
-      { x: 8.045, y: 3.235 },
-      { x: 5.4, y: 3.235 },
-      { x: 5.4, y: 2.625 },
-      { x: 4.3, y: 2.625 },
+      { x: 8.105, y: 0 },
+      { x: 8.105, y: 3.24 },
+      { x: 5.405, y: 3.24 },
+      { x: 5.405, y: 2.63 },
+      { x: 4.3, y: 2.63 },
     ],
     rects: undefined,
     lockedEdges: [3, 5],
   };
 
-  // Align touching Corridoio notch vertices (y=2.625, y=3.235)
+  // Align touching Corridoio notch vertices (x=5.405, y=2.63, y=3.24)
   const prevCorr = prevRoomOv.corridoio;
+  const prevCorrIsDefaultRect = Boolean(
+    !prevCorr?.polygon &&
+      prevCorr?.rects &&
+      prevCorr.rects.length === 1 &&
+      Math.abs(prevCorr.rects[0].x - 4.2) < 0.02 &&
+      Math.abs(prevCorr.rects[0].y - 2.8) < 0.02
+  );
   if (prevCorr?.polygon && prevCorr.polygon.length >= 4) {
     nextRoomOverrides.corridoio = {
       ...prevCorr,
       polygon: ensureClockwisePolygon(
         cleanPolygonVertices(
           prevCorr.polygon.map((p) => {
-            if (Math.abs(p.x - 5.4) < 0.05 && p.y >= 3.0 && p.y <= 3.38) {
-              return { x: 5.4, y: 3.235 };
+            if (p.x >= 5.35 && p.x <= 5.45 && p.y >= 3.0 && p.y <= 3.38) {
+              return { x: 5.405, y: 3.24 };
             }
             if (p.x >= 5.45 && p.x <= 5.65 && p.y >= 3.05 && p.y <= 3.35) {
-              return { x: p.x, y: 3.235 };
+              return { x: p.x, y: 3.24 };
             }
-            if (Math.abs(p.x - 5.4) < 0.05 && p.y >= 2.45 && p.y <= 2.85) {
-              return { x: 5.4, y: 2.625 };
+            if (p.x >= 5.35 && p.x <= 5.45 && p.y >= 2.45 && p.y <= 2.85) {
+              return { x: 5.405, y: 2.63 };
             }
             if (Math.abs(p.x - 4.3) < 0.05 && p.y >= 2.45 && p.y <= 2.85) {
-              return { x: 4.3, y: 2.625 };
+              return { x: 4.3, y: 2.63 };
             }
             return p;
           }),
@@ -1673,14 +1867,14 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
       ),
       rects: undefined,
     };
-  } else if (!prevCorr?.rects) {
+  } else if (!prevCorr?.rects || prevCorrIsDefaultRect) {
     nextRoomOverrides.corridoio = {
       ...prevCorr,
       polygon: [
-        { x: 4.3, y: 2.625 },
-        { x: 5.4, y: 2.625 },
-        { x: 5.4, y: 3.235 },
-        { x: 5.55, y: 3.235 },
+        { x: 4.3, y: 2.63 },
+        { x: 5.405, y: 2.63 },
+        { x: 5.405, y: 3.24 },
+        { x: 5.55, y: 3.24 },
         { x: 5.55, y: 7.0 },
         { x: 4.2, y: 7.0 },
         { x: 4.2, y: 3.7 },
@@ -1690,7 +1884,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     };
   }
 
-  // Align touching Bagno 1 top wall (y = 3.235)
+  // Align touching Bagno 1 top wall (y = 3.24)
   const prevBagno1 = prevRoomOv.bagno_1;
   if (prevBagno1?.polygon && prevBagno1.polygon.length >= 4) {
     const minY = Math.min(...prevBagno1.polygon.map((p) => p.y));
@@ -1700,7 +1894,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
         polygon: ensureClockwisePolygon(
           cleanPolygonVertices(
             prevBagno1.polygon.map((p) =>
-              Math.abs(p.y - minY) < 0.03 ? { x: p.x, y: 3.235 } : p
+              Math.abs(p.y - minY) < 0.03 ? { x: p.x, y: 3.24 } : p
             ),
             false
           )
@@ -1712,8 +1906,8 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     nextRoomOverrides.bagno_1 = {
       ...prevBagno1,
       polygon: [
-        { x: 5.55, y: 3.235 },
-        { x: 8.7, y: 3.235 },
+        { x: 5.55, y: 3.24 },
+        { x: 8.7, y: 3.24 },
         { x: 8.7, y: 5.15 },
         { x: 5.55, y: 5.15 },
       ],
@@ -1721,7 +1915,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     };
   }
 
-  // Align touching Terrazza Est inner notch along Maurizio east/south boundary (x = 8.045, y = 3.235)
+  // Align touching Terrazza Est inner notch along Maurizio east/south boundary (x = 8.105, y = 3.24)
   const prevTerEst = prevRoomOv.terrazza_est;
   if (prevTerEst?.polygon && prevTerEst.polygon.length >= 4) {
     nextRoomOverrides.terrazza_est = {
@@ -1730,9 +1924,9 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
         cleanPolygonVertices(
           prevTerEst.polygon.map((p) => {
             const nextX =
-              p.x >= 7.85 && p.x <= 8.08 && p.y >= -0.05 && p.y <= 3.45 ? 8.045 : p.x;
+              p.x >= 7.85 && p.x <= 8.18 && p.y >= -0.05 && p.y <= 3.45 ? 8.105 : p.x;
             const nextY =
-              p.x >= 7.85 && p.x <= 8.8 && p.y >= 3.05 && p.y <= 3.42 ? 3.235 : p.y;
+              p.x >= 7.85 && p.x <= 8.8 && p.y >= 3.05 && p.y <= 3.42 ? 3.24 : p.y;
             return { x: nextX, y: nextY };
           }),
           false
@@ -1750,9 +1944,9 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
         { x: 7.75, y: 15.35 },
         { x: 7.75, y: 7.0 },
         { x: 8.7, y: 7.0 },
-        { x: 8.7, y: 3.235 },
-        { x: 8.045, y: 3.235 },
-        { x: 8.045, y: 0 },
+        { x: 8.7, y: 3.24 },
+        { x: 8.105, y: 3.24 },
+        { x: 8.105, y: 0 },
         { x: 4.3, y: 0 },
       ],
       rects: undefined,
@@ -1766,9 +1960,9 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     ...prevDoors,
     d_maurizio: {
       ...(prevDMaurizio || {}),
-      pos: 2.625,
-      start: 4.445,
-      end: 5.26,
+      pos: 2.63,
+      start: 4.45,
+      end: 5.265,
       heightM: 2.1,
       frameTopM: 0.09,
       frameSideM: 0.085,
@@ -1789,8 +1983,8 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     d_vetrata_maurizio: {
       ...(prevDVetrata || {}),
       pos: 0,
-      start: 5.805,
-      end: 7.22,
+      start: 5.855,
+      end: 7.27,
       heightM: 2.4,
       frameTopM: 0.06,
       frameSideM: 0.06,
@@ -1816,6 +2010,10 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     'w_maurizio_bagno1',
     'w_dyn_h_2545_4300_4445',
     'w_dyn_h_2545_5260_5400',
+    'w_dyn_h_2625_4300_4445',
+    'w_dyn_h_2625_5260_5400',
+    'w_dyn_h_2630_4300_4450',
+    'w_dyn_h_2630_5265_5405',
   ]);
   const preservedLockedWalls = (base.lockedWallIds || []).filter(
     (id) => !removedOldMaurizioWallIds.has(id)
@@ -1825,8 +2023,8 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     'w_maurizio_nord_est',
     'w_matrimoniale_maurizio',
     'w_maurizio_corridoio_vert',
-    'w_dyn_h_2625_4300_4445',
-    'w_dyn_h_2625_5260_5400',
+    'w_maurizio_corridoio_sx',
+    'w_maurizio_corridoio_dx',
   ];
   const nextLockedWallIds = Array.from(
     new Set([...preservedLockedWalls, ...maurizioLockedWalls])
@@ -2415,7 +2613,7 @@ export function offsetPolygonEdge(
   const pts = ensureClockwisePolygon(inputPts);
   const n = pts.length;
   if (n < 3 || edgeIdx < 0 || edgeIdx >= n) return pts;
-  if (Math.abs(deltaNormal) < 0.002) return pts;
+  if (Math.abs(deltaNormal) < 0.0005) return pts;
 
   const iA = edgeIdx;
   const iB = (edgeIdx + 1) % n;
@@ -2507,7 +2705,7 @@ export function resizePolygonEdgeLength(
   if (curLen < 0.05) return pts;
 
   const delta = clampedLen - curLen;
-  if (Math.abs(delta) < 0.002) return pts;
+  if (Math.abs(delta) < 0.0005) return pts;
 
   const tx = (b.x - a.x) / curLen;
   const ty = (b.y - a.y) / curLen;
@@ -3992,12 +4190,12 @@ function getPerpendicularRoomBoundsAdjustmentAtCoord(
   let inset = 0;
   let outset = 0;
   for (const m of mergedPerp) {
-    if (m.min > door.pos + 0.04 || m.max < door.pos - 0.04) continue;
     const hOw = m.exterior ? extHalf : intHalf;
     const d1 = (m.min - door.pos) * inDir;
     const d2 = (m.max - door.pos) * inDir;
     const minIn = Math.min(d1, d2);
     const maxIn = Math.max(d1, d2);
+    if (minIn > hW + 0.04 || maxIn < -(hOw + 0.04)) continue;
 
     if (maxIn > 0.04) {
       // Through-wall or 90 deg concave corner protruding into `room`
@@ -4201,7 +4399,7 @@ function shiftRoomPolygonBoundarySpan(
   spanMin: number,
   spanMax: number
 ): FloorPoint[] | null {
-  if (Math.abs(newCoord - oldCoord) < 0.001) return null;
+  if (Math.abs(newCoord - oldCoord) < 0.0005) return null;
   const pts = ensureClockwisePolygon(inputPts);
   const n = pts.length;
   if (n < 3) return null;
@@ -4318,6 +4516,468 @@ function shiftRoomPolygonBoundarySpan(
   return ensureClockwisePolygon(cleaned);
 }
 
+function isCandidatePlanStructurallyValid(
+  prevPlan: ResolvedFloorPlanState,
+  nextPlan: ResolvedFloorPlanState
+): boolean {
+  for (const pr of prevPlan.rooms) {
+    const nr = nextPlan.rooms.find((r) => r.id === pr.id);
+    if (!nr) return false;
+    if (
+      nr.polygon.length < 3 ||
+      computePolygonArea(nr.polygon) < 0.15 ||
+      hasPolygonSelfIntersection(nr.polygon)
+    ) {
+      return false;
+    }
+    if (!pr.isOutdoor && pr.isOrthogonal && !nr.isOrthogonal) {
+      return false;
+    }
+  }
+  const indoors = nextPlan.rooms.filter((r) => !r.isOutdoor);
+  for (let i = 0; i < indoors.length; i++) {
+    const a = indoors[i];
+    const ba = a.boundingBox;
+    for (let j = i + 1; j < indoors.length; j++) {
+      const b = indoors[j];
+      const bb = b.boundingBox;
+      const ovX = Math.min(ba.x + ba.w, bb.x + bb.w) - Math.max(ba.x, bb.x);
+      const ovY = Math.min(ba.y + ba.h, bb.y + bb.h) - Math.max(ba.y, bb.y);
+      if (ovX <= 0.03 || ovY <= 0.03) continue;
+      const xs = Array.from(new Set([...a.polygon, ...b.polygon].map((p) => p.x))).sort(
+        (u, v) => u - v
+      );
+      const ys = Array.from(new Set([...a.polygon, ...b.polygon].map((p) => p.y))).sort(
+        (u, v) => u - v
+      );
+      let ovArea = 0;
+      for (let xi = 0; xi < xs.length - 1; xi++) {
+        const dx = xs[xi + 1] - xs[xi];
+        if (dx <= 0.01) continue;
+        const mx = (xs[xi] + xs[xi + 1]) / 2;
+        for (let yi = 0; yi < ys.length - 1; yi++) {
+          const dy = ys[yi + 1] - ys[yi];
+          if (dy <= 0.01) continue;
+          const my = (ys[yi] + ys[yi + 1]) / 2;
+          if (isPointInPolygon(mx, my, a.polygon) && isPointInPolygon(mx, my, b.polygon)) {
+            ovArea += dx * dy;
+            if (ovArea > 0.025) return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+interface BoundaryShiftPropagationOptions {
+  fixedCoords?: number[];
+  exemptWallIds?: Set<string>;
+  exemptDoorIds?: Set<string>;
+  exemptEdgeKeys?: Set<string>;
+}
+
+/**
+ * Propagates a rigid axis-aligned boundary translation `(coord -> coord + delta)` through any
+ * connected chain of locked perpendicular walls, locked room edges, and locked door widths/spalle,
+ * stopping cleanly at unlocked walls/edges so locked invariants keep their exact dimensions.
+ */
+function propagateAxisBoundaryShift(
+  prevCustomization: HouseFloorplanCustomization,
+  plan: ResolvedFloorPlanState,
+  moveAxis: 'x' | 'y',
+  delta: number,
+  seeds: { coord: number; min: number; max: number }[],
+  options?: BoundaryShiftPropagationOptions
+): HouseFloorplanCustomization | null {
+  if (Math.abs(delta) < 0.0005) return prevCustomization;
+  if (seeds.length === 0) return prevCustomization;
+
+  const fixedCoords = options?.fixedCoords || [];
+  const exemptWallIds = options?.exemptWallIds || new Set<string>();
+  const exemptDoorIds = options?.exemptDoorIds || new Set<string>();
+  const exemptEdgeKeys = options?.exemptEdgeKeys || new Set<string>();
+
+  const indoorRooms = plan.rooms.filter((r) => !r.isOutdoor);
+  const lockedWallSet = getEffectiveWallLockedSet(plan);
+  const perpOrient: 'v' | 'h' = moveAxis === 'x' ? 'v' : 'h';
+  const parOrient: 'h' | 'v' = moveAxis === 'x' ? 'h' : 'v';
+
+  const getMain = (p: FloorPoint) => (moveAxis === 'x' ? p.x : p.y);
+  const getCross = (p: FloorPoint) => (moveAxis === 'x' ? p.y : p.x);
+
+  const expandBoundarySpansAtCoord = (
+    coord: number,
+    seedSpans: { min: number; max: number }[]
+  ): { min: number; max: number }[] => {
+    const indoorEdgesOnLine: { min: number; max: number }[] = [];
+    for (const r of indoorRooms) {
+      const poly = ensureClockwisePolygon(r.polygon);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        if (Math.abs(getMain(a) - coord) >= 0.025 || Math.abs(getMain(b) - coord) >= 0.025) {
+          continue;
+        }
+        const eMin = round3(Math.min(getCross(a), getCross(b)));
+        const eMax = round3(Math.max(getCross(a), getCross(b)));
+        if (eMax - eMin > 0.02) {
+          indoorEdgesOnLine.push({ min: eMin, max: eMax });
+        }
+      }
+    }
+
+    const covered: { min: number; max: number }[] = seedSpans.map((s) => ({
+      min: round3(Math.min(s.min, s.max)),
+      max: round3(Math.max(s.min, s.max)),
+    }));
+
+    const mergeIntoCovered = (lo: number, hi: number) => {
+      let inserted = false;
+      for (const c of covered) {
+        if (Math.min(hi, c.max) - Math.max(lo, c.min) >= -0.015) {
+          c.min = Math.min(c.min, lo);
+          c.max = Math.max(c.max, hi);
+          inserted = true;
+        }
+      }
+      if (!inserted) covered.push({ min: lo, max: hi });
+      covered.sort((u, v) => u.min - v.min || u.max - v.max);
+      for (let i = covered.length - 1; i > 0; i--) {
+        if (covered[i].min <= covered[i - 1].max + 0.015) {
+          covered[i - 1].max = Math.max(covered[i - 1].max, covered[i].max);
+          covered.splice(i, 1);
+        }
+      }
+    };
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const e of indoorEdgesOnLine) {
+        const alreadyCovered = covered.some(
+          (c) => c.min <= e.min + 0.01 && c.max >= e.max - 0.01
+        );
+        if (alreadyCovered) continue;
+
+        const touches = covered.some((c) => {
+          const isPointSeed = c.max - c.min < 0.025;
+          if (isPointSeed) {
+            return e.min - 0.025 <= c.max && e.max + 0.025 >= c.min;
+          }
+          return Math.min(e.max, c.max) - Math.max(e.min, c.min) > 0.025;
+        });
+        if (touches) {
+          mergeIntoCovered(e.min, e.max);
+          changed = true;
+        }
+      }
+    }
+    return covered;
+  };
+
+  const coordGroups: { coord: number; spans: { min: number; max: number }[] }[] = [];
+  const queue: { coord: number; min: number; max: number }[] = seeds.map((s) => ({
+    coord: round3(s.coord),
+    min: round3(Math.min(s.min, s.max)),
+    max: round3(Math.max(s.min, s.max)),
+  }));
+
+  const doorParShiftIds = new Set<string>();
+  const getDoorBounds = new Map<string, DoorWallBoundsDetailed>();
+  const readDoorBounds = (d: FloorDoorway) => {
+    let b = getDoorBounds.get(d.id);
+    if (!b) {
+      b = getDoorWallBoundsDetailed(d, plan.rooms, plan.walls, plan);
+      getDoorBounds.set(d.id, b);
+    }
+    return b;
+  };
+
+  const enqueueCoord = (c: number, crossMin: number, crossMax: number) => {
+    const qc = round3(c);
+    const sMin = round3(Math.min(crossMin, crossMax));
+    const sMax = round3(Math.max(crossMin, crossMax));
+    if (fixedCoords.some((fc) => Math.abs(fc - qc) < 0.02)) {
+      return false;
+    }
+    const existingGrp = coordGroups.find((g) => Math.abs(g.coord - qc) < 0.02);
+    if (existingGrp) {
+      const covered = existingGrp.spans.some(
+        (sp) => sp.min <= sMin + 0.015 && sp.max >= sMax - 0.015
+      );
+      if (covered) return true;
+    }
+    queue.push({ coord: qc, min: sMin, max: sMax });
+    return true;
+  };
+
+  let guard = 0;
+  while (queue.length > 0 && guard < 120) {
+    guard++;
+    const item = queue.shift()!;
+    const coord = item.coord;
+    if (fixedCoords.some((fc) => Math.abs(fc - coord) < 0.02)) {
+      return null;
+    }
+
+    const existingGrp = coordGroups.find((g) => Math.abs(g.coord - coord) < 0.02);
+    const seedList = existingGrp
+      ? [...existingGrp.spans, { min: item.min, max: item.max }]
+      : [{ min: item.min, max: item.max }];
+    const expanded = expandBoundarySpansAtCoord(coord, seedList);
+    if (existingGrp) {
+      if (
+        existingGrp.spans.length === expanded.length &&
+        existingGrp.spans.every(
+          (sp, idx) =>
+            Math.abs(sp.min - expanded[idx].min) < 0.005 &&
+            Math.abs(sp.max - expanded[idx].max) < 0.005
+        )
+      ) {
+        continue;
+      }
+      existingGrp.spans = expanded;
+    } else {
+      coordGroups.push({ coord, spans: expanded });
+    }
+
+    const isCrossInSpans = (crossVal: number) =>
+      expanded.some((sp) => crossVal >= sp.min - 0.028 && crossVal <= sp.max + 0.028);
+
+    // A. Locked parallel walls whose endpoint touches `coord`
+    for (const pw of plan.walls) {
+      if (!lockedWallSet.has(pw.id) || exemptWallIds.has(pw.id)) continue;
+      if (pw.orientation !== parOrient) continue;
+      const pCross = round3(moveAxis === 'x' ? (pw.y1 + pw.y2) / 2 : (pw.x1 + pw.x2) / 2);
+      if (!isCrossInSpans(pCross)) continue;
+
+      const p1 = round3(moveAxis === 'x' ? pw.x1 : pw.y1);
+      const p2 = round3(moveAxis === 'x' ? pw.x2 : pw.y2);
+      const pLo = Math.min(p1, p2);
+      const pHi = Math.max(p1, p2);
+
+      let matchedOtherCoord: number | null = null;
+      if (Math.abs(pLo - coord) <= 0.028) {
+        matchedOtherCoord = pHi;
+      } else if (Math.abs(pHi - coord) <= 0.028) {
+        matchedOtherCoord = pLo;
+      } else {
+        // Also check the source room polygon edges in case `trimTJunctionWalls` trimmed `pLo`/`pHi` by wall half-thickness
+        for (const rId of pw.roomIds) {
+          const rm = indoorRooms.find((r) => r.id === rId);
+          if (!rm) continue;
+          const ei = findMatchingPolygonEdgeIndex(rm.polygon, pw);
+          if (ei === null) continue;
+          const ea = rm.polygon[ei];
+          const eb = rm.polygon[(ei + 1) % rm.polygon.length];
+          const eCross = (getCross(ea) + getCross(eb)) / 2;
+          if (Math.abs(eCross - pCross) >= 0.03) continue;
+          const eLo = Math.min(getMain(ea), getMain(eb));
+          const eHi = Math.max(getMain(ea), getMain(eb));
+          if (Math.abs(eLo - coord) <= 0.025 && Math.abs(pLo - eLo) <= 0.25) {
+            matchedOtherCoord = pHi;
+            break;
+          }
+          if (Math.abs(eHi - coord) <= 0.025 && Math.abs(pHi - eHi) <= 0.25) {
+            matchedOtherCoord = pLo;
+            break;
+          }
+        }
+      }
+
+      if (matchedOtherCoord !== null) {
+        if (!enqueueCoord(matchedOtherCoord, pCross, pCross)) return null;
+      }
+    }
+
+    // B. Locked room polygon edges parallel to `moveAxis` touching `coord`
+    for (const rm of indoorRooms) {
+      if (!rm.lockedEdges || rm.lockedEdges.length === 0) continue;
+      const poly = ensureClockwisePolygon(rm.polygon);
+      for (const eIdx of rm.lockedEdges) {
+        if (eIdx < 0 || eIdx >= poly.length) continue;
+        if (exemptEdgeKeys.has(`${rm.id}:${eIdx}`)) continue;
+        const a = poly[eIdx];
+        const b = poly[(eIdx + 1) % poly.length];
+        const eIsPar =
+          moveAxis === 'x' ? Math.abs(a.y - b.y) < 0.02 : Math.abs(a.x - b.x) < 0.02;
+        if (!eIsPar) continue;
+        const eCross = round3((getCross(a) + getCross(b)) / 2);
+        if (!isCrossInSpans(eCross)) continue;
+        const eLo = round3(Math.min(getMain(a), getMain(b)));
+        const eHi = round3(Math.max(getMain(a), getMain(b)));
+        if (Math.abs(eLo - coord) <= 0.025) {
+          if (!enqueueCoord(eHi, eCross, eCross)) return null;
+        } else if (Math.abs(eHi - coord) <= 0.025) {
+          if (!enqueueCoord(eLo, eCross, eCross)) return null;
+        }
+      }
+    }
+
+    // C. Doors running parallel to `moveAxis` touching `coord` (at room end or door jamb)
+    for (const d of plan.doors) {
+      if (d.orientation !== parOrient || exemptDoorIds.has(d.id)) continue;
+      if (!isCrossInSpans(d.pos)) continue;
+      const db = readDoorBounds(d);
+      const spBefore = Math.max(0, round3(d.start - db.min));
+      const spAfter = Math.max(0, round3(db.max - d.end));
+      const spBeforeLocked = Boolean(d.locked || isDoorFieldLocked(d, 'spallaBefore'));
+      const widthLocked = Boolean(d.locked || isDoorFieldLocked(d, 'width'));
+      const spAfterLocked = Boolean(d.locked || isDoorFieldLocked(d, 'spallaAfter'));
+
+      const touchesRawMin = Math.abs(db.rawMin - coord) <= 0.025;
+      const touchesRawMax = Math.abs(db.rawMax - coord) <= 0.025;
+      const touchesStartJamb = Math.abs(d.start - coord) <= 0.025;
+      const touchesEndJamb = Math.abs(d.end - coord) <= 0.025;
+
+      if (touchesRawMin) {
+        const mustShiftDoor = spBeforeLocked || spBefore - delta < -0.001;
+        if (mustShiftDoor) {
+          doorParShiftIds.add(d.id);
+          if (widthLocked) {
+            if (!enqueueCoord(d.end, d.pos, d.pos)) return null;
+          }
+          if (spAfterLocked || spAfter - delta < -0.001) {
+            if (!enqueueCoord(db.rawMax, d.pos, d.pos)) return null;
+          }
+        }
+      } else if (touchesRawMax) {
+        const mustShiftDoor = spAfterLocked || spAfter + delta < -0.001;
+        if (mustShiftDoor) {
+          doorParShiftIds.add(d.id);
+          if (widthLocked) {
+            if (!enqueueCoord(d.start, d.pos, d.pos)) return null;
+          }
+          if (spBeforeLocked || spBefore + delta < -0.001) {
+            if (!enqueueCoord(db.rawMin, d.pos, d.pos)) return null;
+          }
+        }
+      } else if (touchesStartJamb) {
+        doorParShiftIds.add(d.id);
+        if (widthLocked) {
+          if (!enqueueCoord(d.end, d.pos, d.pos)) return null;
+        }
+        if (spAfterLocked || spAfter - delta < -0.001) {
+          if (!enqueueCoord(db.rawMax, d.pos, d.pos)) return null;
+        }
+      } else if (touchesEndJamb) {
+        doorParShiftIds.add(d.id);
+        if (widthLocked) {
+          if (!enqueueCoord(d.start, d.pos, d.pos)) return null;
+        }
+        if (spBeforeLocked || spBefore + delta < -0.001) {
+          if (!enqueueCoord(db.rawMin, d.pos, d.pos)) return null;
+        }
+      }
+    }
+  }
+
+  // Sort collected boundary lines in sweep order so rooms never invert mid-pass
+  coordGroups.sort((a, b) => (delta >= 0 ? b.coord - a.coord : a.coord - b.coord));
+
+  const nextRoomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>> = {
+    ...prevCustomization.roomOverrides,
+  };
+  const nextDoorOverrides: Record<string, DoorOverride> = {
+    ...(prevCustomization.doorOverrides || {}),
+  };
+
+  for (const grp of coordGroups) {
+    const oldCoord = grp.coord;
+    const newCoord = round3(oldCoord + delta);
+    if (fixedCoords.some((fc) => Math.abs(fc - oldCoord) < 0.02)) {
+      return null;
+    }
+
+    for (const span of grp.spans) {
+      if (span.max - span.min <= 0.025) continue;
+
+      const shiftedRoomsPreStep: ResolvedFloorPlanRoom[] = [];
+      for (const room of indoorRooms) {
+        const curPoly = nextRoomOverrides[room.id]?.polygon || room.polygon;
+        const shifted = shiftRoomPolygonBoundarySpan(
+          curPoly,
+          moveAxis,
+          oldCoord,
+          newCoord,
+          span.min,
+          span.max
+        );
+        if (shifted) {
+          shiftedRoomsPreStep.push({ ...room, polygon: curPoly });
+          nextRoomOverrides[room.id] = {
+            ...nextRoomOverrides[room.id],
+            polygon: shifted,
+            rects: undefined,
+          };
+        }
+      }
+
+      if (shiftedRoomsPreStep.length > 0) {
+        shiftTouchingOutdoorTerraces(
+          plan,
+          nextRoomOverrides,
+          moveAxis,
+          oldCoord,
+          newCoord,
+          span,
+          shiftedRoomsPreStep
+        );
+      }
+
+      // Shift doors lying perpendicularly on this shifted boundary line (`d.pos`)
+      for (const d of plan.doors) {
+        if (d.orientation !== perpOrient) continue;
+        if (Math.abs(d.pos - oldCoord) >= 0.025) continue;
+        const overlap = Math.min(d.end, span.max) - Math.max(d.start, span.min);
+        if (overlap <= 0.05) continue;
+
+        const prevOv = nextDoorOverrides[d.id];
+        nextDoorOverrides[d.id] = {
+          pos: newCoord,
+          start: prevOv?.start ?? round3(d.start),
+          end: prevOv?.end ?? round3(d.end),
+          ...(prevOv?.heightM !== undefined ? { heightM: prevOv.heightM } : {}),
+          ...(prevOv?.frameTopM !== undefined ? { frameTopM: prevOv.frameTopM } : {}),
+          ...(prevOv?.frameSideM !== undefined ? { frameSideM: prevOv.frameSideM } : {}),
+          ...(prevOv?.leafThicknessM !== undefined ? { leafThicknessM: prevOv.leafThicknessM } : {}),
+          ...(prevOv?.finishStyle !== undefined ? { finishStyle: prevOv.finishStyle } : {}),
+          ...(prevOv?.locked ? { locked: true } : {}),
+          ...(prevOv?.lockedFields ? { lockedFields: prevOv.lockedFields } : {}),
+        };
+      }
+    }
+  }
+
+  for (const dId of doorParShiftIds) {
+    if (exemptDoorIds.has(dId)) continue;
+    const d = plan.doors.find((item) => item.id === dId);
+    if (!d) continue;
+    const prevOv = nextDoorOverrides[d.id];
+    const baseStart = prevOv?.start ?? round3(d.start);
+    const baseEnd = prevOv?.end ?? round3(d.end);
+    nextDoorOverrides[d.id] = {
+      ...(prevOv?.pos !== undefined ? { pos: round3(prevOv.pos) } : {}),
+      start: round3(baseStart + delta),
+      end: round3(baseEnd + delta),
+      ...(prevOv?.heightM !== undefined ? { heightM: prevOv.heightM } : {}),
+      ...(prevOv?.frameTopM !== undefined ? { frameTopM: prevOv.frameTopM } : {}),
+      ...(prevOv?.frameSideM !== undefined ? { frameSideM: prevOv.frameSideM } : {}),
+      ...(prevOv?.leafThicknessM !== undefined ? { leafThicknessM: prevOv.leafThicknessM } : {}),
+      ...(prevOv?.finishStyle !== undefined ? { finishStyle: prevOv.finishStyle } : {}),
+      ...(prevOv?.locked ? { locked: true } : {}),
+      ...(prevOv?.lockedFields ? { lockedFields: prevOv.lockedFields } : {}),
+    };
+  }
+
+  return sanitizeFloorplanCustomization({
+    ...prevCustomization,
+    roomOverrides: nextRoomOverrides,
+    doorOverrides: nextDoorOverrides,
+  });
+}
+
 function findLocksAlongBoundaryLine(
   plan: ResolvedFloorPlanState,
   moveAxis: 'x' | 'y',
@@ -4327,27 +4987,16 @@ function findLocksAlongBoundaryLine(
   excludeDoorId?: string
 ): string[] {
   const conflicts: string[] = [];
-  const lockedWallSet = new Set(plan.lockedWallIds || []);
+  const lockedWallSet = getEffectiveWallLockedSet(plan);
 
-  // 1. Check locked walls running along or ending at this line (or perpendicular locked walls that would stretch/shrink)
   for (const w of plan.walls) {
     if (!lockedWallSet.has(w.id)) continue;
     const isH = Math.abs(w.y1 - w.y2) < 0.02;
     const isV = Math.abs(w.x1 - w.x2) < 0.02;
     if (!isH && !isV) continue;
 
-    if ((moveAxis === 'x' && isV) || (moveAxis === 'y' && isH)) {
-      const wCoord = moveAxis === 'x' ? (w.x1 + w.x2) / 2 : (w.y1 + w.y2) / 2;
-      const wMin = moveAxis === 'x' ? Math.min(w.y1, w.y2) : Math.min(w.x1, w.x2);
-      const wMax = moveAxis === 'x' ? Math.max(w.y1, w.y2) : Math.max(w.x1, w.x2);
-      if (
-        Math.abs(wCoord - coord) < 0.025 &&
-        Math.min(wMax, spanMax) - Math.max(wMin, spanMin) > 0.03
-      ) {
-        conflicts.push(w.label || 'Parete sicura');
-      }
-    } else {
-      // Perpendicular locked wall whose length changes because its endpoint lies on coord within span
+    // Only perpendicular locked walls whose endpoints end on `coord` cannot rigidly keep length unless propagated
+    if ((moveAxis === 'x' && isH) || (moveAxis === 'y' && isV)) {
       const pCross = moveAxis === 'x' ? (w.y1 + w.y2) / 2 : (w.x1 + w.x2) / 2;
       const p1 = moveAxis === 'x' ? w.x1 : w.y1;
       const p2 = moveAxis === 'x' ? w.x2 : w.y2;
@@ -4361,7 +5010,6 @@ function findLocksAlongBoundaryLine(
     }
   }
 
-  // 2. Check locked room polygon edges that are perpendicular to moveAxis and touch coord within span
   for (const room of plan.rooms) {
     if (room.isOutdoor || !room.lockedEdges || room.lockedEdges.length === 0) continue;
     const poly = ensureClockwisePolygon(room.polygon);
@@ -4386,7 +5034,6 @@ function findLocksAlongBoundaryLine(
     }
   }
 
-  // 3. Check locked doors or locked spalle perpendicular to the moved wall that touch coord
   for (const d of plan.doors) {
     if (d.id === excludeDoorId) continue;
     if (d.orientation === (moveAxis === 'x' ? 'h' : 'v')) {
@@ -4396,42 +5043,15 @@ function findLocksAlongBoundaryLine(
       const touchesMax = Math.abs(b.rawMax - coord) < 0.025;
       const spBeforeLen = Math.max(0, d.start - b.min);
       const spAfterLen = Math.max(0, b.max - d.end);
-      const hasThroughWallPastMin =
-        !d.lockedFields?.spallaBefore &&
-        plan.walls.some((pw) => {
-          if (pw.orientation !== d.orientation) return false;
-          const pPos = pw.orientation === 'h' ? (pw.y1 + pw.y2) / 2 : (pw.x1 + pw.x2) / 2;
-          if (Math.abs(pPos - d.pos) >= 0.04) return false;
-          const pLo = pw.orientation === 'h' ? Math.min(pw.x1, pw.x2) : Math.min(pw.y1, pw.y2);
-          const pHi = pw.orientation === 'h' ? Math.max(pw.x1, pw.x2) : Math.max(pw.y1, pw.y2);
-          return pLo < coord - 0.1 && pHi >= d.start - 0.06;
-        });
-      const hasThroughWallPastMax =
-        !d.lockedFields?.spallaAfter &&
-        plan.walls.some((pw) => {
-          if (pw.orientation !== d.orientation) return false;
-          const pPos = pw.orientation === 'h' ? (pw.y1 + pw.y2) / 2 : (pw.x1 + pw.x2) / 2;
-          if (Math.abs(pPos - d.pos) >= 0.04) return false;
-          const pLo = pw.orientation === 'h' ? Math.min(pw.x1, pw.x2) : Math.min(pw.y1, pw.y2);
-          const pHi = pw.orientation === 'h' ? Math.max(pw.x1, pw.x2) : Math.max(pw.y1, pw.y2);
-          return pHi > coord + 0.1 && pLo <= d.end + 0.06;
-        });
       if (
         touchesMin &&
-        !hasThroughWallPastMin &&
         (d.locked || d.lockedFields?.spallaBefore || (spBeforeLen < 0.015 && d.lockedFields?.width))
       ) {
         conflicts.push(d.label || d.id);
       } else if (
         touchesMax &&
-        !hasThroughWallPastMax &&
         (d.locked || d.lockedFields?.spallaAfter || (spAfterLen < 0.015 && d.lockedFields?.width))
       ) {
-        conflicts.push(d.label || d.id);
-      }
-    } else {
-      const ov = Math.min(d.end, spanMax) - Math.max(d.start, spanMin);
-      if (ov > 0.03 && Math.abs(d.pos - coord) < 0.025 && d.locked) {
         conflicts.push(d.label || d.id);
       }
     }
@@ -4616,33 +5236,17 @@ export function inspectDoorWallAdaptation(
   );
   const geom = anchorSide === 'start' ? geomStart : geomEnd;
 
-  // When anchorSide === 'start', end-coord moves -> conflicts on bounds.rawMax
-  // When anchorSide === 'end', start-coord moves -> conflicts on bounds.rawMin
-  const endLocks = findLocksAlongBoundaryLine(
-    plan,
-    geomStart.moveAxis,
-    geomStart.bounds.rawMax,
-    geomStart.localSpan.min,
-    geomStart.localSpan.max,
-    door.id
-  );
-  const startLocks = findLocksAlongBoundaryLine(
-    plan,
-    geomEnd.moveAxis,
-    geomEnd.bounds.rawMin,
-    geomEnd.localSpan.min,
-    geomEnd.localSpan.max,
-    door.id
-  );
+  let endLocks: string[] = [];
+  let startLocks: string[] = [];
 
-  // Validate actual candidate geometry changes against all locked measures when customization is available
-  if (customization && Math.abs(geomStart.deltaM) >= 0.002) {
+  if (customization && Math.abs(geomStart.deltaM) >= 0.0005) {
     const curBefore = Math.max(0, round3(door.start - geomStart.bounds.min));
     const doorW = Math.max(0.3, round3(door.end - door.start));
     const curAfter = Math.max(0, round3(geomStart.bounds.max - door.end));
     const extraDelta = round3(newTotalSpanM - geomStart.oldTotalM);
 
-    const checkSide = (side: 'start' | 'end', targetArr: string[]) => {
+    const checkSide = (side: 'start' | 'end'): string[] => {
+      const sideGeom = side === 'start' ? geomStart : geomEnd;
       const nextCfg = applyDoorAndSpalleAdaptation(customization, plan, {
         doorId: door.id,
         spallaBeforeM: side === 'start' ? curBefore : Math.max(0, round3(curBefore + extraDelta)),
@@ -4651,15 +5255,42 @@ export function inspectDoorWallAdaptation(
         anchorSide: side,
         viewRoomId: preferredRoomId,
       });
-      if (!nextCfg) return;
-      const nextPlan = resolveFloorPlanStateInternal(nextCfg, { structuralOnly: true });
-      const violations = findLockedMeasureViolations(plan, nextPlan);
-      for (const v of violations) {
-        if (!targetArr.includes(v)) targetArr.push(v);
+      if (!nextCfg) {
+        const heuristic = findLocksAlongBoundaryLine(
+          plan,
+          sideGeom.moveAxis,
+          sideGeom.movedOldCoord,
+          sideGeom.localSpan.min,
+          sideGeom.localSpan.max,
+          door.id
+        );
+        return heuristic.length > 0 ? heuristic : ['Geometria / vincolo fisso'];
       }
+      const nextPlan = resolveFloorPlanStateInternal(nextCfg, { structuralOnly: true });
+      if (!isCandidatePlanStructurallyValid(plan, nextPlan)) {
+        return ['Geometria non valida'];
+      }
+      return findLockedMeasureViolations(plan, nextPlan);
     };
-    checkSide('start', endLocks);
-    checkSide('end', startLocks);
+    endLocks = checkSide('start');
+    startLocks = checkSide('end');
+  } else if (!customization) {
+    endLocks = findLocksAlongBoundaryLine(
+      plan,
+      geomStart.moveAxis,
+      geomStart.bounds.rawMax,
+      geomStart.localSpan.min,
+      geomStart.localSpan.max,
+      door.id
+    );
+    startLocks = findLocksAlongBoundaryLine(
+      plan,
+      geomEnd.moveAxis,
+      geomEnd.bounds.rawMin,
+      geomEnd.localSpan.min,
+      geomEnd.localSpan.max,
+      door.id
+    );
   }
 
   const lockConflicts = anchorSide === 'start' ? endLocks : startLocks;
@@ -4691,8 +5322,7 @@ function shiftTouchingOutdoorTerraces(
   if (shiftedIndoorRooms.length === 0) return;
   for (const tRoom of plan.rooms) {
     if (!tRoom.isOutdoor) continue;
-    const tPoly = ensureClockwisePolygon(tRoom.polygon);
-    // Shift ONLY spans along movedOldCoord that actually coincide with one of the shifted indoor rooms
+    const tPoly = ensureClockwisePolygon(nextRoomOverrides[tRoom.id]?.polygon || tRoom.polygon);
     for (const inRoom of shiftedIndoorRooms) {
       const inPoly = ensureClockwisePolygon(inRoom.polygon);
       for (let i = 0; i < tPoly.length; i++) {
@@ -4765,6 +5395,8 @@ export function applyDoorAndSpalleAdaptation(
     finishStyle?: DoorFinishStyle;
     locked?: boolean;
     lockedFields?: DoorLockedFields;
+    exemptWallIds?: Set<string>;
+    exemptEdgeKeys?: Set<string>;
   }
 ): HouseFloorplanCustomization | null {
   const door = plan.doors.find((d) => d.id === options.doorId);
@@ -4775,12 +5407,11 @@ export function applyDoorAndSpalleAdaptation(
   const spAfter = Math.max(0, round3(options.spallaAfterM));
   const newTotalM = round3(spBefore + doorW + spAfter);
 
-  const preview = inspectDoorWallAdaptation(
+  const preview = buildDoorWallAdaptationGeometry(
     plan,
     door,
     newTotalM,
     options.anchorSide,
-    undefined,
     options.viewRoomId
   );
 
@@ -4794,11 +5425,37 @@ export function applyDoorAndSpalleAdaptation(
     nextStart = round3(nextEnd - doorW);
   }
 
-  const nextRoomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>> = {
-    ...prevCustomization.roomOverrides,
-  };
+  let workingCfg = prevCustomization;
+  const wallDelta = round3(preview.movedNewCoord - preview.movedOldCoord);
+  if (Math.abs(wallDelta) >= 0.0005) {
+    const activeSpan = options.moveCollinearWalls
+      ? preview.collinearSpan
+      : preview.localSpan;
+    const propagated = propagateAxisBoundaryShift(
+      prevCustomization,
+      plan,
+      preview.moveAxis,
+      wallDelta,
+      [
+        {
+          coord: preview.movedOldCoord,
+          min: activeSpan.min,
+          max: activeSpan.max,
+        },
+      ],
+      {
+        fixedCoords: [preview.fixedCoord],
+        exemptDoorIds: new Set([door.id]),
+        exemptWallIds: options.exemptWallIds,
+        exemptEdgeKeys: options.exemptEdgeKeys,
+      }
+    );
+    if (!propagated) return null;
+    workingCfg = propagated;
+  }
+
   const nextDoorOverrides: Record<string, DoorOverride> = {
-    ...(prevCustomization.doorOverrides || {}),
+    ...(workingCfg.doorOverrides || {}),
   };
 
   const prevTargetDoorOv = nextDoorOverrides[door.id];
@@ -4827,70 +5484,8 @@ export function applyDoorAndSpalleAdaptation(
       : {}),
   };
 
-  if (Math.abs(preview.movedNewCoord - preview.movedOldCoord) >= 0.002) {
-    const activeSpan = options.moveCollinearWalls
-      ? preview.collinearSpan
-      : preview.localSpan;
-
-    const shiftedIndoorRooms: ResolvedFloorPlanRoom[] = [];
-    for (const room of plan.rooms) {
-      if (room.isOutdoor) continue;
-      const shifted = shiftRoomPolygonBoundarySpan(
-        room.polygon,
-        preview.moveAxis,
-        preview.movedOldCoord,
-        preview.movedNewCoord,
-        activeSpan.min,
-        activeSpan.max
-      );
-      if (shifted) {
-        shiftedIndoorRooms.push(room);
-        nextRoomOverrides[room.id] = {
-          ...nextRoomOverrides[room.id],
-          polygon: shifted,
-          rects: undefined,
-        };
-      }
-    }
-
-    shiftTouchingOutdoorTerraces(
-      plan,
-      nextRoomOverrides,
-      preview.moveAxis,
-      preview.movedOldCoord,
-      preview.movedNewCoord,
-      activeSpan,
-      shiftedIndoorRooms
-    );
-
-    // Shift any doors located ON the moved perpendicular wall line so they stay attached
-    for (const otherDoor of plan.doors) {
-      if (otherDoor.id === door.id) continue;
-      if (otherDoor.orientation === door.orientation) continue;
-      if (Math.abs(otherDoor.pos - preview.movedOldCoord) >= 0.025) continue;
-      const overlap =
-        Math.min(otherDoor.end, activeSpan.max) - Math.max(otherDoor.start, activeSpan.min);
-      if (overlap <= 0.05) continue;
-
-      const prevOtherOv = nextDoorOverrides[otherDoor.id];
-      nextDoorOverrides[otherDoor.id] = {
-        pos: round3(preview.movedNewCoord),
-        start: prevOtherOv?.start ?? round3(otherDoor.start),
-        end: prevOtherOv?.end ?? round3(otherDoor.end),
-        ...(prevOtherOv?.heightM !== undefined ? { heightM: prevOtherOv.heightM } : {}),
-        ...(prevOtherOv?.frameTopM !== undefined ? { frameTopM: prevOtherOv.frameTopM } : {}),
-        ...(prevOtherOv?.frameSideM !== undefined ? { frameSideM: prevOtherOv.frameSideM } : {}),
-        ...(prevOtherOv?.leafThicknessM !== undefined ? { leafThicknessM: prevOtherOv.leafThicknessM } : {}),
-        ...(prevOtherOv?.finishStyle !== undefined ? { finishStyle: prevOtherOv.finishStyle } : {}),
-        ...(prevOtherOv?.locked ? { locked: true } : {}),
-        ...(prevOtherOv?.lockedFields ? { lockedFields: prevOtherOv.lockedFields } : {}),
-      };
-    }
-  }
-
   return sanitizeFloorplanCustomization({
-    ...prevCustomization,
-    roomOverrides: nextRoomOverrides,
+    ...workingCfg,
     doorOverrides: nextDoorOverrides,
   });
 }
@@ -4950,7 +5545,6 @@ export function inspectEdgeResizeAdaptation(
 
   const inspectOneSide = (side: 'start' | 'end') => {
     const movedVertex = side === 'start' ? b : a;
-    const adjEdgeIdx = side === 'start' ? (edgeIdx + 1) % n : (edgeIdx - 1 + n) % n;
     const adjOther = side === 'start' ? poly[(edgeIdx + 2) % n] : poly[(edgeIdx - 1 + n) % n];
 
     const vMain = getMain(movedVertex);
@@ -5011,18 +5605,8 @@ export function inspectEdgeResizeAdaptation(
       )
       .map((d) => d.label || d.id);
 
-    const lockConflicts = findLocksAlongBoundaryLine(
-      plan,
-      moveAxis,
-      movedOldCoord,
-      span.min,
-      span.max
-    );
-    if (room.lockedEdges?.includes(adjEdgeIdx)) {
-      lockConflicts.unshift(`Lato #${adjEdgeIdx + 1} ${room.shortName}`);
-    }
-
-    if (customization && Math.abs(delta) >= 0.002) {
+    let lockConflicts: string[] = [];
+    if (customization && Math.abs(delta) >= 0.0005) {
       const nextCfg = !room.isOutdoor
         ? resizeRoomEdgeWithPropagation(customization, plan, {
             roomId: room.id,
@@ -5042,13 +5626,31 @@ export function inspectEdgeResizeAdaptation(
               },
             },
           };
-      if (nextCfg) {
+      if (!nextCfg) {
+        lockConflicts = findLocksAlongBoundaryLine(
+          plan,
+          moveAxis,
+          movedOldCoord,
+          span.min,
+          span.max
+        );
+        if (lockConflicts.length === 0) lockConflicts = ['Catena vincolata'];
+      } else {
         const nextPlan = resolveFloorPlanStateInternal(nextCfg, { structuralOnly: true });
-        const violations = findLockedMeasureViolations(plan, nextPlan);
-        for (const v of violations) {
-          if (!lockConflicts.includes(v)) lockConflicts.push(v);
+        if (!isCandidatePlanStructurallyValid(plan, nextPlan)) {
+          lockConflicts = ['Geometria non valida'];
+        } else {
+          lockConflicts = findLockedMeasureViolations(plan, nextPlan);
         }
       }
+    } else if (!customization) {
+      lockConflicts = findLocksAlongBoundaryLine(
+        plan,
+        moveAxis,
+        movedOldCoord,
+        span.min,
+        span.max
+      );
     }
 
     return {
@@ -5155,6 +5757,110 @@ export interface WallMeasureEditCandidateResult {
   viewRoomId?: FloorPlanRoomId | null;
 }
 
+function collectWallExemptionSets(
+  plan: ResolvedFloorPlanState,
+  wall: ResolvedWallSegment,
+  activeRoom?: ResolvedFloorPlanRoom | null,
+  activeEdgeIndex?: number | null
+) {
+  const exemptWallIds = new Set<string>([wall.id]);
+  const exemptEdgeKeys = new Set<string>();
+  const exemptDoorIds = new Set<string>();
+
+  if (activeRoom && activeEdgeIndex !== null && activeEdgeIndex !== undefined) {
+    exemptEdgeKeys.add(`${activeRoom.id}:${activeEdgeIndex}`);
+  }
+  for (const rId of wall.roomIds) {
+    const rm = plan.rooms.find((r) => r.id === rId);
+    if (!rm) continue;
+    const ei = findMatchingPolygonEdgeIndex(rm.polygon, wall);
+    if (ei !== null && doesWallMatchRoomEdgeForLock(wall, rm, ei)) {
+      exemptEdgeKeys.add(`${rId}:${ei}`);
+    }
+  }
+  return { exemptWallIds, exemptEdgeKeys, exemptDoorIds };
+}
+
+function evaluateWallEditCandidate(
+  prevPlan: ResolvedFloorPlanState,
+  candidateCfg: HouseFloorplanCustomization | null,
+  wall: ResolvedWallSegment,
+  targetVisibleM: number,
+  measureRoomId: FloorPlanRoomId | undefined,
+  exemptWallIds: Set<string>,
+  exemptEdgeKeys: Set<string>,
+  targetDoorSpallaKey?: string
+): {
+  validGeometry: boolean;
+  matchesTarget: boolean;
+  otherViolationCount: number;
+  allViolations: string[];
+  otherViolations: string[];
+} {
+  if (!candidateCfg) {
+    return {
+      validGeometry: false,
+      matchesTarget: false,
+      otherViolationCount: 999,
+      allViolations: ['Geometria non valida'],
+      otherViolations: ['Geometria non valida'],
+    };
+  }
+  const nextPlan = resolveFloorPlanStateInternal(candidateCfg, { structuralOnly: true });
+  if (!isCandidatePlanStructurallyValid(prevPlan, nextPlan)) {
+    return {
+      validGeometry: false,
+      matchesTarget: false,
+      otherViolationCount: 999,
+      allViolations: ['Geometria non valida'],
+      otherViolations: ['Geometria non valida'],
+    };
+  }
+
+  const matched =
+    nextPlan.walls.find((w) => w.id === wall.id) ||
+    findMatchingResolvedWall(wall, nextPlan.walls);
+  const nextVisM = matched ? getWallVisibleLengthM(matched, measureRoomId) : -1;
+  const matchesTarget = Math.abs(nextVisM - targetVisibleM) < 0.0008;
+
+  const allItems = findLockedMeasureViolationItems(prevPlan, nextPlan);
+  const allViolations = allItems.map((it) => it.label);
+  const otherItems = allItems.filter((it) => {
+    if (it.kind === 'wall' && exemptWallIds.has(it.id)) return false;
+    if (it.kind === 'edge' && exemptEdgeKeys.has(it.id)) return false;
+    if (it.kind === 'door' && targetDoorSpallaKey && it.id === targetDoorSpallaKey && !it.lengthChanged) {
+      return false;
+    }
+    return true;
+  });
+
+  // Also check explicit door spalla exemption when the door itself was the edited spalla
+  const filteredOther = otherItems.filter((it) => {
+    if (
+      targetDoorSpallaKey &&
+      it.kind === 'door' &&
+      it.id === targetDoorSpallaKey
+    ) {
+      const pd = prevPlan.doors.find((d) => d.id === targetDoorSpallaKey);
+      const nd = nextPlan.doors.find((d) => d.id === targetDoorSpallaKey);
+      if (pd && nd) {
+        const pW = round3(pd.end - pd.start);
+        const nW = round3(nd.end - nd.start);
+        return Math.abs(nW - pW) >= 0.0008;
+      }
+    }
+    return true;
+  });
+
+  return {
+    validGeometry: true,
+    matchesTarget,
+    otherViolationCount: filteredOther.length,
+    allViolations,
+    otherViolations: filteredOther.map((it) => it.label),
+  };
+}
+
 export function buildWallMeasureEditCandidate(
   prevCustomization: HouseFloorplanCustomization,
   plan: ResolvedFloorPlanState,
@@ -5174,6 +5880,12 @@ export function buildWallMeasureEditCandidate(
   const curVisM = getWallVisibleLengthM(wall, measureRoomId);
   const safeTargetM = round3(Math.max(0, targetVisibleCm) / 100);
   const deltaVisibleM = round3(safeTargetM - curVisM);
+  const { exemptWallIds, exemptEdgeKeys } = collectWallExemptionSets(
+    plan,
+    wall,
+    activeRoom,
+    activeEdgeIndex
+  );
 
   const adj = findAdjacentDoorSpallaForWall(wall, plan.doors, plan.rooms, activeRoom?.id);
   if (adj) {
@@ -5194,35 +5906,93 @@ export function buildWallMeasureEditCandidate(
       round3(adj.side === 'before' ? bounds.max - adj.door.end : adj.door.start - bounds.min)
     );
     const targetSpallaM = Math.max(0, round3(curSpallaM + deltaVisibleM));
-    const hasSharedOtherRoomNotOnDoor = wall.roomIds.some((rId) => {
-      const rm = plan.rooms.find((r) => r.id === rId);
-      return Boolean(rm && !rm.isOutdoor && !isDoorOnRoomBoundary(adj.door, rm));
-    });
-    const slideDoorWithinWall =
-      hasSharedOtherRoomNotOnDoor &&
-      ((adj.side === 'before' && anchor === 'start') || (adj.side === 'after' && anchor === 'end'));
-    const effOppSpallaM = slideDoorWithinWall
-      ? Math.max(0, round3(oppSpallaM - deltaVisibleM))
-      : oppSpallaM;
-    const spBeforeM = adj.side === 'before' ? targetSpallaM : effOppSpallaM;
-    const spAfterM = adj.side === 'after' ? targetSpallaM : effOppSpallaM;
-    const nextCustomization = applyDoorAndSpalleAdaptation(prevCustomization, plan, {
-      doorId: adj.door.id,
-      spallaBeforeM: spBeforeM,
-      doorWidthM: doorW,
-      spallaAfterM: spAfterM,
-      anchorSide: anchor,
-      viewRoomId: measureRoomId,
-      ...(lockedFields ? { lockedFields } : {}),
-    });
-    return {
-      nextCustomization,
-      mode: 'door_spalla',
-      door: adj.door,
-      doorAnchorSide: anchor,
-      newTotalDoorSpanM: round3(spBeforeM + doorW + spAfterM),
-      viewRoomId: measureRoomId,
-    };
+
+    const candidates: WallMeasureEditCandidateResult[] = [];
+    const oppSpallaField = adj.side === 'before' ? 'spallaAfter' : 'spallaBefore';
+    const oppSpallaLocked = Boolean(adj.door.locked || isDoorFieldLocked(adj.door, oppSpallaField));
+
+    // Candidate 1: Slide door inside fixed wall boundaries (only if opposite spalla absorbs -delta)
+    if (
+      !oppSpallaLocked &&
+      ((adj.side === 'before' && anchor === 'start') || (adj.side === 'after' && anchor === 'end')) &&
+      oppSpallaM - deltaVisibleM >= -0.001
+    ) {
+      const effOpp = Math.max(0, round3(oppSpallaM - deltaVisibleM));
+      const spBefore = adj.side === 'before' ? targetSpallaM : effOpp;
+      const spAfter = adj.side === 'after' ? targetSpallaM : effOpp;
+      const cfg = applyDoorAndSpalleAdaptation(prevCustomization, plan, {
+        doorId: adj.door.id,
+        spallaBeforeM: spBefore,
+        doorWidthM: doorW,
+        spallaAfterM: spAfter,
+        anchorSide: anchor,
+        viewRoomId: measureRoomId,
+        exemptWallIds,
+        exemptEdgeKeys,
+        ...(lockedFields ? { lockedFields } : {}),
+      });
+      if (cfg) {
+        candidates.push({
+          nextCustomization: cfg,
+          mode: 'door_spalla',
+          door: adj.door,
+          doorAnchorSide: anchor,
+          newTotalDoorSpanM: round3(spBefore + doorW + spAfter),
+          viewRoomId: measureRoomId,
+        });
+      }
+    }
+
+    // Candidate 2: Keep opposite spalla & door width constant, propagate boundary shift via BFS
+    const spBeforeKeepOpp = adj.side === 'before' ? targetSpallaM : oppSpallaM;
+    const spAfterKeepOpp = adj.side === 'after' ? targetSpallaM : oppSpallaM;
+    for (const moveCollinearWalls of [true, false]) {
+      const cfg = applyDoorAndSpalleAdaptation(prevCustomization, plan, {
+        doorId: adj.door.id,
+        spallaBeforeM: spBeforeKeepOpp,
+        doorWidthM: doorW,
+        spallaAfterM: spAfterKeepOpp,
+        anchorSide: anchor,
+        viewRoomId: measureRoomId,
+        moveCollinearWalls,
+        exemptWallIds,
+        exemptEdgeKeys,
+        ...(lockedFields ? { lockedFields } : {}),
+      });
+      if (cfg) {
+        candidates.push({
+          nextCustomization: cfg,
+          mode: 'door_spalla',
+          door: adj.door,
+          doorAnchorSide: anchor,
+          newTotalDoorSpanM: round3(spBeforeKeepOpp + doorW + spAfterKeepOpp),
+          viewRoomId: measureRoomId,
+        });
+      }
+    }
+
+    let best: WallMeasureEditCandidateResult | null = null;
+    let bestScore = -Infinity;
+    for (const cand of candidates) {
+      const ev = evaluateWallEditCandidate(
+        plan,
+        cand.nextCustomization,
+        wall,
+        safeTargetM,
+        measureRoomId,
+        exemptWallIds,
+        exemptEdgeKeys,
+        adj.door.id
+      );
+      if (!ev.validGeometry) continue;
+      const score =
+        (ev.matchesTarget ? 1000 : 0) - ev.otherViolationCount * 100;
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    if (best) return best;
   }
 
   const extDoor = findExtendedRoomDoorForWall(
@@ -5240,7 +6010,9 @@ export function buildWallMeasureEditCandidate(
       : !extDoor.doorMovesWhenAnchorStart
     : false;
 
-  if (extDoor && anchorMovesDoor) {
+  const candidates: WallMeasureEditCandidateResult[] = [];
+
+  if (extDoor && anchorMovesDoor && extDoor.oppSpallaM - deltaVisibleM >= -0.001) {
     const doorW = Math.max(0.3, round3(extDoor.door.end - extDoor.door.start));
     const targetSpallaM = Math.max(0, round3(extDoor.curSpallaM + deltaVisibleM));
     const effOppSpallaM = Math.max(0, round3(extDoor.oppSpallaM - deltaVisibleM));
@@ -5253,36 +6025,66 @@ export function buildWallMeasureEditCandidate(
       doorWidthM: doorW,
       spallaAfterM: spAfterM,
       anchorSide: doorAnchorSide,
+      exemptWallIds,
+      exemptEdgeKeys,
     });
-    return {
-      nextCustomization,
-      mode: 'door_slide',
-      door: extDoor.door,
-      doorAnchorSide,
-      newTotalDoorSpanM: round3(spBeforeM + doorW + spAfterM),
-    };
+    if (nextCustomization) {
+      candidates.push({
+        nextCustomization,
+        mode: 'door_slide',
+        door: extDoor.door,
+        doorAnchorSide,
+        newTotalDoorSpanM: round3(spBeforeM + doorW + spAfterM),
+      });
+    }
   }
 
-  if (activeRoom && activeEdgeIndex !== null && activeEdgeIndex !== undefined) {
-    const curEdgeLen = getPolygonEdgeNormal(activeRoom.polygon, activeEdgeIndex).length;
+  const fallbackRoomEdges: { room: ResolvedFloorPlanRoom; edgeIndex: number }[] = [];
+  const seenRoomEdge = new Set<string>();
+  const pushRoomEdge = (rm: ResolvedFloorPlanRoom | null | undefined, ei: number | null | undefined) => {
+    if (!rm || ei === null || ei === undefined) return;
+    const key = `${rm.id}:${ei}`;
+    if (seenRoomEdge.has(key)) return;
+    seenRoomEdge.add(key);
+    fallbackRoomEdges.push({ room: rm, edgeIndex: ei });
+  };
+  pushRoomEdge(activeRoom, activeEdgeIndex);
+  if (measureRoomId) {
+    const mr = plan.rooms.find((r) => r.id === measureRoomId);
+    if (mr) pushRoomEdge(mr, findMatchingPolygonEdgeIndex(mr.polygon, wall));
+  }
+  for (const rId of wall.roomIds) {
+    const rm = plan.rooms.find((r) => r.id === rId);
+    if (rm && !rm.isOutdoor) {
+      pushRoomEdge(rm, findMatchingPolygonEdgeIndex(rm.polygon, wall));
+    }
+  }
+
+  for (const { room: candRoom, edgeIndex: candEdgeIdx } of fallbackRoomEdges) {
+    const curEdgeLen = getPolygonEdgeNormal(candRoom.polygon, candEdgeIdx).length;
     const targetEdgeM = Math.max(0.2, round3(curEdgeLen + deltaVisibleM));
-    const nextCustomization = !activeRoom.isOutdoor
+    const candExemptWalls = new Set(exemptWallIds);
+    const candExemptEdges = new Set(exemptEdgeKeys);
+    candExemptEdges.add(`${candRoom.id}:${candEdgeIdx}`);
+    const nextCustomization = !candRoom.isOutdoor
       ? resizeRoomEdgeWithPropagation(prevCustomization, plan, {
-          roomId: activeRoom.id,
-          edgeIndex: activeEdgeIndex,
+          roomId: candRoom.id,
+          edgeIndex: candEdgeIdx,
           targetLengthM: targetEdgeM,
           anchor,
           syncTouchingWalls: true,
+          exemptWallIds: candExemptWalls,
+          exemptEdgeKeys: candExemptEdges,
         })
       : {
           ...prevCustomization,
           roomOverrides: {
             ...prevCustomization.roomOverrides,
-            [activeRoom.id]: {
-              ...prevCustomization.roomOverrides[activeRoom.id],
+            [candRoom.id]: {
+              ...prevCustomization.roomOverrides[candRoom.id],
               polygon: resizePolygonEdgeLength(
-                activeRoom.polygon,
-                activeEdgeIndex,
+                candRoom.polygon,
+                candEdgeIdx,
                 targetEdgeM,
                 anchor
               ),
@@ -5290,13 +6092,40 @@ export function buildWallMeasureEditCandidate(
             },
           },
         };
-    return {
-      nextCustomization,
-      mode: 'edge_resize',
-    };
+    if (nextCustomization) {
+      candidates.push({
+        nextCustomization,
+        mode: 'edge_resize',
+      });
+    }
   }
 
-  return { nextCustomization: null, mode: 'edge_resize' };
+  let best: WallMeasureEditCandidateResult | null = null;
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    const ev = evaluateWallEditCandidate(
+      plan,
+      cand.nextCustomization,
+      wall,
+      safeTargetM,
+      measureRoomId,
+      exemptWallIds,
+      exemptEdgeKeys
+    );
+    if (!ev.validGeometry) continue;
+    const score = (ev.matchesTarget ? 1000 : 0) - ev.otherViolationCount * 100;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  if (best) return best;
+
+  return {
+    nextCustomization: null,
+    mode: adj ? 'door_spalla' : 'edge_resize',
+    ...(adj ? { door: adj.door, doorAnchorSide: anchor, viewRoomId: measureRoomId } : {}),
+  };
 }
 
 export function inspectWallMeasureEdit(
@@ -5318,7 +6147,26 @@ export function inspectWallMeasureEdit(
   const { wall, targetVisibleCm, anchor, displayRoomId, activeRoom, activeEdgeIndex } = options;
   const measureRoomId = displayRoomId ?? activeRoom?.id;
   const curVisM = getWallVisibleLengthM(wall, measureRoomId);
-  const deltaM = round3(Math.max(0, targetVisibleCm) / 100 - curVisM);
+  const safeTargetM = round3(Math.max(0, targetVisibleCm) / 100);
+  const deltaM = round3(safeTargetM - curVisM);
+  const { exemptWallIds, exemptEdgeKeys } = collectWallExemptionSets(
+    plan,
+    wall,
+    activeRoom,
+    activeEdgeIndex
+  );
+  const adj = findAdjacentDoorSpallaForWall(wall, plan.doors, plan.rooms, activeRoom?.id);
+  const resolvedFallbackRoom: ResolvedFloorPlanRoom | null =
+    activeRoom ||
+    (measureRoomId ? plan.rooms.find((r) => r.id === measureRoomId) || null : null) ||
+    plan.rooms.find((r) => wall.roomIds.includes(r.id) && !r.isOutdoor) ||
+    null;
+  const resolvedFallbackEdgeIdx =
+    activeEdgeIndex !== null && activeEdgeIndex !== undefined
+      ? activeEdgeIndex
+      : resolvedFallbackRoom
+        ? findMatchingPolygonEdgeIndex(resolvedFallbackRoom.polygon, wall)
+        : null;
 
   const inspectOneAnchor = (side: 'start' | 'end') => {
     const cand = buildWallMeasureEditCandidate(customization, plan, {
@@ -5326,45 +6174,69 @@ export function inspectWallMeasureEdit(
       targetVisibleCm,
       anchor: side,
       displayRoomId,
-      activeRoom,
-      activeEdgeIndex,
+      activeRoom: resolvedFallbackRoom,
+      activeEdgeIndex: resolvedFallbackEdgeIdx,
     });
     const conflicts: string[] = [];
-    if (cand.mode === 'door_spalla' || cand.mode === 'door_slide') {
-      if (cand.door && cand.newTotalDoorSpanM !== undefined && cand.doorAnchorSide) {
-        const p = inspectDoorWallAdaptation(
-          plan,
-          cand.door,
-          cand.newTotalDoorSpanM,
-          cand.doorAnchorSide,
-          undefined,
-          cand.viewRoomId
-        );
-        const sideConflicts =
-          cand.doorAnchorSide === 'start' ? p.endSideLockedBy : p.startSideLockedBy;
-        for (const c of sideConflicts) {
-          if (!conflicts.includes(c)) conflicts.push(c);
+
+    if (Math.abs(deltaM) >= 0.0005) {
+      if (!cand.nextCustomization) {
+        // Gather helpful lock conflict labels when BFS hit a fixed anchor or locked loop
+        if (cand.mode === 'door_spalla' && cand.door && cand.newTotalDoorSpanM !== undefined) {
+          const p = inspectDoorWallAdaptation(
+            plan,
+            cand.door,
+            cand.newTotalDoorSpanM,
+            cand.doorAnchorSide || side,
+            customization,
+            cand.viewRoomId
+          );
+          for (const c of p.lockConflicts) {
+            if (!conflicts.includes(c)) conflicts.push(c);
+          }
+        } else if (
+          resolvedFallbackRoom &&
+          resolvedFallbackEdgeIdx !== null &&
+          resolvedFallbackEdgeIdx !== undefined &&
+          !resolvedFallbackRoom.isOutdoor
+        ) {
+          const curEdgeLen = getPolygonEdgeNormal(
+            resolvedFallbackRoom.polygon,
+            resolvedFallbackEdgeIdx
+          ).length;
+          const targetEdgeM = Math.max(0.2, round3(curEdgeLen + deltaM));
+          const p = inspectEdgeResizeAdaptation(
+            plan,
+            resolvedFallbackRoom.id,
+            resolvedFallbackEdgeIdx,
+            targetEdgeM,
+            side,
+            customization
+          );
+          for (const c of p.lockConflicts) {
+            if (!conflicts.includes(c)) conflicts.push(c);
+          }
         }
-      }
-    } else if (activeRoom && activeEdgeIndex !== null && activeEdgeIndex !== undefined && !activeRoom.isOutdoor) {
-      const curEdgeLen = getPolygonEdgeNormal(activeRoom.polygon, activeEdgeIndex).length;
-      const targetEdgeM = Math.max(0.2, round3(curEdgeLen + deltaM));
-      const p = inspectEdgeResizeAdaptation(
-        plan,
-        activeRoom.id,
-        activeEdgeIndex,
-        targetEdgeM,
-        side
-      );
-      for (const c of p.lockConflicts) {
-        if (!conflicts.includes(c)) conflicts.push(c);
-      }
-    }
-    if (cand.nextCustomization && Math.abs(deltaM) >= 0.002) {
-      const nextPlan = resolveFloorPlanStateInternal(cand.nextCustomization, { structuralOnly: true });
-      for (const item of findLockedMeasureViolationItems(plan, nextPlan)) {
-        if (item.id === wall.id) continue;
-        if (!conflicts.includes(item.label)) conflicts.push(item.label);
+        if (conflicts.length === 0) {
+          conflicts.push('Vincolo misure sicure');
+        }
+      } else {
+        const ev = evaluateWallEditCandidate(
+          plan,
+          cand.nextCustomization,
+          wall,
+          safeTargetM,
+          measureRoomId,
+          exemptWallIds,
+          exemptEdgeKeys,
+          adj?.door.id
+        );
+        if (!ev.validGeometry || !ev.matchesTarget) {
+          conflicts.push('Geometria vincolata');
+        }
+        for (const v of ev.otherViolations) {
+          if (!conflicts.includes(v)) conflicts.push(v);
+        }
       }
     }
     return { mode: cand.mode, conflicts };
@@ -5392,103 +6264,125 @@ export function resizeRoomEdgeWithPropagation(
     targetLengthM: number;
     anchor: 'start' | 'end';
     syncTouchingWalls?: boolean;
+    exemptWallIds?: Set<string>;
+    exemptEdgeKeys?: Set<string>;
   }
 ): HouseFloorplanCustomization | null {
   const room = plan.rooms.find((r) => r.id === options.roomId);
   if (!room) return null;
   const poly = ensureClockwisePolygon(room.polygon);
-  if (options.edgeIndex < 0 || options.edgeIndex >= poly.length) return null;
+  const n = poly.length;
+  if (options.edgeIndex < 0 || options.edgeIndex >= n) return null;
+
+  const a = poly[options.edgeIndex];
+  const b = poly[(options.edgeIndex + 1) % n];
+  const isH = Math.abs(a.y - b.y) < 0.015;
+  const isV = Math.abs(a.x - b.x) < 0.015;
+  const curLen = Math.hypot(b.x - a.x, b.y - a.y);
+  const safeTarget = Math.max(0.2, round3(options.targetLengthM));
+  const delta = round3(safeTarget - curLen);
+
+  // Use orthogonal rigid-chain BFS propagation when syncTouchingWalls is active on an orthogonal indoor edge
+  if (options.syncTouchingWalls !== false && !room.isOutdoor && (isH || isV)) {
+    if (Math.abs(delta) < 0.0005) return prevCustomization;
+
+    const moveAxis: 'x' | 'y' = isH ? 'x' : 'y';
+    const getMain = (p: FloorPoint) => (moveAxis === 'x' ? p.x : p.y);
+    const getCross = (p: FloorPoint) => (moveAxis === 'x' ? p.y : p.x);
+    const movedVertex = options.anchor === 'start' ? b : a;
+    const fixedVertex = options.anchor === 'start' ? a : b;
+    const adjOther =
+      options.anchor === 'start'
+        ? poly[(options.edgeIndex + 2) % n]
+        : poly[(options.edgeIndex - 1 + n) % n];
+
+    const vMain = getMain(movedVertex);
+    const otherMain = getMain(adjOther);
+    const vCross = getCross(movedVertex);
+    const otherCross = getCross(adjOther);
+    const isAdjPerp = Math.abs(vMain - otherMain) < 0.025 && Math.abs(vCross - otherCross) > 0.04;
+    const isAdjCollinear = Math.abs(vCross - otherCross) < 0.025;
+
+    if (isAdjPerp) {
+      const dirSign =
+        options.anchor === 'start'
+          ? Math.sign(getMain(b) - getMain(a)) || 1
+          : Math.sign(getMain(a) - getMain(b)) || 1;
+      const signedShift = round3(dirSign * delta);
+      const movedOldCoord = round3(vMain);
+      const fixedCoord = round3(getMain(fixedVertex));
+      const spanMin = round3(Math.min(vCross, otherCross));
+      const spanMax = round3(Math.max(vCross, otherCross));
+
+      const exemptEdgeKeys = new Set(options.exemptEdgeKeys || []);
+      exemptEdgeKeys.add(`${room.id}:${options.edgeIndex}`);
+
+      const propagated = propagateAxisBoundaryShift(
+        prevCustomization,
+        plan,
+        moveAxis,
+        signedShift,
+        [{ coord: movedOldCoord, min: spanMin, max: spanMax }],
+        {
+          fixedCoords: [fixedCoord],
+          exemptWallIds: options.exemptWallIds,
+          exemptEdgeKeys,
+        }
+      );
+      if (propagated) return propagated;
+      return null;
+    } else if (isAdjCollinear) {
+      const updatedPoly = resizePolygonEdgeLength(
+        poly,
+        options.edgeIndex,
+        safeTarget,
+        options.anchor
+      );
+      if (
+        updatedPoly.length >= 3 &&
+        computePolygonArea(updatedPoly) >= 0.15 &&
+        !hasPolygonSelfIntersection(updatedPoly)
+      ) {
+        return sanitizeFloorplanCustomization({
+          ...prevCustomization,
+          roomOverrides: {
+            ...prevCustomization.roomOverrides,
+            [room.id]: {
+              ...prevCustomization.roomOverrides[room.id],
+              polygon: updatedPoly,
+              rects: undefined,
+            },
+          },
+        });
+      }
+      return null;
+    }
+  }
 
   const updatedTargetPoly = resizePolygonEdgeLength(
     poly,
     options.edgeIndex,
-    options.targetLengthM,
+    safeTarget,
     options.anchor
   );
-
-  const nextRoomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>> = {
-    ...prevCustomization.roomOverrides,
-    [room.id]: {
-      ...prevCustomization.roomOverrides[room.id],
-      polygon: updatedTargetPoly,
-      rects: undefined,
-    },
-  };
-  const nextDoorOverrides: Record<string, DoorOverride> = {
-    ...(prevCustomization.doorOverrides || {}),
-  };
-
-  if (options.syncTouchingWalls !== false && !room.isOutdoor) {
-    const preview = inspectEdgeResizeAdaptation(
-      plan,
-      options.roomId,
-      options.edgeIndex,
-      options.targetLengthM,
-      options.anchor
-    );
-    if (
-      preview.canPropagate &&
-      Math.abs(preview.movedNewCoord - preview.movedOldCoord) >= 0.002
-    ) {
-      const shiftedOthers: ResolvedFloorPlanRoom[] = [];
-      for (const other of plan.rooms) {
-        if (other.id === room.id || other.isOutdoor) continue;
-        const shifted = shiftRoomPolygonBoundarySpan(
-          other.polygon,
-          preview.moveAxis,
-          preview.movedOldCoord,
-          preview.movedNewCoord,
-          preview.span.min,
-          preview.span.max
-        );
-        if (shifted) {
-          shiftedOthers.push(other);
-          nextRoomOverrides[other.id] = {
-            ...nextRoomOverrides[other.id],
-            polygon: shifted,
-            rects: undefined,
-          };
-        }
-      }
-
-      shiftTouchingOutdoorTerraces(
-        plan,
-        nextRoomOverrides,
-        preview.moveAxis,
-        preview.movedOldCoord,
-        preview.movedNewCoord,
-        preview.span,
-        [room, ...shiftedOthers]
-      );
-
-      const expectedOrient: 'v' | 'h' = preview.moveAxis === 'x' ? 'v' : 'h';
-      for (const d of plan.doors) {
-        if (d.orientation !== expectedOrient) continue;
-        if (Math.abs(d.pos - preview.movedOldCoord) >= 0.025) continue;
-        const overlap =
-          Math.min(d.end, preview.span.max) - Math.max(d.start, preview.span.min);
-        if (overlap <= 0.05) continue;
-        const prevOv = nextDoorOverrides[d.id];
-        nextDoorOverrides[d.id] = {
-          pos: round3(preview.movedNewCoord),
-          start: prevOv?.start ?? round3(d.start),
-          end: prevOv?.end ?? round3(d.end),
-          ...(prevOv?.heightM !== undefined ? { heightM: prevOv.heightM } : {}),
-          ...(prevOv?.frameTopM !== undefined ? { frameTopM: prevOv.frameTopM } : {}),
-          ...(prevOv?.frameSideM !== undefined ? { frameSideM: prevOv.frameSideM } : {}),
-          ...(prevOv?.leafThicknessM !== undefined ? { leafThicknessM: prevOv.leafThicknessM } : {}),
-          ...(prevOv?.finishStyle !== undefined ? { finishStyle: prevOv.finishStyle } : {}),
-          ...(prevOv?.locked ? { locked: true } : {}),
-          ...(prevOv?.lockedFields ? { lockedFields: prevOv.lockedFields } : {}),
-        };
-      }
-    }
+  if (
+    updatedTargetPoly.length < 3 ||
+    computePolygonArea(updatedTargetPoly) < 0.15 ||
+    hasPolygonSelfIntersection(updatedTargetPoly)
+  ) {
+    return null;
   }
 
   return sanitizeFloorplanCustomization({
     ...prevCustomization,
-    roomOverrides: nextRoomOverrides,
-    doorOverrides: nextDoorOverrides,
+    roomOverrides: {
+      ...prevCustomization.roomOverrides,
+      [room.id]: {
+        ...prevCustomization.roomOverrides[room.id],
+        polygon: updatedTargetPoly,
+        rects: undefined,
+      },
+    },
   });
 }
 
@@ -5503,8 +6397,8 @@ function adjustStaticWallsForDoors(
     .filter(
       (pair): pair is { orig: FloorDoorway; eff: FloorDoorway } =>
         Boolean(pair.eff) &&
-        (Math.abs(pair.eff!.start - pair.orig.start) >= 0.002 ||
-          Math.abs(pair.eff!.end - pair.orig.end) >= 0.002)
+        (Math.abs(pair.eff!.start - pair.orig.start) >= 0.0005 ||
+          Math.abs(pair.eff!.end - pair.orig.end) >= 0.0005)
     );
 
   if (changedDoors.length === 0) {
@@ -5885,15 +6779,20 @@ function mergeOverlappingDynamicInteriorWalls(
           const swIsV = Math.abs(sw.x1 - sw.x2) < 0.02;
           if ((orient === 'h' && !swIsH) || (orient === 'v' && !swIsV)) continue;
           const swPos = orient === 'h' ? (sw.y1 + sw.y2) / 2 : (sw.x1 + sw.x2) / 2;
-          if (Math.abs(swPos - lineCoord) > 0.25) continue;
+          const exactRoomSetMatch =
+            sw.roomIds.length === mergedRoomIds.length &&
+            sw.roomIds.every((id) => mergedRoomIds.includes(id));
+          const maxShift = exactRoomSetMatch ? 2.5 : 0.25;
+          const posDist = Math.abs(swPos - lineCoord);
+          if (posDist > maxShift) continue;
           const swMin = orient === 'h' ? Math.min(sw.x1, sw.x2) : Math.min(sw.y1, sw.y2);
           const swMax = orient === 'h' ? Math.max(sw.x1, sw.x2) : Math.max(sw.y1, sw.y2);
           const ov = Math.min(swMax, t1) - Math.max(swMin, t0);
-          if (ov < 0.06) continue;
+          if (ov < 0.06 && !(exactRoomSetMatch && ov > 0.01)) continue;
           const sharedRooms = sw.roomIds.filter((id) => mergedRoomIds.includes(id)).length;
           if (sharedRooms < Math.min(2, mergedRoomIds.length)) continue;
-          const posBonus = Math.abs(swPos - lineCoord) < 0.03 ? 5 : 0;
-          const score = sharedRooms * 10 + posBonus + ov;
+          const posBonus = posDist < 0.03 ? 5 : 0;
+          const score = sharedRooms * 10 + posBonus + ov - posDist * 0.5;
           if (score > bestScore) {
             bestScore = score;
             bestStatic = sw;
@@ -5999,7 +6898,8 @@ function subtractCollinearWallOverlaps(
 function mergeContinuousCollinearWalls(
   rawWalls: FloorWallSegment[],
   doors: FloorDoorway[],
-  lockedWallIds: string[]
+  lockedWallIds: string[],
+  rooms: ResolvedFloorPlanRoom[] = []
 ): FloorWallSegment[] {
   const lockedSet = new Set(lockedWallIds);
   const diagOrParapet: FloorWallSegment[] = [];
@@ -6070,11 +6970,14 @@ function mergeContinuousCollinearWalls(
       }
 
       const isDynWallId = (id: string) =>
-        id.startsWith('w_dyn_') || /^w_[a-z0-9_]+_dyn_/.test(id);
+        id.startsWith('w_dyn_') ||
+        /^w_[a-z0-9_]+_dyn_/.test(id) ||
+        id.includes('_uncust_') ||
+        id.includes('_clip');
       const touching = Math.abs(cur.sMin - prev.sMax) < 0.015;
 
       // Do not merge a short door spalla across a perpendicular room divider into another room's wall,
-      // unless the static architectural blueprint defines a single continuous wall across that split.
+      // unless the static blueprint or a continuous indoor room polygon edge on one side spans that split.
       const staticWallSpansSplit = FLOORPLAN_WALLS.some((sw) => {
         if (sw.kind === 'parapet') return false;
         const swH = Math.abs(sw.y1 - sw.y2) < 0.015;
@@ -6083,15 +6986,37 @@ function mergeContinuousCollinearWalls(
         if (prev.orient === 'v' && !swV) return false;
         if (Boolean(sw.exterior) !== Boolean(prev.wall.exterior)) return false;
         const swCoord = prev.orient === 'h' ? (sw.y1 + sw.y2) / 2 : (sw.x1 + sw.x2) / 2;
-        if (Math.abs(swCoord - prev.lineCoord) >= 0.025) return false;
+        const isTranslatedCanonical = sw.id === prev.wall.id || sw.id === cur.wall.id;
+        if (!isTranslatedCanonical && Math.abs(swCoord - prev.lineCoord) >= 0.025) return false;
         const swMin = prev.orient === 'h' ? Math.min(sw.x1, sw.x2) : Math.min(sw.y1, sw.y2);
         const swMax = prev.orient === 'h' ? Math.max(sw.x1, sw.x2) : Math.max(sw.y1, sw.y2);
         return swMin < prev.sMax - 0.02 && swMax > prev.sMax + 0.02;
       });
 
+      const continuousRoomFaceSpansSplit = rooms.some((rm) => {
+        if (rm.isOutdoor) return false;
+        if (!prev.wall.roomIds.includes(rm.id) || !cur.wall.roomIds.includes(rm.id)) return false;
+        const poly = ensureClockwisePolygon(rm.polygon);
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const edgeH = Math.abs(a.y - b.y) < 0.015;
+          const edgeV = Math.abs(a.x - b.x) < 0.015;
+          if ((prev.orient === 'h' && !edgeH) || (prev.orient === 'v' && !edgeV)) continue;
+          const edgeCoord = prev.orient === 'h' ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+          if (Math.abs(edgeCoord - prev.lineCoord) >= 0.025) continue;
+          const eMin = prev.orient === 'h' ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+          const eMax = prev.orient === 'h' ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+          if (eMin < prev.sMax - 0.02 && eMax > prev.sMax + 0.02) return true;
+        }
+        return false;
+      });
+
+      const allowContinuousMerge = staticWallSpansSplit || continuousRoomFaceSpansSplit;
+
       const lockCompatible =
         lockedSet.has(prev.wall.id) === lockedSet.has(cur.wall.id) ||
-        (staticWallSpansSplit && (isDynWallId(prev.wall.id) || isDynWallId(cur.wall.id)));
+        (allowContinuousMerge && (isDynWallId(prev.wall.id) || isDynWallId(cur.wall.id)));
       const sameClass =
         prev.wall.kind === cur.wall.kind &&
         Boolean(prev.wall.exterior) === Boolean(cur.wall.exterior) &&
@@ -6099,7 +7024,7 @@ function mergeContinuousCollinearWalls(
       const sharedRooms = prev.wall.roomIds.some((r) => cur.wall.roomIds.includes(r));
 
       const spallaSeparatedByPerp =
-        !staticWallSpansSplit &&
+        !allowContinuousMerge &&
         (isDoorSpalla(prev.wall, prev.orient) || isDoorSpalla(cur.wall, cur.orient)) &&
         hasPerpWallAt(prev.orient, prev.lineCoord, prev.sMax) &&
         prev.wall.roomIds.join(',') !== cur.wall.roomIds.join(',');
@@ -6558,6 +7483,144 @@ export function getWallVisibleSegments(
   return [{ x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2 }];
 }
 
+export function describeWallFaceDirection(dir: WallFaceDirection): string {
+  if (dir === 'west') return 'Ovest';
+  if (dir === 'east') return 'Est';
+  if (dir === 'north') return 'Nord';
+  return 'Sud';
+}
+
+function getRoomInwardWallFaceDirection(
+  wall: Pick<FloorWallSegment, 'id' | 'x1' | 'y1' | 'x2' | 'y2'>,
+  room: ResolvedFloorPlanRoom,
+  orientation: 'h' | 'v' | 'diag'
+): WallFaceDirection | null {
+  const poly = ensureClockwisePolygon(room.polygon);
+  let inX = 0;
+  let inY = 0;
+  let found = false;
+
+  const matchedEdgeIdx = findMatchingPolygonEdgeIndex(poly, wall);
+  if (matchedEdgeIdx !== null) {
+    const outN = getPolygonEdgeNormal(poly, matchedEdgeIdx);
+    inX = -outN.nx;
+    inY = -outN.ny;
+    found = true;
+  } else {
+    const dx = wall.x2 - wall.x1;
+    const dy = wall.y2 - wall.y1;
+    const wLen = Math.hypot(dx, dy);
+    if (wLen >= 0.015) {
+      const ux = dx / wLen;
+      const uy = dy / wLen;
+      let bestOv = 0.015;
+      let bestEdgeIdx: number | null = null;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const edx = b.x - a.x;
+        const edy = b.y - a.y;
+        const elen = Math.hypot(edx, edy);
+        if (elen < 0.04) continue;
+        if (Math.abs((edx * -uy + edy * ux) / elen) > 0.12) continue;
+        if (Math.abs((a.x - wall.x1) * -uy + (a.y - wall.y1) * ux) > 0.04) continue;
+        const tA = (a.x - wall.x1) * ux + (a.y - wall.y1) * uy;
+        const tB = (b.x - wall.x1) * ux + (b.y - wall.y1) * uy;
+        const ov = Math.min(wLen, Math.max(tA, tB)) - Math.max(0, Math.min(tA, tB));
+        if (ov > bestOv) {
+          bestOv = ov;
+          bestEdgeIdx = i;
+        }
+      }
+      if (bestEdgeIdx !== null) {
+        const outN = getPolygonEdgeNormal(poly, bestEdgeIdx);
+        inX = -outN.nx;
+        inY = -outN.ny;
+        found = true;
+      }
+    }
+  }
+
+  if (!found) {
+    const dx = wall.x2 - wall.x1;
+    const dy = wall.y2 - wall.y1;
+    const wLen = Math.hypot(dx, dy) || 1;
+    const perpX = -dy / wLen;
+    const perpY = dx / wLen;
+    const midX = (wall.x1 + wall.x2) / 2;
+    const midY = (wall.y1 + wall.y2) / 2;
+    for (const d of [0.12, 0.06, 0.2]) {
+      const pPos = isPointInPolygon(midX + perpX * d, midY + perpY * d, poly);
+      const pNeg = isPointInPolygon(midX - perpX * d, midY - perpY * d, poly);
+      if (pPos && !pNeg) {
+        inX = perpX;
+        inY = perpY;
+        found = true;
+        break;
+      }
+      if (pNeg && !pPos) {
+        inX = -perpX;
+        inY = -perpY;
+        found = true;
+        break;
+      }
+    }
+  }
+
+  if (!found) return null;
+  if (orientation === 'v') return inX <= 0 ? 'west' : 'east';
+  if (orientation === 'h') return inY <= 0 ? 'north' : 'south';
+  return Math.abs(inX) >= Math.abs(inY)
+    ? inX <= 0
+      ? 'west'
+      : 'east'
+    : inY <= 0
+      ? 'north'
+      : 'south';
+}
+
+export function resolveWallClickRoom(
+  wall: ResolvedWallSegment,
+  hitFaceSide: WallFaceDirection | null,
+  clickX: number,
+  clickY: number,
+  preferredRoomId?: FloorPlanRoomId | null
+): FloorPlanRoomId | null {
+  const dx = wall.x2 - wall.x1;
+  const dy = wall.y2 - wall.y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const clickT = (clickX - wall.x1) * ux + (clickY - wall.y1) * uy;
+
+  const face = hitFaceSide ? wall.faces?.[hitFaceSide] : undefined;
+  if (face && face.segments.length > 0) {
+    if (face.segments.length === 1) return face.segments[0].roomId;
+    let bestRoom = face.segments[0].roomId;
+    let bestScore = Infinity;
+    for (const seg of face.segments) {
+      const dist =
+        clickT < seg.startOffsetM
+          ? seg.startOffsetM - clickT
+          : clickT > seg.endOffsetM
+            ? clickT - seg.endOffsetM
+            : 0;
+      const prefBonus = preferredRoomId === seg.roomId && dist < 0.03 ? -0.02 : 0;
+      const score = dist + prefBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        bestRoom = seg.roomId;
+      }
+    }
+    return bestRoom;
+  }
+
+  if (preferredRoomId && wall.roomIds.includes(preferredRoomId)) {
+    return preferredRoomId;
+  }
+  return wall.roomIds[0] ?? null;
+}
+
 function enrichWallSegments(
   rawWalls: FloorWallSegment[],
   globalCeilingHeight: number,
@@ -6593,12 +7656,15 @@ function enrichWallSegments(
     };
   });
 
-  // Compute continuous wall spans & room-specific interior visible lengths and coordinates
+  // Compute continuous wall spans, two-sided face descriptors, & room-specific interior visible spans
   return baseList.map((w) => {
     const visibleLengthByRoom: Partial<Record<FloorPlanRoomId, number>> = {};
     const visibleSpansByRoom: Partial<
       Record<FloorPlanRoomId, { x1: number; y1: number; x2: number; y2: number }[]>
     > = {};
+    const faces: Partial<Record<WallFaceDirection, ResolvedWallFace>> = {};
+    const faceByRoomId: Partial<Record<FloorPlanRoomId, WallFaceDirection>> = {};
+
     const dx = w.x2 - w.x1;
     const dy = w.y2 - w.y1;
     const wLen = Math.hypot(dx, dy);
@@ -6616,14 +7682,52 @@ function enrichWallSegments(
           thicknessConfig
         );
         visibleLengthByRoom[rId] = spanRes.visibleLengthM;
-        visibleSpansByRoom[rId] = spanRes.visibleSubSpans.map((sp) => ({
+        const coordSpans = spanRes.visibleSubSpans.map((sp) => ({
           x1: round3(w.x1 + ux * sp.startOffsetM),
           y1: round3(w.y1 + uy * sp.startOffsetM),
           x2: round3(w.x1 + ux * sp.endOffsetM),
           y2: round3(w.y1 + uy * sp.endOffsetM),
         }));
+        visibleSpansByRoom[rId] = coordSpans;
+
+        const faceDir = getRoomInwardWallFaceDirection(w, rm, w.orientation);
+        if (faceDir && spanRes.visibleSubSpans.length > 0) {
+          faceByRoomId[rId] = faceDir;
+          const curFace = faces[faceDir] || {
+            side: faceDir,
+            roomIds: [],
+            segments: [],
+            totalVisibleLengthM: 0,
+          };
+          if (!curFace.roomIds.includes(rId)) {
+            curFace.roomIds.push(rId);
+          }
+          spanRes.visibleSubSpans.forEach((sp, idx) => {
+            const c = coordSpans[idx];
+            const segLen = round3(Math.max(0, sp.endOffsetM - sp.startOffsetM));
+            if (segLen < 0.01) return;
+            curFace.segments.push({
+              roomId: rId,
+              startOffsetM: sp.startOffsetM,
+              endOffsetM: sp.endOffsetM,
+              visibleLengthM: segLen,
+              x1: c.x1,
+              y1: c.y1,
+              x2: c.x2,
+              y2: c.y2,
+            });
+          });
+          curFace.totalVisibleLengthM = round3(
+            curFace.segments.reduce((acc, s) => acc + s.visibleLengthM, 0)
+          );
+          faces[faceDir] = curFace;
+        }
       }
     }
+    for (const f of Object.values(faces)) {
+      if (f) f.segments.sort((a, b) => a.startOffsetM - b.startOffsetM);
+    }
+
     const defaultRoomId = w.roomIds[0];
     const visibleLength =
       defaultRoomId && visibleLengthByRoom[defaultRoomId] !== undefined
@@ -6636,6 +7740,8 @@ function enrichWallSegments(
         visibleLength,
         visibleLengthByRoom,
         visibleSpansByRoom,
+        faces,
+        faceByRoomId,
         continuousLength: w.length,
         continuousSpanCount: 1,
       };
@@ -6680,6 +7786,8 @@ function enrichWallSegments(
       visibleLength,
       visibleLengthByRoom,
       visibleSpansByRoom,
+      faces,
+      faceByRoomId,
       continuousLength,
       continuousSpanCount,
     };
@@ -6959,10 +8067,10 @@ function resolveFloorPlanStateInternal(
         : undefined;
       openBoundariesRaw.push({
         id: `open_${room.id}_e${edgeIdx}`,
-        x1: round2(a.x),
-        y1: round2(a.y),
-        x2: round2(b.x),
-        y2: round2(b.y),
+        x1: round3(a.x),
+        y1: round3(a.y),
+        x2: round3(b.x),
+        y2: round3(b.y),
         exterior: !adjacentRoom,
         kind: room.isOutdoor ? 'parapet' : adjacentRoom ? 'interior' : 'exterior',
         roomIds: adjacentRoom ? [room.id, adjacentRoom.id] : [room.id],
@@ -7281,7 +8389,8 @@ function resolveFloorPlanStateInternal(
   const combinedWalls = mergeContinuousCollinearWalls(
     preMergeWalls,
     effectiveDoors,
-    effectiveLockedWallIds
+    effectiveLockedWallIds,
+    resolvedRooms
   );
   const trimmedWalls = trimTJunctionWalls(combinedWalls, wallThicknessConfig);
   const walls = enrichWallSegments(
@@ -7948,6 +9057,7 @@ function findMatchingResolvedWall(
   const tCoord = isH ? (target.y1 + target.y2) / 2 : (target.x1 + target.x2) / 2;
   const tMin = isH ? Math.min(target.x1, target.x2) : Math.min(target.y1, target.y2);
   const tMax = isH ? Math.max(target.x1, target.x2) : Math.max(target.y1, target.y2);
+  const tMidCross = (tMin + tMax) / 2;
 
   let best: ResolvedWallSegment | null = null;
   let bestScore = -1;
@@ -7968,13 +9078,41 @@ function findMatchingResolvedWall(
       best = c;
     }
   }
-  return best;
+  if (best) return best;
+
+  // Fallback for rigidly translated dynamic/split walls whose coordinates and generated ID changed
+  let bestTranslated: ResolvedWallSegment | null = null;
+  let bestTransScore = -Infinity;
+  for (const c of candidates) {
+    if (c.orientation !== target.orientation) continue;
+    if ((c.kind === 'parapet') !== (target.kind === 'parapet')) continue;
+    const shared = c.roomIds.filter((r) => target.roomIds.includes(r)).length;
+    if (target.roomIds.length > 0 && shared === 0) continue;
+    const cCoord = isH ? (c.y1 + c.y2) / 2 : (c.x1 + c.x2) / 2;
+    const cMin = isH ? Math.min(c.x1, c.x2) : Math.min(c.y1, c.y2);
+    const cMax = isH ? Math.max(c.x1, c.x2) : Math.max(c.y1, c.y2);
+    const cMidCross = (cMin + cMax) / 2;
+    const sameLabel = Boolean(target.label && c.label && target.label === c.label);
+    const lenDiff = Math.abs(c.length - target.length);
+    const shiftDist = Math.abs(cCoord - tCoord) + Math.abs(cMidCross - tMidCross);
+    const score =
+      shared * 20 +
+      (sameLabel ? 30 : 0) -
+      lenDiff * 25 -
+      shiftDist;
+    if (score > bestTransScore) {
+      bestTransScore = score;
+      bestTranslated = c;
+    }
+  }
+  return bestTranslated;
 }
 
 /**
  * Checks whether transitioning from prevPlan -> nextPlan preserves EVERY locked measure
- * (locked walls, locked room edges, locked doorway dimensions and spalle, and default leaf thickness).
- * Returns human-readable labels of any violated locked items.
+ * (locked walls, locked room edges, locked doorway dimensions and spalle, and leaf thickness).
+ * Rigid axis-aligned translations of a locked wall/edge/door assembly ARE permitted as long
+ * as lengths, visible internal light, orientation, and room topology stay strictly invariant.
  */
 export function findLockedMeasureViolations(
   prevPlan: ResolvedFloorPlanState,
@@ -7990,31 +9128,19 @@ export function findLockedMeasureViolations(
   for (const pw of prevPlan.walls) {
     if (!prevLockedWalls.has(pw.id)) continue;
     const nw = findMatchingResolvedWall(pw, nextPlan.walls);
-    if (!nw || Math.abs(nw.length - pw.length) >= 0.002) {
-      pushUnique(pw.label || 'Parete sicura');
-      continue;
-    }
-    const perpShift =
-      pw.orientation === 'h'
-        ? Math.abs((nw.y1 + nw.y2) / 2 - (pw.y1 + pw.y2) / 2)
-        : pw.orientation === 'v'
-          ? Math.abs((nw.x1 + nw.x2) / 2 - (pw.x1 + pw.x2) / 2)
-          : Math.hypot(nw.midX - pw.midX, nw.midY - pw.midY);
-    if (perpShift >= 0.002) {
+    if (!nw || nw.orientation !== pw.orientation || Math.abs(nw.length - pw.length) >= 0.0008) {
       pushUnique(pw.label || 'Parete sicura');
       continue;
     }
     for (const rId of pw.roomIds) {
       const pr = prevPlan.rooms.find((r) => r.id === rId);
-      if (!pr) continue;
-      const pei = findMatchingPolygonEdgeIndex(pr.polygon, pw);
-      if (pei === null || !doesWallMatchRoomEdgeForLock(pw, pr, pei)) continue;
+      if (!pr || pr.isOutdoor) continue;
       const prevVis = pw.visibleLengthByRoom?.[rId];
       const nextVis = nw.visibleLengthByRoom?.[rId];
       if (
         typeof prevVis === 'number' &&
         typeof nextVis === 'number' &&
-        Math.abs(nextVis - prevVis) >= 0.002
+        Math.abs(nextVis - prevVis) >= 0.0008
       ) {
         pushUnique(pw.label || 'Parete sicura');
         break;
@@ -8022,7 +9148,7 @@ export function findLockedMeasureViolations(
     }
   }
 
-  // 2. All locked polygon edges on every room
+  // 2. All locked polygon edges on every room (vector & length invariant; rigid translation allowed)
   for (const pr of prevPlan.rooms) {
     if (!pr.lockedEdges || pr.lockedEdges.length === 0) continue;
     const nr = nextPlan.rooms.find((r) => r.id === pr.id);
@@ -8030,41 +9156,56 @@ export function findLockedMeasureViolations(
       pushUnique(`Stanza ${pr.shortName}`);
       continue;
     }
+    const usedTargetIndices = new Set<number>();
     for (const eIdx of pr.lockedEdges) {
       if (eIdx < 0 || eIdx >= pr.polygon.length) continue;
       const pa = pr.polygon[eIdx];
       const pb = pr.polygon[(eIdx + 1) % pr.polygon.length];
-      const pLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
       const pDx = pb.x - pa.x;
       const pDy = pb.y - pa.y;
+      const pLen = Math.hypot(pDx, pDy);
 
       let matched = false;
-      if (nr.polygon.length === pr.polygon.length) {
+      if (nr.polygon.length === pr.polygon.length && !usedTargetIndices.has(eIdx)) {
         const na = nr.polygon[eIdx];
         const nb = nr.polygon[(eIdx + 1) % nr.polygon.length];
-        const nLen = Math.hypot(nb.x - na.x, nb.y - na.y);
-        const sameEndpoints =
-          Math.hypot(na.x - pa.x, na.y - pa.y) < 0.002 &&
-          Math.hypot(nb.x - pb.x, nb.y - pb.y) < 0.002;
-        if (sameEndpoints && Math.abs(nLen - pLen) < 0.002) {
+        const nDx = nb.x - na.x;
+        const nDy = nb.y - na.y;
+        const nLen = Math.hypot(nDx, nDy);
+        if (
+          Math.abs(nDx - pDx) < 0.0008 &&
+          Math.abs(nDy - pDy) < 0.0008 &&
+          Math.abs(nLen - pLen) < 0.0008
+        ) {
           matched = true;
+          usedTargetIndices.add(eIdx);
         }
       }
       if (!matched) {
-        // Fallback: allow exact rigid translation along axis ONLY if identical segment vector+pos? No, locked edge stays fixed.
-        // Check if adjacent edge was split, shifting indices but keeping this exact edge segment invariant
+        let bestIdx = -1;
+        let bestShift = Infinity;
         for (let ni = 0; ni < nr.polygon.length; ni++) {
+          if (usedTargetIndices.has(ni)) continue;
           const na = nr.polygon[ni];
           const nb = nr.polygon[(ni + 1) % nr.polygon.length];
+          const nDx = nb.x - na.x;
+          const nDy = nb.y - na.y;
+          const nLen = Math.hypot(nDx, nDy);
           if (
-            Math.hypot(na.x - pa.x, na.y - pa.y) < 0.002 &&
-            Math.hypot(nb.x - pb.x, nb.y - pb.y) < 0.002 &&
-            Math.abs(Math.hypot(nb.x - na.x, nb.y - na.y) - pLen) < 0.002 &&
-            Math.abs((nb.x - na.x) * pDy - (nb.y - na.y) * pDx) < 0.01
+            Math.abs(nDx - pDx) < 0.0008 &&
+            Math.abs(nDy - pDy) < 0.0008 &&
+            Math.abs(nLen - pLen) < 0.0008
           ) {
-            matched = true;
-            break;
+            const shift = Math.hypot(na.x - pa.x, na.y - pa.y);
+            if (shift < bestShift) {
+              bestShift = shift;
+              bestIdx = ni;
+            }
           }
+        }
+        if (bestIdx >= 0) {
+          matched = true;
+          usedTargetIndices.add(bestIdx);
         }
       }
       if (!matched) {
@@ -8073,14 +9214,14 @@ export function findLockedMeasureViolations(
     }
   }
 
-  // 3. All locked doorways & locked fields (including spalle)
+  // 3. All locked doorways & locked fields (dimensions & spalle invariant; rigid translation allowed)
   for (const pd of prevPlan.doors) {
     const hasAnyDoorLock = Boolean(
       pd.locked || (pd.lockedFields && Object.values(pd.lockedFields).some(Boolean))
     );
     if (!hasAnyDoorLock) continue;
     const nd = nextPlan.doors.find((d) => d.id === pd.id);
-    if (!nd) {
+    if (!nd || nd.orientation !== pd.orientation) {
       pushUnique(pd.label || pd.id);
       continue;
     }
@@ -8093,15 +9234,12 @@ export function findLockedMeasureViolations(
     const pW = round3(pd.end - pd.start);
     const nW = round3(nd.end - nd.start);
 
-    if (pd.locked && (Math.abs(nd.pos - pd.pos) >= 0.002 || Math.abs(nd.start - pd.start) >= 0.002 || Math.abs(nd.end - pd.end) >= 0.002)) {
-      pushUnique(pd.label || pd.id);
-      continue;
-    }
-    if (isDoorFieldLocked(pd, 'width') && Math.abs(nW - pW) >= 0.002) {
+    if ((pd.locked || isDoorFieldLocked(pd, 'width')) && Math.abs(nW - pW) >= 0.0008) {
       pushUnique(`${pd.label || pd.id} (larghezza)`);
     }
-    if (isDoorFieldLocked(pd, 'spallaBefore') && Math.abs(nSpBefore - pSpBefore) >= 0.002) {
+    if ((pd.locked || isDoorFieldLocked(pd, 'spallaBefore')) && Math.abs(nSpBefore - pSpBefore) >= 0.0008) {
       const hasIntactThroughWall =
+        !pd.locked &&
         !pd.lockedFields?.spallaBefore &&
         nSpBefore > pSpBefore &&
         prevPlan.walls.some((pw) => {
@@ -8113,16 +9251,15 @@ export function findLockedMeasureViolations(
           if (Math.abs(pHi - pd.start) >= 0.06 || pLo >= pb.rawMin - 0.1) return false;
           const nw = findMatchingResolvedWall(pw, nextPlan.walls);
           if (!nw) return false;
-          const nLo = nw.orientation === 'h' ? Math.min(nw.x1, nw.x2) : Math.min(nw.y1, nw.y2);
-          const nHi = nw.orientation === 'h' ? Math.max(nw.x1, nw.x2) : Math.max(nw.y1, nw.y2);
-          return Math.abs(nLo - pLo) < 0.002 && Math.abs(nHi - pHi) < 0.002;
+          return Math.abs(nw.length - pw.length) < 0.0008;
         });
       if (!hasIntactThroughWall) {
         pushUnique(`${pd.label || pd.id} (spalla ${pd.orientation === 'h' ? 'sx' : 'N'})`);
       }
     }
-    if (isDoorFieldLocked(pd, 'spallaAfter') && Math.abs(nSpAfter - pSpAfter) >= 0.002) {
+    if ((pd.locked || isDoorFieldLocked(pd, 'spallaAfter')) && Math.abs(nSpAfter - pSpAfter) >= 0.0008) {
       const hasIntactThroughWall =
+        !pd.locked &&
         !pd.lockedFields?.spallaAfter &&
         nSpAfter > pSpAfter &&
         prevPlan.walls.some((pw) => {
@@ -8134,9 +9271,7 @@ export function findLockedMeasureViolations(
           if (Math.abs(pLo - pd.end) >= 0.06 || pHi <= pb.rawMax + 0.1) return false;
           const nw = findMatchingResolvedWall(pw, nextPlan.walls);
           if (!nw) return false;
-          const nLo = nw.orientation === 'h' ? Math.min(nw.x1, nw.x2) : Math.min(nw.y1, nw.y2);
-          const nHi = nw.orientation === 'h' ? Math.max(nw.x1, nw.x2) : Math.max(nw.y1, nw.y2);
-          return Math.abs(nLo - pLo) < 0.002 && Math.abs(nHi - pHi) < 0.002;
+          return Math.abs(nw.length - pw.length) < 0.0008;
         });
       if (!hasIntactThroughWall) {
         pushUnique(`${pd.label || pd.id} (spalla ${pd.orientation === 'h' ? 'dx' : 'S'})`);
@@ -8145,15 +9280,15 @@ export function findLockedMeasureViolations(
     if (isDoorFieldLocked(pd, 'height') && Math.abs((nd.heightM ?? 0) - (pd.heightM ?? 0)) >= 0.005) {
       pushUnique(`${pd.label || pd.id} (altezza)`);
     }
-    if (isDoorFieldLocked(pd, 'frameTop') && Math.abs((nd.frameTopM ?? 0) - (pd.frameTopM ?? 0)) >= 0.002) {
+    if (isDoorFieldLocked(pd, 'frameTop') && Math.abs((nd.frameTopM ?? 0) - (pd.frameTopM ?? 0)) >= 0.0008) {
       pushUnique(`${pd.label || pd.id} (cornice sopra)`);
     }
-    if (isDoorFieldLocked(pd, 'frameSide') && Math.abs((nd.frameSideM ?? 0) - (pd.frameSideM ?? 0)) >= 0.002) {
+    if (isDoorFieldLocked(pd, 'frameSide') && Math.abs((nd.frameSideM ?? 0) - (pd.frameSideM ?? 0)) >= 0.0008) {
       pushUnique(`${pd.label || pd.id} (cornice lati)`);
     }
     if (
       isDoorFieldLocked(pd, 'leafThickness') &&
-      Math.abs((nd.leafThicknessM ?? 0) - (pd.leafThicknessM ?? 0)) >= 0.002
+      Math.abs((nd.leafThicknessM ?? 0) - (pd.leafThicknessM ?? 0)) >= 0.0008
     ) {
       pushUnique(`${pd.label || pd.id} (spessore)`);
     }
@@ -8208,28 +9343,35 @@ export function findLockedMeasureViolationItems(
   for (const pw of prevPlan.walls) {
     if (!prevLockedWalls.has(pw.id)) continue;
     const nw = findMatchingResolvedWall(pw, nextPlan.walls);
-    const prevVis = getWallVisibleLengthM(pw, pw.roomIds[0]);
-    const nextVis = nw ? getWallVisibleLengthM(nw, pw.roomIds[0]) : prevVis;
+    const primaryRoom = pw.roomIds.find((rId) => {
+      const rm = prevPlan.rooms.find((r) => r.id === rId);
+      return rm && !rm.isOutdoor;
+    }) ?? pw.roomIds[0];
+    const prevVis = getWallVisibleLengthM(pw, primaryRoom);
+    const nextVis = nw ? getWallVisibleLengthM(nw, primaryRoom) : prevVis;
     const rawDiff = nw ? Math.abs(nw.length - pw.length) : 99;
-    const visDiff = nw ? Math.abs(nextVis - prevVis) : 99;
-    const lenChanged = !nw || rawDiff >= 0.002 || visDiff >= 0.002;
-    const perpShift = !nw
-      ? 0
-      : pw.orientation === 'h'
-        ? Math.abs((nw.y1 + nw.y2) / 2 - (pw.y1 + pw.y2) / 2)
-        : pw.orientation === 'v'
-          ? Math.abs((nw.x1 + nw.x2) / 2 - (pw.x1 + pw.x2) / 2)
-          : Math.hypot(nw.midX - pw.midX, nw.midY - pw.midY);
+    let visDiff = nw ? Math.abs(nextVis - prevVis) : 99;
+    for (const rId of pw.roomIds) {
+      const rm = prevPlan.rooms.find((r) => r.id === rId);
+      if (!rm || rm.isOutdoor) continue;
+      const pv = pw.visibleLengthByRoom?.[rId];
+      const nv = nw?.visibleLengthByRoom?.[rId];
+      if (typeof pv === 'number' && typeof nv === 'number') {
+        visDiff = Math.max(visDiff, Math.abs(nv - pv));
+      }
+    }
+    const orientChanged = !nw || nw.orientation !== pw.orientation;
+    const lenChanged = !nw || orientChanged || rawDiff >= 0.0008 || visDiff >= 0.0008;
 
-    if (lenChanged || perpShift >= 0.002) {
+    if (lenChanged) {
       pushItem({
         key: `wall:${pw.id}`,
         id: pw.id,
         kind: 'wall',
-        roomId: pw.roomIds[0],
+        roomId: primaryRoom,
         label: pw.label || 'Parete sicura',
         measureLabel: formatHumanMeasurement(prevVis),
-        lengthChanged: lenChanged,
+        lengthChanged: true,
         deltaCm: nw ? Math.round((nextVis - prevVis) * 1000) / 10 : 0,
       });
     }
@@ -8250,25 +9392,33 @@ export function findLockedMeasureViolationItems(
     const pSpAfter = Math.max(0, round3(pb.max - pd.end));
     const nSpAfter = nd && nb ? Math.max(0, round3(nb.max - nd.end)) : pSpAfter;
 
-    const widthChanged = !nd || Math.abs(nW - pW) >= 0.002;
+    const widthChanged =
+      !nd || ((Boolean(pd.locked) || isDoorFieldLocked(pd, 'width')) && Math.abs(nW - pW) >= 0.0008);
     const spBeforeChanged =
-      !nd || (isDoorFieldLocked(pd, 'spallaBefore') && Math.abs(nSpBefore - pSpBefore) >= 0.002);
-    const spAfterChanged =
-      !nd || (isDoorFieldLocked(pd, 'spallaAfter') && Math.abs(nSpAfter - pSpAfter) >= 0.002);
-    const posChanged = !nd || (Boolean(pd.locked) && Math.abs(nd.pos - pd.pos) >= 0.002);
-    const coordChanged =
       !nd ||
-      (Boolean(pd.locked) &&
-        (Math.abs(nd.start - pd.start) >= 0.002 || Math.abs(nd.end - pd.end) >= 0.002));
+      ((Boolean(pd.locked) || isDoorFieldLocked(pd, 'spallaBefore')) &&
+        Math.abs(nSpBefore - pSpBefore) >= 0.0008);
+    const spAfterChanged =
+      !nd ||
+      ((Boolean(pd.locked) || isDoorFieldLocked(pd, 'spallaAfter')) &&
+        Math.abs(nSpAfter - pSpAfter) >= 0.0008);
+    const specChanged =
+      !nd ||
+      nd.orientation !== pd.orientation ||
+      (isDoorFieldLocked(pd, 'height') && Math.abs((nd.heightM ?? 0) - (pd.heightM ?? 0)) >= 0.005) ||
+      (isDoorFieldLocked(pd, 'frameTop') && Math.abs((nd.frameTopM ?? 0) - (pd.frameTopM ?? 0)) >= 0.0008) ||
+      (isDoorFieldLocked(pd, 'frameSide') && Math.abs((nd.frameSideM ?? 0) - (pd.frameSideM ?? 0)) >= 0.0008) ||
+      (isDoorFieldLocked(pd, 'leafThickness') &&
+        Math.abs((nd.leafThicknessM ?? 0) - (pd.leafThicknessM ?? 0)) >= 0.0008);
 
-    if (widthChanged || spBeforeChanged || spAfterChanged || posChanged || coordChanged) {
+    if (widthChanged || spBeforeChanged || spAfterChanged || specChanged) {
       pushItem({
         key: `door:${pd.id}`,
         id: pd.id,
         kind: 'door',
         label: pd.label || pd.id,
         measureLabel: formatHumanMeasurement(pW),
-        lengthChanged: widthChanged || spBeforeChanged || spAfterChanged || coordChanged,
+        lengthChanged: widthChanged || spBeforeChanged || spAfterChanged,
         deltaCm: nd ? Math.round((nW - pW) * 1000) / 10 : 0,
       });
     }
@@ -8277,22 +9427,30 @@ export function findLockedMeasureViolationItems(
   for (const pr of prevPlan.rooms) {
     if (!pr.lockedEdges || pr.lockedEdges.length === 0) continue;
     const nr = nextPlan.rooms.find((r) => r.id === pr.id);
+    const usedIndices = new Set<number>();
     for (const eIdx of pr.lockedEdges) {
       if (eIdx < 0 || eIdx >= pr.polygon.length) continue;
       const pa = pr.polygon[eIdx];
       const pb = pr.polygon[(eIdx + 1) % pr.polygon.length];
-      const pLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+      const pDx = pb.x - pa.x;
+      const pDy = pb.y - pa.y;
+      const pLen = Math.hypot(pDx, pDy);
       let matched = false;
       if (nr) {
         for (let ni = 0; ni < nr.polygon.length; ni++) {
+          if (usedIndices.has(ni)) continue;
           const na = nr.polygon[ni];
           const nb = nr.polygon[(ni + 1) % nr.polygon.length];
+          const nDx = nb.x - na.x;
+          const nDy = nb.y - na.y;
+          const nLen = Math.hypot(nDx, nDy);
           if (
-            Math.hypot(na.x - pa.x, na.y - pa.y) < 0.002 &&
-            Math.hypot(nb.x - pb.x, nb.y - pb.y) < 0.002 &&
-            Math.abs(Math.hypot(nb.x - na.x, nb.y - na.y) - pLen) < 0.002
+            Math.abs(nDx - pDx) < 0.0008 &&
+            Math.abs(nDy - pDy) < 0.0008 &&
+            Math.abs(nLen - pLen) < 0.0008
           ) {
             matched = true;
+            usedIndices.add(ni);
             break;
           }
         }
@@ -8321,7 +9479,7 @@ export function findLockedMeasureViolationItems(
           measureLabel: formatHumanMeasurement(
             matchingWall ? getWallVisibleLengthM(matchingWall, pr.id) : pLen
           ),
-          lengthChanged: Math.abs(nLen - pLen) >= 0.002,
+          lengthChanged: Math.abs(nLen - pLen) >= 0.0008,
           deltaCm: Math.round((nLen - pLen) * 1000) / 10,
         });
       }
@@ -8347,7 +9505,7 @@ export function diagnoseDeducedWallChange(
   const deltaM = round3((enteredCm - deducedCm) / 100);
 
   const testAnchor = (anchorSide: 'start' | 'end'): DeducedWallConflictItem[] => {
-    if (Math.abs(deltaM) < 0.001) return [];
+    if (Math.abs(deltaM) < 0.0005) return [];
     const { nextCustomization: cand } = buildWallMeasureEditCandidate(customization, plan, {
       wall,
       targetVisibleCm,
@@ -8427,9 +9585,9 @@ function didPlanGeometryChange(a: ResolvedFloorPlanState, b: ResolvedFloorPlanSt
     if (
       !db ||
       da.id !== db.id ||
-      Math.abs(da.pos - db.pos) >= 0.002 ||
-      Math.abs(da.start - db.start) >= 0.002 ||
-      Math.abs(da.end - db.end) >= 0.002
+      Math.abs(da.pos - db.pos) >= 0.0005 ||
+      Math.abs(da.start - db.start) >= 0.0005 ||
+      Math.abs(da.end - db.end) >= 0.0005
     ) {
       return true;
     }
@@ -8440,8 +9598,8 @@ function didPlanGeometryChange(a: ResolvedFloorPlanState, b: ResolvedFloorPlanSt
     if (!rb || ra.polygon.length !== rb.polygon.length) return true;
     for (let j = 0; j < ra.polygon.length; j++) {
       if (
-        Math.abs(ra.polygon[j].x - rb.polygon[j].x) >= 0.002 ||
-        Math.abs(ra.polygon[j].y - rb.polygon[j].y) >= 0.002
+        Math.abs(ra.polygon[j].x - rb.polygon[j].x) >= 0.0005 ||
+        Math.abs(ra.polygon[j].y - rb.polygon[j].y) >= 0.0005
       ) {
         return true;
       }
@@ -8764,7 +9922,7 @@ function applySingleAxisGroupMove(
   moveAxis: 'x' | 'y',
   delta: number
 ): HouseFloorplanCustomization | null {
-  if (Math.abs(delta) < 0.001) return prevCustomization;
+  if (Math.abs(delta) < 0.0005) return prevCustomization;
 
   const expectedWallOrient: 'v' | 'h' = moveAxis === 'x' ? 'v' : 'h';
   const expectedSlideDoorOrient: 'v' | 'h' = moveAxis === 'x' ? 'h' : 'v';
@@ -9069,19 +10227,19 @@ export function moveSelectedComponentsGroup(
   if (selection.length === 0) return prevCustomization;
   const rx = round3(dx);
   const ry = round3(dy);
-  if (Math.abs(rx) < 0.001 && Math.abs(ry) < 0.001) return prevCustomization;
+  if (Math.abs(rx) < 0.0005 && Math.abs(ry) < 0.0005) return prevCustomization;
 
   let curCfg = prevCustomization;
   let curPlan = plan;
 
-  if (Math.abs(rx) >= 0.001) {
+  if (Math.abs(rx) >= 0.0005) {
     const afterX = applySingleAxisGroupMove(curCfg, curPlan, selection, 'x', rx);
     if (!afterX) return null;
     curCfg = afterX;
     curPlan = resolveFloorPlanStateInternal(curCfg, { structuralOnly: true });
   }
 
-  if (Math.abs(ry) >= 0.001) {
+  if (Math.abs(ry) >= 0.0005) {
     const afterY = applySingleAxisGroupMove(curCfg, curPlan, selection, 'y', ry);
     if (!afterY) return null;
     curCfg = afterY;
