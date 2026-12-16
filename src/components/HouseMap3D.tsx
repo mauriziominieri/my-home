@@ -6273,11 +6273,12 @@ export function HouseMap3D({
         const dX = dragPlaneHit.x - activeDoorDrag.startWorldX;
         const dY = dragPlaneHit.z - activeDoorDrag.startWorldZ;
         const projAlong = dX * activeDoorDrag.tx + dY * activeDoorDrag.ty;
+        const projPerp = dX * activeDoorDrag.nx + dY * activeDoorDrag.ny;
 
         let nextStart = activeDoorDrag.origStart;
         let nextEnd = activeDoorDrag.origEnd;
-        const nextPos = activeDoorDrag.origPos;
-        const perpDelta = 0;
+        let nextPos = activeDoorDrag.origPos;
+        let perpDelta = 0;
         let subMode: ActiveDoor3dDragState['subMode'] = activeDoorDrag.subMode;
 
         if (activeDoorDrag.kind === 'start') {
@@ -6297,30 +6298,53 @@ export function HouseMap3D({
             Math.max(minEnd, Number((activeDoorDrag.origEnd + delta).toFixed(3)))
           );
         } else {
-          subMode = 'slide';
-          const delta = snapMetric(projAlong, 0.001);
-          const doorW = Math.max(0.3, activeDoorDrag.origEnd - activeDoorDrag.origStart);
-          const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.boundsMax - doorW);
-          nextStart = Math.max(
-            activeDoorDrag.boundsMin,
-            Math.min(maxStart, Number((activeDoorDrag.origStart + delta).toFixed(3)))
-          );
-          nextEnd = Math.min(activeDoorDrag.boundsMax, Number((nextStart + doorW).toFixed(3)));
+          const canMovePerp =
+            Boolean(onMoveDoorPerpendicularRef.current) &&
+            Boolean(findDoorRoomAndEdge(activeDoorDrag.door, planRef.current.rooms));
+          if (canMovePerp && Math.abs(projPerp) > Math.max(0.06, Math.abs(projAlong) * 1.35)) {
+            subMode = 'perp';
+            perpDelta = snapMetric(projPerp, 0.001);
+            nextPos = Number((activeDoorDrag.origPos + perpDelta).toFixed(3));
+          } else {
+            subMode = 'slide';
+            const delta = snapMetric(projAlong, 0.001);
+            const doorW = Math.max(0.3, activeDoorDrag.origEnd - activeDoorDrag.origStart);
+            const maxStart = Math.max(activeDoorDrag.boundsMin, activeDoorDrag.boundsMax - doorW);
+            nextStart = Math.max(
+              activeDoorDrag.boundsMin,
+              Math.min(maxStart, Number((activeDoorDrag.origStart + delta).toFixed(3)))
+            );
+            nextEnd = Math.min(activeDoorDrag.boundsMax, Number((nextStart + doorW).toFixed(3)));
+          }
         }
 
         const hasChanged =
-          Math.abs(nextStart - activeDoorDrag.origStart) >= 0.0005 ||
-          Math.abs(nextEnd - activeDoorDrag.origEnd) >= 0.0005;
+          subMode === 'perp'
+            ? Math.abs(perpDelta) >= 0.0005
+            : Math.abs(nextStart - activeDoorDrag.origStart) >= 0.0005 ||
+              Math.abs(nextEnd - activeDoorDrag.origEnd) >= 0.0005;
 
-        const sig = `s:${nextStart.toFixed(3)}:${nextEnd.toFixed(3)}`;
+        const sig =
+          subMode === 'perp'
+            ? `p:${perpDelta.toFixed(3)}`
+            : `s:${nextStart.toFixed(3)}:${nextEnd.toFixed(3)}`;
         if (sig !== activeDoorDrag.lastCheckedSig) {
           activeDoorDrag.lastCheckedSig = sig;
-          if (hasChanged && !allowEditLockedRef.current && validateDoorRangeChangeRef.current) {
-            activeDoorDrag.blockedBy = validateDoorRangeChangeRef.current(
-              activeDoorDrag.door.id,
-              nextStart,
-              nextEnd
-            );
+          if (hasChanged && !allowEditLockedRef.current) {
+            if (subMode === 'perp' && validateMoveDoorPerpendicularRef.current) {
+              activeDoorDrag.blockedBy = validateMoveDoorPerpendicularRef.current(
+                activeDoorDrag.door.id,
+                perpDelta
+              );
+            } else if (subMode !== 'perp' && validateDoorRangeChangeRef.current) {
+              activeDoorDrag.blockedBy = validateDoorRangeChangeRef.current(
+                activeDoorDrag.door.id,
+                nextStart,
+                nextEnd
+              );
+            } else {
+              activeDoorDrag.blockedBy = [];
+            }
           } else {
             activeDoorDrag.blockedBy = [];
           }
