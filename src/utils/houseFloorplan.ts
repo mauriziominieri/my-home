@@ -482,6 +482,10 @@ export function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+export function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
 export const FLOORPLAN_ROOMS: FloorPlanRoom[] = [
   {
     id: 'camera_matrimoniale',
@@ -2057,24 +2061,37 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     ...prevRoomOv,
   };
 
-  // Exact reconciled tape measurements (exterior = 30cm -> half 0.15m, interior = 10cm -> half 0.05m):
+  const effIntThick =
+    typeof base.interiorWallThicknessM === 'number' &&
+    Number.isFinite(base.interiorWallThicknessM) &&
+    base.interiorWallThicknessM >= 0.05 &&
+    base.interiorWallThicknessM <= 0.5
+      ? round3(base.interiorWallThicknessM)
+      : INTERIOR_WALL_THICKNESS_M;
+  const dInt = (effIntThick - INTERIOR_WALL_THICKNESS_M) / 2;
+  const xWest = round4(4.3 - dInt);
+  const xRient = round4(5.405 - dInt);
+  const yPorta = round4(2.63 + dInt);
+  const yBagno = round4(3.24 + dInt);
+
+  // Exact reconciled tape measurements (exterior = 30cm -> half 0.15m, interior centerlines shift outward by dInt from 10cm baseline):
   // 1) Rientranza 61cm, 2) Spalla dx 19cm, 3) Porta 81.5cm, 4) Spalla sx 10cm,
   // 5) Parete Matrimoniale/Maurizio 2.43m, 6) Nord-ovest 1.505m, 7) Vetrata 1.415m, 8) Nord-est 68.5cm
   nextRoomOverrides.camera_maurizio = {
     ...prevRoomOv.camera_maurizio,
     polygon: [
-      { x: 4.3, y: 0 },
+      { x: xWest, y: 0 },
       { x: 8.105, y: 0 },
-      { x: 8.105, y: 3.24 },
-      { x: 5.405, y: 3.24 },
-      { x: 5.405, y: 2.63 },
-      { x: 4.3, y: 2.63 },
+      { x: 8.105, y: yBagno },
+      { x: xRient, y: yBagno },
+      { x: xRient, y: yPorta },
+      { x: xWest, y: yPorta },
     ],
     rects: undefined,
     lockedEdges: [3, 5],
   };
 
-  // Align touching Corridoio notch vertices (x=5.405, y=2.63, y=3.24)
+  // Align touching Corridoio notch vertices (x=xRient, y=yPorta, y=yBagno, x=xWest)
   const prevCorr = prevRoomOv.corridoio;
   const prevCorrIsDefaultRect = Boolean(
     !prevCorr?.polygon &&
@@ -2089,17 +2106,20 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
       polygon: ensureClockwisePolygon(
         cleanPolygonVertices(
           prevCorr.polygon.map((p) => {
-            if (p.x >= 5.35 && p.x <= 5.45 && p.y >= 3.0 && p.y <= 3.38) {
-              return { x: 5.405, y: 3.24 };
+            if (p.x >= 5.35 - Math.abs(dInt) && p.x <= 5.45 && p.y >= 3.0 && p.y <= 3.38) {
+              return { x: xRient, y: yBagno };
             }
             if (p.x >= 5.45 && p.x <= 5.65 && p.y >= 3.05 && p.y <= 3.35) {
-              return { x: p.x, y: 3.24 };
+              return { x: p.x, y: yBagno };
             }
-            if (p.x >= 5.35 && p.x <= 5.45 && p.y >= 2.45 && p.y <= 2.85) {
-              return { x: 5.405, y: 2.63 };
+            if (p.x >= 5.35 - Math.abs(dInt) && p.x <= 5.45 && p.y >= 2.45 && p.y <= 2.85) {
+              return { x: xRient, y: yPorta };
             }
-            if (Math.abs(p.x - 4.3) < 0.05 && p.y >= 2.45 && p.y <= 2.85) {
-              return { x: 4.3, y: 2.63 };
+            if (Math.abs(p.x - 4.3) < 0.05 + Math.abs(dInt) && p.y >= 2.45 && p.y <= 2.85) {
+              return { x: xWest, y: yPorta };
+            }
+            if (Math.abs(p.x - 4.3) < 0.05 + Math.abs(dInt) && Math.abs(p.y - 3.7) < 0.05) {
+              return { x: xWest, y: p.y };
             }
             return p;
           }),
@@ -2112,20 +2132,20 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     nextRoomOverrides.corridoio = {
       ...prevCorr,
       polygon: [
-        { x: 4.3, y: 2.63 },
-        { x: 5.405, y: 2.63 },
-        { x: 5.405, y: 3.24 },
-        { x: 5.55, y: 3.24 },
+        { x: xWest, y: yPorta },
+        { x: xRient, y: yPorta },
+        { x: xRient, y: yBagno },
+        { x: 5.55, y: yBagno },
         { x: 5.55, y: 7.0 },
         { x: 4.2, y: 7.0 },
         { x: 4.2, y: 3.7 },
-        { x: 4.3, y: 3.7 },
+        { x: xWest, y: 3.7 },
       ],
       rects: undefined,
     };
   }
 
-  // Align touching Bagno 1 top wall (y = 3.24)
+  // Align touching Bagno 1 top wall (y = yBagno)
   const prevBagno1 = prevRoomOv.bagno_1;
   if (prevBagno1?.polygon && prevBagno1.polygon.length >= 4) {
     const minY = Math.min(...prevBagno1.polygon.map((p) => p.y));
@@ -2135,7 +2155,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
         polygon: ensureClockwisePolygon(
           cleanPolygonVertices(
             prevBagno1.polygon.map((p) =>
-              Math.abs(p.y - minY) < 0.03 ? { x: p.x, y: 3.24 } : p
+              Math.abs(p.y - minY) < 0.03 ? { x: p.x, y: yBagno } : p
             ),
             false
           )
@@ -2147,8 +2167,8 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     nextRoomOverrides.bagno_1 = {
       ...prevBagno1,
       polygon: [
-        { x: 5.55, y: 3.24 },
-        { x: 8.7, y: 3.24 },
+        { x: 5.55, y: yBagno },
+        { x: 8.7, y: yBagno },
         { x: 8.7, y: 5.15 },
         { x: 5.55, y: 5.15 },
       ],
@@ -2156,7 +2176,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     };
   }
 
-  // Align touching Terrazza Est inner notch along Maurizio east/south boundary (x = 8.105, y = 3.24)
+  // Align touching Terrazza Est inner notch along Maurizio east/south boundary (x = 8.105, y = yBagno)
   const prevTerEst = prevRoomOv.terrazza_est;
   if (prevTerEst?.polygon && prevTerEst.polygon.length >= 4) {
     nextRoomOverrides.terrazza_est = {
@@ -2167,7 +2187,7 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
             const nextX =
               p.x >= 7.85 && p.x <= 8.18 && p.y >= -0.05 && p.y <= 3.45 ? 8.105 : p.x;
             const nextY =
-              p.x >= 7.85 && p.x <= 8.8 && p.y >= 3.05 && p.y <= 3.42 ? 3.24 : p.y;
+              p.x >= 7.85 && p.x <= 8.8 && p.y >= 3.05 && p.y <= 3.42 ? yBagno : p.y;
             return { x: nextX, y: nextY };
           }),
           false
@@ -2185,8 +2205,8 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
         { x: 7.75, y: 15.35 },
         { x: 7.75, y: 7.0 },
         { x: 8.7, y: 7.0 },
-        { x: 8.7, y: 3.24 },
-        { x: 8.105, y: 3.24 },
+        { x: 8.7, y: yBagno },
+        { x: 8.105, y: yBagno },
         { x: 8.105, y: 0 },
         { x: 4.3, y: 0 },
       ],
@@ -2197,11 +2217,22 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
   const prevDoors = base.doorOverrides || {};
   const prevDMaurizio = prevDoors.d_maurizio;
   const prevDVetrata = prevDoors.d_vetrata_maurizio;
+  const prevDMatrimoniale = prevDoors.d_matrimoniale;
   const nextDoorOverrides: Record<string, DoorOverride> = {
     ...prevDoors,
+    ...(Math.abs(dInt) > 0.0001 || prevDMatrimoniale
+      ? {
+          d_matrimoniale: {
+            ...(prevDMatrimoniale || {}),
+            start: prevDMatrimoniale?.start ?? 2.88,
+            end: prevDMatrimoniale?.end ?? 3.56,
+            pos: xWest,
+          },
+        }
+      : {}),
     d_maurizio: {
       ...(prevDMaurizio || {}),
-      pos: 2.63,
+      pos: yPorta,
       start: 4.45,
       end: 5.265,
       heightM: 2.1,
@@ -2513,7 +2544,7 @@ export function cleanPolygonVertices(
   pts: FloorPoint[],
   removeCollinear = false
 ): FloorPoint[] {
-  const rounded = pts.map((p) => ({ x: round3(p.x), y: round3(p.y) }));
+  const rounded = pts.map((p) => ({ x: round4(p.x), y: round4(p.y) }));
   const deduped: FloorPoint[] = [];
   for (const p of rounded) {
     const prev = deduped[deduped.length - 1];
@@ -8629,7 +8660,7 @@ function resolveFloorPlanStateInternal(
     const defaultLeafThickness = getDoorEffectiveLeafThicknessM(d, defaultDoorLeafThicknessM);
     const extraDoorProps = ov
       ? {
-          ...(typeof ov.pos === 'number' && Number.isFinite(ov.pos) ? { pos: round3(ov.pos) } : {}),
+          ...(typeof ov.pos === 'number' && Number.isFinite(ov.pos) ? { pos: round4(ov.pos) } : {}),
           ...(ov.heightM !== undefined ? { heightM: round2(ov.heightM) } : {}),
           ...(ov.frameTopM !== undefined ? { frameTopM: round3(ov.frameTopM) } : {}),
           ...(ov.frameSideM !== undefined ? { frameSideM: round3(ov.frameSideM) } : {}),
@@ -8647,7 +8678,7 @@ function resolveFloorPlanStateInternal(
         };
     const baseApplied =
       ov && Number.isFinite(ov.start) && Number.isFinite(ov.end) && ov.end - ov.start >= 0.295
-        ? { ...d, start: round3(ov.start), end: round3(ov.end), ...extraDoorProps }
+        ? { ...d, start: round4(ov.start), end: round4(ov.end), ...extraDoorProps }
         : d.id === 'd_cucina' && cucinaPassageStartX !== null && cucinaPassageStartX < d.end - 0.15
           ? { ...d, start: round3(cucinaPassageStartX), ...extraDoorProps }
           : { ...d, ...extraDoorProps };
@@ -9070,7 +9101,7 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
               Number.isFinite(p.y)
           )
           .slice(0, 32)
-          .map((p) => ({ x: round3(p.x), y: round3(p.y) }));
+          .map((p) => ({ x: round4(p.x), y: round4(p.y) }));
         const cleaned = cleanPolygonVertices(rawPts, false);
         if (cleaned.length >= 3 && computePolygonArea(cleaned) >= 0.15) {
           cleanOv.polygon = ensureClockwisePolygon(cleaned);
@@ -9232,15 +9263,15 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
         Math.abs(dov.end) < 50
       ) {
         const cleanDov: DoorOverride = {
-          start: round3(dov.start),
-          end: round3(dov.end),
+          start: round4(dov.start),
+          end: round4(dov.end),
         };
         if (
           typeof dov.pos === 'number' &&
           Number.isFinite(dov.pos) &&
           Math.abs(dov.pos) < 50
         ) {
-          cleanDov.pos = round3(dov.pos);
+          cleanDov.pos = round4(dov.pos);
         }
         if (
           typeof dov.heightM === 'number' &&
@@ -9536,6 +9567,322 @@ export function sanitizeFloorplanCustomization(raw: unknown): HouseFloorplanCust
     return sanitizeFloorplanCustomizationBase(applyMaurizioSafePreset(base));
   }
   return base;
+}
+
+/**
+ * Updates global interior or exterior wall thickness while shifting the interior partition
+ * centerlines of verified rooms (such as Camera Maurizio) outward/inward by the half-thickness delta
+ * so their internal tape measurements remain exact. Propagates shared centerlines cleanly to
+ * adjacent room polygons and doors sitting on those walls.
+ */
+export function updateFloorplanWallThicknessCustomization(
+  prev: HouseFloorplanCustomization,
+  kind: 'interior' | 'exterior',
+  nextMeters: number
+): HouseFloorplanCustomization {
+  if (!Number.isFinite(nextMeters)) return prev;
+
+  if (kind === 'exterior') {
+    const clamped = round3(Math.min(0.8, Math.max(0.08, nextMeters)));
+    const nextVal =
+      Math.abs(clamped - EXTERIOR_WALL_THICKNESS_M) < 0.001 ? undefined : clamped;
+    return {
+      ...prev,
+      exteriorWallThicknessM: nextVal,
+    };
+  }
+
+  const clamped = round3(Math.min(0.5, Math.max(0.05, nextMeters)));
+  const nextVal =
+    Math.abs(clamped - INTERIOR_WALL_THICKNESS_M) < 0.001 ? undefined : clamped;
+  const prevThicknessM =
+    typeof prev.interiorWallThicknessM === 'number' &&
+    Number.isFinite(prev.interiorWallThicknessM) &&
+    prev.interiorWallThicknessM >= 0.05 &&
+    prev.interiorWallThicknessM <= 0.5
+      ? round3(prev.interiorWallThicknessM)
+      : INTERIOR_WALL_THICKNESS_M;
+  const nextThicknessM = nextVal ?? INTERIOR_WALL_THICKNESS_M;
+  const deltaH = (nextThicknessM - prevThicknessM) / 2;
+
+  if (Math.abs(deltaH) < 0.0001) {
+    return {
+      ...prev,
+      interiorWallThicknessM: nextVal,
+    };
+  }
+
+  const prevPlan = resolveFloorPlanState(prev);
+  const verifiedRoomIds = getVerifiedMeasureRoomIds(prev.verifiedRoomMeasures);
+  if (verifiedRoomIds.length === 0) {
+    return {
+      ...prev,
+      interiorWallThicknessM: nextVal,
+    };
+  }
+
+  interface EdgeShift {
+    sourceRoomId: FloorPlanRoomId;
+    edgeIdx: number;
+    axis: 'x' | 'y';
+    oldCoord: number;
+    newCoord: number;
+    shift: number;
+    segMin: number;
+    segMax: number;
+  }
+
+  const edgeShifts: EdgeShift[] = [];
+  const nextRoomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>> = {
+    ...(prev.roomOverrides || {}),
+  };
+  const nextDoorOverrides: Record<string, DoorOverride> = {
+    ...(prev.doorOverrides || {}),
+  };
+
+  for (const rmId of verifiedRoomIds) {
+    const rm = prevPlan.rooms.find((r) => r.id === rmId);
+    if (!rm || rm.isOutdoor || rm.polygon.length < 3) continue;
+    const poly = ensureClockwisePolygon(rm.polygon);
+
+    for (let eIdx = 0; eIdx < poly.length; eIdx++) {
+      const a = poly[eIdx];
+      const b = poly[(eIdx + 1) % poly.length];
+      const isH = Math.abs(a.y - b.y) < 0.015;
+      const isV = Math.abs(a.x - b.x) < 0.015;
+      if (!isH && !isV) continue;
+      const edgeLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (edgeLen < 0.08) continue;
+
+      const { nx, ny } = getPolygonEdgeNormal(poly, eIdx);
+      const axis: 'x' | 'y' = isV ? 'x' : 'y';
+      const oldCoord = isV ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+      const segMin = isV ? Math.min(a.y, b.y) : Math.min(a.x, b.x);
+      const segMax = isV ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+
+      const overlappingWalls = prevPlan.walls.filter((w) => {
+        if (!w.roomIds.includes(rmId)) return false;
+        if (isH && w.orientation !== 'h') return false;
+        if (isV && w.orientation !== 'v') return false;
+        const wCoord = isV ? (w.x1 + w.x2) / 2 : (w.y1 + w.y2) / 2;
+        if (Math.abs(wCoord - oldCoord) > 0.03) return false;
+        const wMin = isV ? Math.min(w.y1, w.y2) : Math.min(w.x1, w.x2);
+        const wMax = isV ? Math.max(w.y1, w.y2) : Math.max(w.x1, w.x2);
+        return Math.min(wMax, segMax) - Math.max(wMin, segMin) >= 0.04;
+      });
+
+      if (overlappingWalls.some((w) => w.exterior || w.kind === 'exterior')) {
+        continue;
+      }
+
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const outsideRoom = prevPlan.rooms.find(
+        (other) =>
+          other.id !== rmId &&
+          !other.isOutdoor &&
+          isPointInPolygon(midX + nx * 0.25, midY + ny * 0.25, other.polygon)
+      );
+      const hasInteriorWall = overlappingWalls.some((w) => w.kind === 'interior');
+      if (!hasInteriorWall && !outsideRoom) continue;
+
+      // Avoid double-shifting a shared line already claimed by an earlier verified room
+      const alreadyClaimed = edgeShifts.some(
+        (s) =>
+          s.axis === axis &&
+          Math.abs(s.oldCoord - oldCoord) < 0.008 &&
+          Math.min(s.segMax, segMax) - Math.max(s.segMin, segMin) > 0.05
+      );
+      if (alreadyClaimed) continue;
+
+      const shift = (axis === 'x' ? nx : ny) * deltaH;
+      if (Math.abs(shift) < 0.0001) continue;
+
+      edgeShifts.push({
+        sourceRoomId: rmId,
+        edgeIdx: eIdx,
+        axis,
+        oldCoord,
+        newCoord: round4(oldCoord + shift),
+        shift,
+        segMin,
+        segMax,
+      });
+    }
+  }
+
+  if (edgeShifts.length === 0) {
+    return {
+      ...prev,
+      interiorWallThicknessM: nextVal,
+    };
+  }
+
+  // 1) Shift each verified room's polygon edges directly
+  const shiftedSourceRooms = new Set<FloorPlanRoomId>();
+  const shiftsBySource = new Map<FloorPlanRoomId, EdgeShift[]>();
+  for (const es of edgeShifts) {
+    const list = shiftsBySource.get(es.sourceRoomId) || [];
+    list.push(es);
+    shiftsBySource.set(es.sourceRoomId, list);
+  }
+
+  for (const [rmId, shifts] of shiftsBySource.entries()) {
+    const rm = prevPlan.rooms.find((r) => r.id === rmId);
+    if (!rm) continue;
+    const basePoly = ensureClockwisePolygon(rm.polygon).map((p) => ({ ...p }));
+    for (const es of shifts) {
+      const i1 = es.edgeIdx;
+      const i2 = (es.edgeIdx + 1) % basePoly.length;
+      basePoly[i1][es.axis] = round4(basePoly[i1][es.axis] + es.shift);
+      basePoly[i2][es.axis] = round4(basePoly[i2][es.axis] + es.shift);
+    }
+    const prevOv = nextRoomOverrides[rmId];
+    nextRoomOverrides[rmId] = {
+      ...(prevOv || {}),
+      polygon: ensureClockwisePolygon(cleanPolygonVertices(basePoly, false)),
+      rects: undefined,
+    };
+    shiftedSourceRooms.add(rmId);
+  }
+
+  // Track all shifted indoor boundary spans so outdoor rooms (e.g. terrazza_est) align only on shared indoor edges
+  const shiftedIndoorSpans: {
+    axis: 'x' | 'y';
+    oldCoord: number;
+    newCoord: number;
+    shift: number;
+    segMin: number;
+    segMax: number;
+  }[] = edgeShifts.map((s) => ({
+    axis: s.axis,
+    oldCoord: s.oldCoord,
+    newCoord: s.newCoord,
+    shift: s.shift,
+    segMin: s.segMin,
+    segMax: s.segMax,
+  }));
+
+  // 2) Propagate shared centerline shifts cleanly to already-overridden indoor neighbor polygons
+  for (const [key, ov] of Object.entries(nextRoomOverrides)) {
+    const rmId = key as FloorPlanRoomId;
+    if (shiftedSourceRooms.has(rmId) || !ov?.polygon || ov.polygon.length < 3) continue;
+    const baseRoom = FLOORPLAN_ROOMS.find((r) => r.id === rmId);
+    if (!baseRoom || baseRoom.isOutdoor) continue;
+
+    const pts = ensureClockwisePolygon(ov.polygon).map((p) => ({ ...p }));
+    let changed = false;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const isH = Math.abs(a.y - b.y) < 0.015;
+      const isV = Math.abs(a.x - b.x) < 0.015;
+      if (!isH && !isV) continue;
+      const axis: 'x' | 'y' = isV ? 'x' : 'y';
+      const coord = isV ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+      const eMin = isV ? Math.min(a.y, b.y) : Math.min(a.x, b.x);
+      const eMax = isV ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+
+      const matched = edgeShifts.find((s) => {
+        if (s.axis !== axis || Math.abs(s.oldCoord - coord) >= 0.008) return false;
+        // Collinear overlap or direct continuation of the same partition (e.g. Matrimoniale/Maurizio divider down to Corridoio y=3.7)
+        const overlap = Math.min(eMax, s.segMax) - Math.max(eMin, s.segMin);
+        if (overlap > 0.04) return true;
+        const touchingCont =
+          Math.abs(eMin - s.segMax) < 0.04 || Math.abs(s.segMin - eMax) < 0.04;
+        return touchingCont && Math.max(eMax, s.segMax) - Math.min(eMin, s.segMin) <= 4.0;
+      });
+      if (matched) {
+        pts[i][axis] = round4(pts[i][axis] + matched.shift);
+        pts[(i + 1) % n][axis] = round4(pts[(i + 1) % n][axis] + matched.shift);
+        changed = true;
+        shiftedIndoorSpans.push({
+          axis,
+          oldCoord: matched.oldCoord,
+          newCoord: matched.newCoord,
+          shift: matched.shift,
+          segMin: eMin,
+          segMax: eMax,
+        });
+      }
+    }
+    if (changed) {
+      nextRoomOverrides[rmId] = {
+        ...ov,
+        polygon: ensureClockwisePolygon(cleanPolygonVertices(pts, false)),
+        rects: undefined,
+      };
+    }
+  }
+
+  // 3) Propagate shifted indoor wall lines to touching outdoor room polygons (e.g. terrazza_est notch along bagno_1)
+  for (const [key, ov] of Object.entries(nextRoomOverrides)) {
+    const rmId = key as FloorPlanRoomId;
+    if (!ov?.polygon || ov.polygon.length < 3) continue;
+    const baseRoom = FLOORPLAN_ROOMS.find((r) => r.id === rmId);
+    if (!baseRoom || !baseRoom.isOutdoor) continue;
+
+    const pts = ensureClockwisePolygon(ov.polygon).map((p) => ({ ...p }));
+    let changed = false;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const isH = Math.abs(a.y - b.y) < 0.015;
+      const isV = Math.abs(a.x - b.x) < 0.015;
+      if (!isH && !isV) continue;
+      const axis: 'x' | 'y' = isV ? 'x' : 'y';
+      const coord = isV ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+      const eMin = isV ? Math.min(a.y, b.y) : Math.min(a.x, b.x);
+      const eMax = isV ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+
+      const matched = shiftedIndoorSpans.find(
+        (s) =>
+          s.axis === axis &&
+          Math.abs(s.oldCoord - coord) < 0.008 &&
+          Math.min(eMax, s.segMax) - Math.max(eMin, s.segMin) > 0.05
+      );
+      if (matched) {
+        pts[i][axis] = round4(pts[i][axis] + matched.shift);
+        pts[(i + 1) % n][axis] = round4(pts[(i + 1) % n][axis] + matched.shift);
+        changed = true;
+      }
+    }
+    if (changed) {
+      nextRoomOverrides[rmId] = {
+        ...ov,
+        polygon: ensureClockwisePolygon(cleanPolygonVertices(pts, false)),
+        rects: undefined,
+      };
+    }
+  }
+
+  // 4) Keep doors sitting on shifted interior walls aligned to the shifted wall centerline
+  for (const d of prevPlan.doors) {
+    const doorAxis: 'x' | 'y' = d.orientation === 'v' ? 'x' : 'y';
+    const matched = shiftedIndoorSpans.find(
+      (s) =>
+        s.axis === doorAxis &&
+        Math.abs(d.pos - s.oldCoord) < 0.008 &&
+        Math.min(d.end, s.segMax) - Math.max(d.start, s.segMin) > 0.05
+    );
+    if (!matched) continue;
+    const prevDov = nextDoorOverrides[d.id];
+    nextDoorOverrides[d.id] = {
+      ...(prevDov || {}),
+      start: round4(prevDov?.start ?? d.start),
+      end: round4(prevDov?.end ?? d.end),
+      pos: matched.newCoord,
+    };
+  }
+
+  return {
+    ...prev,
+    interiorWallThicknessM: nextVal,
+    roomOverrides: nextRoomOverrides,
+    doorOverrides: nextDoorOverrides,
+  };
 }
 
 export function readLocalFloorplanCustomization(): HouseFloorplanCustomization {

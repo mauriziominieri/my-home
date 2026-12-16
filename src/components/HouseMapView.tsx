@@ -114,6 +114,7 @@ import {
   round2,
   round3,
   sanitizeFloorplanCustomization,
+  updateFloorplanWallThicknessCustomization,
   validateCustomizationPreservesLocks,
   validateGroupMovePreservesLocks,
   validateRoomPolygonPreservesLocks,
@@ -623,19 +624,15 @@ export function HouseMapView({
     if (kind === 'interior') {
       if (parsed < 5 || parsed > 50) return;
       const meters = round3(parsed / 100);
-      commitCustomization((prev) => ({
-        ...prev,
-        interiorWallThicknessM:
-          Math.abs(meters - INTERIOR_WALL_THICKNESS_M) < 0.001 ? undefined : meters,
-      }));
+      commitCustomization((prev) =>
+        updateFloorplanWallThicknessCustomization(prev, 'interior', meters)
+      );
     } else {
       if (parsed < 8 || parsed > 80) return;
       const meters = round3(parsed / 100);
-      commitCustomization((prev) => ({
-        ...prev,
-        exteriorWallThicknessM:
-          Math.abs(meters - EXTERIOR_WALL_THICKNESS_M) < 0.001 ? undefined : meters,
-      }));
+      commitCustomization((prev) =>
+        updateFloorplanWallThicknessCustomization(prev, 'exterior', meters)
+      );
     }
   }
 
