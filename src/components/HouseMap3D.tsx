@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Ruler,
 } from 'lucide-react';
 import {
   DEFAULT_DOOR_LEAF_THICKNESS_M,
@@ -72,6 +73,7 @@ interface HouseMap3DProps {
   showFurniture: boolean;
   showLabels: boolean;
   showMeasurements: boolean;
+  onToggleMeasurements?: () => void;
   isDark?: boolean;
   readOnly?: boolean;
   canQuickEditSegments?: boolean;
@@ -122,34 +124,83 @@ function detectSoftwareWebGL(): boolean {
 }
 
 function createProceduralWoodTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#d9be98';
-    ctx.fillRect(0, 0, 512, 512);
-    const plankH = 64;
-    for (let row = 0; row < 8; row++) {
-      const y = row * plankH;
-      const toneOffset = ((row * 37) % 18) - 9;
-      ctx.fillStyle = `rgb(${216 + toneOffset}, ${186 + toneOffset}, ${146 + toneOffset})`;
-      ctx.fillRect(0, y, 512, plankH - 2);
-      ctx.fillStyle = 'rgba(130, 92, 54, 0.14)';
-      for (let g = 0; g < 6; g++) {
-        ctx.fillRect(0, y + 6 + g * 9, 512, 1.5);
+    // Pale warm-cream grout base visible between porcelain wood planks
+    ctx.fillStyle = '#d6cfc2';
+    ctx.fillRect(0, 0, size, size);
+
+    const rows = 6;
+    const rowH = size / rows;
+    const plankW = size / 2; // 2 staggered plank lengths horizontally (E-W orientation)
+    const grout = 3;
+    const rowOffsets = [0, 0.42, 0.78, 0.22, 0.62, 0.12];
+    const palette: [number, number, number][] = [
+      [184, 160, 132],
+      [173, 149, 121],
+      [193, 170, 141],
+      [165, 141, 114],
+      [179, 155, 128],
+      [188, 164, 136],
+    ];
+
+    let seed = 7319;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    for (let row = 0; row < rows; row++) {
+      const y = row * rowH;
+      const offsetPx = Math.round(rowOffsets[row] * plankW);
+      for (let col = -1; col < 3; col++) {
+        const x = col * plankW + offsetPx;
+        const base = palette[(row * 3 + col + 6) % palette.length];
+        const jitter = Math.round((rand() - 0.5) * 10);
+        const r = Math.min(255, Math.max(0, base[0] + jitter));
+        const g = Math.min(255, Math.max(0, base[1] + jitter));
+        const b = Math.min(255, Math.max(0, base[2] + jitter));
+
+        const px = x + grout * 0.5;
+        const py = y + grout * 0.5;
+        const pw = plankW - grout;
+        const ph = rowH - grout;
+
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillRect(px, py, pw, ph);
+
+        // Subtle longitudinal wood grain streaks along E-W plank axis
+        for (let s = 0; s < 14; s++) {
+          const sy = py + 4 + rand() * Math.max(4, ph - 10);
+          const sh = 1.2 + rand() * 2.4;
+          const darkGrain = rand() > 0.35;
+          ctx.fillStyle = darkGrain
+            ? `rgba(92, 70, 48, ${0.06 + rand() * 0.08})`
+            : `rgba(232, 220, 200, ${0.05 + rand() * 0.06})`;
+          ctx.fillRect(px + 2, sy, pw - 4, sh);
+        }
+
+        // Occasional delicate natural oak knot
+        if (rand() > 0.45) {
+          const kx = px + pw * (0.2 + rand() * 0.6);
+          const ky = py + ph * (0.25 + rand() * 0.5);
+          ctx.fillStyle = 'rgba(104, 79, 55, 0.18)';
+          ctx.beginPath();
+          ctx.ellipse(kx, ky, 6.5, 3.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      ctx.fillStyle = 'rgba(92, 62, 34, 0.22)';
-      ctx.fillRect(0, y + plankH - 2, 512, 2);
-      const seamX = ((row % 2) * 190 + row * 73) % 480;
-      ctx.fillRect(seamX, y, 2, plankH);
     }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2.5, 2.5);
+  tex.repeat.set(1, 1);
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -186,7 +237,7 @@ function createProceduralTileTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
+  tex.repeat.set(1, 1);
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -303,67 +354,407 @@ function disposeGroupGeometriesAndInlineMaterials(
   group.clear();
 }
 
-function buildDoubleBedGroup(w: number, h: number): THREE.Group {
+function createMasterWallpaperTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Rich dark burgundy / oxblood plaster base matching the real wallpaper
+    const bgGrad = ctx.createRadialGradient(540, 210, 40, 512, 256, 620);
+    bgGrad.addColorStop(0, '#621d23');
+    bgGrad.addColorStop(0.55, '#471217');
+    bgGrad.addColorStop(1, '#2b090d');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 1024, 512);
+
+    // Subtle painterly mineral plaster & linen mottling
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 420; i++) {
+      const rx = rand() * 1024;
+      const ry = rand() * 512;
+      const rad = 18 + rand() * 56;
+      const g = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
+      const isWarm = rand() > 0.45;
+      g.addColorStop(0, isWarm ? 'rgba(116, 36, 44, 0.08)' : 'rgba(26, 5, 8, 0.1)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine vertical wallcover weave texture
+    ctx.fillStyle = 'rgba(255, 230, 230, 0.02)';
+    for (let x = 0; x < 1024; x += 4) {
+      ctx.fillRect(x, 0, 1, 512);
+    }
+
+    const drawLeaf = (
+      x: number,
+      y: number,
+      len: number,
+      wid: number,
+      ang: number,
+      fill: string
+    ) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.42, -wid, len, 0);
+      ctx.quadraticCurveTo(len * 0.42, wid, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const drawBambooCluster = (
+      sx: number,
+      sy: number,
+      ex: number,
+      ey: number,
+      leafTone: string,
+      stemTone: string,
+      scale: number,
+      count: number
+    ) => {
+      ctx.save();
+      ctx.strokeStyle = stemTone;
+      ctx.lineWidth = 2.2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      const cx = (sx + ex) / 2 + (rand() - 0.5) * 70;
+      const cy = (sy + ey) / 2 + 25;
+      ctx.quadraticCurveTo(cx, cy, ex, ey);
+      ctx.stroke();
+
+      for (let i = 0; i < count; i++) {
+        const t = 0.18 + (i / Math.max(1, count - 1)) * 0.78;
+        const px = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex;
+        const py = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey;
+        const baseAng = Math.atan2(ey - sy, ex - sx);
+        const fan = 4 + Math.floor(rand() * 4);
+        for (let f = 0; f < fan; f++) {
+          const ang = baseAng + (f - (fan - 1) / 2) * 0.34 + (rand() - 0.5) * 0.25;
+          const len = (24 + rand() * 26) * scale;
+          const wid = (3.4 + rand() * 2.4) * scale;
+          drawLeaf(px, py, len, wid, ang, leafTone);
+        }
+      }
+      ctx.restore();
+    };
+
+    // Deep muted shadow bamboo silhouettes
+    drawBambooCluster(90, 0, 210, 320, 'rgba(34, 24, 24, 0.52)', 'rgba(28, 20, 20, 0.45)', 1.15, 10);
+    drawBambooCluster(420, 0, 340, 300, 'rgba(62, 58, 52, 0.42)', 'rgba(48, 44, 40, 0.4)', 1.05, 9);
+    drawBambooCluster(870, 0, 740, 270, 'rgba(38, 30, 28, 0.5)', 'rgba(32, 24, 24, 0.42)', 1.1, 10);
+    drawBambooCluster(990, 20, 880, 360, 'rgba(68, 62, 55, 0.38)', 'rgba(52, 46, 42, 0.35)', 1.0, 8);
+
+    // Highlight silver-sage & warm cream bamboo clusters (prominent top & center cascade)
+    drawBambooCluster(185, 0, 305, 290, 'rgba(178, 174, 160, 0.65)', 'rgba(130, 124, 112, 0.55)', 0.95, 9);
+    drawBambooCluster(510, 0, 565, 315, 'rgba(210, 205, 190, 0.88)', 'rgba(148, 142, 130, 0.72)', 1.05, 12);
+    drawBambooCluster(555, 0, 650, 285, 'rgba(195, 190, 176, 0.78)', 'rgba(138, 132, 122, 0.65)', 0.92, 10);
+    drawBambooCluster(830, 0, 785, 240, 'rgba(182, 178, 165, 0.68)', 'rgba(128, 124, 114, 0.55)', 0.9, 8);
+
+    // Subtle coral/terracotta botanical accents near bottom center like the photo
+    [
+      { x: 465, y: 375, s: 1.0 },
+      { x: 525, y: 405, s: 0.8 },
+    ].forEach(({ x, y, s }) => {
+      for (let k = 0; k < 5; k++) {
+        drawLeaf(x, y, 16 * s, 4.5 * s, -Math.PI * 0.8 + k * 0.32, 'rgba(198, 102, 92, 0.72)');
+      }
+    });
+
+    // Stylized flying birds (swallows) in upper center-right
+    const drawBird = (bx: number, by: number, scale: number, tilt: number) => {
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(tilt);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#ddd7c9';
+      ctx.beginPath();
+      ctx.moveTo(-18, -4);
+      ctx.quadraticCurveTo(-7, -14, 0, -2);
+      ctx.quadraticCurveTo(9, -15, 21, -5);
+      ctx.quadraticCurveTo(9, -4, 2, 4);
+      ctx.lineTo(-4, 10);
+      ctx.lineTo(-2, 3);
+      ctx.quadraticCurveTo(-10, -2, -18, -4);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawBird(642, 102, 1.05, -0.2);
+    drawBird(616, 138, 0.78, 0.14);
+    drawBird(664, 146, 0.85, -0.1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function buildDoubleBedGroup(w: number, h: number, colorHex?: string): THREE.Group {
   const group = new THREE.Group();
-  const oakMat = new THREE.MeshStandardMaterial({ color: 0x9c744f, roughness: 0.62, metalness: 0.05 });
-  const mattressMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, metalness: 0 });
-  const duvetMat = new THREE.MeshStandardMaterial({ color: 0xcbd5f5, roughness: 0.88, metalness: 0 });
-  const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
-  const lampShadeMat = new THREE.MeshStandardMaterial({
-    color: 0xfef3c7,
-    emissive: 0xfde68a,
-    emissiveIntensity: 0.25,
+  const fabricColor = colorHex ? new THREE.Color(colorHex) : new THREE.Color(0xd4cbc0);
+  const fabricMat = new THREE.MeshStandardMaterial({
+    color: fabricColor,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const seamMat = new THREE.MeshStandardMaterial({
+    color: fabricColor.clone().multiplyScalar(0.88),
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const glideMat = new THREE.MeshStandardMaterial({
+    color: 0x27272a,
     roughness: 0.65,
+    metalness: 0.25,
+  });
+  const slatMat = new THREE.MeshStandardMaterial({
+    color: 0xc29b68,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  const mattressMat = new THREE.MeshStandardMaterial({
+    color: 0xf8f7f3,
+    roughness: 0.84,
+    metalness: 0,
+  });
+  const duvetMat = new THREE.MeshStandardMaterial({
+    color: 0xe9e2d8,
+    roughness: 0.88,
+    metalness: 0,
+  });
+  const pillowMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.82,
+    metalness: 0,
   });
 
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, 0.22, h - 0.16), oakMat);
-  frame.position.set(-0.04, 0.14, 0);
-  frame.castShadow = true;
-  frame.receiveShadow = true;
-  group.add(frame);
+  // 1. Plush rounded-top upholstered headboard (+X local side)
+  const hbHalfZ = Math.max(0.45, h / 2 - 0.015);
+  const hbBotY = 0.03;
+  const hbTopY = 1.01;
+  const hbTopRadius = Math.min(0.15, hbHalfZ * 0.24);
+  const hbShape = new THREE.Shape();
+  hbShape.moveTo(-hbHalfZ, hbBotY);
+  hbShape.lineTo(hbHalfZ, hbBotY);
+  hbShape.lineTo(hbHalfZ - 0.015, hbTopY - hbTopRadius);
+  hbShape.quadraticCurveTo(hbHalfZ - 0.02, hbTopY, hbHalfZ - hbTopRadius, hbTopY);
+  hbShape.lineTo(-hbHalfZ + hbTopRadius, hbTopY);
+  hbShape.quadraticCurveTo(-hbHalfZ + 0.02, hbTopY, -hbHalfZ + 0.015, hbTopY - hbTopRadius);
+  hbShape.closePath();
 
-  const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.92, h + 0.06), oakMat);
-  headboard.position.set(w / 2 - 0.06, 0.46, 0);
+  const hbGeo = new THREE.ExtrudeGeometry(hbShape, {
+    depth: 0.095,
+    bevelEnabled: true,
+    bevelThickness: 0.024,
+    bevelSize: 0.02,
+    bevelSegments: 4,
+  });
+  hbGeo.rotateY(Math.PI / 2);
+  const headboard = new THREE.Mesh(hbGeo, fabricMat);
+  headboard.position.set(w / 2 - 0.12, 0, 0);
   headboard.castShadow = true;
   headboard.receiveShadow = true;
   group.add(headboard);
 
-  const mattress = new THREE.Mesh(new THREE.BoxGeometry(w - 0.24, 0.22, h - 0.28), mattressMat);
-  mattress.position.set(-0.06, 0.34, 0);
+  // 2. Thick rounded-corner upholstered perimeter frame (giroletto imbottito)
+  const footX = -w / 2 + 0.024;
+  const backX = w / 2 - 0.115;
+  const halfFrameZ = Math.max(0.42, h / 2 - 0.02);
+  const frontCornerR = Math.min(0.17, halfFrameZ * 0.28);
+  const backCornerR = 0.03;
+
+  const frameShape = new THREE.Shape();
+  frameShape.moveTo(footX + frontCornerR, -halfFrameZ);
+  frameShape.lineTo(backX - backCornerR, -halfFrameZ);
+  frameShape.quadraticCurveTo(backX, -halfFrameZ, backX, -halfFrameZ + backCornerR);
+  frameShape.lineTo(backX, halfFrameZ - backCornerR);
+  frameShape.quadraticCurveTo(backX, halfFrameZ, backX - backCornerR, halfFrameZ);
+  frameShape.lineTo(footX + frontCornerR, halfFrameZ);
+  frameShape.quadraticCurveTo(footX, halfFrameZ, footX, halfFrameZ - frontCornerR);
+  frameShape.lineTo(footX, -halfFrameZ + frontCornerR);
+  frameShape.quadraticCurveTo(footX, -halfFrameZ, footX + frontCornerR, -halfFrameZ);
+
+  const railThick = 0.115;
+  const innerMinX = footX + railThick;
+  const innerMaxX = backX - 0.02;
+  const innerHalfZ = Math.max(0.28, halfFrameZ - railThick);
+  const holePath = new THREE.Path();
+  holePath.moveTo(innerMinX, -innerHalfZ);
+  holePath.lineTo(innerMaxX, -innerHalfZ);
+  holePath.lineTo(innerMaxX, innerHalfZ);
+  holePath.lineTo(innerMinX, innerHalfZ);
+  holePath.closePath();
+  frameShape.holes.push(holePath);
+
+  const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
+    depth: 0.27,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.018,
+    bevelSegments: 3,
+  });
+  frameGeo.rotateX(-Math.PI / 2);
+  const frameMesh = new THREE.Mesh(frameGeo, fabricMat);
+  frameMesh.position.set(0, 0.04, 0);
+  frameMesh.castShadow = true;
+  frameMesh.receiveShadow = true;
+  group.add(frameMesh);
+
+  // Subtle recessed dark feet & visible inner wooden slat border
+  [
+    [footX + 0.16, -halfFrameZ + 0.12],
+    [footX + 0.16, halfFrameZ - 0.12],
+    [backX - 0.08, -halfFrameZ + 0.12],
+    [backX - 0.08, halfFrameZ - 0.12],
+  ].forEach(([gx, gz]) => {
+    const glide = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.022, 10), glideMat);
+    glide.position.set(gx, 0.011, gz);
+    group.add(glide);
+  });
+
+  const slatsDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.4, innerMaxX - innerMinX - 0.01), 0.03, innerHalfZ * 1.96),
+    slatMat
+  );
+  slatsDeck.position.set((innerMinX + innerMaxX) / 2, 0.165, 0);
+  slatsDeck.receiveShadow = true;
+  group.add(slatsDeck);
+
+  // 3. Fitted mattress inset inside the rounded beige upholstered frame
+  const matLen = Math.max(0.5, innerMaxX - innerMinX - 0.015);
+  const matWid = Math.max(0.5, innerHalfZ * 2 - 0.015);
+  const matCx = (innerMinX + innerMaxX) / 2;
+  const mattress = new THREE.Mesh(new THREE.BoxGeometry(matLen, 0.21, matWid), mattressMat);
+  mattress.position.set(matCx, 0.285, 0);
   mattress.castShadow = true;
   mattress.receiveShadow = true;
   group.add(mattress);
 
-  const duvet = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.12, h - 0.22), duvetMat);
-  duvet.position.set(-w * 0.18, 0.44, 0);
+  // Neat folded duvet & linen runner leaving the plush perimeter rails visible
+  const duvetLen = matLen * 0.64;
+  const duvet = new THREE.Mesh(new THREE.BoxGeometry(duvetLen, 0.055, matWid + 0.025), duvetMat);
+  duvet.position.set(innerMinX + duvetLen / 2 + 0.01, 0.395, 0);
   duvet.castShadow = true;
   duvet.receiveShadow = true;
   group.add(duvet);
 
-  [-h * 0.22, h * 0.22].forEach((pz) => {
-    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.66), pillowMat);
-    pillow.position.set(w / 2 - 0.42, 0.48, pz);
+  const foldBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.062, matWid + 0.03), seamMat);
+  foldBar.position.set(innerMinX + duvetLen + 0.06, 0.396, 0);
+  foldBar.castShadow = true;
+  group.add(foldBar);
+
+  // 4. Two plush pillows resting against the rounded headboard
+  const pillowW = Math.min(0.68, matWid * 0.42);
+  [-matWid * 0.24, matWid * 0.24].forEach((pz) => {
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.11, pillowW), pillowMat);
+    pillow.position.set(innerMaxX - 0.26, 0.435, pz);
+    pillow.rotation.z = -0.18;
     pillow.castShadow = true;
     group.add(pillow);
   });
 
-  [-h / 2 - 0.22, h / 2 + 0.22].forEach((nz) => {
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.38), oakMat);
-    stand.position.set(w / 2 - 0.24, 0.22, nz);
-    stand.castShadow = true;
-    group.add(stand);
+  return group;
+}
 
-    const lampBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.07, 0.12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.3 })
-    );
-    lampBase.position.set(w / 2 - 0.24, 0.5, nz);
-    group.add(lampBase);
-
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.14, 14), lampShadeMat);
-    shade.position.set(w / 2 - 0.24, 0.62, nz);
-    group.add(shade);
+function buildNightstandGroup(w: number, h: number, colorHex?: string): THREE.Group {
+  const group = new THREE.Group();
+  const bodyColor = colorHex ? new THREE.Color(colorHex) : new THREE.Color(0xbab4ac);
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    roughness: 0.48,
+    metalness: 0.04,
   });
+  const grooveMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3835,
+    roughness: 0.72,
+    metalness: 0.1,
+  });
+  const glassTopMat = new THREE.MeshPhysicalMaterial({
+    color: 0x6b6660,
+    roughness: 0.16,
+    metalness: 0.14,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.12,
+  });
+
+  const totalH = 0.48;
+  const plinthH = 0.022;
+  const carcaseH = totalH - plinthH - 0.016;
+
+  // Recessed dark plinth base
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.18, w - 0.03), plinthH, Math.max(0.18, h - 0.03)),
+    grooveMat
+  );
+  plinth.position.set(0, plinthH / 2, 0);
+  group.add(plinth);
+
+  // Main matte greige body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, carcaseH, Math.max(0.2, h - 0.014)), bodyMat);
+  body.position.set(0, plinthH + carcaseH / 2, -0.007);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Two clean handleless front drawers (+Z front face) with crisp shadow reveal
+  const drawerW = Math.max(0.16, w - 0.01);
+  const drawerH = (carcaseH - 0.022) / 2;
+  const botDrawer = new THREE.Mesh(new THREE.BoxGeometry(drawerW, drawerH, 0.016), bodyMat);
+  botDrawer.position.set(0, plinthH + 0.006 + drawerH / 2, h / 2 - 0.008);
+  botDrawer.castShadow = true;
+  group.add(botDrawer);
+
+  const topDrawer = new THREE.Mesh(new THREE.BoxGeometry(drawerW, drawerH, 0.016), bodyMat);
+  topDrawer.position.set(0, plinthH + 0.016 + drawerH * 1.5, h / 2 - 0.008);
+  topDrawer.castShadow = true;
+  group.add(topDrawer);
+
+  const reveal = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.14, w - 0.024), 0.006, 0.01),
+    grooveMat
+  );
+  reveal.position.set(0, plinthH + 0.011 + drawerH, h / 2 - 0.01);
+  group.add(reveal);
+
+  // Signature raised top rim framing the recessed smoked-glass tray top
+  const rimH = 0.016;
+  const rimY = totalH - rimH / 2;
+  const rimT = 0.018;
+  const backRim = new THREE.Mesh(new THREE.BoxGeometry(w, rimH, rimT), bodyMat);
+  backRim.position.set(0, rimY, -h / 2 + rimT / 2);
+  group.add(backRim);
+
+  const frontRim = new THREE.Mesh(new THREE.BoxGeometry(w, rimH, rimT), bodyMat);
+  frontRim.position.set(0, rimY, h / 2 - rimT / 2);
+  group.add(frontRim);
+
+  [-w / 2 + rimT / 2, w / 2 - rimT / 2].forEach((rx) => {
+    const sideRim = new THREE.Mesh(
+      new THREE.BoxGeometry(rimT, rimH, Math.max(0.1, h - rimT * 2)),
+      bodyMat
+    );
+    sideRim.position.set(rx, rimY, 0);
+    group.add(sideRim);
+  });
+
+  const trayInlay = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.14, w - rimT * 2), 0.008, Math.max(0.14, h - rimT * 2)),
+    glassTopMat
+  );
+  trayInlay.position.set(0, totalH - 0.011, 0);
+  trayInlay.receiveShadow = true;
+  group.add(trayInlay);
 
   return group;
 }
@@ -836,6 +1227,7 @@ export function HouseMap3D({
   showFurniture,
   showLabels,
   showMeasurements,
+  onToggleMeasurements,
   isDark = false,
   readOnly = false,
   canQuickEditSegments = !readOnly,
@@ -1035,13 +1427,11 @@ export function HouseMap3D({
     // Textures & Shared Materials
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const parquetTex = createProceduralWoodTexture(maxAniso);
-    const bathTileTex = createProceduralTileTexture('#e2ecf4', '#cbd5e1', 8, maxAniso);
-    const kitchenTileTex = createProceduralTileTexture('#e9e5f5', '#cbd5e1', 6, maxAniso);
-    const corridorTex = createProceduralTileTexture('#dcecf7', '#bdd4e7', 6, maxAniso);
     const terraceTileTex = createProceduralTileTexture('#e6dbc8', '#b8a890', 7, maxAniso);
     const rugTex = createRugTexture(maxAniso);
     const noGoTex = createNoGoStripeTexture(maxAniso);
     const pianoKeysTex = createPianoKeysTexture(maxAniso);
+    const masterWallpaperTex = createMasterWallpaperTexture(maxAniso);
 
     const surroundMat = new THREE.MeshStandardMaterial({
       color: isDarkRef.current ? 0x171b22 : 0xe2e8f0,
@@ -1055,29 +1445,37 @@ export function HouseMap3D({
     scene.add(surroundGround);
 
     const floorMaterials: Record<string, THREE.MeshStandardMaterial> = {
-      parquet: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.56, metalness: 0.04 }),
-      corridor: new THREE.MeshStandardMaterial({ map: corridorTex, roughness: 0.42, metalness: 0.05 }),
-      tile_bath: new THREE.MeshStandardMaterial({ map: bathTileTex, roughness: 0.34, metalness: 0.06 }),
-      tile_kitchen: new THREE.MeshStandardMaterial({ map: kitchenTileTex, roughness: 0.36, metalness: 0.06 }),
-      tile_utility: new THREE.MeshStandardMaterial({ map: corridorTex, roughness: 0.5, metalness: 0.04 }),
+      parquet: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.48, metalness: 0.04 }),
+      corridor: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.48, metalness: 0.04 }),
+      tile_bath: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.48, metalness: 0.04 }),
+      tile_kitchen: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.48, metalness: 0.04 }),
+      tile_utility: new THREE.MeshStandardMaterial({ map: parquetTex, roughness: 0.48, metalness: 0.04 }),
       terrace: new THREE.MeshStandardMaterial({ map: terraceTileTex, roughness: 0.65, metalness: 0.04 }),
     };
 
     const slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85, metalness: 0.05 });
     const terraceSlabMat = new THREE.MeshStandardMaterial({ color: 0xb6a997, roughness: 0.88, metalness: 0.04 });
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02 });
-    const wallLockedMat = new THREE.MeshStandardMaterial({
-      color: 0xa7f3d0,
-      emissive: 0x059669,
+    const masterWallpaperMat = new THREE.MeshStandardMaterial({
+      map: masterWallpaperTex,
+      roughness: 0.86,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const wallUnsafeMat = new THREE.MeshStandardMaterial({
+      color: 0xfca5a5,
+      emissive: 0xdc2626,
       emissiveIntensity: 0.24,
       roughness: 0.62,
       metalness: 0.04,
     });
     const wallAutoSafeMat = new THREE.MeshStandardMaterial({
-      color: 0xa5f3fc,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.2,
-      roughness: 0.64,
+      color: 0x86efac,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.22,
+      roughness: 0.62,
       metalness: 0.04,
     });
     const wallSelectedMat = new THREE.MeshStandardMaterial({
@@ -1088,8 +1486,8 @@ export function HouseMap3D({
       metalness: 0.1,
     });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.1 });
-    const wallCapLockedMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.5, metalness: 0.14 });
-    const wallCapAutoSafeMat = new THREE.MeshStandardMaterial({ color: 0x0891b2, roughness: 0.5, metalness: 0.14 });
+    const wallCapUnsafeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5, metalness: 0.14 });
+    const wallCapAutoSafeMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5, metalness: 0.14 });
     const wallCapSelectedMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, metalness: 0.2 });
     const columnMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, metalness: 0.05 });
     const columnCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.15 });
@@ -1101,16 +1499,16 @@ export function HouseMap3D({
 
     const parapetCurbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75, metalness: 0.08 });
     const parapetRailMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 });
-    const parapetLockedMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.28,
+    const parapetUnsafeMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xdc2626,
+      emissiveIntensity: 0.26,
       roughness: 0.45,
       metalness: 0.18,
     });
     const parapetAutoSafeMat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x0891b2,
+      color: 0x22c55e,
+      emissive: 0x16a34a,
       emissiveIntensity: 0.24,
       roughness: 0.45,
       metalness: 0.18,
@@ -1205,61 +1603,23 @@ export function HouseMap3D({
       transparent: true,
       opacity: 0.7,
     });
-    const doorLockedFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x059669,
-      emissive: 0x047857,
-      emissiveIntensity: 0.34,
-      roughness: 0.45,
-      metalness: 0.14,
-    });
-    const doorLockedLeafMat = new THREE.MeshStandardMaterial({
-      color: 0x34d399,
-      emissive: 0x059669,
-      emissiveIntensity: 0.26,
-      roughness: 0.48,
-      metalness: 0.08,
-    });
-    const doorLockedGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x6ee7b7,
-      emissive: 0x10b981,
-      emissiveIntensity: 0.22,
-      transparent: true,
-      opacity: 0.48,
-      roughness: 0.1,
-      metalness: 0.1,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      depthWrite: false,
-    });
-    const doorLockedStripMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.4,
-      roughness: 0.36,
-      metalness: 0.15,
-    });
-    const doorLockedSwingLineMat = new THREE.LineBasicMaterial({
-      color: 0x10b981,
-      transparent: true,
-      opacity: 0.85,
-    });
     const doorAutoSafeFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x0891b2,
-      emissive: 0x0e7490,
+      color: 0x16a34a,
+      emissive: 0x15803d,
       emissiveIntensity: 0.3,
       roughness: 0.45,
       metalness: 0.14,
     });
     const doorAutoSafeLeafMat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x0891b2,
+      color: 0x4ade80,
+      emissive: 0x16a34a,
       emissiveIntensity: 0.22,
       roughness: 0.48,
       metalness: 0.08,
     });
     const doorAutoSafeGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x67e8f9,
-      emissive: 0x06b6d4,
+      color: 0x86efac,
+      emissive: 0x22c55e,
       emissiveIntensity: 0.18,
       transparent: true,
       opacity: 0.45,
@@ -1270,14 +1630,14 @@ export function HouseMap3D({
       depthWrite: false,
     });
     const doorAutoSafeStripMat = new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      emissive: 0x0891b2,
+      color: 0x22c55e,
+      emissive: 0x16a34a,
       emissiveIntensity: 0.36,
       roughness: 0.36,
       metalness: 0.15,
     });
     const doorAutoSafeSwingLineMat = new THREE.LineBasicMaterial({
-      color: 0x06b6d4,
+      color: 0x22c55e,
       transparent: true,
       opacity: 0.82,
     });
@@ -2249,31 +2609,31 @@ export function HouseMap3D({
           entry.body.material = isSel
             ? parapetSelectedMat
             : isLocked
-              ? parapetLockedMat
+              ? parapetCurbMat
               : isAutoSafe
                 ? parapetAutoSafeMat
-                : parapetCurbMat;
+                : parapetUnsafeMat;
           if (entry.cap) {
             entry.cap.material = isSel
               ? parapetSelectedMat
               : isLocked
-                ? parapetLockedMat
+                ? parapetRailMat
                 : isAutoSafe
                   ? parapetAutoSafeMat
-                  : parapetRailMat;
+                  : parapetUnsafeMat;
           }
         } else {
           entry.body.material = isLocked
-            ? wallLockedMat
+            ? wallMat
             : isAutoSafe
               ? wallAutoSafeMat
-              : wallMat;
+              : wallUnsafeMat;
           if (entry.cap) {
             entry.cap.material = isLocked
-              ? wallCapLockedMat
+              ? wallCapMat
               : isAutoSafe
                 ? wallCapAutoSafeMat
-                : wallCapMat;
+                : wallCapUnsafeMat;
           }
         }
       }
@@ -2319,34 +2679,18 @@ export function HouseMap3D({
         const isDoorLocked = Boolean(dv.door.locked || dv.door.lockedFields?.width);
         const isDoorAutoSafe = !isDoorLocked && autoSafeDoorSet.has(dId);
 
-        const nextFrameMat = isDoorLocked
-          ? doorLockedFrameMat
-          : isDoorAutoSafe
-            ? doorAutoSafeFrameMat
-            : dv.defaultFrameMat;
-        const nextLeafMat = isDoorLocked
-          ? doorLockedLeafMat
-          : isDoorAutoSafe
-            ? doorAutoSafeLeafMat
-            : dv.defaultLeafMat;
-        const nextGlassMat = isDoorLocked
-          ? doorLockedGlassMat
-          : isDoorAutoSafe
-            ? doorAutoSafeGlassMat
-            : vetrataGlassMat;
-        const nextLineMat = isDoorLocked
-          ? doorLockedSwingLineMat
-          : isDoorAutoSafe
-            ? doorAutoSafeSwingLineMat
-            : doorSwingLineMat;
+        const nextFrameMat = isDoorAutoSafe ? doorAutoSafeFrameMat : dv.defaultFrameMat;
+        const nextLeafMat = isDoorAutoSafe ? doorAutoSafeLeafMat : dv.defaultLeafMat;
+        const nextGlassMat = isDoorAutoSafe ? doorAutoSafeGlassMat : vetrataGlassMat;
+        const nextLineMat = isDoorAutoSafe ? doorAutoSafeSwingLineMat : doorSwingLineMat;
 
         for (const f of dv.frames) f.material = nextFrameMat;
         for (const l of dv.leaves) l.material = nextLeafMat;
         for (const g of dv.glassPanes) g.material = nextGlassMat;
         for (const ln of dv.floorLines) ln.material = nextLineMat;
         if (dv.floorStrip) {
-          if ((isDoorLocked || isDoorAutoSafe) && !isDoorSel) {
-            dv.floorStrip.material = isDoorLocked ? doorLockedStripMat : doorAutoSafeStripMat;
+          if (isDoorAutoSafe && !isDoorSel) {
+            dv.floorStrip.material = doorAutoSafeStripMat;
             dv.floorStrip.visible = true;
           } else {
             dv.floorStrip.visible = false;
@@ -2361,11 +2705,9 @@ export function HouseMap3D({
         const isDoorAutoSafe = !isDoorLocked && autoSafeDoorSet.has(dId);
         lintelMesh.material = isDoorSel
           ? wallSelectedMat
-          : isDoorLocked
-            ? wallLockedMat
-            : isDoorAutoSafe
-              ? wallAutoSafeMat
-              : wallMat;
+          : isDoorAutoSafe
+            ? wallAutoSafeMat
+            : wallMat;
       }
 
       for (const entry of openBoundaryMeshEntries) {
@@ -2414,12 +2756,32 @@ export function HouseMap3D({
       doorVisualMap.clear();
       openBoundaryMeshEntries.length = 0;
 
+      const applyWorldFloorUvs = (
+        geo: THREE.BufferGeometry,
+        offsetX: number,
+        offsetZ: number,
+        tileSpanX: number,
+        tileSpanZ: number
+      ) => {
+        const posAttr = geo.attributes.position;
+        const uvAttr = geo.attributes.uv;
+        if (!posAttr || !uvAttr) return;
+        for (let i = 0; i < posAttr.count; i++) {
+          const wx = offsetX + posAttr.getX(i);
+          const wz = offsetZ - posAttr.getY(i);
+          uvAttr.setXY(i, wx / tileSpanX, wz / tileSpanZ);
+        }
+        uvAttr.needsUpdate = true;
+      };
+
       // 1. Rooms (using clippedRects for zero Z-fighting!)
       for (const room of currentPlan.rooms) {
         const hlList: THREE.Object3D[] = [];
         const isOutdoor = Boolean(room.isOutdoor);
         const floorY = isOutdoor ? -0.006 : 0.004;
         const slabY = isOutdoor ? -0.075 : -0.07;
+        const tileSpanX = isOutdoor ? 1.8 : 2.4;
+        const tileSpanZ = isOutdoor ? 1.8 : 1.38;
 
         if (!room.isOrthogonal && room.polygon.length >= 3) {
           const shape = new THREE.Shape();
@@ -2439,6 +2801,7 @@ export function HouseMap3D({
           dynamicRoomsGroup.add(slab);
 
           const floorGeo = new THREE.ShapeGeometry(shape);
+          applyWorldFloorUvs(floorGeo, 0, 0, tileSpanX, tileSpanZ);
           const floorMesh = new THREE.Mesh(
             floorGeo,
             floorMaterials[room.floorKind] || floorMaterials.parquet
@@ -2471,8 +2834,10 @@ export function HouseMap3D({
             slab.receiveShadow = true;
             dynamicRoomsGroup.add(slab);
 
+            const floorGeo = new THREE.PlaneGeometry(r.w, r.h);
+            applyWorldFloorUvs(floorGeo, cx, cz, tileSpanX, tileSpanZ);
             const floorMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(r.w, r.h),
+              floorGeo,
               floorMaterials[room.floorKind] || floorMaterials.parquet
             );
             floorMesh.rotation.x = -Math.PI / 2;
@@ -2709,6 +3074,25 @@ export function HouseMap3D({
         cap.layers.enable(1);
         cap.userData.wallId = w.id;
         wallUnit.add(cap);
+
+        if (w.id === 'w_matrimoniale_nord' && isH) {
+          const ceilH = currentPlan.ceilingHeight || FLOORPLAN_CEILING_HEIGHT_M;
+          const bbMinY = Math.min(0.25, 0.075 / ceilH);
+          const wpHeight = WALL_UNIT_HEIGHT - bbMinY;
+          const westInset = (currentPlan.exteriorWallThicknessM ?? 0.3) / 2;
+          const eastInset = (currentPlan.interiorWallThicknessM ?? 0.1) / 2;
+          const wpWidth = Math.max(0.2, len - westInset - eastInset);
+          const wpCenterX = dx >= 0 ? (westInset - eastInset) / 2 : (eastInset - westInset) / 2;
+          const wpZ = (dx >= 0 ? 1 : -1) * (thick / 2 + 0.0012);
+          const wallpaperMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(wpWidth, wpHeight),
+            masterWallpaperMat
+          );
+          wallpaperMesh.position.set(wpCenterX, bbMinY + wpHeight / 2, wpZ);
+          if (dx < 0) wallpaperMesh.rotation.y = Math.PI;
+          wallpaperMesh.receiveShadow = true;
+          wallUnit.add(wallpaperMesh);
+        }
 
         wallsPivot.add(wallUnit);
         wallMeshMap.set(w.id, { body, cap, isParapet: false });
@@ -3285,7 +3669,7 @@ export function HouseMap3D({
           door.orientation === 'v'
             ? new THREE.BoxGeometry(thresholdDepth, 0.016, len)
             : new THREE.BoxGeometry(len, 0.016, thresholdDepth);
-        const floorStripMesh = new THREE.Mesh(thresholdGeo, doorLockedStripMat);
+        const floorStripMesh = new THREE.Mesh(thresholdGeo, doorAutoSafeStripMat);
         floorStripMesh.position.set(
           mapTo3dX(door.orientation === 'v' ? door.pos : midCoord),
           0.014,
@@ -4384,7 +4768,9 @@ export function HouseMap3D({
     function buildFurnitureModelForItem(item: FloorFurnitureItem): THREE.Group | null {
       switch (item.kind) {
         case 'double_bed':
-          return buildDoubleBedGroup(item.w, item.h);
+          return buildDoubleBedGroup(item.w, item.h, item.color);
+        case 'nightstand':
+          return buildNightstandGroup(item.w, item.h, item.color);
         case 'sofa_l':
           return buildSofaLGroup(item.w, item.h);
         case 'sofa_2':
@@ -4598,7 +4984,7 @@ export function HouseMap3D({
       if (
         !showLbl &&
         !showMeas &&
-        !selRoom &&
+        selectedEdgeIndexRef.current === null &&
         !activeDrag &&
         !activeDoorDrag &&
         !activeMultiDrag &&
@@ -4640,7 +5026,7 @@ export function HouseMap3D({
         : null;
 
       if (
-        (showMeas || Boolean(selRoomObj)) &&
+        showMeas &&
         !activeDrag &&
         !activeDoorDrag &&
         !activeMultiDrag &&
@@ -4653,8 +5039,7 @@ export function HouseMap3D({
           const isParapet = w.kind === 'parapet';
           const isRoomMatch = Boolean(selRoom && w.roomIds.includes(selRoom));
           const shouldShow =
-            isRoomMatch ||
-            (showMeas && ((isParapet && visLen >= 0.15) || (w.exterior && visLen >= 1.8)));
+            isRoomMatch || (isParapet && visLen >= 0.15) || (w.exterior && visLen >= 1.8);
           if (!shouldShow) continue;
 
           const visSegs = isRoomMatch ? getWallVisibleSegments(w, selRoom) : null;
@@ -4727,7 +5112,6 @@ export function HouseMap3D({
         }
 
         for (const col of currentPlan.columns) {
-          if (!showMeas && (!selRoomObj || col.roomId !== selRoomObj.id)) continue;
           _projVec.set(mapTo3dX(col.x), wallTopY + 0.24, mapTo3dZ(col.y));
           _projVec.project(camera);
           const visible = _projVec.z >= -1 && _projVec.z <= 1;
@@ -6279,13 +6663,13 @@ export function HouseMap3D({
       });
       unifiedRoomHlMat.dispose();
       unifiedRoomHlBorderMat.dispose();
-      wallLockedMat.dispose();
+      wallUnsafeMat.dispose();
       wallAutoSafeMat.dispose();
       wallSelectedMat.dispose();
-      wallCapLockedMat.dispose();
+      wallCapUnsafeMat.dispose();
       wallCapAutoSafeMat.dispose();
       wallCapSelectedMat.dispose();
-      parapetLockedMat.dispose();
+      parapetUnsafeMat.dispose();
       parapetAutoSafeMat.dispose();
       parapetSelectedMat.dispose();
       battiscopaMat.dispose();
@@ -6318,11 +6702,6 @@ export function HouseMap3D({
       vetrataGlassMat.dispose();
       doorHitMat.dispose();
       doorSwingLineMat.dispose();
-      doorLockedFrameMat.dispose();
-      doorLockedLeafMat.dispose();
-      doorLockedGlassMat.dispose();
-      doorLockedStripMat.dispose();
-      doorLockedSwingLineMat.dispose();
       doorAutoSafeFrameMat.dispose();
       doorAutoSafeLeafMat.dispose();
       doorAutoSafeGlassMat.dispose();
@@ -6331,15 +6710,14 @@ export function HouseMap3D({
       openBoundaryMat.dispose();
       openBoundarySelectedMat.dispose();
       openBoundaryHitMat.dispose();
+      masterWallpaperMat.dispose();
       [
         parquetTex,
-        bathTileTex,
-        kitchenTileTex,
-        corridorTex,
         terraceTileTex,
         rugTex,
         noGoTex,
         pianoKeysTex,
+        masterWallpaperTex,
         envTex,
       ].forEach((t) => t.dispose());
       renderer.dispose();
@@ -6407,26 +6785,30 @@ export function HouseMap3D({
           <span className="text-slate-400">·</span>
           <span>H {formatMeters(plan.ceilingHeight)}</span>
         </div>
-        {(plan.lockedWallIds.length > 0 ||
-          plan.doors.some((d) => Boolean(d.locked || d.lockedFields?.width)) ||
-          autoSafeWallIds.length > 0 ||
-          autoSafeDoorIds.length > 0) && (
-          <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-semibold text-slate-700 dark:text-stone-200 flex items-center gap-2">
-            {(plan.lockedWallIds.length > 0 ||
-              plan.doors.some((d) => Boolean(d.locked || d.lockedFields?.width))) && (
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 dark:bg-emerald-400 inline-block" />
-                <span>Sicure</span>
-              </span>
-            )}
-            {(autoSafeWallIds.length > 0 || autoSafeDoorIds.length > 0) && (
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-cyan-600 dark:bg-cyan-400 inline-block" />
-                <span>Dedotte</span>
-              </span>
-            )}
-          </div>
-        )}
+        {(() => {
+          const autoSafeSet3D = new Set(autoSafeWallIds);
+          const hasUnsafeWalls = plan.walls.some(
+            (w) => !plan.lockedWallIds.includes(w.id) && !autoSafeSet3D.has(w.id)
+          );
+          const hasDeduced = autoSafeWallIds.length > 0 || autoSafeDoorIds.length > 0;
+          if (!hasUnsafeWalls && !hasDeduced) return null;
+          return (
+            <div className="px-2 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-xs text-[10px] font-semibold text-slate-700 dark:text-stone-200 flex items-center gap-2">
+              {hasUnsafeWalls && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-red-600 dark:bg-red-400 inline-block" />
+                  <span>Non sicure</span>
+                </span>
+              )}
+              {hasDeduced && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-green-600 dark:bg-green-400 inline-block" />
+                  <span>Dedotte</span>
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Semantic Projected Room Labels & Measurement Callouts (no backdrop-filter over WebGL) */}
@@ -6504,27 +6886,48 @@ export function HouseMap3D({
       )}
 
       {/* Unified Collapsible Bottom Control Dock (solid surface, zero backdrop-blur over WebGL) */}
-      <div className="absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(96%,740px)] flex flex-col items-center pointer-events-none">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setDockCollapsed((prev) => !prev);
-          }}
-          className="pointer-events-auto mb-1 sm:mb-1.5 min-h-[30px] px-3 py-1 rounded-xl sm:rounded-t-xl sm:rounded-b-md bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-stone-200 border border-slate-200/90 dark:border-white/15 text-[11px] font-semibold inline-flex items-center gap-1 shadow-sm whitespace-nowrap hover:bg-white dark:hover:bg-slate-800 transition-colors"
-        >
-          {dockCollapsed ? (
-            <>
-              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-              <span>Comandi 3D</span>
-            </>
-          ) : (
-            <>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-              <span>Nascondi</span>
-            </>
+      <div className="absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(96%,780px)] flex flex-col items-center pointer-events-none">
+        <div className="pointer-events-auto mb-1 sm:mb-1.5 flex items-center gap-1.5">
+          {dockCollapsed && onToggleMeasurements && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onToggleMeasurements();
+              }}
+              aria-pressed={showMeasurements}
+              title={showMeasurements ? 'Nascondi misure 3D' : 'Mostra misure 3D'}
+              className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 shadow-sm whitespace-nowrap transition-colors ${
+                showMeasurements
+                  ? 'bg-amber-600 text-white border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-300'
+                  : 'bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-stone-200 border-slate-200/90 dark:border-white/15 hover:bg-white dark:hover:bg-slate-800'
+              }`}
+            >
+              <Ruler className="w-3.5 h-3.5 shrink-0" />
+              <span>Misure</span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              setDockCollapsed((prev) => !prev);
+            }}
+            className="min-h-[30px] px-3 py-1 rounded-xl sm:rounded-t-xl sm:rounded-b-md bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-stone-200 border border-slate-200/90 dark:border-white/15 text-[11px] font-semibold inline-flex items-center gap-1 shadow-sm whitespace-nowrap hover:bg-white dark:hover:bg-slate-800 transition-colors"
+          >
+            {dockCollapsed ? (
+              <>
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                <span>Comandi 3D</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                <span>Nascondi</span>
+              </>
+            )}
+          </button>
+        </div>
 
         {!dockCollapsed && (
           <div className="pointer-events-auto w-full rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-white/15 shadow-lg px-2 py-1.5 sm:px-2.5 sm:py-2 flex flex-nowrap overflow-x-auto sm:flex-wrap items-center justify-start sm:justify-between gap-1.5 sm:gap-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -6573,6 +6976,26 @@ export function HouseMap3D({
               >
                 {highWalls ? `Muri ${formatMeters(plan.ceilingHeight)}` : 'Muri bassi'}
               </button>
+
+              {onToggleMeasurements && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onToggleMeasurements();
+                  }}
+                  aria-pressed={showMeasurements}
+                  title={showMeasurements ? 'Nascondi misure 3D' : 'Mostra misure 3D'}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                    showMeasurements
+                      ? 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-stone-200 dark:hover:bg-white/[0.14]'
+                  }`}
+                >
+                  <Ruler className="w-3.5 h-3.5 shrink-0" />
+                  <span>Misure</span>
+                </button>
+              )}
 
               {showFurniture && (
                 <button
