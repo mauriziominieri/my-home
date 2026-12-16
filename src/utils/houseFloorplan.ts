@@ -2214,6 +2214,39 @@ function applyMaurizioSafePreset(base: HouseFloorplanCustomization): HouseFloorp
     };
   }
 
+  // Align touching Camera Matrimoniale east wall (x = xWest) when interior thickness shifts from 10cm baseline
+  const prevMat = prevRoomOv.camera_matrimoniale;
+  if (prevMat?.polygon && prevMat.polygon.length >= 4) {
+    if (Math.abs(dInt) > 0.0001) {
+      let matChanged = false;
+      const nextMatPoly = prevMat.polygon.map((p) => {
+        if (Math.abs(p.x - 4.3) < 0.008) {
+          matChanged = true;
+          return { x: xWest, y: p.y };
+        }
+        return p;
+      });
+      if (matChanged) {
+        nextRoomOverrides.camera_matrimoniale = {
+          ...prevMat,
+          polygon: ensureClockwisePolygon(cleanPolygonVertices(nextMatPoly, false)),
+          rects: undefined,
+        };
+      }
+    }
+  } else if (Math.abs(dInt) > 0.0001 && !prevMat?.rects) {
+    nextRoomOverrides.camera_matrimoniale = {
+      ...prevMat,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: xWest, y: 0 },
+        { x: xWest, y: 3.7 },
+        { x: 0, y: 3.7 },
+      ],
+      rects: undefined,
+    };
+  }
+
   const prevDoors = base.doorOverrides || {};
   const prevDMaurizio = prevDoors.d_maurizio;
   const prevDVetrata = prevDoors.d_vetrata_maurizio;
@@ -4786,15 +4819,33 @@ function shiftRoomPolygonBoundarySpan(
     }
   }
 
-  const cleaned = cleanPolygonVertices(out, true);
+  // Remove only exact collinear pass-throughs without collapsing deliberate < 3cm steps
+  const cleaned: FloorPoint[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const prev = out[(i - 1 + out.length) % out.length];
+    const curr = out[i];
+    const next = out[(i + 1) % out.length];
+    const v1x = curr.x - prev.x;
+    const v1y = curr.y - prev.y;
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 < 0.002 || l2 < 0.002) continue;
+    const cross = Math.abs((v1x * v2y - v1y * v2x) / (l1 * l2));
+    const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+    if (cross < 0.0005 && dot > 0) continue;
+    cleaned.push(curr);
+  }
+  const finalPts = cleaned.length >= 3 ? cleaned : out;
   if (
-    cleaned.length < 3 ||
-    computePolygonArea(cleaned) < 0.15 ||
-    hasPolygonSelfIntersection(cleaned)
+    finalPts.length < 3 ||
+    computePolygonArea(finalPts) < 0.15 ||
+    hasPolygonSelfIntersection(finalPts)
   ) {
     return null;
   }
-  return ensureClockwisePolygon(cleaned);
+  return ensureClockwisePolygon(finalPts);
 }
 
 function isCandidatePlanStructurallyValid(
@@ -5869,7 +5920,11 @@ export function applyDoorLengthAsSegment(
     plan,
     options.preferredRoomId
   );
-  const wallSpan = Math.max(0.3, round3(bounds.max - bounds.min));
+  const slideMin = Math.max(bounds.min, bounds.rawMin);
+  const slideMax = Math.min(bounds.max, bounds.rawMax);
+  const effectiveSlideMin = slideMax - slideMin >= 0.3 ? slideMin : bounds.rawMin;
+  const effectiveSlideMax = slideMax - slideMin >= 0.3 ? slideMax : bounds.rawMax;
+  const wallSpan = Math.max(0.3, round3(effectiveSlideMax - effectiveSlideMin));
 
   // If no width change requested, apply only metadata / lock patch cleanly
   if (Math.abs(targetW - curW) < 0.0008) {
@@ -5879,7 +5934,7 @@ export function applyDoorLengthAsSegment(
   const candidateCfgs: { cfg: HouseFloorplanCustomization; penalty: number }[] = [];
 
   // Phase 1: Keep perpendicular walls & neighboring room shapes 100% invariant whenever the
-  // requested door/vetrata length fits inside the host wall span [bounds.min, bounds.max].
+  // requested door/vetrata length fits inside the shared host wall span [effectiveSlideMin, effectiveSlideMax].
   if (targetW <= wallSpan + 0.001) {
     const startBased: { s: number; e: number }[] =
       preferredAnchor === 'end'
@@ -5892,14 +5947,16 @@ export function applyDoorLengthAsSegment(
             { s: round3(door.end - targetW), e: round3(door.end) },
           ];
     const clampedStart = round3(
-      Math.max(bounds.min, Math.min(bounds.max - targetW, door.start))
+      Math.max(effectiveSlideMin, Math.min(effectiveSlideMax - targetW, door.start))
     );
     startBased.push({ s: clampedStart, e: round3(clampedStart + targetW) });
 
     for (const pair of startBased) {
-      if (pair.s < bounds.min - 0.001 || pair.e > bounds.max + 0.001) continue;
-      const candStart = round3(Math.max(bounds.min, Math.min(bounds.max - targetW, pair.s)));
-      const candEnd = round3(Math.min(bounds.max, candStart + targetW));
+      if (pair.s < effectiveSlideMin - 0.001 || pair.e > effectiveSlideMax + 0.001) continue;
+      const candStart = round3(
+        Math.max(effectiveSlideMin, Math.min(effectiveSlideMax - targetW, pair.s))
+      );
+      const candEnd = round3(Math.min(effectiveSlideMax, candStart + targetW));
       if (Math.abs(candEnd - candStart - targetW) > 0.002) continue;
 
       const cfg = buildDoorMetadataPatch(prevCustomization, candStart, candEnd);
@@ -7151,7 +7208,7 @@ function mergeOverlappingDynamicInteriorWalls(
   const lineGroups: typeof orthoWalls[] = [];
   for (const item of orthoWalls) {
     const group = lineGroups.find(
-      (g) => g[0].orient === item.orient && Math.abs(g[0].lineCoord - item.lineCoord) < 0.02
+      (g) => g[0].orient === item.orient && Math.abs(g[0].lineCoord - item.lineCoord) < 0.015
     );
     if (group) group.push(item);
     else lineGroups.push([item]);
@@ -7161,7 +7218,15 @@ function mergeOverlappingDynamicInteriorWalls(
 
   for (const group of lineGroups) {
     const orient = group[0].orient;
-    const lineCoord = group[0].lineCoord;
+    const lockedPreferred = group.find((g) => {
+      const primRoom = resolvedRooms.find((r) => r.id === g.wall.roomIds[0]);
+      return (
+        primRoom &&
+        typeof g.wall.polygonEdgeIndex === 'number' &&
+        primRoom.lockedEdges.includes(g.wall.polygonEdgeIndex)
+      );
+    });
+    const lineCoord = (lockedPreferred || group[0]).lineCoord;
     const rawCuts = group
       .flatMap((g) => [g.sMin, g.sMax])
       .sort((a, b) => a - b);
@@ -7183,9 +7248,34 @@ function mergeOverlappingDynamicInteriorWalls(
       if (covering.length === 0) continue;
 
       const primary = covering[0];
-      const mergedRoomIds = Array.from(
+      const rawMergedRoomIds = Array.from(
         new Set(covering.flatMap((c) => c.wall.roomIds))
       );
+      const spanFilteredRoomIds =
+        resolvedRooms.length > 0
+          ? rawMergedRoomIds.filter((rId) => {
+              const rm = resolvedRooms.find((r) => r.id === rId);
+              if (!rm) return false;
+              const poly = ensureClockwisePolygon(rm.polygon);
+              for (let ei = 0; ei < poly.length; ei++) {
+                const a = poly[ei];
+                const b = poly[(ei + 1) % poly.length];
+                const eH = Math.abs(a.y - b.y) < 0.015;
+                const eV = Math.abs(a.x - b.x) < 0.015;
+                if ((orient === 'h' && !eH) || (orient === 'v' && !eV)) continue;
+                const eCoord = orient === 'h' ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+                if (Math.abs(eCoord - lineCoord) >= 0.025) continue;
+                const eMin = orient === 'h' ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+                const eMax = orient === 'h' ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+                if (Math.min(eMax, t1) - Math.max(eMin, t0) > 0.02) {
+                  return true;
+                }
+              }
+              return false;
+            })
+          : rawMergedRoomIds;
+      const mergedRoomIds =
+        spanFilteredRoomIds.length > 0 ? spanFilteredRoomIds : rawMergedRoomIds;
       const isExactPrimary =
         covering.length === 1 &&
         Math.abs(primary.sMin - t0) < 0.004 &&
@@ -7442,12 +7532,27 @@ function mergeContinuousCollinearWalls(
   const hasPerpWallAt = (orient: 'h' | 'v', lineCoord: number, splitCoord: number) =>
     ortho.some((other) => {
       if (other.orient === orient) return false;
-      if (Math.abs(other.lineCoord - splitCoord) >= 0.025) return false;
-      return (
-        Math.abs(other.sMin - lineCoord) < 0.025 ||
-        Math.abs(other.sMax - lineCoord) < 0.025 ||
-        (other.sMin < lineCoord - 0.02 && other.sMax > lineCoord + 0.02)
-      );
+      if (Math.abs(other.lineCoord - splitCoord) >= 0.04) return false;
+      return other.sMin <= lineCoord + 0.12 && other.sMax >= lineCoord - 0.12;
+    }) ||
+    rooms.some((rm) => {
+      if (rm.isOutdoor) return false;
+      const poly = ensureClockwisePolygon(rm.polygon);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const isPerpEdge =
+          orient === 'v' ? Math.abs(a.y - b.y) < 0.015 : Math.abs(a.x - b.x) < 0.015;
+        if (!isPerpEdge) continue;
+        const eCoord = orient === 'v' ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+        if (Math.abs(eCoord - splitCoord) >= 0.025) continue;
+        const eMin = orient === 'v' ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+        const eMax = orient === 'v' ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+        if (eMin <= lineCoord + 0.03 && eMax >= lineCoord - 0.03 && eMax - eMin > 0.05) {
+          return true;
+        }
+      }
+      return false;
     });
 
   const out: FloorWallSegment[] = [...diagOrParapet];
@@ -7516,10 +7621,13 @@ function mergeContinuousCollinearWalls(
         lockCompatible;
       const sharedRooms = prev.wall.roomIds.some((r) => cur.wall.roomIds.includes(r));
 
+      const hasPerpDivider = hasPerpWallAt(prev.orient, prev.lineCoord, prev.sMax);
       const spallaSeparatedByPerp =
-        (isDoorSpalla(prev.wall, prev.orient) || isDoorSpalla(cur.wall, cur.orient)) &&
-        hasPerpWallAt(prev.orient, prev.lineCoord, prev.sMax) &&
-        prev.wall.roomIds.join(',') !== cur.wall.roomIds.join(',');
+        hasPerpDivider &&
+        prev.wall.roomIds.join(',') !== cur.wall.roomIds.join(',') &&
+        (isDoorSpalla(prev.wall, prev.orient) ||
+          isDoorSpalla(cur.wall, cur.orient) ||
+          lockedSet.has(prev.wall.id) !== lockedSet.has(cur.wall.id));
 
       if (touching && sameClass && sharedRooms && !spallaSeparatedByPerp) {
         const nextMax = Math.max(prev.sMax, cur.sMax);
@@ -9763,14 +9871,15 @@ export function updateFloorplanWallThicknessCustomization(
     segMax: s.segMax,
   }));
 
-  // 2) Propagate shared centerline shifts cleanly to already-overridden indoor neighbor polygons
-  for (const [key, ov] of Object.entries(nextRoomOverrides)) {
-    const rmId = key as FloorPlanRoomId;
-    if (shiftedSourceRooms.has(rmId) || !ov?.polygon || ov.polygon.length < 3) continue;
-    const baseRoom = FLOORPLAN_ROOMS.find((r) => r.id === rmId);
-    if (!baseRoom || baseRoom.isOutdoor) continue;
+  // 2) Propagate shared centerline shifts cleanly to ALL touching indoor neighbor polygons (overridden or default)
+  for (const rm of prevPlan.rooms) {
+    const rmId = rm.id;
+    if (rm.isOutdoor || shiftedSourceRooms.has(rmId)) continue;
+    const prevOv = nextRoomOverrides[rmId];
+    const sourcePoly = prevOv?.polygon && prevOv.polygon.length >= 3 ? prevOv.polygon : rm.polygon;
+    if (sourcePoly.length < 3) continue;
 
-    const pts = ensureClockwisePolygon(ov.polygon).map((p) => ({ ...p }));
+    const pts = ensureClockwisePolygon(sourcePoly).map((p) => ({ ...p }));
     let changed = false;
     const n = pts.length;
     for (let i = 0; i < n; i++) {
@@ -9809,7 +9918,7 @@ export function updateFloorplanWallThicknessCustomization(
     }
     if (changed) {
       nextRoomOverrides[rmId] = {
-        ...ov,
+        ...(prevOv || {}),
         polygon: ensureClockwisePolygon(cleanPolygonVertices(pts, false)),
         rects: undefined,
       };
@@ -10960,16 +11069,19 @@ function applySingleAxisGroupMove(
     }
   }
 
-  // Doors oriented perpendicular to moveAxis shift their host wall line perpendicularly
-  for (const d of selectedDoors) {
-    if (d.orientation !== expectedWallOrient) continue;
-    const b = getDoorWallBoundsDetailed(d, plan.rooms, plan.walls);
-    rawSpans.push({
-      coord: round3(d.pos),
-      min: round3(b.rawMin),
-      max: round3(b.rawMax),
-      fromDoorOnly: true,
-    });
+  // Doors shift walls perpendicularly ONLY when explicitly grouped with a wall or room edge;
+  // moving doors alone keeps all host walls and neighboring rooms 100% unchanged.
+  if (selectedWalls.length > 0 || selectedEdges.length > 0) {
+    for (const d of selectedDoors) {
+      if (d.orientation !== expectedWallOrient) continue;
+      const b = getDoorWallBoundsDetailed(d, plan.rooms, plan.walls);
+      rawSpans.push({
+        coord: round3(d.pos),
+        min: round3(b.rawMin),
+        max: round3(b.rawMax),
+        fromDoorOnly: true,
+      });
+    }
   }
 
   // Group & merge collinear boundary spans along each coordinate line
