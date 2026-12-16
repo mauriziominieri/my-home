@@ -297,6 +297,7 @@ export interface HouseFloorplanCustomization {
   roomOverrides: Partial<Record<FloorPlanRoomId, RoomOverride>>;
   doorOverrides?: Record<string, DoorOverride>;
   hiddenWallIds?: string[];
+  hiddenDoorIds?: string[];
   lockedWallIds?: string[];
   interiorWallThicknessM?: number;
   exteriorWallThicknessM?: number;
@@ -326,6 +327,7 @@ export interface ResolvedFloorPlanState {
   walls: ResolvedWallSegment[];
   openBoundaries: ResolvedWallSegment[];
   hiddenWallIds: string[];
+  hiddenDoorIds: string[];
   lockedWallIds: string[];
   interiorWallThicknessM: number;
   exteriorWallThicknessM: number;
@@ -7517,7 +7519,9 @@ function mergeContinuousCollinearWalls(
       const sharedRooms = prev.wall.roomIds.some((r) => cur.wall.roomIds.includes(r));
 
       const spallaSeparatedByPerp =
-        (isDoorSpalla(prev.wall, prev.orient) || isDoorSpalla(cur.wall, cur.orient)) &&
+        (isDoorSpalla(prev.wall, prev.orient) ||
+          isDoorSpalla(cur.wall, cur.orient) ||
+          lockedSet.has(prev.wall.id) !== lockedSet.has(cur.wall.id)) &&
         hasPerpWallAt(prev.orient, prev.lineCoord, prev.sMax) &&
         prev.wall.roomIds.join(',') !== cur.wall.roomIds.join(',');
 
@@ -7558,7 +7562,9 @@ function mergeContinuousCollinearWalls(
 
 function trimTJunctionWalls(
   walls: FloorWallSegment[],
-  thicknessConfig?: WallThicknessConfig
+  thicknessConfig?: WallThicknessConfig,
+  preservedOpenWallSpans: FloorWallSegment[] = [],
+  lockedWallSet?: ReadonlySet<string>
 ): FloorWallSegment[] {
   const intHalf =
     (typeof thicknessConfig?.interiorWallThicknessM === 'number' &&
@@ -7580,25 +7586,29 @@ function trimTJunctionWalls(
   const hSpans: OrthoSpan[] = [];
   const vSpans: OrthoSpan[] = [];
 
-  for (const w of walls) {
-    if (w.kind === 'parapet') continue;
+  const pushOrthoSpan = (w: FloorWallSegment, targetH: OrthoSpan[], targetV: OrthoSpan[]) => {
+    if (w.kind === 'parapet') return;
     const isH = Math.abs(w.y1 - w.y2) < 0.015;
     const isV = Math.abs(w.x1 - w.x2) < 0.015;
     if (isH) {
-      hSpans.push({
+      targetH.push({
         coord: round3((w.y1 + w.y2) / 2),
         min: round3(Math.min(w.x1, w.x2)),
         max: round3(Math.max(w.x1, w.x2)),
         exterior: Boolean(w.exterior),
       });
     } else if (isV) {
-      vSpans.push({
+      targetV.push({
         coord: round3((w.x1 + w.x2) / 2),
         min: round3(Math.min(w.y1, w.y2)),
         max: round3(Math.max(w.y1, w.y2)),
         exterior: Boolean(w.exterior),
       });
     }
+  };
+
+  for (const w of walls) {
+    pushOrthoSpan(w, hSpans, vSpans);
   }
 
   const mergeLineSpans = (raw: OrthoSpan[]) => {
@@ -7631,6 +7641,19 @@ function trimTJunctionWalls(
   const mergedH = mergeLineSpans(hSpans);
   const mergedV = mergeLineSpans(vSpans);
 
+  const hasPreserved = preservedOpenWallSpans.length > 0 && Boolean(lockedWallSet?.size);
+  let mergedWithPreservedH = mergedH;
+  let mergedWithPreservedV = mergedV;
+  if (hasPreserved) {
+    const hSpansWithPreserved = [...hSpans];
+    const vSpansWithPreserved = [...vSpans];
+    for (const pw of preservedOpenWallSpans) {
+      pushOrthoSpan(pw, hSpansWithPreserved, vSpansWithPreserved);
+    }
+    mergedWithPreservedH = mergeLineSpans(hSpansWithPreserved);
+    mergedWithPreservedV = mergeLineSpans(vSpansWithPreserved);
+  }
+
   return walls.map((w) => {
     if (w.kind === 'parapet') return w;
     const isH = Math.abs(w.y1 - w.y2) < 0.015;
@@ -7640,7 +7663,14 @@ function trimTJunctionWalls(
     const wCoord = round3(isH ? (w.y1 + w.y2) / 2 : (w.x1 + w.x2) / 2);
     let wMin = round3(isH ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2));
     let wMax = round3(isH ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2));
-    const perpList = isH ? mergedV : mergedH;
+    const usePreserved = hasPreserved && Boolean(lockedWallSet?.has(w.id));
+    const perpList = isH
+      ? usePreserved
+        ? mergedWithPreservedV
+        : mergedV
+      : usePreserved
+        ? mergedWithPreservedH
+        : mergedH;
 
     for (const p of perpList) {
       if (p.min >= wCoord - 0.025 || p.max <= wCoord + 0.025) continue;
@@ -7880,13 +7910,13 @@ export function computeWallVisibleSpanInRoom(
       }
     } else if (minIn < -0.04) {
       // Wall turns away behind `wall`'s line -> check for 270 deg reflex outer corner
-      if (Math.abs(sOw - rMin) <= hOw + 0.04 && !contStart) {
+      if (Math.abs(sOw - rMin) <= hOw + 0.04 && !contStart && maxIn > -hW + 0.01) {
         const probeX = startPtX + inX * (hW + 0.08) - ux * (hOw + 0.08);
         const probeY = startPtY + inY * (hW + 0.08) - uy * (hOw + 0.08);
         if (isPointInPolygon(probeX, probeY, poly)) {
           visStart = Math.min(visStart, sOw - hOw);
         }
-      } else if (Math.abs(sOw - rMax) <= hOw + 0.04 && !contEnd) {
+      } else if (Math.abs(sOw - rMax) <= hOw + 0.04 && !contEnd && maxIn > -hW + 0.01) {
         const probeX = endPtX + inX * (hW + 0.08) + ux * (hOw + 0.08);
         const probeY = endPtY + inY * (hW + 0.08) + uy * (hOw + 0.08);
         if (isPointInPolygon(probeX, probeY, poly)) {
@@ -8520,6 +8550,17 @@ function resolveFloorPlanStateInternal(
     ? Array.from(new Set(customization.hiddenWallIds.filter((id) => typeof id === 'string' && id.trim())))
     : [];
   const hiddenWallSet = new Set(hiddenWallIds);
+  const validDefaultDoorIds = new Set<string>(FLOORPLAN_DOORS.map((d) => d.id));
+  const hiddenDoorIds = Array.isArray(customization.hiddenDoorIds)
+    ? Array.from(
+        new Set(
+          customization.hiddenDoorIds.filter(
+            (id) => typeof id === 'string' && validDefaultDoorIds.has(id.trim())
+          )
+        )
+      )
+    : [];
+  const hiddenDoorSet = new Set(hiddenDoorIds);
   const lockedWallIds = Array.isArray(customization.lockedWallIds)
     ? Array.from(new Set(customization.lockedWallIds.filter((id) => typeof id === 'string' && id.trim())))
     : [];
@@ -8654,6 +8695,23 @@ function resolveFloorPlanStateInternal(
       }
     }
   }
+  const isDoorSpanOnOpenBoundary = (
+    door: Pick<FloorDoorway, 'orientation' | 'pos' | 'start' | 'end'>
+  ): boolean => {
+    const mid = (door.start + door.end) / 2;
+    return openBoundariesRaw.some((ob) => {
+      if (door.orientation === 'v') {
+        if (Math.abs(ob.x1 - ob.x2) > 0.08 || Math.abs(ob.x1 - door.pos) > 0.1) return false;
+        const lo = Math.min(ob.y1, ob.y2);
+        const hi = Math.max(ob.y1, ob.y2);
+        return mid >= lo - 0.02 && mid <= hi + 0.02;
+      }
+      if (Math.abs(ob.y1 - ob.y2) > 0.08 || Math.abs(ob.y1 - door.pos) > 0.1) return false;
+      const lo = Math.min(ob.x1, ob.x2);
+      const hi = Math.max(ob.x1, ob.x2);
+      return mid >= lo - 0.02 && mid <= hi + 0.02;
+    });
+  };
   const effectiveDoors: FloorDoorway[] = FLOORPLAN_DOORS.map((d) => {
     const ov = customization.doorOverrides?.[d.id];
     const defaultFinishStyle = getDoorDefaultFinishStyle(d);
@@ -8696,21 +8754,9 @@ function resolveFloorPlanStateInternal(
     }
     return baseApplied;
   }).filter((door) => {
+    if (hiddenDoorSet.has(door.id)) return false;
     if (door.isWidePassage && !door.isFrenchDoor && !door.isSliding) return true;
-    const mid = (door.start + door.end) / 2;
-    const onOpenBoundary = openBoundariesRaw.some((ob) => {
-      if (door.orientation === 'v') {
-        if (Math.abs(ob.x1 - ob.x2) > 0.08 || Math.abs(ob.x1 - door.pos) > 0.1) return false;
-        const lo = Math.min(ob.y1, ob.y2);
-        const hi = Math.max(ob.y1, ob.y2);
-        return mid >= lo - 0.02 && mid <= hi + 0.02;
-      }
-      if (Math.abs(ob.y1 - ob.y2) > 0.08 || Math.abs(ob.y1 - door.pos) > 0.1) return false;
-      const lo = Math.min(ob.x1, ob.x2);
-      const hi = Math.max(ob.x1, ob.x2);
-      return mid >= lo - 0.02 && mid <= hi + 0.02;
-    });
-    return !onOpenBoundary;
+    return !isDoorSpanOnOpenBoundary(door);
   });
 
   // Rebuild walls dynamically for any customized indoor room, deduplicate shared boundaries, and clip static walls that collide
@@ -8796,6 +8842,42 @@ function resolveFloorPlanStateInternal(
     });
   }
 
+  const staticDoorFillWalls: FloorWallSegment[] = [];
+  if (hiddenDoorSet.size > 0) {
+    const rawStaticInput = [...untouchedStaticRaw, ...mixedStaticRaw];
+    for (const orig of FLOORPLAN_DOORS) {
+      if (!hiddenDoorSet.has(orig.id)) continue;
+      if (isDoorSpanOnOpenBoundary(orig)) continue;
+      const flanking = rawStaticInput.filter((sw) => {
+        const isH = Math.abs(sw.y1 - sw.y2) < 0.02;
+        const isV = Math.abs(sw.x1 - sw.x2) < 0.02;
+        if ((orig.orientation === 'h' && !isH) || (orig.orientation === 'v' && !isV)) return false;
+        const swPos = orig.orientation === 'h' ? (sw.y1 + sw.y2) / 2 : (sw.x1 + sw.x2) / 2;
+        if (Math.abs(swPos - orig.pos) >= 0.025) return false;
+        const s1 = orig.orientation === 'h' ? Math.min(sw.x1, sw.x2) : Math.min(sw.y1, sw.y2);
+        const s2 = orig.orientation === 'h' ? Math.max(sw.x1, sw.x2) : Math.max(sw.y1, sw.y2);
+        return Math.abs(s2 - orig.start) < 0.025 || Math.abs(s1 - orig.end) < 0.025;
+      });
+      if (flanking.length === 0) continue;
+      const isExt = flanking.some((f) => Boolean(f.exterior));
+      const kind: FloorWallSegment['kind'] = flanking.some((f) => f.kind === 'exterior')
+        ? 'exterior'
+        : flanking[0].kind;
+      const roomIds = Array.from(new Set(flanking.flatMap((f) => f.roomIds)));
+      staticDoorFillWalls.push({
+        id: `w_door_fill_${orig.id}`,
+        x1: orig.orientation === 'h' ? round3(orig.start) : round3(orig.pos),
+        y1: orig.orientation === 'v' ? round3(orig.start) : round3(orig.pos),
+        x2: orig.orientation === 'h' ? round3(orig.end) : round3(orig.pos),
+        y2: orig.orientation === 'v' ? round3(orig.end) : round3(orig.pos),
+        exterior: isExt,
+        kind,
+        roomIds,
+        label: `Chiusura (${orig.label || orig.id})`,
+      });
+    }
+  }
+
   const keptStaticWalls = adjustStaticWallsForDoors(
     [...untouchedStaticRaw, ...mixedStaticRaw],
     FLOORPLAN_DOORS,
@@ -8852,7 +8934,7 @@ function resolveFloorPlanStateInternal(
     )
   );
   const clippedStatic = subtractCollinearWallOverlaps(
-    subtractCollinearWallOverlaps(keptStaticWalls, prelimDynWalls, 0),
+    subtractCollinearWallOverlaps([...keptStaticWalls, ...staticDoorFillWalls], prelimDynWalls, 0),
     openBoundariesRaw,
     0
   );
@@ -8940,7 +9022,15 @@ function resolveFloorPlanStateInternal(
     effectiveLockedWallIds,
     resolvedRooms
   );
-  const trimmedWalls = trimTJunctionWalls(combinedWalls, wallThicknessConfig);
+  const preservedHiddenWallsForLocked = openBoundariesRaw.filter((ob) =>
+    ob.id.startsWith('open_wall_')
+  );
+  const trimmedWalls = trimTJunctionWalls(
+    combinedWalls,
+    wallThicknessConfig,
+    preservedHiddenWallsForLocked,
+    implicitLockedSet
+  );
   const walls = enrichWallSegments(
     trimmedWalls,
     globalCeilingHeight,
@@ -9030,6 +9120,7 @@ function resolveFloorPlanStateInternal(
     walls,
     openBoundaries,
     hiddenWallIds,
+    hiddenDoorIds,
     lockedWallIds: resolvedLockedWallIds,
     interiorWallThicknessM,
     exteriorWallThicknessM,
@@ -9346,6 +9437,16 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
       ).slice(0, 64)
     : [];
 
+  const hiddenDoorIds = Array.isArray(obj.hiddenDoorIds)
+    ? Array.from(
+        new Set(
+          obj.hiddenDoorIds
+            .filter((id): id is string => typeof id === 'string' && validDoorIds.has(id.trim()))
+            .map((id) => id.trim())
+        )
+      ).slice(0, 32)
+    : [];
+
   const lockedWallIds = Array.isArray(obj.lockedWallIds)
     ? Array.from(
         new Set(
@@ -9547,6 +9648,7 @@ function sanitizeFloorplanCustomizationBase(raw: unknown): HouseFloorplanCustomi
     roomOverrides,
     ...(Object.keys(doorOverrides).length > 0 ? { doorOverrides } : {}),
     ...(hiddenWallIds.length > 0 ? { hiddenWallIds } : {}),
+    ...(hiddenDoorIds.length > 0 ? { hiddenDoorIds } : {}),
     ...(lockedWallIds.length > 0 ? { lockedWallIds } : {}),
     ...(interiorWallThicknessM !== undefined ? { interiorWallThicknessM } : {}),
     ...(exteriorWallThicknessM !== undefined ? { exteriorWallThicknessM } : {}),

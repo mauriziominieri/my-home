@@ -44,11 +44,13 @@ import {
   DeducedWallConflictItem,
   DoorFinishStyle,
   DoorLockedFields,
+  DoorOverride,
   DoorWallAdaptationPreview,
   EXTERIOR_WALL_THICKNESS_M,
   EdgeResizeAdaptationPreview,
   EvaluatedTapeMeasureItem,
   FLOORPLAN_CEILING_HEIGHT_M,
+  FLOORPLAN_DOORS,
   FLOORPLAN_FURNITURE,
   FLOORPLAN_ROOMS,
   FloorDoorway,
@@ -241,6 +243,7 @@ export function HouseMapView({
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
   const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
+  const [selectedOpenBoundaryId, setSelectedOpenBoundaryId] = useState<string | null>(null);
   const [selectedCustomSegmentId, setSelectedCustomSegmentId] = useState<string | null>(null);
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [multiSelection, setMultiSelection] = useState<MultiSelectTarget[]>([]);
@@ -791,15 +794,19 @@ export function HouseMapView({
 
   const activeOpenBoundary = useMemo(() => {
     if (selectedWall || selectedDoor || !selectedRoom || activeEdgeIndex === null) return null;
-    return (
-      (plan.openBoundaries || []).find(
-        (ob) =>
-          ob.roomIds.includes(selectedRoom.id) &&
-          (ob.polygonEdgeIndex === activeEdgeIndex ||
-            findMatchingPolygonEdgeIndex(selectedRoom.polygon, ob) === activeEdgeIndex)
-      ) || null
+    const roomOpen = (plan.openBoundaries || []).filter(
+      (ob) =>
+        ob.roomIds.includes(selectedRoom.id) &&
+        (ob.polygonEdgeIndex === activeEdgeIndex ||
+          findMatchingPolygonEdgeIndex(selectedRoom.polygon, ob) === activeEdgeIndex)
     );
-  }, [activeEdgeIndex, plan.openBoundaries, selectedDoor, selectedRoom, selectedWall]);
+    if (roomOpen.length === 0) return null;
+    if (selectedOpenBoundaryId) {
+      const exact = roomOpen.find((ob) => ob.id === selectedOpenBoundaryId);
+      if (exact) return exact;
+    }
+    return roomOpen[0];
+  }, [activeEdgeIndex, plan.openBoundaries, selectedDoor, selectedOpenBoundaryId, selectedRoom, selectedWall]);
 
   function isSameMultiTarget(a: MultiSelectTarget, b: MultiSelectTarget): boolean {
     if (a.kind !== b.kind) return false;
@@ -848,6 +855,7 @@ export function HouseMapView({
     setSelectedWallId(null);
     setSelectedDoorId(null);
     setSelectedEdgeIndex(null);
+    setSelectedOpenBoundaryId(null);
     setSelectedCustomSegmentId(null);
     setSelectedFurnitureId(null);
     if (!roomId && toolMode === 'edit_room') {
@@ -860,6 +868,7 @@ export function HouseMapView({
     setMultiSelection([]);
     setSelectedWallId(wallId);
     setSelectedDoorId(null);
+    setSelectedOpenBoundaryId(null);
     if (!wallId) {
       setSelectedEdgeIndex(null);
       return;
@@ -919,6 +928,7 @@ export function HouseMapView({
     setSchedaEditorRoomId(null);
     setMultiSelection([]);
     setSelectedDoorId(doorId);
+    setSelectedOpenBoundaryId(null);
     if (!doorId) return;
     setSelectedWallId(null);
     setSelectedCustomSegmentId(null);
@@ -1040,6 +1050,7 @@ export function HouseMapView({
       if (door) {
         setSelectedWallId(null);
         setSelectedDoorId(door.id);
+        setSelectedOpenBoundaryId(null);
         const loc = findDoorRoomAndEdge(door, plan.rooms, roomId);
         setSelectedEdgeIndex(loc ? loc.edgeIndex : null);
         return;
@@ -1049,6 +1060,7 @@ export function HouseMapView({
       if (wall) {
         setSelectedDoorId(null);
         setSelectedWallId(wall.id);
+        setSelectedOpenBoundaryId(null);
         const rm = plan.rooms.find((r) => r.id === roomId);
         const edgeIdx = rm ? findMatchingPolygonEdgeIndex(rm.polygon, wall) : null;
         setSelectedEdgeIndex(edgeIdx);
@@ -1062,12 +1074,14 @@ export function HouseMapView({
       setSelectedWallId(null);
       setSelectedDoorId(null);
       setSelectedEdgeIndex(edgeIdx);
+      setSelectedOpenBoundaryId(ob?.id ?? null);
       return;
     }
 
     setSelectedWallId(null);
     setSelectedDoorId(null);
     setSelectedEdgeIndex(null);
+    setSelectedOpenBoundaryId(null);
   }
 
   function handleUpdateFurniture(
@@ -1915,8 +1929,12 @@ export function HouseMapView({
     if (!canModify) return;
     const wall = plan.walls.find((w) => w.id === wallId);
     if (!wall) return;
-    if (isWallSegmentLocked(wall) && !allowEditLocked) return;
-    triggerHaptic('selection');
+    if (isWallSegmentLocked(wall) && !allowEditLocked) {
+      setDbSaveError(
+        `Impossibile rimuovere "${wall.label || 'questa parete'}": è impostata come sicura.`
+      );
+      return;
+    }
 
     const preferredRoomId =
       selectedRoomId && wall.roomIds.includes(selectedRoomId)
@@ -1935,6 +1953,7 @@ export function HouseMapView({
       : null;
 
     let didHide = false;
+    let blockedConflicts: string[] = [];
     commitCustomization((prev) => {
       const existing = prev.hiddenWallIds || [];
       if (existing.includes(wallId)) return prev;
@@ -1942,19 +1961,37 @@ export function HouseMapView({
         ...prev,
         hiddenWallIds: [...existing, wallId],
       };
-      if (!allowEditLocked && validateCustomizationPreservesLocks(plan, nextCfg).length > 0) {
-        return prev;
+      if (!allowEditLocked) {
+        const conflicts = validateCustomizationPreservesLocks(plan, nextCfg);
+        if (conflicts.length > 0) {
+          blockedConflicts = conflicts;
+          return prev;
+        }
       }
       didHide = true;
       return nextCfg;
     });
 
-    if (!didHide) return;
+    if (!didHide) {
+      if (blockedConflicts.length > 0) {
+        setDbSaveError(
+          `Impossibile rimuovere "${wall.label || 'questa parete'}" senza modificare misure sicure (${blockedConflicts.slice(0, 2).join(', ')}).`
+        );
+      }
+      return;
+    }
+
+    triggerHaptic('selection');
+    setDbSaveError(null);
     setSelectedWallId(null);
+    setMultiSelection((prevSel) =>
+      prevSel.filter((item) => !(item.kind === 'wall' && item.id === wallId))
+    );
     if (targetRoom) {
       setSelectedRoomId(targetRoom.id);
     }
     setSelectedEdgeIndex(matchedEdgeIdx);
+    setSelectedOpenBoundaryId(`open_wall_${wallId}`);
   }
 
   function handleRestoreOpenBoundary(ob: ResolvedWallSegment) {
@@ -1997,6 +2034,99 @@ export function HouseMapView({
     });
   }
 
+  function isDoorLockedAny(door: Pick<FloorDoorway, 'locked' | 'lockedFields'>): boolean {
+    return Boolean(
+      door.locked || (door.lockedFields && Object.values(door.lockedFields).some(Boolean))
+    );
+  }
+
+  function handleHideDoor(doorId: string) {
+    if (!canModify) return;
+    const door = plan.doors.find((d) => d.id === doorId);
+    if (!door) return;
+    if (isDoorLockedAny(door) && !allowEditLocked) {
+      setDbSaveError(
+        `Impossibile rimuovere "${door.label || describeDoorKind(door)}": è contrassegnata come sicura.`
+      );
+      return;
+    }
+
+    let didHide = false;
+    let blockedConflicts: string[] = [];
+    commitCustomization((prev) => {
+      const existing = prev.hiddenDoorIds || [];
+      if (existing.includes(doorId)) return prev;
+      const nextCfg: HouseFloorplanCustomization = {
+        ...prev,
+        hiddenDoorIds: [...existing, doorId],
+      };
+      if (!allowEditLocked) {
+        const conflicts = validateCustomizationPreservesLocks(plan, nextCfg);
+        if (conflicts.length > 0) {
+          blockedConflicts = conflicts;
+          return prev;
+        }
+      }
+      didHide = true;
+      return nextCfg;
+    });
+
+    if (!didHide) {
+      if (blockedConflicts.length > 0) {
+        setDbSaveError(
+          `Impossibile rimuovere "${door.label || describeDoorKind(door)}" senza modificare misure sicure (${blockedConflicts.slice(0, 2).join(', ')}).`
+        );
+      }
+      return;
+    }
+
+    triggerHaptic('selection');
+    setDbSaveError(null);
+    setSelectedDoorId((prevId) => (prevId === doorId ? null : prevId));
+    setMultiSelection((prevSel) =>
+      prevSel.filter((item) => !(item.kind === 'door' && item.id === doorId))
+    );
+  }
+
+  function handleRestoreDoor(doorId: string) {
+    if (!canModify) return;
+    const defDoor = FLOORPLAN_DOORS.find((d) => d.id === doorId);
+    let didRestore = false;
+    let blockedConflicts: string[] = [];
+
+    commitCustomization((prev) => {
+      const existing = prev.hiddenDoorIds || [];
+      if (!existing.includes(doorId)) return prev;
+      const nextHidden = existing.filter((id) => id !== doorId);
+      const nextCfg: HouseFloorplanCustomization = {
+        ...prev,
+        hiddenDoorIds: nextHidden.length > 0 ? nextHidden : undefined,
+      };
+      if (!allowEditLocked) {
+        const conflicts = validateCustomizationPreservesLocks(plan, nextCfg);
+        if (conflicts.length > 0) {
+          blockedConflicts = conflicts;
+          return prev;
+        }
+      }
+      didRestore = true;
+      return nextCfg;
+    });
+
+    if (!didRestore) {
+      if (blockedConflicts.length > 0) {
+        setDbSaveError(
+          `Impossibile ripristinare "${defDoor?.label || doorId}" senza modificare misure sicure (${blockedConflicts.slice(0, 2).join(', ')}).`
+        );
+      }
+      return;
+    }
+
+    triggerHaptic('success');
+    setDbSaveError(null);
+    setSelectedDoorId(doorId);
+  }
+
   handleDeleteKeyRef.current = (e: KeyboardEvent) => {
     if (!canModify) return;
     if (
@@ -2005,6 +2135,11 @@ export function HouseMapView({
     ) {
       e.preventDefault();
       handleDeleteCustomFurniture(selectedFurnitureId);
+      return;
+    }
+    if (selectedDoorId && plan.doors.some((d) => d.id === selectedDoorId)) {
+      e.preventDefault();
+      handleHideDoor(selectedDoorId);
       return;
     }
     if (selectedWallId && plan.walls.some((w) => w.id === selectedWallId)) {
@@ -2060,6 +2195,7 @@ export function HouseMapView({
     Object.keys(customization.furnitureOverrides || {}).length > 0 ||
     (customization.customFurniture?.length || 0) > 0 ||
     (customization.hiddenWallIds?.length || 0) > 0 ||
+    (customization.hiddenDoorIds?.length || 0) > 0 ||
     (customization.lockedWallIds?.length || 0) > 0 ||
     Object.keys(customization.verifiedRoomMeasures || {}).length > 0 ||
     customization.customSegments.length > 0 ||
@@ -2481,6 +2617,8 @@ export function HouseMapView({
           roomOpenBoundaries={roomOpenBoundaries}
           roomDoors={roomDoors}
           lockedWallIds={plan.lockedWallIds || []}
+          hiddenDoorIds={plan.hiddenDoorIds || []}
+          doorOverrides={customization.doorOverrides}
           customVerifiedMeasures={customization.verifiedRoomMeasures}
           isSheetLockedInDb={roomLockedInDb}
           selectedWall={selectedWall}
@@ -2499,7 +2637,7 @@ export function HouseMapView({
           onClose={() => handleSelectRoom(null)}
           onSelectDoor={handleSelectDoor}
           onSelectWall={handleSelectWall}
-          onSelectOpenBoundary={(edgeIdx) => {
+          onSelectOpenBoundary={(edgeIdx, boundaryId) => {
             triggerHaptic('selection');
             setMultiSelection([]);
             setSelectedDoorId(null);
@@ -2507,6 +2645,7 @@ export function HouseMapView({
             setSelectedCustomSegmentId(null);
             setSelectedWallId(null);
             setSelectedEdgeIndex(edgeIdx);
+            setSelectedOpenBoundaryId(boundaryId ?? null);
           }}
           onSelectVerifiedItem={(item) => handleSelectVerifiedTarget(selectedRoom.id, item)}
           onOpenSchedaEditor={
@@ -2577,6 +2716,10 @@ export function HouseMapView({
           onToggleWallLock={handleToggleWallLock}
           onToggleDoorLock={handleToggleDoorLock}
           onToggleEdgeLock={handleToggleEdgeLock}
+          onHideWall={handleHideWallSegment}
+          onRestoreOpenBoundary={handleRestoreOpenBoundary}
+          onHideDoor={handleHideDoor}
+          onRestoreDoor={handleRestoreDoor}
           onEnableSafeEditMode={() => {
             triggerHaptic('selection');
             setAllowEditLocked(true);
@@ -2643,6 +2786,7 @@ export function HouseMapView({
           onToggleDoorLock={handleToggleDoorLock}
           onApplyDoorAndSpalle={handleApplyDoorAndSpalle}
           onToggleDoorFieldLock={handleToggleDoorFieldLock}
+          onHideDoor={handleHideDoor}
           onEnableSafeEditMode={() => {
             triggerHaptic('selection');
             setAllowEditLocked(true);
@@ -2755,6 +2899,9 @@ export function HouseMapView({
                   isLockedInDb={lockedInDb}
                   canModify={canModify}
                   showOpenRoomAction
+                  selectedWallId={selectedWallId}
+                  selectedDoorId={selectedDoorId}
+                  selectedOpenBoundaryId={activeOpenBoundary?.id ?? null}
                   onOpenRoom={() => {
                     triggerHaptic('selection');
                     handleSelectRoom(rId);
@@ -2775,6 +2922,38 @@ export function HouseMapView({
               );
             })}
           </div>
+
+          {plan.hiddenDoorIds.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
+                Aperture rimosse
+              </div>
+              {plan.hiddenDoorIds.map((dId) => {
+                const defDoor = FLOORPLAN_DOORS.find((d) => d.id === dId);
+                if (!defDoor) return null;
+                return (
+                  <div
+                    key={dId}
+                    className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-stone-300"
+                  >
+                    <span className="truncate font-medium">
+                      {defDoor.label || describeDoorKind(defDoor)}
+                    </span>
+                    {canModify && (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreDoor(dId)}
+                        className="h-6 px-2 rounded-md border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-[11px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Ripristina</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {plan.customSegments.length > 0 && (
             <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-1">
@@ -3210,6 +3389,7 @@ export function HouseMapView({
                     setSelectedDoorId(null);
                     setSelectedFurnitureId(null);
                     setSelectedEdgeIndex(edgeIdx);
+                    setSelectedOpenBoundaryId(null);
                     setSelectedWallId(null);
                   }}
                   toolMode={toolMode}
@@ -3278,6 +3458,7 @@ export function HouseMapView({
                     setSelectedWallId(null);
                     setSelectedCustomSegmentId(null);
                     setSelectedEdgeIndex(edgeIdx);
+                    setSelectedOpenBoundaryId(null);
                   }}
                   onSelectFurniture={handleSelectFurniture}
                   onCtrlSelectTarget={handleCtrlSelectTarget}
@@ -4759,6 +4940,7 @@ interface DoorStandaloneInspectorProps {
   onToggleDoorLock: (doorId: string) => void;
   onApplyDoorAndSpalle: SimpleDoorMeasureEditorProps['onApply'];
   onToggleDoorFieldLock: (doorId: string, field: keyof DoorLockedFields) => void;
+  onHideDoor?: (doorId: string) => void;
   onEnableSafeEditMode: () => void;
   onDisableSafeEditMode: () => void;
   onClose: () => void;
@@ -4776,6 +4958,7 @@ function DoorStandaloneInspector({
   onToggleDoorLock,
   onApplyDoorAndSpalle,
   onToggleDoorFieldLock,
+  onHideDoor,
   onEnableSafeEditMode,
   onDisableSafeEditMode,
   onClose,
@@ -5067,6 +5250,24 @@ function DoorStandaloneInspector({
               </span>
             </button>
           )}
+
+          {canModify &&
+            onHideDoor &&
+            (allowEditLocked ||
+              !(
+                door.locked ||
+                (door.lockedFields && Object.values(door.lockedFields).some(Boolean))
+              )) && (
+              <button
+                type="button"
+                onClick={() => onHideDoor(door.id)}
+                title="Rimuovi apertura"
+                aria-label="Rimuovi apertura"
+                className="w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 inline-flex items-center justify-center shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
 
           <button
             type="button"
@@ -5431,6 +5632,8 @@ interface RoomDetailsInspectorProps {
   roomOpenBoundaries: ResolvedWallSegment[];
   roomDoors: FloorDoorway[];
   lockedWallIds: string[];
+  hiddenDoorIds?: string[];
+  doorOverrides?: Record<string, DoorOverride>;
   customVerifiedMeasures?: VerifiedRoomMeasuresMap | null;
   isSheetLockedInDb?: boolean;
   selectedWall: ResolvedWallSegment | null;
@@ -5445,7 +5648,7 @@ interface RoomDetailsInspectorProps {
   onClose: () => void;
   onSelectDoor: (doorId: string) => void;
   onSelectWall: (wallId: string) => void;
-  onSelectOpenBoundary: (edgeIdx: number) => void;
+  onSelectOpenBoundary: (edgeIdx: number, boundaryId?: string | null) => void;
   onSelectVerifiedItem?: (item: EvaluatedTapeMeasureItem) => void;
   onOpenSchedaEditor?: () => void;
   onDeleteSchedaDraft?: () => void;
@@ -5471,6 +5674,10 @@ interface RoomDetailsInspectorProps {
   onToggleWallLock: (wall: ResolvedWallSegment) => void;
   onToggleDoorLock: (doorId: string) => void;
   onToggleEdgeLock: (roomId: FloorPlanRoomId, edgeIdx: number) => void;
+  onHideWall?: (wallId: string) => void;
+  onRestoreOpenBoundary?: (ob: ResolvedWallSegment) => void;
+  onHideDoor?: (doorId: string) => void;
+  onRestoreDoor?: (doorId: string) => void;
   onEnableSafeEditMode: () => void;
   onDisableSafeEditMode: () => void;
 }
@@ -5577,6 +5784,8 @@ function RoomDetailsInspector({
   roomOpenBoundaries,
   roomDoors,
   lockedWallIds,
+  hiddenDoorIds = [],
+  doorOverrides,
   customVerifiedMeasures,
   isSheetLockedInDb = false,
   selectedWall,
@@ -5601,6 +5810,10 @@ function RoomDetailsInspector({
   onToggleWallLock,
   onToggleDoorLock,
   onToggleEdgeLock,
+  onHideWall,
+  onRestoreOpenBoundary,
+  onHideDoor,
+  onRestoreDoor,
   onEnableSafeEditMode,
   onDisableSafeEditMode,
 }: RoomDetailsInspectorProps) {
@@ -5725,9 +5938,10 @@ function RoomDetailsInspector({
     for (const ob of roomOpenBoundaries) {
       const edgeIdx =
         ob.polygonEdgeIndex ?? findMatchingPolygonEdgeIndex(room.polygon, ob) ?? 0;
-      if (coveredOpenEdgeIndices.has(edgeIdx)) continue;
+      const isHiddenWallBoundary = ob.id.startsWith('open_wall_');
+      if (!isHiddenWallBoundary && coveredOpenEdgeIndices.has(edgeIdx)) continue;
       uRows.push({
-        itemKey: `open:${edgeIdx}`,
+        itemKey: isHiddenWallBoundary ? `open_wall:${ob.id}` : `open:${edgeIdx}`,
         kind: 'open',
         order: 0,
         isVerified: false,
@@ -5789,6 +6003,25 @@ function RoomDetailsInspector({
     verifiedMeasures,
   ]);
 
+  const removedRoomDoors = useMemo(() => {
+    if (!hiddenDoorIds || hiddenDoorIds.length === 0) return [];
+    const hiddenSet = new Set(hiddenDoorIds);
+    return FLOORPLAN_DOORS.filter((d) => {
+      if (!hiddenSet.has(d.id)) return false;
+      const ov = doorOverrides?.[d.id];
+      const probeDoor: FloorDoorway = ov
+        ? {
+            ...d,
+            ...(typeof ov.pos === 'number' && Number.isFinite(ov.pos) ? { pos: ov.pos } : {}),
+            ...(Number.isFinite(ov.start) && Number.isFinite(ov.end)
+              ? { start: ov.start, end: ov.end }
+              : {}),
+          }
+        : d;
+      return isDoorOnRoomBoundary(probeDoor, room) || isDoorOnRoomBoundary(d, room);
+    });
+  }, [doorOverrides, hiddenDoorIds, room]);
+
   // Reset inline editing when switching rooms
   useEffect(() => {
     setEditingKey(null);
@@ -5843,7 +6076,7 @@ function RoomDetailsInspector({
     } else if (row.kind === 'wall' && row.wall) {
       onSelectWall(row.wall.id);
     } else if (row.kind === 'open') {
-      onSelectOpenBoundary(row.edgeIndex);
+      onSelectOpenBoundary(row.edgeIndex, row.boundary?.id ?? null);
     }
   };
 
@@ -5867,7 +6100,7 @@ function RoomDetailsInspector({
       !selectedWall &&
         !selectedDoor &&
         activeOpenBoundary &&
-        activeEdgeIndex === row.edgeIndex
+        (row.boundary ? activeOpenBoundary.id === row.boundary.id : activeEdgeIndex === row.edgeIndex)
     );
   };
 
@@ -5948,6 +6181,34 @@ function RoomDetailsInspector({
           : 'Misura sicura · attiva modalità sicura per sbloccare'
         : 'Clicca per impostare come sicura';
 
+    const canDeleteDoor = Boolean(
+      canModify &&
+        onHideDoor &&
+        row.kind === 'door' &&
+        row.door &&
+        (allowEditLocked ||
+          !(
+            row.isLocked ||
+            row.door.locked ||
+            (row.door.lockedFields && Object.values(row.door.lockedFields).some(Boolean))
+          ))
+    );
+    const canDeleteWall = Boolean(
+      canModify &&
+        onHideWall &&
+        row.kind === 'wall' &&
+        row.wall &&
+        (allowEditLocked || !row.isLocked)
+    );
+    const canRestoreWall = Boolean(
+      canModify &&
+        onRestoreOpenBoundary &&
+        row.kind === 'open' &&
+        row.boundary &&
+        row.boundary.id.startsWith('open_wall_') &&
+        (allowEditLocked || !row.isLocked)
+    );
+
     if (isEditing && canModify) {
       return (
         <div
@@ -5974,14 +6235,58 @@ function RoomDetailsInspector({
                 {row.label}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setEditingKey(null)}
-              aria-label="Annulla modifica"
-              className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {canDeleteDoor && row.kind === 'door' && row.door && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingKey(null);
+                    onHideDoor?.(row.door!.id);
+                  }}
+                  title="Rimuovi apertura"
+                  aria-label="Rimuovi apertura"
+                  className="w-6 h-6 rounded-md text-rose-600 hover:bg-rose-100/80 dark:text-rose-400 dark:hover:bg-rose-500/15 inline-flex items-center justify-center shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {canDeleteWall && row.kind === 'wall' && row.wall && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingKey(null);
+                    onHideWall?.(row.wall!.id);
+                  }}
+                  title="Rimuovi parete"
+                  aria-label="Rimuovi parete"
+                  className="w-6 h-6 rounded-md text-rose-600 hover:bg-rose-100/80 dark:text-rose-400 dark:hover:bg-rose-500/15 inline-flex items-center justify-center shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {canRestoreWall && row.kind === 'open' && row.boundary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingKey(null);
+                    onRestoreOpenBoundary?.(row.boundary!);
+                  }}
+                  title="Ripristina parete"
+                  aria-label="Ripristina parete"
+                  className="w-6 h-6 rounded-md text-indigo-600 hover:bg-indigo-100/80 dark:text-indigo-400 dark:hover:bg-indigo-500/15 inline-flex items-center justify-center shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEditingKey(null)}
+                aria-label="Annulla modifica"
+                className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {isBlockedByLock ? (
@@ -6202,6 +6507,72 @@ function RoomDetailsInspector({
               <span>mappa {formatHumanMeasurement(row.lengthM)}</span>
             </span>
           )}
+          {canDeleteDoor && row.kind === 'door' && row.door && (
+            <button
+              type="button"
+              title="Rimuovi apertura non sicura"
+              aria-label={`Rimuovi ${row.label}`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                clearLongPressTimer();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onHideDoor?.(row.door!.id);
+              }}
+              className={`w-6 h-6 -mr-0.5 rounded-md inline-flex items-center justify-center shrink-0 transition-colors ${
+                selected
+                  ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:text-rose-400 dark:bg-rose-500/15 dark:hover:bg-rose-500/25'
+                  : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-stone-500 dark:hover:text-rose-300 dark:hover:bg-rose-500/15'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {canDeleteWall && row.kind === 'wall' && row.wall && (
+            <button
+              type="button"
+              title={row.isLocked ? 'Rimuovi parete' : 'Rimuovi parete non sicura'}
+              aria-label={`Rimuovi ${row.label}`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                clearLongPressTimer();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onHideWall?.(row.wall!.id);
+              }}
+              className={`w-6 h-6 -mr-0.5 rounded-md inline-flex items-center justify-center shrink-0 transition-colors ${
+                selected
+                  ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:text-rose-400 dark:bg-rose-500/15 dark:hover:bg-rose-500/25'
+                  : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-stone-500 dark:hover:text-rose-300 dark:hover:bg-rose-500/15'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {canRestoreWall && row.kind === 'open' && row.boundary && (
+            <button
+              type="button"
+              title="Ripristina parete rimossa"
+              aria-label={`Ripristina ${row.label}`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                clearLongPressTimer();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRestoreOpenBoundary?.(row.boundary!);
+              }}
+              className={`w-6 h-6 -mr-0.5 rounded-md inline-flex items-center justify-center shrink-0 transition-colors ${
+                selected
+                  ? 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-400 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25'
+                  : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:text-stone-500 dark:hover:text-indigo-300 dark:hover:bg-indigo-500/15'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
         </span>
       </div>
     );
@@ -6295,6 +6666,32 @@ function RoomDetailsInspector({
           </p>
         )}
 
+        {removedRoomDoors.length > 0 && (
+          <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.025] px-3 py-2 space-y-1.5">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+              Aperture rimosse
+            </div>
+            {removedRoomDoors.map((d) => (
+              <div
+                key={d.id}
+                className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-stone-300"
+              >
+                <span className="truncate font-medium">{d.label || describeDoorKind(d)}</span>
+                {canModify && onRestoreDoor && (
+                  <button
+                    type="button"
+                    onClick={() => onRestoreDoor(d.id)}
+                    className="h-6 px-2 rounded-md border border-slate-200 dark:border-white/15 bg-white hover:bg-slate-100 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] text-[11px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Ripristina</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {verifiedMeasures.length > 0 ? (
           <div className="pt-1">
             <SchedaMetroCard
@@ -6303,6 +6700,9 @@ function RoomDetailsInspector({
               isLockedInDb={isSheetLockedInDb}
               canModify={canModify}
               showOpenRoomAction={false}
+              selectedWallId={selectedWall?.id ?? null}
+              selectedDoorId={selectedDoor?.id ?? null}
+              selectedOpenBoundaryId={activeOpenBoundary?.id ?? null}
               onSelectItem={onSelectVerifiedItem}
               onEditDraft={onOpenSchedaEditor}
               onDeleteDraft={onDeleteSchedaDraft}
@@ -6710,6 +7110,9 @@ interface SchedaMetroCardProps {
   isLockedInDb: boolean;
   canModify: boolean;
   showOpenRoomAction: boolean;
+  selectedWallId?: string | null;
+  selectedDoorId?: string | null;
+  selectedOpenBoundaryId?: string | null;
   onOpenRoom?: () => void;
   onSelectItem?: (item: EvaluatedTapeMeasureItem) => void;
   onEditDraft?: () => void;
@@ -6722,6 +7125,9 @@ function SchedaMetroCard({
   isLockedInDb,
   canModify,
   showOpenRoomAction,
+  selectedWallId = null,
+  selectedDoorId = null,
+  selectedOpenBoundaryId = null,
   onOpenRoom,
   onSelectItem,
   onEditDraft,
@@ -6732,6 +7138,26 @@ function SchedaMetroCard({
   const mismatchCount = items.length - exactCount;
   const allOk = mismatchCount === 0;
   const badgeText = `${exactCount}/${items.length} OK`;
+
+  const isItemSelected = (item: EvaluatedTapeMeasureItem): boolean => {
+    const targetId = item.resolvedTargetId || item.targetId;
+    if (item.targetKind === 'wall') {
+      return Boolean(
+        selectedWallId && (selectedWallId === targetId || selectedWallId === item.targetId)
+      );
+    }
+    if (item.targetKind === 'door') {
+      return Boolean(
+        selectedDoorId && (selectedDoorId === targetId || selectedDoorId === item.targetId)
+      );
+    }
+    return Boolean(
+      !selectedWallId &&
+        !selectedDoorId &&
+        selectedOpenBoundaryId &&
+        (selectedOpenBoundaryId === targetId || selectedOpenBoundaryId === item.targetId)
+    );
+  };
 
   return (
     <div
@@ -6824,11 +7250,13 @@ function SchedaMetroCard({
           const actualText =
             item.actualM !== null ? formatCompactSchedaMeasure(item.actualM) : '—';
           const isMismatch = !item.isExact;
+          const selected = isItemSelected(item);
           return (
             <button
               key={item.id}
               type="button"
               disabled={!onSelectItem}
+              aria-pressed={selected}
               onClick={() => onSelectItem?.(item)}
               title={
                 isMismatch
@@ -6837,12 +7265,16 @@ function SchedaMetroCard({
                     }`
                   : `${item.label} · ${formatHumanMeasurement(item.expectedM)} (corrisponde)`
               }
-              className={`px-1.5 py-0.5 rounded-md border inline-flex items-center gap-1 transition-colors ${
+              className={`px-1.5 py-0.5 rounded-md border inline-flex items-center gap-1 transition-all ${
                 onSelectItem ? 'cursor-pointer' : 'cursor-default'
               } ${
-                isMismatch
-                  ? 'border-fuchsia-400/90 dark:border-fuchsia-500/60 bg-fuchsia-100/90 hover:bg-fuchsia-200/80 dark:bg-fuchsia-500/25 dark:hover:bg-fuchsia-500/35 text-fuchsia-950 dark:text-fuchsia-100 font-bold'
-                  : 'border-slate-200/80 dark:border-white/[0.08] bg-white/80 hover:bg-white dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-slate-700 dark:text-stone-200'
+                selected
+                  ? isMismatch
+                    ? 'border-fuchsia-600 dark:border-fuchsia-400 bg-fuchsia-200 dark:bg-fuchsia-500/40 text-fuchsia-950 dark:text-white font-bold ring-2 ring-fuchsia-500/75 dark:ring-fuchsia-400/80 shadow-xs'
+                    : 'border-indigo-500 dark:border-indigo-400 bg-indigo-100 dark:bg-indigo-500/35 text-indigo-950 dark:text-white font-bold ring-2 ring-indigo-500/75 dark:ring-indigo-400/80 shadow-xs'
+                  : isMismatch
+                    ? 'border-fuchsia-400/90 dark:border-fuchsia-500/60 bg-fuchsia-100/90 hover:bg-fuchsia-200/80 dark:bg-fuchsia-500/25 dark:hover:bg-fuchsia-500/35 text-fuchsia-950 dark:text-fuchsia-100 font-bold'
+                    : 'border-slate-200/80 dark:border-white/[0.08] bg-white/80 hover:bg-white dark:bg-white/[0.04] dark:hover:bg-white/[0.08] text-slate-700 dark:text-stone-200'
               }`}
             >
               <span>{valText}</span>
@@ -6875,7 +7307,9 @@ function SchedaMetroCard({
                   type="button"
                   disabled={!onSelectItem}
                   onClick={() => onSelectItem?.(it)}
-                  className="w-full text-left flex items-center justify-between gap-2 text-[10.5px] py-0.5 hover:underline text-fuchsia-900 dark:text-fuchsia-100"
+                  className={`w-full text-left flex items-center justify-between gap-2 text-[10.5px] py-0.5 px-1 rounded hover:underline text-fuchsia-900 dark:text-fuchsia-100 ${
+                    isItemSelected(it) ? 'bg-fuchsia-200/70 dark:bg-fuchsia-500/30 font-bold' : ''
+                  }`}
                 >
                   <span className="truncate font-medium">
                     #{it.order} {it.label}
