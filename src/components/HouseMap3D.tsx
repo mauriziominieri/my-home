@@ -31,7 +31,7 @@ import {
   SELECTED_ROOM_HIGHLIGHT,
   WallFaceDirection,
   describeDoorKind,
-  findAdjacentDoorForWall,
+  findAdjacentDoorSpallaForWall,
   findDoorRoomAndEdge,
   findMatchingPolygonEdgeIndex,
   formatCentimeters,
@@ -2070,7 +2070,12 @@ export function HouseMap3D({
         const wall = currentPlan.walls.find((w) => w.id === selWallId);
         if (wall) {
           if (currentPlan.lockedWallIds.includes(wall.id)) return true;
-          const adj = findAdjacentDoorForWall(wall, currentPlan.doors);
+          const adj = findAdjacentDoorSpallaForWall(
+            wall,
+            currentPlan.doors,
+            currentPlan.rooms,
+            activeEdge.room.id
+          );
           if (
             adj &&
             isDoorFieldLocked(adj.door, adj.side === 'before' ? 'spallaBefore' : 'spallaAfter')
@@ -2096,7 +2101,12 @@ export function HouseMap3D({
             Math.abs(edgeLen - wall.length) < 0.25
           ) {
             if (currentPlan.lockedWallIds.includes(wall.id)) return true;
-            const adj = findAdjacentDoorForWall(wall, currentPlan.doors);
+            const adj = findAdjacentDoorSpallaForWall(
+              wall,
+              currentPlan.doors,
+              currentPlan.rooms,
+              activeEdge.room.id
+            );
             if (
               adj &&
               isDoorFieldLocked(adj.door, adj.side === 'before' ? 'spallaBefore' : 'spallaAfter')
