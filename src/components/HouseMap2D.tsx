@@ -33,6 +33,8 @@ import {
   getPolygonEdgeNormal,
   getWallThicknessM,
   getWallVisibleLengthM,
+  getWallVisibleSegments,
+  isDoorOnRoomBoundary,
   movePolygonVertex,
   normalizeFurnitureRotationDeg,
   offsetPolygonEdge,
@@ -67,6 +69,7 @@ interface HouseMap2DProps {
   canQuickEditSegments?: boolean;
   allowEditLocked?: boolean;
   autoSafeWallIds?: string[];
+  autoSafeDoorIds?: string[];
   validateRoomPolygonChange?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => string[];
   onUpdateRoomPolygon?: (roomId: FloorPlanRoomId, polygon: FloorPoint[]) => void;
   onMoveMultiSelection?: (dx: number, dy: number) => void;
@@ -149,6 +152,7 @@ export function HouseMap2D({
   canQuickEditSegments = !readOnly,
   allowEditLocked = false,
   autoSafeWallIds = [],
+  autoSafeDoorIds = [],
   validateRoomPolygonChange,
   onUpdateRoomPolygon,
   onMoveMultiSelection,
@@ -161,6 +165,7 @@ export function HouseMap2D({
   onSelectCustomSegment,
 }: HouseMap2DProps) {
   const autoSafeWallSet = useMemo(() => new Set(autoSafeWallIds), [autoSafeWallIds]);
+  const autoSafeDoorSet = useMemo(() => new Set(autoSafeDoorIds), [autoSafeDoorIds]);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -719,18 +724,27 @@ export function HouseMap2D({
     return count > 0 ? { x: sumX / count, y: sumY / count } : null;
   }, [multiSelection, plan.doors, plan.openBoundaries, plan.rooms, plan.walls]);
 
-  // Dimension label placement: show all terrace parapet segments + selected room sub-segments (>= 5 cm) + main walls >= 0.85 m
+  // Dimension label placement: show all selected room segments (walls, openBoundaries) + terrace parapets + main walls >= 0.85 m
   const dimensionWalls = useMemo(() => {
+    const openMeas = (plan.openBoundaries || []).filter(
+      (ob) => selectedRoomId && ob.roomIds.includes(selectedRoomId) && ob.length >= 0.015
+    );
     if (!showMeasurements) {
-      return selectedWallId
-        ? plan.walls.filter((w) => w.id === selectedWallId || multiWallIdSet.has(w.id))
-        : plan.walls.filter((w) => multiWallIdSet.has(w.id));
+      const selWalls = plan.walls.filter(
+        (w) =>
+          w.id === selectedWallId ||
+          multiWallIdSet.has(w.id) ||
+          (selectedRoomId &&
+            w.roomIds.includes(selectedRoomId) &&
+            getWallVisibleLengthM(w, selectedRoomId) >= 0.015)
+      );
+      return [...selWalls, ...openMeas];
     }
     const baseWalls = plan.walls.filter((w) => {
       if (w.id === selectedWallId || multiWallIdSet.has(w.id)) return true;
       if (w.kind === 'parapet') return w.length >= 0.15;
       if (selectedRoomId && w.roomIds.includes(selectedRoomId)) {
-        return w.length >= 0.02;
+        return getWallVisibleLengthM(w, selectedRoomId) >= 0.015;
       }
       if (selectedDoorObj) {
         const sameLine =
@@ -748,9 +762,6 @@ export function HouseMap2D({
       }
       return w.length >= 0.85;
     });
-    const openMeas = (plan.openBoundaries || []).filter(
-      (ob) => selectedRoomId && ob.roomIds.includes(selectedRoomId) && ob.length >= 0.05
-    );
     return [...baseWalls, ...openMeas];
   }, [multiWallIdSet, plan.openBoundaries, plan.walls, selectedDoorObj, selectedRoomId, selectedWallId, showMeasurements]);
 
@@ -945,7 +956,8 @@ export function HouseMap2D({
       >
         {(plan.lockedWallIds.length > 0 ||
           plan.doors.some((d) => Boolean(d.locked || d.lockedFields?.width)) ||
-          autoSafeWallSet.size > 0) && (
+          autoSafeWallSet.size > 0 ||
+          autoSafeDoorSet.size > 0) && (
           <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-white/90 dark:bg-slate-900/85 border border-slate-200/80 dark:border-white/10 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-stone-200 shadow-xs">
             {(plan.lockedWallIds.length > 0 ||
               plan.doors.some((d) => Boolean(d.locked || d.lockedFields?.width))) && (
@@ -954,7 +966,7 @@ export function HouseMap2D({
                 <span>Sicure</span>
               </span>
             )}
-            {autoSafeWallSet.size > 0 && (
+            {(autoSafeWallSet.size > 0 || autoSafeDoorSet.size > 0) && (
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-xs bg-cyan-600 dark:bg-cyan-400 inline-block" />
                 <span>Dedotte sicure</span>
@@ -1717,6 +1729,9 @@ export function HouseMap2D({
             {plan.doors.map((door) => {
               const len = door.end - door.start;
               const isDoorSelected = selectedDoorId === door.id || multiDoorIdSet.has(door.id);
+              const isDoorOnSelectedRoom = Boolean(
+                selectedRoomObj && isDoorOnRoomBoundary(door, selectedRoomObj)
+              );
               const isDoorMultiSelected = multiDoorIdSet.has(door.id);
               const isGlazed = Boolean(door.isFrenchDoor || door.isWindow);
               const finishStyle = getDoorDefaultFinishStyle(door);
@@ -1725,6 +1740,7 @@ export function HouseMap2D({
                 plan.defaultDoorLeafThicknessM ?? DEFAULT_DOOR_LEAF_THICKNESS_M
               );
               const isDoorLocked = Boolean(door.locked || door.lockedFields?.width);
+              const isDoorAutoSafe = !isDoorLocked && autoSafeDoorSet.has(door.id);
               const finishColor =
                 finishStyle === 'beige_brown'
                   ? isDark
@@ -1745,25 +1761,29 @@ export function HouseMap2D({
                   ? isDark
                     ? '#34d399'
                     : '#047857'
-                  : door.isWindow
-                    ? finishStyle === 'beige_brown'
-                      ? isDark
-                        ? '#c2a384'
-                        : '#8b6f54'
-                      : isDark
-                        ? '#22d3ee'
-                        : '#0284c7'
-                    : door.isFrenchDoor
+                  : isDoorAutoSafe
+                    ? isDark
+                      ? '#22d3ee'
+                      : '#0891b2'
+                    : door.isWindow
                       ? finishStyle === 'beige_brown'
                         ? isDark
                           ? '#c2a384'
                           : '#8b6f54'
                         : isDark
-                          ? '#38bdf8'
+                          ? '#22d3ee'
                           : '#0284c7'
-                      : isDark
-                        ? '#94a3b8'
-                        : '#64748b';
+                      : door.isFrenchDoor
+                        ? finishStyle === 'beige_brown'
+                          ? isDark
+                            ? '#c2a384'
+                            : '#8b6f54'
+                          : isDark
+                            ? '#38bdf8'
+                            : '#0284c7'
+                        : isDark
+                          ? '#94a3b8'
+                          : '#64748b';
               const leafColor = isDoorSelected
                 ? isDark
                   ? '#bae6fd'
@@ -1772,23 +1792,31 @@ export function HouseMap2D({
                   ? isDark
                     ? '#6ee7b7'
                     : '#059669'
-                  : isGlazed
+                  : isDoorAutoSafe
                     ? isDark
-                      ? '#7dd3fc'
-                      : '#0284c7'
-                    : finishStyle === 'white_silver'
+                      ? '#67e8f9'
+                      : '#0891b2'
+                    : isGlazed
                       ? isDark
-                        ? '#e2e8f0'
-                        : '#475569'
-                      : finishColor;
+                        ? '#7dd3fc'
+                        : '#0284c7'
+                      : finishStyle === 'white_silver'
+                        ? isDark
+                          ? '#e2e8f0'
+                          : '#475569'
+                        : finishColor;
               const wallSillColor =
                 isDoorLocked && !isDoorSelected
                   ? isDark
                     ? '#34d399'
                     : '#047857'
-                  : isDark
-                    ? '#94a3b8'
-                    : '#475569';
+                  : isDoorAutoSafe && !isDoorSelected
+                    ? isDark
+                      ? '#22d3ee'
+                      : '#0891b2'
+                    : isDark
+                      ? '#94a3b8'
+                      : '#475569';
               const swingSide = door.swingSide ?? -1;
               const isDoubleHinged = Boolean(door.isFrenchDoor && !door.isSliding && !door.isWidePassage && len >= 1.05);
               const doorH = door.heightM ?? (door.isFrenchDoor ? 2.4 : door.isWindow ? 2.25 : 2.1);
@@ -1804,27 +1832,35 @@ export function HouseMap2D({
                   ? isDark
                     ? '#34d399'
                     : '#059669'
-                  : finishStyle === 'beige_brown'
+                  : isDoorAutoSafe
                     ? isDark
-                      ? '#b08f70'
-                      : '#a38568'
-                    : finishStyle === 'white_silver'
+                      ? '#22d3ee'
+                      : '#0891b2'
+                    : finishStyle === 'beige_brown'
                       ? isDark
-                        ? '#e2e8f0'
-                        : '#f8fafc'
-                      : isDark
-                        ? '#64748b'
-                        : '#475569';
+                        ? '#b08f70'
+                        : '#a38568'
+                      : finishStyle === 'white_silver'
+                        ? isDark
+                          ? '#e2e8f0'
+                          : '#f8fafc'
+                        : isDark
+                          ? '#64748b'
+                          : '#475569';
               const corniceStroke =
                 isDoorLocked && !isDoorSelected
                   ? isDark
                     ? '#059669'
                     : '#047857'
-                  : finishStyle === 'beige_brown'
+                  : isDoorAutoSafe && !isDoorSelected
                     ? isDark
-                      ? '#785f47'
-                      : '#6b533d'
-                    : '#64748b';
+                      ? '#0891b2'
+                      : '#0e7490'
+                    : finishStyle === 'beige_brown'
+                      ? isDark
+                        ? '#785f47'
+                        : '#6b533d'
+                      : '#64748b';
               const lockPrefix = isDoorLocked ? '🔒 ' : '';
               const doorTextLabel = isDoorSelected && (frameTop > 0 || frameSide > 0)
                 ? `${lockPrefix}${formatMeters(len)} · H ${formatMeters(doorH)}${frameTop > 0 ? `+${formatCentimeters(frameTop)}` : ''}`
@@ -1833,7 +1869,7 @@ export function HouseMap2D({
                   : door.isWindow
                     ? `${lockPrefix}${formatMeters(len)} · Fin.`
                     : `${lockPrefix}${formatMeters(len)}`;
-              const doorTooltip = `${door.label || describeDoorKind(door)}: L ${formatMeters(len)} (${formatCentimeters(len)}) · H ${formatMeters(doorH)}${!door.isWidePassage && !isGlazed ? ` · Anta ${formatCentimeters(leafThick)}` : ''}${frameTop > 0 ? ` (+${formatCentimeters(frameTop)} cornice = ${formatMeters(doorH + frameTop)})` : ''}${visualFrameSide > 0 ? ` · cornice lati ${formatCentimeters(visualFrameSide)}` : ''}${isDoorLocked ? ' · Misura sicura' : ''}`;
+              const doorTooltip = `${door.label || describeDoorKind(door)}: L ${formatMeters(len)} (${formatCentimeters(len)}) · H ${formatMeters(doorH)}${!door.isWidePassage && !isGlazed ? ` · Anta ${formatCentimeters(leafThick)}` : ''}${frameTop > 0 ? ` (+${formatCentimeters(frameTop)} cornice = ${formatMeters(doorH + frameTop)})` : ''}${visualFrameSide > 0 ? ` · cornice lati ${formatCentimeters(visualFrameSide)}` : ''}${isDoorLocked ? ' · Misura sicura' : isDoorAutoSafe ? ' · Dedotta sicura' : ''}`;
 
               if (door.orientation === 'v') {
                 const leafLen = isDoubleHinged ? (len / 2) * 0.84 : len * 0.72;
@@ -1856,7 +1892,7 @@ export function HouseMap2D({
 
                 return (
                   <g key={door.id}>
-                    {(isDoorSelected || isDoorLocked) && (
+                    {(isDoorSelected || isDoorLocked || isDoorAutoSafe) && (
                       <line
                         x1={door.pos}
                         y1={door.start}
@@ -1867,9 +1903,13 @@ export function HouseMap2D({
                             ? isDoorMultiSelected
                               ? '#f59e0b'
                               : '#0ea5e9'
-                            : isDark
-                              ? '#10b981'
-                              : '#059669'
+                            : isDoorLocked
+                              ? isDark
+                                ? '#10b981'
+                                : '#059669'
+                              : isDark
+                                ? '#22d3ee'
+                                : '#0891b2'
                         }
                         strokeOpacity={isDoorSelected ? 0.38 : 0.28}
                         strokeWidth={isDoorSelected ? 0.3 : 0.26}
@@ -1979,6 +2019,16 @@ export function HouseMap2D({
                           strokeWidth={0.02}
                         />
                       )}
+                      {isDoorAutoSafe && (
+                        <circle
+                          cx={door.pos}
+                          cy={door.start + len * 0.14}
+                          r={0.06}
+                          fill="#06b6d4"
+                          stroke="#ffffff"
+                          strokeWidth={0.02}
+                        />
+                      )}
                       {door.isSliding && (
                         <>
                           <line
@@ -2052,7 +2102,9 @@ export function HouseMap2D({
                           )}
                         </>
                       )}
-                      {(isDoorSelected || (showMeasurements && (selectedRoomId || isGlazed))) && (
+                      {(isDoorSelected ||
+                        isDoorOnSelectedRoom ||
+                        (showMeasurements && (selectedRoomId || isGlazed))) && (
                         <text
                           x={door.pos}
                           y={(door.start + door.end) / 2}
@@ -2070,13 +2122,17 @@ export function HouseMap2D({
                                 ? isDark
                                   ? '#6ee7b7'
                                   : '#047857'
-                                : isGlazed
+                                : isDoorAutoSafe
                                   ? isDark
-                                    ? '#7dd3fc'
-                                    : '#0369a1'
-                                  : isDark
-                                    ? '#cbd5e1'
-                                    : '#475569'
+                                    ? '#67e8f9'
+                                    : '#0891b2'
+                                  : isGlazed
+                                    ? isDark
+                                      ? '#7dd3fc'
+                                      : '#0369a1'
+                                    : isDark
+                                      ? '#cbd5e1'
+                                      : '#475569'
                           }
                           stroke={isDark ? '#0f172a' : '#ffffff'}
                           strokeWidth={0.06}
@@ -2152,7 +2208,7 @@ export function HouseMap2D({
 
               return (
                 <g key={door.id}>
-                  {(isDoorSelected || isDoorLocked) && (
+                  {(isDoorSelected || isDoorLocked || isDoorAutoSafe) && (
                     <line
                       x1={door.start}
                       y1={door.pos}
@@ -2163,9 +2219,13 @@ export function HouseMap2D({
                           ? isDoorMultiSelected
                             ? '#f59e0b'
                             : '#0ea5e9'
-                          : isDark
-                            ? '#10b981'
-                            : '#059669'
+                          : isDoorLocked
+                            ? isDark
+                              ? '#10b981'
+                              : '#059669'
+                            : isDark
+                              ? '#22d3ee'
+                              : '#0891b2'
                       }
                       strokeOpacity={isDoorSelected ? 0.38 : 0.28}
                       strokeWidth={isDoorSelected ? 0.3 : 0.26}
@@ -2275,6 +2335,16 @@ export function HouseMap2D({
                         strokeWidth={0.02}
                       />
                     )}
+                    {isDoorAutoSafe && (
+                      <circle
+                        cx={door.start + len * 0.14}
+                        cy={door.pos}
+                        r={0.06}
+                        fill="#06b6d4"
+                        stroke="#ffffff"
+                        strokeWidth={0.02}
+                      />
+                    )}
                     {door.isSliding && (
                       <>
                         {/* Sliding door track + panel tucked toward slide direction */}
@@ -2349,7 +2419,9 @@ export function HouseMap2D({
                         )}
                       </>
                     )}
-                    {(isDoorSelected || (showMeasurements && (selectedRoomId || isGlazed))) && (
+                    {(isDoorSelected ||
+                      isDoorOnSelectedRoom ||
+                      (showMeasurements && (selectedRoomId || isGlazed))) && (
                       <text
                         x={(door.start + door.end) / 2}
                         y={door.pos}
@@ -2366,13 +2438,17 @@ export function HouseMap2D({
                               ? isDark
                                 ? '#6ee7b7'
                                 : '#047857'
-                              : isGlazed
+                              : isDoorAutoSafe
                                 ? isDark
-                                  ? '#7dd3fc'
-                                  : '#0369a1'
-                                : isDark
-                                  ? '#cbd5e1'
-                                  : '#475569'
+                                  ? '#67e8f9'
+                                  : '#0891b2'
+                                : isGlazed
+                                  ? isDark
+                                    ? '#7dd3fc'
+                                    : '#0369a1'
+                                  : isDark
+                                    ? '#cbd5e1'
+                                    : '#475569'
                         }
                         stroke={isDark ? '#0f172a' : '#ffffff'}
                         strokeWidth={0.06}
@@ -2532,60 +2608,40 @@ export function HouseMap2D({
               const isAdjacentToSelectedRoom = selectedRoomId ? w.roomIds.includes(selectedRoomId) : false;
               const isParapet = w.kind === 'parapet';
               const visLen = getWallVisibleLengthM(w, selectedRoomId);
-              const strokeColor = isWallSelected
-                ? '#f59e0b'
-                : isHolding
-                  ? '#2563eb'
-                  : isWallLocked
+              const baseStrokeColor = isWallLocked
+                ? isDark
+                  ? '#34d399'
+                  : '#047857'
+                : isWallAutoSafe
+                  ? isDark
+                    ? '#22d3ee'
+                    : '#0891b2'
+                  : isParapet
                     ? isDark
-                      ? '#34d399'
-                      : '#047857'
-                    : isWallAutoSafe
+                      ? '#fbbf24'
+                      : '#b45309'
+                    : isAdjacentToSelectedRoom
                       ? isDark
-                        ? '#22d3ee'
-                        : '#0891b2'
-                      : isParapet
-                        ? isDark
-                          ? '#fbbf24'
-                          : '#b45309'
-                        : isAdjacentToSelectedRoom
-                          ? isDark
-                            ? '#93c5fd'
-                            : '#1d4ed8'
-                          : isDark
-                            ? '#e2e8f0'
-                            : '#1e293b';
+                        ? '#93c5fd'
+                        : '#1d4ed8'
+                      : isDark
+                        ? '#e2e8f0'
+                        : '#1e293b';
 
               return (
                 <g key={w.id}>
-                  {/* Outer glow if selected or holding */}
-                  {(isWallSelected || isHolding) && (
-                    <line
-                      x1={w.x1}
-                      y1={w.y1}
-                      x2={w.x2}
-                      y2={w.y2}
-                      stroke={isHolding ? '#3b82f6' : '#f59e0b'}
-                      strokeOpacity={isHolding ? 0.5 : 0.35}
-                      strokeWidth={isHolding ? 0.38 : 0.32}
-                      strokeLinecap={isParapet ? 'round' : 'butt'}
-                      pointerEvents="none"
-                    />
-                  )}
                   <line
                     x1={w.x1}
                     y1={w.y1}
                     x2={w.x2}
                     y2={w.y2}
-                    stroke={strokeColor}
+                    stroke={baseStrokeColor}
                     strokeWidth={
-                      isWallSelected || isHolding
-                        ? 0.16
-                        : isParapet
-                          ? 0.08
-                          : w.exterior
-                            ? EXTERIOR_WALL_THICKNESS_M
-                            : INTERIOR_WALL_THICKNESS_M
+                      isParapet
+                        ? 0.08
+                        : w.exterior
+                          ? EXTERIOR_WALL_THICKNESS_M
+                          : INTERIOR_WALL_THICKNESS_M
                     }
                     strokeDasharray={isParapet ? '0.22 0.09' : undefined}
                     strokeLinecap={isParapet ? 'round' : 'butt'}
@@ -2653,93 +2709,67 @@ export function HouseMap2D({
               );
             })}
 
-            {/* Top-pass Full-Corner Highlight for Selected/Holding Wall */}
+            {/* Top-pass Highlight Strictly for Room-Visible Portion of Selected/Holding Wall */}
             {plan.walls
               .filter((w) => selectedWallId === w.id || multiWallIdSet.has(w.id) || holdingWallId === w.id)
               .map((w) => {
                 const isHolding = holdingWallId === w.id;
                 const isParapet = w.kind === 'parapet';
-                const dx = w.x2 - w.x1;
-                const dy = w.y2 - w.y1;
-                const len = Math.hypot(dx, dy);
-                let x1 = w.x1;
-                let y1 = w.y1;
-                let x2 = w.x2;
-                let y2 = w.y2;
-                if (!isParapet && len >= 0.02) {
-                  const isH = Math.abs(dy) < 0.015;
-                  const isV = Math.abs(dx) < 0.015;
-                  if (isH || isV) {
-                    const tx = dx / len;
-                    const ty = dy / len;
-                    const hasCollinearAt = (px: number, py: number) =>
-                      plan.walls.some((other) => {
-                        if (other.id === w.id || other.kind === 'parapet') return false;
-                        const odx = other.x2 - other.x1;
-                        const ody = other.y2 - other.y1;
-                        const olen = Math.hypot(odx, ody);
-                        if (olen < 0.02) return false;
-                        if (Math.abs((odx / olen) * tx + (ody / olen) * ty) < 0.98) return false;
-                        return (
-                          Math.hypot(px - other.x1, py - other.y1) < 0.03 ||
-                          Math.hypot(px - other.x2, py - other.y2) < 0.03
-                        );
-                      });
-                    const getCornerExt = (px: number, py: number) => {
-                      if (hasCollinearAt(px, py)) return 0;
-                      for (const other of plan.walls) {
-                        if (other.id === w.id || other.kind === 'parapet') continue;
-                        const oIsH = Math.abs(other.y1 - other.y2) < 0.015;
-                        const oIsV = Math.abs(other.x1 - other.x2) < 0.015;
-                        if ((isH && !oIsV) || (isV && !oIsH)) continue;
-                        if (
-                          Math.hypot(px - other.x1, py - other.y1) < 0.02 ||
-                          Math.hypot(px - other.x2, py - other.y2) < 0.02
-                        ) {
-                          return getWallThicknessM(other) / 2;
-                        }
-                      }
-                      return 0;
-                    };
-                    const e1 = getCornerExt(w.x1, w.y1);
-                    const e2 = getCornerExt(w.x2, w.y2);
-                    x1 -= tx * e1;
-                    y1 -= ty * e1;
-                    x2 += tx * e2;
-                    y2 += ty * e2;
-                  }
-                }
+                const visSegs = getWallVisibleSegments(w, selectedRoomId);
                 const isWallLocked = Boolean(plan.lockedWallIds?.includes(w.id));
+                const isWallAutoSafe = !isWallLocked && autoSafeWallSet.has(w.id);
+                const badgeSeg = visSegs[0];
+                const badgeX = badgeSeg ? (badgeSeg.x1 + badgeSeg.x2) / 2 : w.midX;
+                const badgeY = badgeSeg ? (badgeSeg.y1 + badgeSeg.y2) / 2 : w.midY;
+                const hlWidth = isParapet
+                  ? 0.14
+                  : w.exterior
+                    ? EXTERIOR_WALL_THICKNESS_M + 0.02
+                    : INTERIOR_WALL_THICKNESS_M + 0.04;
                 return (
                   <g key={`${w.id}-top-hl`} pointerEvents="none">
-                    <line
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      stroke={isHolding ? '#3b82f6' : '#f59e0b'}
-                      strokeOpacity={isHolding ? 0.5 : 0.35}
-                      strokeWidth={isHolding ? 0.38 : 0.32}
-                      strokeLinecap={isParapet ? 'round' : 'butt'}
-                    />
-                    <line
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      stroke={isHolding ? '#2563eb' : '#f59e0b'}
-                      strokeWidth={0.16}
-                      strokeDasharray={isParapet ? '0.22 0.09' : undefined}
-                      strokeLinecap={isParapet ? 'round' : 'butt'}
-                    />
+                    {visSegs.map((seg, sIdx) => (
+                      <React.Fragment key={`${w.id}-vis-${sIdx}`}>
+                        <line
+                          x1={seg.x1}
+                          y1={seg.y1}
+                          x2={seg.x2}
+                          y2={seg.y2}
+                          stroke={isHolding ? '#3b82f6' : '#f59e0b'}
+                          strokeOpacity={isHolding ? 0.5 : 0.35}
+                          strokeWidth={isHolding ? 0.36 : 0.3}
+                          strokeLinecap={isParapet ? 'round' : 'butt'}
+                        />
+                        <line
+                          x1={seg.x1}
+                          y1={seg.y1}
+                          x2={seg.x2}
+                          y2={seg.y2}
+                          stroke={isHolding ? '#2563eb' : '#f59e0b'}
+                          strokeWidth={hlWidth}
+                          strokeDasharray={isParapet ? '0.22 0.09' : undefined}
+                          strokeLinecap={isParapet ? 'round' : 'butt'}
+                        />
+                      </React.Fragment>
+                    ))}
                     {isWallLocked && (
                       <circle
-                        cx={w.midX}
-                        cy={w.midY}
+                        cx={badgeX}
+                        cy={badgeY}
                         r={0.068}
                         fill="#10b981"
                         stroke="#ffffff"
                         strokeWidth={0.022}
+                      />
+                    )}
+                    {isWallAutoSafe && (
+                      <circle
+                        cx={badgeX}
+                        cy={badgeY}
+                        r={0.062}
+                        fill="#06b6d4"
+                        stroke="#ffffff"
+                        strokeWidth={0.02}
                       />
                     )}
                   </g>
@@ -2779,7 +2809,7 @@ export function HouseMap2D({
                   >
                     <title>{`${col.label}: ${formatCentimeters(col.widthM)} × ${formatCentimeters(col.depthM)}`}</title>
                   </rect>
-                  {showMeasurements && (
+                  {(showMeasurements || (selectedRoomId && col.roomId === selectedRoomId)) && (
                     <text
                       x={0}
                       y={lblY}
@@ -2900,6 +2930,19 @@ export function HouseMap2D({
                 const isRoomRelated = selectedRoomId ? w.roomIds.includes(selectedRoomId) : false;
                 const isVert = w.orientation === 'v';
                 const visLen = getWallVisibleLengthM(w, selectedRoomId);
+                if (visLen < 0.015) return null;
+                const visSegs = isRoomRelated ? getWallVisibleSegments(w, selectedRoomId) : null;
+                const mainVisSeg =
+                  visSegs && visSegs.length > 0
+                    ? visSegs.reduce((best, seg) =>
+                        Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1) >
+                        Math.hypot(best.x2 - best.x1, best.y2 - best.y1)
+                          ? seg
+                          : best
+                      )
+                    : null;
+                const labelMidX = mainVisSeg ? (mainVisSeg.x1 + mainVisSeg.x2) / 2 : w.midX;
+                const labelMidY = mainVisSeg ? (mainVisSeg.y1 + mainVisSeg.y2) / 2 : w.midY;
                 const isShortStub = visLen < 0.48;
                 const mag = isWallSelected
                   ? 0.28
@@ -2918,8 +2961,8 @@ export function HouseMap2D({
                     offset = mag;
                   }
                 }
-                const tx = isVert ? w.midX + offset : w.midX;
-                const ty = isVert ? w.midY : w.midY + offset;
+                const tx = isVert ? labelMidX + offset : labelMidX;
+                const ty = isVert ? labelMidY : labelMidY + offset;
                 const diagDeg = (Math.atan2(w.y2 - w.y1, w.x2 - w.x1) * 180) / Math.PI;
                 const readableDiagDeg = diagDeg > 90 || diagDeg < -90 ? diagDeg + 180 : diagDeg;
                 const textFill = isWallSelected
