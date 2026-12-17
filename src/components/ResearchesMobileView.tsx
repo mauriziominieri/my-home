@@ -101,7 +101,7 @@ import {
   updateAppSettings,
 } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
-import { FloorFurnitureItem } from '../utils/houseFloorplan';
+import { Mappa2FurnitureItem } from '../utils/mappa2Model';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
@@ -373,7 +373,7 @@ export interface ResearchesMobileViewProps {
   readOnly: boolean;
   writesDisabled: boolean;
   onSignIn?: () => void;
-  linkedFurnitureByResearchId?: Record<string, FloorFurnitureItem[]>;
+  linkedFurnitureByResearchId?: Record<string, Mappa2FurnitureItem[]>;
   onOpenFurnitureOnMap?: (furnitureId: string) => void;
   highlightedResearchId?: string | null;
   getEffectiveItem: (item: ProductResearchRecord) => ProductResearchRecord;

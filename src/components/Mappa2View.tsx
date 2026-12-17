@@ -1,20 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  ChevronRight,
+  Crosshair,
   DoorOpen,
   ExternalLink,
   Eye,
   EyeOff,
+  Layers,
   Link2,
+  Lock,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   RotateCw,
   Ruler,
   Save,
   Search,
-  Settings,
   SlidersHorizontal,
+  Sofa,
   Undo2,
   Unlink,
   X,
@@ -26,10 +32,12 @@ import {
   DEFAULT_MAPPA2_CONFIG,
   formatMappa2Measurement,
   MAPPA2_PARAM_META,
+  Mappa2ClickableFace,
   Mappa2CompositeSegment,
   Mappa2CompositeWallGroup,
   Mappa2DimensionsConfig,
   Mappa2EditableParamKey,
+  Mappa2Opening,
   Mappa2RoomId,
   Mappa2Selection,
   parseMappa2ConfigFromArticles,
@@ -46,11 +54,11 @@ interface Mappa2ViewProps {
   readOnly: boolean;
   onSaveConfig: (cfg: Mappa2DimensionsConfig) => Promise<void> | void;
   onOpenProductResearch?: (researchId: string) => void;
+  focusFurnitureRequest?: { furnitureId: string; nonce: number } | null;
+  onConsumeFocusFurniture?: () => void;
 }
 
 const ORDERED_ESTIMATE_KEYS: Mappa2EditableParamKey[] = [
-  'corridoioLenM',
-  'corridoioWidthM',
   'matrimonialeLenM',
   'matrimonialeWidthM',
   'bagnoPrincipaleLenM',
@@ -65,16 +73,43 @@ const ORDERED_ESTIMATE_KEYS: Mappa2EditableParamKey[] = [
   'cucinaWidthM',
 ];
 
-const GLOBAL_SETTING_KEYS: Mappa2EditableParamKey[] = [
-  'interiorWallThicknessM',
-  'exteriorWallThicknessM',
-  'ceilingHeightM',
-];
+const GLOBAL_SETTING_KEYS: Mappa2EditableParamKey[] = ['ceilingHeightM'];
 
 const ALL_PARAM_KEYS: Mappa2EditableParamKey[] = [
   ...ORDERED_ESTIMATE_KEYS,
   ...GLOBAL_SETTING_KEYS,
 ];
+
+const ROOM_SLIDER_PARAMS: Record<Mappa2RoomId, Mappa2EditableParamKey[]> = {
+  camera_maurizio: [],
+  camera_matrimoniale: ['matrimonialeWidthM', 'matrimonialeLenM'],
+  corridoio: [],
+  bagno_principale: ['bagnoPrincipaleLenM'],
+  bagno_ospiti: ['bagnoOspitiLenM'],
+  camera_roberta: ['robertaWidthM', 'robertaLenM'],
+  salone: ['saloneWidthM', 'saloneLenM'],
+  ripostiglio: ['ripostiglioWidthM', 'ripostiglioLenM'],
+  cucina: ['cucinaWidthM', 'cucinaLenM'],
+};
+
+type RoomPerimeterMeasureItem =
+  | {
+      kind: 'face';
+      id: string;
+      label: string;
+      lengthM: number;
+      isExact: boolean;
+      isDeduced?: boolean;
+      face: Mappa2ClickableFace;
+    }
+  | {
+      kind: 'opening';
+      id: string;
+      label: string;
+      lengthM: number;
+      isExact: boolean;
+      opening: Mappa2Opening;
+    };
 
 function metersToCmString(m: number): string {
   const cm = Math.round(m * 1000) / 10;
@@ -88,6 +123,8 @@ export function Mappa2View({
   readOnly,
   onSaveConfig,
   onOpenProductResearch,
+  focusFurnitureRequest,
+  onConsumeFocusFurniture,
 }: Mappa2ViewProps) {
   const dbBaselineConfig = useMemo(
     () => parseMappa2ConfigFromArticles(articles) ?? DEFAULT_MAPPA2_CONFIG,
@@ -113,13 +150,14 @@ export function Mappa2View({
   const [selection, setSelection] = useState<Mappa2Selection | null>(null);
   const [doorOpen, setDoorOpen] = useState(true);
   const [vetrataOpen, setVetrataOpen] = useState(false);
-  const [showRoomLabels, setShowRoomLabels] = useState(true);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [dockTab, setDockTab] = useState<'stanze' | 'stime' | 'impostazioni'>('stanze');
+  const [showRoomLabels, setShowRoomLabels] = useState(false);
+  const [showFurniture, setShowFurniture] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [expandedRooms, setExpandedRooms] = useState<Record<string, boolean>>({});
+  const [globalExpanded, setGlobalExpanded] = useState(false);
   const [cameraRequest, setCameraRequest] = useState<Mappa2CameraPreset | null>(null);
   const [productSearch, setProductSearch] = useState('');
 
-  // Selected inline input draft (cm) + continuous gesture undo refs
   const [inlineCmDraft, setInlineCmDraft] = useState('');
   const [allDrafts, setAllDrafts] = useState<Record<string, string>>({});
 
@@ -130,6 +168,9 @@ export function Mappa2View({
   const continuousBaseRef = useRef<Mappa2DimensionsConfig | null>(null);
   const continuousTimerRef = useRef<number | null>(null);
   const focusedFieldRef = useRef<string | null>(null);
+  const consumedFocusNonceRef = useRef<number | null>(null);
+  const accordionScrollRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollRef = useRef<{ roomId: Mappa2RoomId; itemId: string } | null>(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -140,7 +181,6 @@ export function Mappa2View({
     return () => obs.disconnect();
   }, []);
 
-  // Sync cloud article once loaded
   useEffect(() => {
     if (!articlesLoaded || hydratedFromCloud) return;
     const fromCloud = parseMappa2ConfigFromArticles(articles);
@@ -151,7 +191,6 @@ export function Mappa2View({
     setHydratedFromCloud(true);
   }, [articles, articlesLoaded, hydratedFromCloud]);
 
-  // Clear optimistic override once Firestore snapshot matches or updates
   useEffect(() => {
     if (optimisticSavedConfig && areMappa2ConfigsEqual(dbBaselineConfig, optimisticSavedConfig)) {
       setOptimisticSavedConfig(null);
@@ -170,6 +209,84 @@ export function Mappa2View({
 
   const model = useMemo(() => buildMappa2Model(config), [config]);
 
+  const userConfirmedSet = useMemo(
+    () => new Set(config.confirmedFaceIds || []),
+    [config.confirmedFaceIds]
+  );
+
+  // Per-room perimeter checklist & confirmation progress
+  const roomSummaries = useMemo(() => {
+    const map: Record<
+      Mappa2RoomId,
+      {
+        items: RoomPerimeterMeasureItem[];
+        confirmedCount: number;
+        totalCount: number;
+        unconfirmedCount: number;
+      }
+    > = {
+      camera_maurizio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      camera_matrimoniale: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      corridoio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      bagno_principale: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      bagno_ospiti: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      camera_roberta: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      salone: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      ripostiglio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      cucina: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+    };
+
+    for (const face of model.faces) {
+      map[face.roomId].items.push({
+        kind: 'face',
+        id: face.id,
+        label: face.label,
+        lengthM: face.lengthM,
+        isExact: face.isExact,
+        isDeduced: face.isDeduced,
+        face,
+      });
+    }
+    for (const op of model.openings) {
+      map[op.roomId].items.push({
+        kind: 'opening',
+        id: op.id,
+        label: op.label,
+        lengthM: op.widthM,
+        isExact: op.isExact,
+        opening: op,
+      });
+    }
+
+    for (const roomId of Object.keys(map) as Mappa2RoomId[]) {
+      const entry = map[roomId];
+      // Show unconfirmed ("da confermare") items first, then confirmed items
+      entry.items.sort((a, b) => Number(a.isExact) - Number(b.isExact));
+      entry.totalCount = entry.items.length;
+      entry.confirmedCount = entry.items.filter((i) => i.isExact).length;
+      entry.unconfirmedCount = entry.totalCount - entry.confirmedCount;
+    }
+
+    return map;
+  }, [model.faces, model.openings]);
+
+  const houseTotals = useMemo(() => {
+    let confirmed = 0;
+    let total = 0;
+    let area = 0;
+    for (const rm of model.rooms) {
+      const sum = roomSummaries[rm.id];
+      confirmed += sum.confirmedCount;
+      total += sum.totalCount;
+      area += rm.areaSqm;
+    }
+    return {
+      confirmed,
+      total,
+      areaSqm: Math.round(area * 10) / 10,
+    };
+  }, [model.rooms, roomSummaries]);
+
   const linkedProductTitles = useMemo(() => {
     const map: Record<string, string> = {};
     for (const r of researches) {
@@ -178,8 +295,6 @@ export function Mappa2View({
     return map;
   }, [researches]);
 
-  const activeFurnId =
-    selection?.kind === 'furniture' ? selection.furniture.id : undefined;
   const activeFurnKind =
     selection?.kind === 'furniture' ? selection.furniture.kind : undefined;
   const activeFurnLinkedId =
@@ -217,7 +332,6 @@ export function Mappa2View({
     });
   }, [activeFurnKind, activeFurnLinkedId, productSearch, researches]);
 
-  // Keep selected item synced with updated dimensions when geometry rebuilds
   const activeSelection = useMemo<Mappa2Selection | null>(() => {
     if (!selection) return null;
     if (selection.kind === 'face') {
@@ -229,8 +343,122 @@ export function Mappa2View({
       return updatedFurn ? { kind: 'furniture', furniture: updatedFurn } : null;
     }
     const updatedOp = model.openings.find((o) => o.id === selection.opening.id);
-    return updatedOp ? { kind: 'opening', opening: updatedOp } : null;
+    return updatedOp
+      ? { kind: 'opening', opening: updatedOp, focusPart: selection.focusPart }
+      : null;
   }, [model, selection]);
+
+  const activeSelectionId = useMemo(() => {
+    if (!activeSelection) return null;
+    if (activeSelection.kind === 'face') return activeSelection.face.id;
+    if (activeSelection.kind === 'opening') return activeSelection.opening.id;
+    return activeSelection.furniture.id;
+  }, [activeSelection]);
+
+  // Open ONLY the corresponding room accordion when selecting an item in the 3D scene or list
+  useEffect(() => {
+    if (!selection) {
+      pendingScrollRef.current = null;
+      return;
+    }
+    const targetRoomId =
+      selection.kind === 'face'
+        ? selection.face.roomId
+        : selection.kind === 'opening'
+          ? selection.opening.roomId
+          : selection.furniture.roomId;
+    const targetItemId =
+      selection.kind === 'face'
+        ? selection.face.id
+        : selection.kind === 'opening'
+          ? selection.opening.id
+          : selection.furniture.id;
+
+    pendingScrollRef.current = { roomId: targetRoomId, itemId: targetItemId };
+    setSidebarOpen(true);
+    setGlobalExpanded(false);
+    setExpandedRooms({ [targetRoomId]: true });
+  }, [selection]);
+
+  // Smoothly scroll the right-hand sidebar to the opened section and selected row after DOM layout settles
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (!target || !expandedRooms[target.roomId]) return;
+    const container = accordionScrollRef.current;
+    if (!container) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        pendingScrollRef.current = null;
+        const sectionEl = container.querySelector<HTMLElement>(
+          `[data-room-section="${target.roomId}"]`
+        );
+        const rowEl = container.querySelector<HTMLElement>(
+          `[data-measure-row="${target.itemId}"]`
+        );
+        const focusEl = rowEl || sectionEl;
+        if (!focusEl) return;
+
+        if (container.scrollHeight > container.clientHeight + 2) {
+          const cRect = container.getBoundingClientRect();
+          const fRect = focusEl.getBoundingClientRect();
+          const curTop = container.scrollTop;
+          const viewH = container.clientHeight;
+          const focusTop = fRect.top - cRect.top + curTop;
+          const focusBottom = fRect.bottom - cRect.top + curTop;
+
+          const alreadyVisible =
+            focusTop >= curTop + 10 && focusBottom <= curTop + viewH - 10;
+
+          if (!alreadyVisible) {
+            let nextTop: number;
+            if (sectionEl && rowEl) {
+              const sRect = sectionEl.getBoundingClientRect();
+              const sectionTop = sRect.top - cRect.top + curTop;
+              if (focusBottom - sectionTop <= viewH - 16) {
+                nextTop = sectionTop - 4;
+              } else {
+                nextTop = focusTop - Math.round(viewH * 0.42);
+              }
+            } else {
+              nextTop = focusTop - 8;
+            }
+
+            const maxTop = Math.max(0, container.scrollHeight - viewH);
+            container.scrollTo({
+              top: Math.max(0, Math.min(maxTop, nextTop)),
+              behavior: 'smooth',
+            });
+          }
+        }
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [expandedRooms, selection, sidebarOpen]);
+
+  // Consume focus furniture request (when jumping from Pagina Prodotti)
+  useEffect(() => {
+    if (!focusFurnitureRequest) return;
+    if (consumedFocusNonceRef.current === focusFurnitureRequest.nonce) return;
+    const match = model.furniture.find((f) => f.id === focusFurnitureRequest.furnitureId);
+    consumedFocusNonceRef.current = focusFurnitureRequest.nonce;
+    if (match) {
+      setShowFurniture(true);
+      setSelection({ kind: 'furniture', furniture: match });
+      if (match.roomId === 'camera_maurizio') {
+        setCameraRequest({ type: 'maurizio', nonce: Date.now() });
+      } else {
+        setCameraRequest({ type: 'room', roomId: match.roomId, nonce: Date.now() });
+      }
+    }
+    onConsumeFocusFurniture?.();
+  }, [focusFurnitureRequest, model.furniture, onConsumeFocusFurniture]);
 
   const activeComposite: Mappa2CompositeWallGroup | null = useMemo(() => {
     if (!activeSelection || activeSelection.kind === 'furniture') return null;
@@ -261,41 +489,36 @@ export function Mappa2View({
           : null;
 
     return (
-      <div className="rounded-lg border border-amber-200/90 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/25 px-2.5 py-2 space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-amber-900 dark:text-amber-200 font-semibold">
-            <Ruler className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>{group.title}</span>
-          </div>
-          <div className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
-            Totale parete: {formatMappa2Measurement(group.totalLengthM)}
-          </div>
+      <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
+        <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap shrink-0">
+          Totale parete{' '}
+          <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+            {formatMappa2Measurement(group.totalLengthM)}
+          </span>
         </div>
 
-        <div className="flex items-stretch gap-1 w-full">
+        <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
           {group.segments.map((seg) => {
             const isActive = seg.targetId === activeTargetId;
-            const pct = Math.max(18, Math.round((seg.lengthM / group.totalLengthM) * 100));
+            const pct = Math.max(16, Math.round((seg.lengthM / group.totalLengthM) * 100));
             return (
               <button
                 key={seg.id}
                 type="button"
                 onClick={() => handleSelectCompositeSegment(seg)}
                 style={{ flexGrow: pct, flexBasis: 0 }}
-                className={`min-w-[68px] px-2 py-1.5 rounded-md border text-left transition-all ${
+                className={`min-w-[68px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
                   isActive
                     ? seg.kind === 'opening'
-                      ? 'bg-sky-600 border-sky-500 text-white shadow-xs'
-                      : 'bg-indigo-600 border-indigo-500 text-white shadow-xs'
-                    : seg.kind === 'opening'
-                      ? 'bg-sky-50/90 dark:bg-sky-950/40 border-sky-200 dark:border-sky-500/30 text-sky-900 dark:text-sky-200 hover:bg-sky-100 dark:hover:bg-sky-900/50'
-                      : 'bg-white dark:bg-stone-900 border-slate-200 dark:border-white/15 text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10'
+                      ? 'bg-sky-600 border-sky-500 text-white'
+                      : 'bg-indigo-600 border-indigo-500 text-white'
+                    : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
                 }`}
               >
-                <div className="text-[10px] leading-tight truncate opacity-85">{seg.shortLabel}</div>
-                <div className="text-xs font-mono font-bold tabular-nums leading-tight mt-0.5 whitespace-nowrap">
+                <span className="text-[10px] truncate opacity-85">{seg.shortLabel}</span>
+                <span className="text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0">
                   {formatMappa2Measurement(seg.lengthM)}
-                </div>
+                </span>
               </button>
             );
           })}
@@ -309,7 +532,6 @@ export function Mappa2View({
       setInlineCmDraft('');
       return;
     }
-    setDockCollapsed(false);
     if (activeSelection.kind === 'face') {
       const key = activeSelection.face.editableParamKey;
       if (focusedFieldRef.current !== 'inline_len') {
@@ -320,7 +542,6 @@ export function Mappa2View({
     }
   }, [activeSelection, config]);
 
-  // Sync global drafts map with config (avoid overwriting actively typed field)
   useEffect(() => {
     setAllDrafts((prev) => {
       const next: Record<string, string> = {};
@@ -411,7 +632,6 @@ export function Mappa2View({
     writeLocalMappa2Config(prevCfg);
   }, []);
 
-  // Global Ctrl+Z / Cmd+Z listener inside Mappa 2
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
@@ -432,6 +652,8 @@ export function Mappa2View({
     setIsSavingDb(true);
     try {
       await onSaveConfig(clean);
+      continuousBaseRef.current = null;
+      setUndoStack([]);
       setOptimisticSavedConfig(clean);
       setConfig(clean);
       writeLocalMappa2Config(clean);
@@ -459,6 +681,19 @@ export function Mappa2View({
       furnitureLinks: nextLinks,
       deskLinkedProductId:
         itemId === 'furn_mau_scrivania' ? productId : nextLinks.furn_mau_scrivania,
+    });
+  };
+
+  const toggleFaceConfirmed = (faceId: string) => {
+    if (readOnly) return;
+    const prevList = configRef.current.confirmedFaceIds || [];
+    const exists = prevList.includes(faceId);
+    const nextList = exists
+      ? prevList.filter((id) => id !== faceId)
+      : [...prevList, faceId];
+    commitConfig({
+      ...configRef.current,
+      confirmedFaceIds: nextList,
     });
   };
 
@@ -495,176 +730,230 @@ export function Mappa2View({
     setCameraRequest({ type: 'room', roomId, nonce: Date.now() });
   };
 
-  void activeFurnId;
+  const toggleRoomAccordion = (roomId: Mappa2RoomId) => {
+    setExpandedRooms((prev) => ({
+      ...prev,
+      [roomId]: !prev[roomId],
+    }));
+  };
+
+  const renderParamSliderControl = (
+    key: Mappa2EditableParamKey,
+    idPrefix: string,
+    customHint?: string
+  ) => {
+    const meta = MAPPA2_PARAM_META[key];
+    const currentMeters = config[key] as number;
+    const currentCm = Math.round(currentMeters * 1000) / 10;
+    const draftVal = allDrafts[key] ?? metersToCmString(currentMeters);
+
+    return (
+      <div
+        key={`${idPrefix}-${key}`}
+        className="px-2.5 py-2 rounded-lg border border-slate-200/90 dark:border-white/10 bg-white dark:bg-stone-900 space-y-1.5"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <label
+              htmlFor={`${idPrefix}-slider-${key}`}
+              className="block text-xs font-medium text-slate-800 dark:text-stone-100 leading-snug"
+            >
+              {meta.label}
+            </label>
+            <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+              {formatMappa2Measurement(currentMeters)}
+              {customHint ? ` · ${customHint}` : ''}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <input
+              id={`${idPrefix}-param-${key}`}
+              type="text"
+              inputMode="decimal"
+              disabled={readOnly}
+              value={draftVal}
+              onFocus={() => {
+                focusedFieldRef.current = `param:${key}`;
+              }}
+              onChange={(e) => {
+                const val = e.target.value;
+                setAllDrafts((prev) => ({ ...prev, [key]: val }));
+                if (!readOnly) applyParamCmLive(key, val, false);
+              }}
+              onBlur={() => {
+                focusedFieldRef.current = null;
+                if (!readOnly) {
+                  applyParamCmLive(key, draftVal, true);
+                  finalizeContinuousUndo();
+                  setAllDrafts((prev) => ({
+                    ...prev,
+                    [key]: metersToCmString(configRef.current[key] as number),
+                  }));
+                }
+              }}
+              className="w-14 h-6 px-1.5 rounded border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+            />
+            <span className="text-[11px] text-slate-400">cm</span>
+          </div>
+        </div>
+
+        <input
+          id={`${idPrefix}-slider-${key}`}
+          type="range"
+          min={meta.minCm}
+          max={meta.maxCm}
+          step={1}
+          disabled={readOnly}
+          value={Math.max(meta.minCm, Math.min(meta.maxCm, currentCm))}
+          onChange={(e) => {
+            const nextStr = e.target.value;
+            setAllDrafts((prev) => ({ ...prev, [key]: nextStr }));
+            if (!readOnly) applyParamCmLive(key, nextStr, true);
+          }}
+          onPointerUp={finalizeContinuousUndo}
+          onTouchEnd={finalizeContinuousUndo}
+          onKeyUp={finalizeContinuousUndo}
+          className="w-full h-1.5 accent-indigo-600 cursor-pointer"
+        />
+      </div>
+    );
+  };
 
   return (
-    <div className="relative w-full h-[calc(100dvh-118px)] md:h-[calc(100dvh-96px)] min-h-[480px] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-stone-950">
-      {/* Main 3D Interactive Canvas */}
-      <Mappa2Canvas3D
-        model={model}
-        selection={activeSelection}
-        onSelect={setSelection}
-        doorOpen={doorOpen}
-        vetrataOpen={vetrataOpen}
-        showRoomLabels={showRoomLabels}
-        isDark={isDark}
-        cameraRequest={cameraRequest}
-        linkedProductTitles={linkedProductTitles}
-      />
+    <div className="flex flex-col lg:flex-row gap-3 w-full lg:h-[calc(100dvh-96px)] lg:min-h-[540px]">
+      {/* Left: Main 3D Interactive Canvas Viewport */}
+      <div className="relative flex-1 min-w-0 h-[52dvh] min-h-[340px] lg:h-full rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-stone-950">
+        <Mappa2Canvas3D
+          model={model}
+          selection={activeSelection}
+          onSelect={setSelection}
+          doorOpen={doorOpen}
+          vetrataOpen={vetrataOpen}
+          showRoomLabels={showRoomLabels}
+          showFurniture={showFurniture}
+          isDark={isDark}
+          cameraRequest={cameraRequest}
+          linkedProductTitles={linkedProductTitles}
+        />
 
-      {/* Minimal Top Bar Overlay (Solid opaque surface, zero backdrop-blur over WebGL) */}
-      <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-3 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
-          <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
-            Mappa 2 · Piantina 3D
+        {/* Minimal Top Bar Overlay */}
+        <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-3 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
+            <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
+              Mappa · Piantina 3D
+            </div>
+            <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
+              Pareti confermate opache · Da confermare trasparenti
+            </span>
           </div>
-          <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
-            Pareti misurate opache · Pareti non misurate trasparenti
-          </span>
+
+          <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => triggerPreset({ type: 'maurizio' })}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Camera Maurizio
+            </button>
+            <button
+              type="button"
+              onClick={() => focusRoom('camera_matrimoniale')}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Matrimoniale
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerPreset({ type: 'door' })}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Porta &amp; Corridoio
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerPreset({ type: 'house' })}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Tutta la casa
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerPreset({ type: 'top' })}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Dall&apos;alto
+            </button>
+            <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onClick={() => setShowRoomLabels((v) => !v)}
+              title={showRoomLabels ? 'Nascondi etichette stanze' : 'Mostra etichette stanze'}
+              className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                showRoomLabels
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+              }`}
+            >
+              {showRoomLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Nomi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowFurniture((prev) => {
+                  const next = !prev;
+                  if (!next) {
+                    setSelection((cur) => (cur?.kind === 'furniture' ? null : cur));
+                  }
+                  return next;
+                });
+              }}
+              title={showFurniture ? 'Nascondi arredi 3D' : 'Mostra arredi 3D'}
+              className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                showFurniture
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+              }`}
+            >
+              <Sofa className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Arredi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title={sidebarOpen ? 'Nascondi scheda stanze' : 'Mostra scheda stanze'}
+              className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+            >
+              {sidebarOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5" />
+              )}
+              <span>Stanze</span>
+            </button>
+          </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs overflow-x-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => triggerPreset({ type: 'maurizio' })}
-            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-          >
-            Camera Maurizio
-          </button>
-          <button
-            type="button"
-            onClick={() => focusRoom('camera_matrimoniale')}
-            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-          >
-            Matrimoniale
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerPreset({ type: 'door' })}
-            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-          >
-            Porta &amp; Corridoio
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerPreset({ type: 'house' })}
-            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-          >
-            Tutta la casa
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerPreset({ type: 'top' })}
-            className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-          >
-            Dall&apos;alto
-          </button>
-          <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
-          <button
-            type="button"
-            onClick={() => setShowRoomLabels((v) => !v)}
-            title={showRoomLabels ? 'Nascondi etichette stanze' : 'Mostra etichette stanze'}
-            className="px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-          >
-            {showRoomLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">Nomi</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Collapsible Unified Bottom Control Dock */}
-      <div className="pointer-events-none absolute bottom-3 inset-x-3 z-20 flex flex-col items-center">
-        <div className="pointer-events-auto flex flex-col items-center w-full max-w-[920px]">
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((c) => !c)}
-            className="px-3 py-1 rounded-t-lg border border-b-0 border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 text-[11px] font-medium text-slate-600 dark:text-stone-300 inline-flex items-center gap-1 shadow-xs"
-          >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span>Mostra controlli</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" />
-                <span>Nascondi</span>
-              </>
-            )}
-          </button>
-
-          {!dockCollapsed && (
-            <div className="w-full rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg overflow-hidden">
-              {/* Persistent DB Save / Restore / Undo Bar */}
-              <div className="px-3 py-1.5 min-h-[40px] bg-slate-50/95 dark:bg-stone-950/75 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[11px] font-medium text-slate-600 dark:text-stone-300 truncate inline-flex items-center gap-1.5">
-                  {justSavedDb && (
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  )}
-                  <span>
-                    {justSavedDb
-                      ? 'Versione salvata su DB'
-                      : hasUnsavedChanges
-                        ? 'Modifiche in bozza · non ancora salvate su DB'
-                        : 'Allineata alla versione su DB'}
-                  </span>
-                </div>
-
-                {!readOnly && (canUndo || hasUnsavedChanges || isSavingDb) && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {canUndo && (
-                      <button
-                        type="button"
-                        onClick={handleUndo}
-                        title="Annulla ultima modifica (Ctrl+Z)"
-                        className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                        <span>Annulla</span>
-                        <span className="hidden sm:inline opacity-60 font-mono text-[10px]">
-                          Ctrl+Z
-                        </span>
-                      </button>
-                    )}
-
-                    {hasUnsavedChanges && (
-                      <button
-                        type="button"
-                        onClick={handleRestoreSavedDb}
-                        title="Ripristina le misure salvate su DB"
-                        className="h-7 px-2.5 rounded-md border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Ripristina</span>
-                      </button>
-                    )}
-
-                    {(hasUnsavedChanges || isSavingDb) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveToDb()}
-                        disabled={isSavingDb}
-                        className="h-7 px-2.5 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white shadow-xs text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>{isSavingDb ? 'Salvataggio...' : 'Salva su DB'}</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {activeSelection?.kind === 'face' ? (
+        {/* Contextual Bottom Inspector (visible ONLY when a wall, opening, or furniture item is selected) */}
+        {activeSelection && (
+          <div className="pointer-events-none absolute bottom-3 inset-x-3 z-20 flex justify-center">
+            <div
+              className={`pointer-events-auto w-full rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg overflow-hidden ${
+                activeSelection.kind === 'furniture' ? 'max-w-[820px]' : 'max-w-[660px]'
+              }`}
+            >
+              {activeSelection.kind === 'face' ? (
                 <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
                         {activeSelection.face.roomName} ·{' '}
                         {activeSelection.face.isExact
-                          ? 'Misura esatta'
+                          ? 'Misura confermata'
                           : activeSelection.face.isDeduced
-                            ? 'Parete trasparente · non misurata col metro (dedotta)'
-                            : 'Parete stimata trasparente'}
+                            ? 'Da confermare · dedotta ortogonalmente'
+                            : 'Da confermare · misura stimata'}
                       </div>
                       <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                         {activeSelection.face.label}
@@ -672,6 +961,24 @@ export function Mappa2View({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      {!readOnly &&
+                        (!activeSelection.face.isExact ||
+                          userConfirmedSet.has(activeSelection.face.id)) && (
+                          <button
+                            type="button"
+                            onClick={() => toggleFaceConfirmed(activeSelection.face.id)}
+                            className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors ${
+                              activeSelection.face.isExact
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                : 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              {activeSelection.face.isExact ? 'Confermata' : 'Conferma'}
+                            </span>
+                          </button>
+                        )}
                       <div className="text-right">
                         <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
                           {formatMappa2Measurement(activeSelection.face.lengthM)}
@@ -723,7 +1030,6 @@ export function Mappa2View({
                       </div>
                     )}
 
-                  {/* Live Slider + Arrowless Field for estimated wall length (thickness is managed globally in Impostazioni) */}
                   {activeSelection.face.editableParamKey && !readOnly && (() => {
                     const paramKey = activeSelection.face.editableParamKey;
                     const meta = MAPPA2_PARAM_META[paramKey];
@@ -755,7 +1061,9 @@ export function Mappa2View({
                                 focusedFieldRef.current = null;
                                 applyParamCmLive(paramKey, inlineCmDraft, true);
                                 finalizeContinuousUndo();
-                                setInlineCmDraft(metersToCmString(configRef.current[paramKey] as number));
+                                setInlineCmDraft(
+                                  metersToCmString(configRef.current[paramKey] as number)
+                                );
                               }}
                               className="w-14 bg-transparent text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none"
                             />
@@ -783,89 +1091,106 @@ export function Mappa2View({
                     );
                   })()}
                 </div>
-              ) : activeSelection?.kind === 'opening' ? (
-                <div className="p-3 sm:px-4 sm:py-3 space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
-                        {activeSelection.opening.roomName} · {activeSelection.opening.openingNote}
+              ) : activeSelection.kind === 'opening' ? (
+                (() => {
+                  const op = activeSelection.opening;
+                  const sameCorniceSideTop =
+                    Math.abs(op.corniceSideM - op.corniceTopM) < 0.002;
+                  const corniceDimText = sameCorniceSideTop
+                    ? formatMappa2Measurement(op.corniceSideM)
+                    : `${formatMappa2Measurement(op.corniceSideM)} / ${formatMappa2Measurement(op.corniceTopM)}`;
+
+                  return (
+                    <div className="px-3.5 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
+                            {op.roomName} · {op.openingNote}
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                            {op.label}
+                          </h3>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {op.kind === 'door' ? (
+                            <button
+                              type="button"
+                              onClick={() => setDoorOpen((v) => !v)}
+                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>{doorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setVetrataOpen((v) => !v)}
+                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>{vetrataOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelection(null)}
+                            aria-label="Chiudi selezione apertura"
+                            className="w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                        {activeSelection.opening.label}
-                      </h3>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {activeSelection.opening.kind === 'door' ? (
-                        <button
-                          type="button"
-                          onClick={() => setDoorOpen((v) => !v)}
-                          className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <DoorOpen className="w-3.5 h-3.5" />
-                          <span>{doorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setVetrataOpen((v) => !v)}
-                          className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <DoorOpen className="w-3.5 h-3.5" />
-                          <span>{vetrataOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelection(null)}
-                        aria-label="Chiudi selezione apertura"
-                        className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
+                      {/* Single-line architectural metrics strip (no wrapping, zero duplication) */}
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs tabular-nums">
+                        <div className="whitespace-nowrap">
+                          <span className="block text-[10px] text-slate-500 dark:text-stone-400">
+                            Spessore
+                          </span>
+                          <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
+                            {formatMappa2Measurement(op.wallThicknessM)}
+                            {op.corniceDepthM && (
+                              <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                {' '}
+                                (con cornici {formatMappa2Measurement(op.corniceDepthM)})
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="whitespace-nowrap">
+                          <span className="block text-[10px] text-slate-500 dark:text-stone-400">
+                            Anta
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {formatMappa2Measurement(op.leafThicknessM)}
+                          </span>
+                        </div>
+                        <div className="whitespace-nowrap">
+                          <span className="block text-[10px] text-slate-500 dark:text-stone-400">
+                            Vano
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {formatMappa2Measurement(op.widthM)} ×{' '}
+                            {formatMappa2Measurement(op.heightM)}
+                          </span>
+                        </div>
+                        <div className="whitespace-nowrap">
+                          <span className="block text-[10px] text-slate-500 dark:text-stone-400">
+                            Cornice
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {corniceDimText}
+                          </span>
+                        </div>
+                      </div>
 
-                  {activeComposite && renderCompositeBreakdown(activeComposite)}
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-slate-200/80 dark:border-white/10 text-xs font-mono tabular-nums">
-                    <div>
-                      <span className="block font-sans text-[11px] text-slate-500 dark:text-stone-400">
-                        Larghezza
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {formatMappa2Measurement(activeSelection.opening.widthM)}
-                      </span>
+                      {activeComposite && renderCompositeBreakdown(activeComposite)}
                     </div>
-                    <div>
-                      <span className="block font-sans text-[11px] text-slate-500 dark:text-stone-400">
-                        Altezza
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {formatMappa2Measurement(activeSelection.opening.heightM)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-sans text-[11px] text-slate-500 dark:text-stone-400">
-                        Spessore anta
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {formatMappa2Measurement(activeSelection.opening.leafThicknessM)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-sans text-[11px] text-slate-500 dark:text-stone-400">
-                        Cornici
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {activeSelection.opening.kind === 'door'
-                          ? `Lat. ${formatMappa2Measurement(activeSelection.opening.corniceSideM)} / Sup. ${formatMappa2Measurement(activeSelection.opening.corniceTopM)}`
-                          : formatMappa2Measurement(activeSelection.opening.corniceSideM)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ) : activeSelection?.kind === 'furniture' ? (
+                  );
+                })()
+              ) : (
                 (() => {
                   const furn = activeSelection.furniture;
                   const linkedProd = furn.linkedProductId
@@ -874,7 +1199,7 @@ export function Mappa2View({
                   const priceEur = linkedProd?.paidPriceEur ?? linkedProd?.priceEur;
 
                   return (
-                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 max-h-[280px] overflow-y-auto">
+                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 max-h-[260px] overflow-y-auto">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
@@ -943,7 +1268,6 @@ export function Mappa2View({
                         </div>
                       </div>
 
-                      {/* Linked Product Card + Picker from Pagina Prodotti */}
                       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200">
@@ -1051,7 +1375,9 @@ export function Mappa2View({
                                     </div>
                                     <div
                                       className={`text-[10px] font-mono tabular-nums truncate ${
-                                        isLinked ? 'text-indigo-100' : 'text-slate-500 dark:text-stone-400'
+                                        isLinked
+                                          ? 'text-indigo-100'
+                                          : 'text-slate-500 dark:text-stone-400'
                                       }`}
                                     >
                                       {prod.store || prod.category}
@@ -1069,60 +1395,270 @@ export function Mappa2View({
                     </div>
                   );
                 })()
-              ) : (
-                <div className="divide-y divide-slate-200/80 dark:divide-white/10">
-                  <div className="px-3 py-2 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-white/5">
-                      <button
-                        type="button"
-                        onClick={() => setDockTab('stanze')}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                          dockTab === 'stanze'
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-stone-800 dark:text-white'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-stone-400 dark:hover:text-white'
-                        }`}
-                      >
-                        <Ruler className="w-3.5 h-3.5" />
-                        <span>Stanze (9)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDockTab('stime')}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                          dockTab === 'stime'
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-stone-800 dark:text-white'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-stone-400 dark:hover:text-white'
-                        }`}
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        <span>Misure pareti stimate</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDockTab('impostazioni')}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                          dockTab === 'impostazioni'
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-stone-800 dark:text-white'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-stone-400 dark:hover:text-white'
-                        }`}
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                        <span>Impostazioni</span>
-                      </button>
-                    </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
-                    <span className="hidden sm:inline text-xs text-slate-500 dark:text-stone-400 truncate">
-                      Clicca una parete nel 3D per evidenziarne il lato e la misura
-                    </span>
+      {/* Right: Vertical Room Accordion Sidebar */}
+      <aside
+        className={`${
+          sidebarOpen ? 'flex' : 'flex lg:hidden'
+        } w-full lg:w-[376px] xl:w-[408px] shrink-0 lg:h-full flex-col rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-stone-900 overflow-hidden`}
+      >
+        {/* Sticky Panel Header */}
+        <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-stone-950/60 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <h2 className="text-sm font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+                  Stanze e misure
+                </h2>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
+                {model.rooms.length} stanze · {houseTotals.areaSqm.toFixed(1).replace('.', ',')} m²
+              </div>
+            </div>
+
+            <div className="text-right shrink-0">
+              <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
+                {houseTotals.confirmed}/{houseTotals.total}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-stone-400">confermate</div>
+            </div>
+          </div>
+
+          {/* Global Confirmation Bar */}
+          <div className="h-1 w-full bg-slate-200 dark:bg-white/10 overflow-hidden rounded-xs">
+            <div
+              className="h-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-200"
+              style={{
+                width: `${houseTotals.total > 0 ? Math.round((houseTotals.confirmed / houseTotals.total) * 100) : 0}%`,
+              }}
+            />
+          </div>
+
+          {/* DB Save / Undo / Restore Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+            <div className="text-[11px] font-medium text-slate-600 dark:text-stone-300 truncate inline-flex items-center gap-1.5">
+              {justSavedDb && (
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              )}
+              <span>
+                {justSavedDb
+                  ? 'Salvata su DB'
+                  : hasUnsavedChanges
+                    ? 'Modifiche in bozza'
+                    : 'Allineata al DB'}
+              </span>
+            </div>
+
+            {!readOnly && (canUndo || hasUnsavedChanges || isSavingDb) && (
+              <div className="flex items-center gap-1 shrink-0">
+                {canUndo && (
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    title="Annulla ultima modifica (Ctrl+Z)"
+                    className="h-6 px-2 rounded border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Undo2 className="w-3 h-3" />
+                    <span>Annulla</span>
+                  </button>
+                )}
+
+                {hasUnsavedChanges && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreSavedDb}
+                    title="Ripristina misure salvate su DB"
+                    className="h-6 px-2 rounded border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Ripristina</span>
+                  </button>
+                )}
+
+                {(hasUnsavedChanges || isSavingDb) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveToDb()}
+                    disabled={isSavingDb}
+                    className="h-6 px-2.5 rounded bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>{isSavingDb ? 'Salvo...' : 'Salva'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Vertical Room Accordions */}
+        <div
+          ref={accordionScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-200/80 dark:divide-white/10"
+        >
+          {model.rooms.map((rm) => {
+            const isExpanded = Boolean(expandedRooms[rm.id]);
+            const summary = roomSummaries[rm.id];
+            const paramKeys = ROOM_SLIDER_PARAMS[rm.id] || [];
+            const isAllConfirmed = summary.totalCount > 0 && summary.unconfirmedCount === 0;
+            const isPartialConfirmed = summary.confirmedCount > 0 && summary.unconfirmedCount > 0;
+            const pct =
+              summary.totalCount > 0
+                ? Math.round((summary.confirmedCount / summary.totalCount) * 100)
+                : 0;
+            const roomFurn = model.furniture.filter(
+              (f) => f.roomId === rm.id && f.kind !== 'nightstand'
+            );
+
+            return (
+              <section key={rm.id} data-room-section={rm.id} aria-labelledby={`room-acc-${rm.id}`}>
+                {/* Room Accordion Header */}
+                <div
+                  className={`transition-colors ${
+                    isExpanded
+                      ? 'bg-indigo-50/45 dark:bg-indigo-950/20'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-stretch gap-1 px-2.5 py-2">
+                    <button
+                      id={`room-acc-${rm.id}`}
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleRoomAccordion(rm.id)}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left py-0.5 px-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
+                            {rm.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
+                            {rm.areaSqm.toFixed(1).replace('.', ',')} m² ·{' '}
+                            {isAllConfirmed
+                              ? 'Tutte confermate'
+                              : `${summary.confirmedCount} confermate · ${summary.unconfirmedCount} da confermare`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 pl-1">
+                        <span
+                          className={`text-xs font-mono font-bold tabular-nums ${
+                            isAllConfirmed
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : isPartialConfirmed
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-slate-500 dark:text-stone-400'
+                          }`}
+                        >
+                          {summary.confirmedCount}/{summary.totalCount}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        rm.id === 'camera_maurizio'
+                          ? triggerPreset({ type: 'maurizio' })
+                          : focusRoom(rm.id)
+                      }
+                      title={`Inquadra ${rm.name} nel 3D`}
+                      aria-label={`Inquadra ${rm.name} nel 3D`}
+                      className="w-8 h-8 self-center rounded-md text-slate-500 hover:text-indigo-600 hover:bg-white dark:text-stone-400 dark:hover:text-indigo-300 dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  {dockTab === 'stanze' ? (
-                    <div className="px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
-                      {model.furniture
-                        .filter((f) => f.kind !== 'nightstand')
-                        .map((furn) => (
+                  {/* Thin Progress Track */}
+                  <div className="h-[2px] w-full bg-slate-100 dark:bg-white/[0.06]">
+                    <div
+                      className={`h-full transition-all duration-200 ${
+                        isAllConfirmed
+                          ? 'bg-emerald-500'
+                          : isPartialConfirmed
+                            ? 'bg-indigo-500'
+                            : 'bg-transparent'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Expanded Room Content: Sliders + Confirmed/Unconfirmed Measures List */}
+                {isExpanded && (
+                  <div className="bg-slate-50/75 dark:bg-stone-950/55 px-3 py-3 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+                    {/* Dimension Sliders */}
+                    {paramKeys.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                          Sliders misure stanza
+                        </div>
+                        {paramKeys.map((pKey) => {
+                          let hint: string | undefined;
+                          if (
+                            pKey === 'corridoioWidthM' &&
+                            (rm.id === 'bagno_principale' || rm.id === 'bagno_ospiti')
+                          ) {
+                            const bagnoActualW = Math.max(
+                              0.5,
+                              3.605 - (config.corridoioWidthM + 0.13)
+                            );
+                            hint = `Bagno largh. ${formatMappa2Measurement(bagnoActualW)}`;
+                          }
+                          return renderParamSliderControl(pKey, `rm-${rm.id}`, hint);
+                        })}
+                      </div>
+                    ) : (
+                      <div className="px-2.5 py-2 rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-950/25 text-[11px] text-slate-700 dark:text-stone-300 space-y-1.5">
+                        <div className="flex items-start gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                          <span>
+                            Le 8 misure rilevate col metro sono bloccate. Restano 2 lati dedotti da
+                            confermare.
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setDoorOpen((v) => !v)}
+                            className="h-6 px-2 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3 h-3" />
+                            <span>{doorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVetrataOpen((v) => !v)}
+                            className="h-6 px-2 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3 h-3" />
+                            <span>{vetrataOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Room Furniture Quick Select */}
+                    {showFurniture && roomFurn.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {roomFurn.map((furn) => (
                           <button
                             key={furn.id}
+                            data-measure-row={furn.id}
                             type="button"
                             onClick={() => {
                               setSelection({ kind: 'furniture', furniture: furn });
@@ -1132,230 +1668,172 @@ export function Mappa2View({
                                 focusRoom(furn.roomId);
                               }
                             }}
-                            className={`px-2.5 py-1.5 rounded-lg border text-left shrink-0 transition-colors ${
-                              furn.kind === 'bed'
-                                ? 'border-rose-900/50 bg-[#3e161a] hover:bg-[#4e1d22] text-stone-100'
-                                : 'border-stone-700 bg-stone-900 hover:bg-stone-800 text-stone-100'
+                            className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                              activeSelectionId === furn.id
+                                ? 'border-indigo-500 bg-indigo-600 text-white'
+                                : 'border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
                             }`}
                           >
-                            <div className="text-xs font-semibold whitespace-nowrap">
+                            <span>
                               {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
-                            </div>
-                            <div className="text-[11px] font-mono tabular-nums text-stone-300 whitespace-nowrap">
-                              {furn.linkedProductId
-                                ? `Collegato · ${furn.roomName}`
-                                : furn.roomName}
-                            </div>
+                            </span>
                           </button>
                         ))}
-                      {model.rooms.map((rm) => (
-                        <button
-                          key={rm.id}
-                          type="button"
-                          onClick={() => focusRoom(rm.id)}
-                          className={`px-2.5 py-1.5 rounded-lg border text-left shrink-0 transition-colors ${
-                            rm.isExact
-                              ? 'border-indigo-300 bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-950 dark:border-indigo-400/40 dark:bg-indigo-950/50 dark:text-indigo-100 dark:hover:bg-indigo-900/50'
-                              : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-stone-200 dark:hover:bg-white/[0.08]'
-                          }`}
-                        >
-                          <div className="text-xs font-semibold whitespace-nowrap">{rm.name}</div>
-                          <div className="text-[11px] font-mono tabular-nums opacity-75 whitespace-nowrap">
-                            {rm.areaSqm.toFixed(1).replace('.', ',')} m² ·{' '}
-                            {rm.isExact ? 'Esatta' : rm.isOpenToParent ? 'Aperta' : 'Stimata'}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : dockTab === 'stime' ? (
-                    <div className="p-3 space-y-2.5 max-h-[235px] overflow-y-auto">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {ORDERED_ESTIMATE_KEYS.map((key) => {
-                          const meta = MAPPA2_PARAM_META[key];
-                          const currentCm = Math.round((config[key] as number) * 1000) / 10;
-                          const draftVal = allDrafts[key] ?? metersToCmString(config[key] as number);
-                          return (
-                            <div
-                              key={key}
-                              className="px-2.5 py-2 rounded-lg border border-slate-200/90 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] space-y-1.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <label
-                                  htmlFor={`m2-slider-${key}`}
-                                  className="min-w-0 flex-1 text-xs text-slate-700 dark:text-stone-200 truncate"
-                                  title={`${meta.roomName} · ${meta.label}`}
-                                >
-                                  {meta.label}
-                                </label>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <input
-                                    id={`m2-param-${key}`}
-                                    type="text"
-                                    inputMode="decimal"
-                                    disabled={readOnly}
-                                    value={draftVal}
-                                    onFocus={() => {
-                                      focusedFieldRef.current = `param:${key}`;
-                                    }}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setAllDrafts((prev) => ({ ...prev, [key]: val }));
-                                      if (!readOnly) applyParamCmLive(key, val, false);
-                                    }}
-                                    onBlur={() => {
-                                      focusedFieldRef.current = null;
-                                      if (!readOnly) {
-                                        applyParamCmLive(key, draftVal, true);
-                                        finalizeContinuousUndo();
-                                        setAllDrafts((prev) => ({
-                                          ...prev,
-                                          [key]: metersToCmString(configRef.current[key] as number),
-                                        }));
-                                      }
-                                    }}
-                                    className="w-14 h-6 px-1.5 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
-                                  />
-                                  <span className="text-[11px] text-slate-400">cm</span>
-                                </div>
-                              </div>
-                              <input
-                                id={`m2-slider-${key}`}
-                                type="range"
-                                min={meta.minCm}
-                                max={meta.maxCm}
-                                step={1}
-                                disabled={readOnly}
-                                value={Math.max(meta.minCm, Math.min(meta.maxCm, currentCm))}
-                                onChange={(e) => {
-                                  const nextStr = e.target.value;
-                                  setAllDrafts((prev) => ({ ...prev, [key]: nextStr }));
-                                  if (!readOnly) applyParamCmLive(key, nextStr, true);
-                                }}
-                                onPointerUp={finalizeContinuousUndo}
-                                onTouchEnd={finalizeContinuousUndo}
-                                onKeyUp={finalizeContinuousUndo}
-                                className="w-full h-1.5 accent-indigo-600 cursor-pointer"
-                              />
-                            </div>
-                          );
-                        })}
                       </div>
-                      {!readOnly && hasUnsavedChanges && !isAlreadyDefault && (
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={handleResetDefaults}
-                            className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-white/15 text-xs font-medium text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Valori di default</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="p-3 space-y-2.5 max-h-[235px] overflow-y-auto">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {GLOBAL_SETTING_KEYS.map((key) => {
-                          const meta = MAPPA2_PARAM_META[key];
-                          const currentCm = Math.round((config[key] as number) * 1000) / 10;
-                          const draftVal = allDrafts[key] ?? metersToCmString(config[key] as number);
-                          const scopeHint =
-                            key === 'interiorWallThicknessM'
-                              ? 'Vale per tutte le pareti interne'
-                              : key === 'exteriorWallThicknessM'
-                                ? 'Vale per tutte le pareti esterne'
-                                : 'Vale per tutti gli ambienti';
+                    )}
+
+                    {/* Perimeter Measures List (Unconfirmed first, Confirmed below) */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                        <span>Pareti e aperture</span>
+                        <span className="font-mono tabular-nums normal-case">
+                          {summary.confirmedCount}/{summary.totalCount} confermate
+                        </span>
+                      </div>
+
+                      <div className="rounded-lg border border-slate-200/90 dark:border-white/10 bg-white dark:bg-stone-900 divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden">
+                        {summary.items.map((item) => {
+                          const isSelected = activeSelectionId === item.id;
+                          const isBuiltInLocked =
+                            item.kind === 'opening' ||
+                            (item.isExact && !userConfirmedSet.has(item.id));
+
                           return (
                             <div
-                              key={key}
-                              className="px-3 py-2.5 rounded-lg border border-slate-200/90 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] space-y-1.5"
+                              key={item.id}
+                              data-measure-row={item.id}
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
+                                isSelected
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
+                                  : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'
+                              }`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0 flex-1">
-                                  <label
-                                    htmlFor={`m2-global-slider-${key}`}
-                                    className="block text-xs font-semibold text-slate-800 dark:text-stone-100 truncate"
-                                  >
-                                    {meta.label}
-                                  </label>
-                                  <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
-                                    {scopeHint}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.kind === 'face') {
+                                    setSelection({ kind: 'face', face: item.face });
+                                  } else {
+                                    setSelection({ kind: 'opening', opening: item.opening });
+                                  }
+                                }}
+                                className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                              >
+                                {item.isExact ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium text-slate-800 dark:text-stone-100 truncate">
+                                    {item.label}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 dark:text-stone-400 truncate">
+                                    {item.kind === 'opening'
+                                      ? `Confermata · Spessore ${formatMappa2Measurement(item.opening.wallThicknessM)}${
+                                          item.opening.corniceDepthM
+                                            ? ` (con cornici ${formatMappa2Measurement(item.opening.corniceDepthM)})`
+                                            : ''
+                                        } · Anta ${formatMappa2Measurement(item.opening.leafThicknessM)}`
+                                      : item.isExact
+                                        ? isBuiltInLocked
+                                          ? `Confermata (fissa) · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
+                                          : `Confermata · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
+                                        : item.isDeduced
+                                          ? `Da confermare · dedotta ortogonale · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
+                                          : `Da confermare · stimata · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`}
                                   </div>
                                 </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <input
-                                    id={`m2-global-param-${key}`}
-                                    type="text"
-                                    inputMode="decimal"
-                                    disabled={readOnly}
-                                    value={draftVal}
-                                    onFocus={() => {
-                                      focusedFieldRef.current = `param:${key}`;
-                                    }}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setAllDrafts((prev) => ({ ...prev, [key]: val }));
-                                      if (!readOnly) applyParamCmLive(key, val, false);
-                                    }}
-                                    onBlur={() => {
-                                      focusedFieldRef.current = null;
-                                      if (!readOnly) {
-                                        applyParamCmLive(key, draftVal, true);
-                                        finalizeContinuousUndo();
-                                        setAllDrafts((prev) => ({
-                                          ...prev,
-                                          [key]: metersToCmString(configRef.current[key] as number),
-                                        }));
-                                      }
-                                    }}
-                                    className="w-14 h-7 px-1.5 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
-                                  />
-                                  <span className="text-[11px] text-slate-400">cm</span>
-                                </div>
+                              </button>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                                  {formatMappa2Measurement(item.lengthM)}
+                                </span>
+
+                                {!readOnly && item.kind === 'face' && !isBuiltInLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleFaceConfirmed(item.id)}
+                                    title={
+                                      item.isExact
+                                        ? 'Segna di nuovo come da confermare'
+                                        : 'Conferma questa misura'
+                                    }
+                                    className={`h-6 px-2 rounded text-[10px] font-semibold whitespace-nowrap border transition-colors ${
+                                      item.isExact
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 dark:border-white/20 dark:bg-stone-800 dark:text-stone-200 dark:hover:border-indigo-400'
+                                    }`}
+                                  >
+                                    {item.isExact ? 'Ok' : 'Conferma'}
+                                  </button>
+                                )}
                               </div>
-                              <input
-                                id={`m2-global-slider-${key}`}
-                                type="range"
-                                min={meta.minCm}
-                                max={meta.maxCm}
-                                step={1}
-                                disabled={readOnly}
-                                value={Math.max(meta.minCm, Math.min(meta.maxCm, currentCm))}
-                                onChange={(e) => {
-                                  const nextStr = e.target.value;
-                                  setAllDrafts((prev) => ({ ...prev, [key]: nextStr }));
-                                  if (!readOnly) applyParamCmLive(key, nextStr, true);
-                                }}
-                                onPointerUp={finalizeContinuousUndo}
-                                onTouchEnd={finalizeContinuousUndo}
-                                onKeyUp={finalizeContinuousUndo}
-                                className="w-full h-1.5 accent-indigo-600 cursor-pointer"
-                              />
                             </div>
                           );
                         })}
                       </div>
-                      {!readOnly && hasUnsavedChanges && !isAlreadyDefault && (
-                        <div className="flex justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={handleResetDefaults}
-                            className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-white/15 text-xs font-medium text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Valori di default</span>
-                          </button>
-                        </div>
-                      )}
                     </div>
-                  )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+
+          {/* Expandable Ceiling Structure Accordion */}
+          <section aria-labelledby="room-acc-global">
+            <button
+              id="room-acc-global"
+              type="button"
+              aria-expanded={globalExpanded}
+              onClick={() => setGlobalExpanded((v) => !v)}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors ${
+                globalExpanded
+                  ? 'bg-indigo-50/45 dark:bg-indigo-950/20'
+                  : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {globalExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                )}
+                <Layers className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
+                    Altezza soffitto casa
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
+                    H {formatMappa2Measurement(config.ceilingHeightM)} · Tutti gli ambienti
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            </button>
+
+            {globalExpanded && (
+              <div className="bg-slate-50/75 dark:bg-stone-950/55 px-3 py-3 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                {GLOBAL_SETTING_KEYS.map((gKey) =>
+                  renderParamSliderControl(gKey, 'global', 'Tutti gli ambienti')
+                )}
+                {!readOnly && hasUnsavedChanges && !isAlreadyDefault && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleResetDefaults}
+                      className="h-7 px-2.5 rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Valori di default</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

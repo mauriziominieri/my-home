@@ -347,7 +347,6 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'remember_last',
   'panoramica',
   'domotica',
-  'mappa',
   'mappa2',
   'consumi',
   'bollette',
@@ -603,8 +602,11 @@ function sanitizeSettings(raw: unknown): AppSettings {
   const darkBgColor = normalizeHexColor(obj.darkBgColor, DEFAULT_APP_SETTINGS.darkBgColor);
   const lightBgColor = normalizeHexColor(obj.lightBgColor, DEFAULT_APP_SETTINGS.lightBgColor);
 
+  const rawStart = (obj.defaultStartSection ?? obj.start) === 'mappa'
+    ? 'mappa2'
+    : (obj.defaultStartSection ?? obj.start);
   const defaultStartSection = sanitizeEnum(
-    obj.defaultStartSection ?? obj.start,
+    rawStart,
     VALID_START_SECTIONS,
     DEFAULT_APP_SETTINGS.defaultStartSection
   );
@@ -995,8 +997,9 @@ function loadLegacyStartSection(): DefaultStartSection {
   if (typeof window === 'undefined') return DEFAULT_APP_SETTINGS.defaultStartSection;
   try {
     const raw = window.localStorage.getItem(DEVICE_START_SECTION_STORAGE_KEY);
-    if (raw && VALID_START_SECTIONS.includes(raw as DefaultStartSection)) {
-      return raw as DefaultStartSection;
+    const normalized = raw === 'mappa' ? 'mappa2' : raw;
+    if (normalized && VALID_START_SECTIONS.includes(normalized as DefaultStartSection)) {
+      return normalized as DefaultStartSection;
     }
   } catch {
     // ignore storage read error
