@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   BellRing,
   BookOpen,
+  Box,
   Briefcase,
   Camera,
   Car,
@@ -833,6 +834,13 @@ import {
   resolveFloorPlanState,
   sanitizeFloorplanCustomization,
 } from './utils/houseFloorplan';
+import { Mappa2View } from './components/Mappa2View';
+import {
+  MAPPA2_DOC_ID,
+  Mappa2DimensionsConfig,
+  mappa2ConfigToArticlePayload,
+  sanitizeMappa2Config,
+} from './utils/mappa2Model';
 import { SettingsView } from './components/SettingsView';
 import {
   SimulatedOpsQueueList,
@@ -932,6 +940,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
   { id: 'domotica', label: 'Clima & Domotica', icon: Thermometer },
   { id: 'mappa', label: 'Mappa', icon: MapIcon },
+  { id: 'mappa2', label: 'Mappa 2', icon: Box },
   { id: 'bollette', label: 'Bollette', icon: Receipt },
   { id: 'documenti', label: 'Documenti', icon: FolderOpen },
   { id: 'lavoro', label: 'Lavoro', icon: Briefcase },
@@ -944,8 +953,8 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
 ];
 
 const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 4);
-const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 9);
-const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(9, 15);
+const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 10);
+const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(10, 16);
 const SIDEBAR_MORE_IDS = new Set<NavSection>(SIDEBAR_MORE_ITEMS.map((item) => item.id));
 
 const VALID_NAV_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
@@ -7076,6 +7085,13 @@ export default function App() {
         groupTitle: 'Configurazione Planimetria & Misure',
       };
     }
+    if (docId === MAPPA2_DOC_ID) {
+      return {
+        groupKey: 'mappa2:model',
+        groupSection: 'Mappa 2',
+        groupTitle: 'Configurazione Modello 3D & Misure',
+      };
+    }
     if (!article.room.startsWith('__') && !docId.startsWith('car_')) {
       return {
         groupKey: `article:${docId}`,
@@ -9560,6 +9576,14 @@ export default function App() {
     );
   }
 
+  async function handleSaveMappa2Config(cfg: Mappa2DimensionsConfig) {
+    if (!canEdit) return;
+    await handleUpdateArticle(
+      MAPPA2_DOC_ID,
+      mappa2ConfigToArticlePayload(sanitizeMappa2Config(cfg))
+    );
+  }
+
   async function handleRemoveUserAvatar() {
     const email = user?.email?.trim().toLowerCase();
     if (!email || !canEdit) return;
@@ -10939,6 +10963,7 @@ export default function App() {
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
         activeNav === 'mappa' ||
+        activeNav === 'mappa2' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -10960,6 +10985,7 @@ export default function App() {
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
         activeNav === 'mappa' ||
+        activeNav === 'mappa2' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -11257,6 +11283,7 @@ export default function App() {
           activeNav === 'promemoria' ||
           activeNav === 'panoramica' ||
           activeNav === 'mappa' ||
+          activeNav === 'mappa2' ||
           activeNav === 'documenti' ||
           activeNav === 'lavoro' ||
           activeNav === 'macchina' ||
@@ -11850,6 +11877,7 @@ export default function App() {
             activeNav === 'consumi' ||
             activeNav === 'domotica' ||
             activeNav === 'mappa' ||
+            activeNav === 'mappa2' ||
             activeNav === 'bollette' ||
             activeNav === 'documenti' ||
             activeNav === 'lavoro' ||
@@ -11952,6 +11980,20 @@ export default function App() {
               onFurnitureChange={setLiveFloorplanFurniture}
               readOnly={!canEdit}
               onSaveFloorplanCustomization={handleSaveFloorplanCustomization}
+            />
+          )}
+
+          {activeNav === 'mappa2' && (
+            <Mappa2View
+              articles={homeArticles}
+              articlesLoaded={Boolean(user && homeArticlesLoaded)}
+              researches={productResearches}
+              readOnly={!canEdit}
+              onSaveConfig={handleSaveMappa2Config}
+              onOpenProductResearch={(researchId) => {
+                setResearchesFocusRequest({ researchId, nonce: Date.now() });
+                navigateToSection('ricerche');
+              }}
             />
           )}
 

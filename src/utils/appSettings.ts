@@ -348,6 +348,7 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'panoramica',
   'domotica',
   'mappa',
+  'mappa2',
   'consumi',
   'bollette',
   'ricerche',

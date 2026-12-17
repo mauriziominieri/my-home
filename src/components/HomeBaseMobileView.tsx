@@ -124,6 +124,14 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     keywords: ['mappa', 'piantina', 'planimetria', '2d', '3d', 'stanze', 'casa', 'robot', 'robottino'],
   },
   {
+    id: 'mappa2',
+    label: 'Mappa 2',
+    shortDesc: 'Modello 3D camere e pareti',
+    group: 'casa',
+    menuOrder: 6.5,
+    keywords: ['mappa2', '3d', 'camera maurizio', 'pareti', 'vetrata', 'porta', 'misure', 'corridoio', 'salone'],
+  },
+  {
     id: 'bollette',
     label: 'Bollette',
     shortDesc: 'Luce, acqua, TARI e GSE',
@@ -323,6 +331,17 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
             <rect x="11" y="12" width="7" height="5" rx="1" fill="#a5b4fc" />
             <rect x="23" y="21.8" width="6" height="6" rx="1" fill="#818cf8" />
             <circle cx="26.5" cy="14.5" r="2.2" fill="#10b981" stroke="#047857" strokeWidth="1" />
+          </>
+        );
+
+      case 'mappa2':
+        return (
+          <>
+            {/* Modello 3D isometrico camere e pareti */}
+            <path d="M20 8.5 L31 14.5 V26 L20 32 L9 26 V14.5 Z" fill="#fef3c7" stroke="#d97706" strokeWidth="1.4" strokeLinejoin="round" />
+            <path d="M9 14.5 L20 20.5 L31 14.5 M20 20.5 V32" fill="none" stroke="#b45309" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M13 18.8 L17.5 21.2 V27.5 L13 25 Z" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.1" strokeLinejoin="round" />
+            <path d="M23 22 L27 19.8 V26.2 L23 28.4 Z" fill="#fde68a" stroke="#b45309" strokeWidth="1.1" strokeLinejoin="round" />
           </>
         );
 

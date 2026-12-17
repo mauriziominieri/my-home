@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BellRing,
   BookOpen,
+  Box,
   Briefcase,
   Car,
   ChefHat,
@@ -40,6 +41,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   consumi: 'Consumi Annuali',
   domotica: 'Clima & Domotica',
   mappa: 'Mappa Casa',
+  mappa2: 'Mappa 2 (3D)',
   bollette: 'Bollette',
   ricerche: 'Prodotti',
   documenti: 'Documenti',
@@ -123,6 +125,13 @@ const OTHER_SECTIONS: LauncherTile[] = ([
     description: 'Planimetria 2D e modello 3D',
     icon: MapIcon,
     iconBoxClass: 'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300',
+  },
+  {
+    id: 'mappa2',
+    label: 'Mappa 2',
+    description: 'Modello 3D camere e misure',
+    icon: Box,
+    iconBoxClass: 'bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300',
   },
   {
     id: 'panoramica',
