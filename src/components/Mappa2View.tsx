@@ -31,6 +31,7 @@ import {
   buildMappa2Model,
   DEFAULT_MAPPA2_CONFIG,
   formatMappa2Measurement,
+  getMappa2PhysicalOpeningKey,
   MAPPA2_PARAM_META,
   Mappa2ClickableFace,
   Mappa2CompositeSegment,
@@ -65,7 +66,6 @@ const ORDERED_ESTIMATE_KEYS: Mappa2EditableParamKey[] = [
   'bagnoOspitiLenM',
   'robertaLenM',
   'robertaWidthM',
-  'saloneWidthM',
   'saloneLenM',
   'ripostiglioWidthM',
   'ripostiglioLenM',
@@ -87,7 +87,7 @@ const ROOM_SLIDER_PARAMS: Record<Mappa2RoomId, Mappa2EditableParamKey[]> = {
   bagno_principale: ['bagnoPrincipaleLenM'],
   bagno_ospiti: ['bagnoOspitiLenM'],
   camera_roberta: ['robertaWidthM', 'robertaLenM'],
-  salone: ['saloneWidthM', 'saloneLenM'],
+  salone: ['saloneLenM'],
   ripostiglio: ['ripostiglioWidthM', 'ripostiglioLenM'],
   cucina: ['cucinaWidthM', 'cucinaLenM'],
 };
@@ -148,8 +148,8 @@ export function Mappa2View({
       : true
   );
   const [selection, setSelection] = useState<Mappa2Selection | null>(null);
-  const [doorOpen, setDoorOpen] = useState(true);
-  const [vetrataOpen, setVetrataOpen] = useState(false);
+  const [doorOpenByKey, setDoorOpenByKey] = useState<Record<string, boolean>>({});
+  const [vetrataOpenByKey, setVetrataOpenByKey] = useState<Record<string, boolean>>({});
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -322,6 +322,18 @@ export function Mappa2View({
         } else if (activeFurnKind === 'nightstand') {
           if (/comodin|cassetti|tavolino/i.test(text)) s += 30;
           if (/matrimon/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'sideboard') {
+          if (/madia|credenza|vetrina|dispensa|mobile|cassettiera/i.test(text)) s += 30;
+          if (/salone|soggiorno|cucina/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'lowboard') {
+          if (/cassetton|cassettier|mobile\s*tv|porta\s*tv|madia|basso|besta|salone/i.test(text)) s += 30;
+          if (/salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'tv') {
+          if (/\btv\b|tcl|televis|pollic|75|qled|miniled|oled|schermo/i.test(text)) s += 30;
+          if (/salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'robot_dock') {
+          if (/narwal|flow|robot|aspirapol|lavapav|stazion|dock/i.test(text)) s += 30;
+          if (/salone|soggiorno/i.test(item.room || '')) s += 15;
         } else {
           if (/scrivani|desk|tavolo/i.test(text)) s += 30;
           if (/maurizio/i.test(item.room || '')) s += 15;
@@ -476,7 +488,7 @@ export function Mappa2View({
       if (f) setSelection({ kind: 'face', face: f });
     } else {
       const o = model.openings.find((x) => x.id === seg.targetId);
-      if (o) setSelection({ kind: 'opening', opening: o });
+      if (o) setSelection({ kind: 'opening', opening: o, focusPart: 'upper' });
     }
   };
 
@@ -828,8 +840,8 @@ export function Mappa2View({
           model={model}
           selection={activeSelection}
           onSelect={setSelection}
-          doorOpen={doorOpen}
-          vetrataOpen={vetrataOpen}
+          doorOpenByKey={doorOpenByKey}
+          vetrataOpenByKey={vetrataOpenByKey}
           showRoomLabels={showRoomLabels}
           showFurniture={showFurniture}
           isDark={isDark}
@@ -1003,7 +1015,8 @@ export function Mappa2View({
 
                   {activeSelection.face.roomId === 'camera_matrimoniale' &&
                     ((config.bedWall !== 'est' && activeSelection.face.id === 'face_mat_nord') ||
-                      (config.bedWall === 'est' && activeSelection.face.id === 'face_mat_est')) && (
+                      (config.bedWall === 'est' &&
+                        activeSelection.face.id.startsWith('face_mat_est'))) && (
                       <div className="rounded-lg border border-rose-900/25 dark:border-rose-400/30 bg-rose-950/10 dark:bg-rose-950/30 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
@@ -1114,23 +1127,45 @@ export function Mappa2View({
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {op.kind === 'door' ? (
-                            <button
-                              type="button"
-                              onClick={() => setDoorOpen((v) => !v)}
-                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                            >
-                              <DoorOpen className="w-3.5 h-3.5" />
-                              <span>{doorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
-                            </button>
+                            (() => {
+                              const physKey = getMappa2PhysicalOpeningKey(op);
+                              const isDoorOpen = doorOpenByKey[physKey] ?? true;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDoorOpenByKey((prev) => ({
+                                      ...prev,
+                                      [physKey]: !(prev[physKey] ?? true),
+                                    }))
+                                  }
+                                  className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <DoorOpen className="w-3.5 h-3.5" />
+                                  <span>{isDoorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
+                                </button>
+                              );
+                            })()
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setVetrataOpen((v) => !v)}
-                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                            >
-                              <DoorOpen className="w-3.5 h-3.5" />
-                              <span>{vetrataOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
-                            </button>
+                            (() => {
+                              const physKey = getMappa2PhysicalOpeningKey(op);
+                              const isVetOpen = vetrataOpenByKey[physKey] ?? false;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setVetrataOpenByKey((prev) => ({
+                                      ...prev,
+                                      [physKey]: !(prev[physKey] ?? false),
+                                    }))
+                                  }
+                                  className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <DoorOpen className="w-3.5 h-3.5" />
+                                  <span>{isVetOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
+                                </button>
+                              );
+                            })()
                           )}
                           <button
                             type="button"
@@ -1220,7 +1255,15 @@ export function Mappa2View({
                               H {formatMappa2Measurement(furn.heightM)} ·{' '}
                               {furn.kind === 'desk'
                                 ? `Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
-                                : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`}
+                                : furn.kind === 'sideboard'
+                                  ? 'Parete Nord-Est'
+                                  : furn.kind === 'lowboard'
+                                    ? 'Parete Nord-Ovest'
+                                    : furn.kind === 'tv'
+                                      ? 'Sopra cassettone dx'
+                                      : furn.kind === 'robot_dock'
+                                        ? 'Parete Nord-Est'
+                                        : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`}
                             </div>
                           </div>
                           {!readOnly && furn.kind === 'desk' && (
@@ -1274,7 +1317,7 @@ export function Mappa2View({
                             <Link2 className="w-3.5 h-3.5 text-indigo-500" />
                             <span>Collegamento pagina Prodotti</span>
                           </div>
-                          {!readOnly && researches.length > 0 && (
+                          {!readOnly && !furn.linkedProductId && researches.length > 0 && (
                             <div className="relative flex-1 max-w-[240px] min-w-[160px]">
                               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                               <input
@@ -1289,7 +1332,7 @@ export function Mappa2View({
                           )}
                         </div>
 
-                        {furn.linkedProductId && (
+                        {furn.linkedProductId ? (
                           <div className="flex items-center justify-between gap-2.5 p-2 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-950/30">
                             <div className="flex items-center gap-2.5 min-w-0">
                               {linkedProd?.imageUrl && (
@@ -1345,9 +1388,7 @@ export function Mappa2View({
                               )}
                             </div>
                           </div>
-                        )}
-
-                        {!readOnly && (
+                        ) : !readOnly ? (
                           researches.length === 0 ? (
                             <div className="text-xs text-slate-500 dark:text-stone-400">
                               Nessun prodotto presente nella sezione Prodotti.
@@ -1355,31 +1396,18 @@ export function Mappa2View({
                           ) : (
                             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                               {sortedFilteredResearches.slice(0, 24).map((prod) => {
-                                const isLinked = prod.id === furn.linkedProductId;
                                 const pVal = prod.paidPriceEur ?? prod.priceEur;
                                 return (
                                   <button
                                     key={prod.id}
                                     type="button"
-                                    onClick={() =>
-                                      commitFurnitureLink(furn.id, isLinked ? undefined : prod.id)
-                                    }
-                                    className={`px-2.5 py-1.5 rounded-lg border text-left shrink-0 max-w-[200px] transition-colors ${
-                                      isLinked
-                                        ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
-                                        : 'border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                                    }`}
+                                    onClick={() => commitFurnitureLink(furn.id, prod.id)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left shrink-0 max-w-[200px] transition-colors"
                                   >
                                     <div className="text-xs font-semibold truncate">
                                       {prod.title}
                                     </div>
-                                    <div
-                                      className={`text-[10px] font-mono tabular-nums truncate ${
-                                        isLinked
-                                          ? 'text-indigo-100'
-                                          : 'text-slate-500 dark:text-stone-400'
-                                      }`}
-                                    >
+                                    <div className="text-[10px] font-mono tabular-nums truncate text-slate-500 dark:text-stone-400">
                                       {prod.store || prod.category}
                                       {typeof pVal === 'number'
                                         ? ` · € ${pVal.toFixed(0)}`
@@ -1390,7 +1418,7 @@ export function Mappa2View({
                               })}
                             </div>
                           )
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1598,12 +1626,12 @@ export function Mappa2View({
                   </div>
                 </div>
 
-                {/* Expanded Room Content: Sliders + Confirmed/Unconfirmed Measures List */}
+                {/* Expanded Room Content: Sliders + Measures List + Section Door Controls */}
                 {isExpanded && (
-                  <div className="bg-slate-50/75 dark:bg-stone-950/55 px-3 py-3 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+                  <div className="bg-slate-50/70 dark:bg-stone-950/50 py-2.5 space-y-2.5 border-t border-slate-200/70 dark:border-white/10">
                     {/* Dimension Sliders */}
                     {paramKeys.length > 0 ? (
-                      <div className="space-y-2">
+                      <div className="px-2.5 space-y-2">
                         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                           Sliders misure stanza
                         </div>
@@ -1622,39 +1650,21 @@ export function Mappa2View({
                           return renderParamSliderControl(pKey, `rm-${rm.id}`, hint);
                         })}
                       </div>
-                    ) : (
-                      <div className="px-2.5 py-2 rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-950/25 text-[11px] text-slate-700 dark:text-stone-300 space-y-1.5">
-                        <div className="flex items-start gap-1.5">
-                          <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                          <span>
-                            Le 8 misure rilevate col metro sono bloccate. Restano 2 lati dedotti da
-                            confermare.
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setDoorOpen((v) => !v)}
-                            className="h-6 px-2 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <DoorOpen className="w-3 h-3" />
-                            <span>{doorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setVetrataOpen((v) => !v)}
-                            className="h-6 px-2 rounded border border-slate-300 dark:border-white/20 bg-white dark:bg-stone-900 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <DoorOpen className="w-3 h-3" />
-                            <span>{vetrataOpen ? 'Chiudi vetrata' : 'Apri vetrata'}</span>
-                          </button>
-                        </div>
+                    ) : rm.id === 'camera_maurizio' ? (
+                      <div className="mx-2.5 px-2.5 py-2 rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-950/25 text-[11px] text-slate-700 dark:text-stone-300 flex items-start gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                        <span>
+                          Le 8 misure rilevate col metro sono bloccate.
+                          {summary.unconfirmedCount > 0
+                            ? ` Restano ${summary.unconfirmedCount} lati dedotti da confermare.`
+                            : ' Tutte le misure sono confermate.'}
+                        </span>
                       </div>
-                    )}
+                    ) : null}
 
                     {/* Room Furniture Quick Select */}
                     {showFurniture && roomFurn.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="px-2.5 flex flex-wrap items-center gap-1.5">
                         {roomFurn.map((furn) => (
                           <button
                             key={furn.id}
@@ -1682,16 +1692,16 @@ export function Mappa2View({
                       </div>
                     )}
 
-                    {/* Perimeter Measures List (Unconfirmed first, Confirmed below) */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                    {/* Perimeter Measures List (Edge-to-edge, Unconfirmed first, Confirmed below) */}
+                    <div>
+                      <div className="px-3 pb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                         <span>Pareti e aperture</span>
                         <span className="font-mono tabular-nums normal-case">
                           {summary.confirmedCount}/{summary.totalCount} confermate
                         </span>
                       </div>
 
-                      <div className="rounded-lg border border-slate-200/90 dark:border-white/10 bg-white dark:bg-stone-900 divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden">
+                      <div className="bg-white dark:bg-stone-900/90 border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
                         {summary.items.map((item) => {
                           const isSelected = activeSelectionId === item.id;
                           const isBuiltInLocked =
@@ -1702,7 +1712,7 @@ export function Mappa2View({
                             <div
                               key={item.id}
                               data-measure-row={item.id}
-                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
+                              className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors ${
                                 isSelected
                                   ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
                                   : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'
@@ -1714,7 +1724,11 @@ export function Mappa2View({
                                   if (item.kind === 'face') {
                                     setSelection({ kind: 'face', face: item.face });
                                   } else {
-                                    setSelection({ kind: 'opening', opening: item.opening });
+                                    setSelection({
+                                      kind: 'opening',
+                                      opening: item.opening,
+                                      focusPart: item.opening.kind === 'vetrata' ? 'upper' : 'leaf',
+                                    });
                                   }
                                 }}
                                 className="flex-1 min-w-0 flex items-center gap-2 text-left"
@@ -1751,22 +1765,14 @@ export function Mappa2View({
                                   {formatMappa2Measurement(item.lengthM)}
                                 </span>
 
-                                {!readOnly && item.kind === 'face' && !isBuiltInLocked && (
+                                {!readOnly && item.kind === 'face' && !item.isExact && (
                                   <button
                                     type="button"
                                     onClick={() => toggleFaceConfirmed(item.id)}
-                                    title={
-                                      item.isExact
-                                        ? 'Segna di nuovo come da confermare'
-                                        : 'Conferma questa misura'
-                                    }
-                                    className={`h-6 px-2 rounded text-[10px] font-semibold whitespace-nowrap border transition-colors ${
-                                      item.isExact
-                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
-                                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 dark:border-white/20 dark:bg-stone-800 dark:text-stone-200 dark:hover:border-indigo-400'
-                                    }`}
+                                    title="Conferma questa misura"
+                                    className="h-6 px-2 rounded text-[10px] font-semibold whitespace-nowrap border border-slate-300 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 dark:border-white/20 dark:bg-stone-800 dark:text-stone-200 dark:hover:border-indigo-400 transition-colors"
                                   >
-                                    {item.isExact ? 'Ok' : 'Conferma'}
+                                    Conferma
                                   </button>
                                 )}
                               </div>
@@ -1775,6 +1781,95 @@ export function Mappa2View({
                         })}
                       </div>
                     </div>
+
+                    {/* Section Door / Vetrata Controls at bottom of section */}
+                    {(() => {
+                      const roomDoorKeys = Array.from(
+                        new Set(
+                          model.openings
+                            .filter((o) => o.roomId === rm.id && o.kind === 'door')
+                            .map((o) => getMappa2PhysicalOpeningKey(o))
+                        )
+                      );
+                      const roomVetrataKeys = Array.from(
+                        new Set(
+                          model.openings
+                            .filter((o) => o.roomId === rm.id && o.kind === 'vetrata')
+                            .map((o) => getMappa2PhysicalOpeningKey(o))
+                        )
+                      );
+                      if (roomDoorKeys.length === 0 && roomVetrataKeys.length === 0) return null;
+
+                      const anyDoorOpen = roomDoorKeys.some((k) => doorOpenByKey[k] ?? true);
+                      const anyVetrataOpen = roomVetrataKeys.some(
+                        (k) => vetrataOpenByKey[k] ?? false
+                      );
+                      const hasBoth = roomDoorKeys.length > 0 && roomVetrataKeys.length > 0;
+
+                      return (
+                        <div
+                          className={`px-3 ${
+                            hasBoth ? 'grid grid-cols-2 gap-2' : 'flex'
+                          }`}
+                        >
+                          {roomDoorKeys.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOpen = !anyDoorOpen;
+                                setDoorOpenByKey((prev) => {
+                                  const next = { ...prev };
+                                  for (const k of roomDoorKeys) {
+                                    next[k] = nextOpen;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="w-full h-8 px-3 rounded-lg border border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-xs font-semibold text-slate-700 dark:text-stone-100 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:border-indigo-500/40 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-2xs"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {roomDoorKeys.length > 1
+                                  ? anyDoorOpen
+                                    ? 'Chiudi porte'
+                                    : 'Apri porte'
+                                  : anyDoorOpen
+                                    ? 'Chiudi porta'
+                                    : 'Apri porta'}
+                              </span>
+                            </button>
+                          )}
+
+                          {roomVetrataKeys.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOpen = !anyVetrataOpen;
+                                setVetrataOpenByKey((prev) => {
+                                  const next = { ...prev };
+                                  for (const k of roomVetrataKeys) {
+                                    next[k] = nextOpen;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="w-full h-8 px-3 rounded-lg border border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-xs font-semibold text-slate-700 dark:text-stone-100 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:border-indigo-500/40 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-2xs"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {roomVetrataKeys.length > 1
+                                  ? anyVetrataOpen
+                                    ? 'Chiudi vetrate'
+                                    : 'Apri vetrate'
+                                  : anyVetrataOpen
+                                    ? 'Chiudi vetrata'
+                                    : 'Apri vetrata'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </section>

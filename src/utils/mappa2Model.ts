@@ -72,7 +72,7 @@ export const DEFAULT_MAPPA2_CONFIG: Mappa2DimensionsConfig = {
   bagnoOspitiLenM: 1.74,
   robertaWidthM: 3.8,
   robertaLenM: 3.0,
-  saloneWidthM: 7.525,
+  saloneWidthM: 5.55,
   saloneLenM: 4.5,
   ripostiglioWidthM: 1.5,
   ripostiglioLenM: 1.4,
@@ -278,9 +278,13 @@ export type Mappa2CompositeWallGroupId =
   | 'composite_mau_porta'
   | 'composite_corr_porta'
   | 'composite_corr_est'
+  | 'composite_corr_ovest'
   | 'composite_corr_sud'
+  | 'composite_mat_est'
+  | 'composite_rob_est'
   | 'composite_bagno_ovest'
-  | 'composite_ospiti_ovest';
+  | 'composite_ospiti_ovest'
+  | 'composite_salone_nord';
 
 export interface Mappa2CompositeSegment {
   id: string;
@@ -361,20 +365,32 @@ export type Mappa2FurnitureId =
   | 'furn_mau_scrivania'
   | 'furn_mat_letto'
   | 'furn_mat_comodino_sx'
-  | 'furn_mat_comodino_dx';
+  | 'furn_mat_comodino_dx'
+  | 'furn_salone_madia'
+  | 'furn_salone_cassettoni'
+  | 'furn_salone_tv'
+  | 'furn_salone_narwal';
 
-export type Mappa2FurnitureKind = 'desk' | 'bed' | 'nightstand';
+export type Mappa2FurnitureKind =
+  | 'desk'
+  | 'bed'
+  | 'nightstand'
+  | 'sideboard'
+  | 'lowboard'
+  | 'tv'
+  | 'robot_dock';
 
 export interface Mappa2FurnitureItem {
   id: Mappa2FurnitureId;
   kind: Mappa2FurnitureKind;
-  roomId: 'camera_maurizio' | 'camera_matrimoniale';
+  roomId: Mappa2RoomId;
   roomName: string;
   label: string;
   subtitle: string;
   widthM: number;
   depthM: number;
   heightM: number;
+  baseY?: number;
   spanX: number;
   spanZ: number;
   cx: number;
@@ -401,6 +417,28 @@ export interface Mappa2WallpaperItem {
   linkedProductId?: string;
 }
 
+export interface Mappa2WallFinishItem {
+  id: string;
+  roomId: Mappa2RoomId;
+  label: string;
+  z: number;
+  x1: number;
+  x2: number;
+  yBottom: number;
+  yTop: number;
+  nx: number;
+  nz: number;
+  colorHex: string;
+  borderColorHex?: string;
+  borderWidthM?: number;
+  cutout?: {
+    x1: number;
+    x2: number;
+    yBottom: number;
+    yTop: number;
+  };
+}
+
 export type Mappa2Selection =
   | { kind: 'face'; face: Mappa2ClickableFace }
   | { kind: 'opening'; opening: Mappa2Opening; focusPart?: 'leaf' | 'upper' }
@@ -414,6 +452,7 @@ export interface Mappa2ModelState {
   compositeWalls: Mappa2CompositeWallGroup[];
   furniture: Mappa2FurnitureItem[];
   wallpapers: Mappa2WallpaperItem[];
+  wallFinishes: Mappa2WallFinishItem[];
   rooms: Mappa2RoomVolume[];
   bounds: {
     minX: number;
@@ -486,6 +525,11 @@ export function sanitizeMappa2Config(raw: unknown): Mappa2DimensionsConfig {
 
   const rawCorrWidthM = num('corridoioWidthM', 0.75, 2.4);
   const isLegacyCorrWidth = Math.abs(rawCorrWidthM - 1.005) < 0.005;
+  const rawSaloneWidthM = num('saloneWidthM', 3.5, 14.0);
+  const isLegacySaloneWidth =
+    (Math.abs(rawSaloneWidthM - 7.525) < 0.005 || Math.abs(rawSaloneWidthM - 6.635) < 0.005) &&
+    !cleanConfirmed.includes('face_salone_ovest') &&
+    !cleanConfirmed.includes('face_salone_sud_centro');
 
   return {
     ceilingHeightM: num('ceilingHeightM', 2.2, 4.0),
@@ -499,7 +543,7 @@ export function sanitizeMappa2Config(raw: unknown): Mappa2DimensionsConfig {
     bagnoOspitiLenM: isLegacyOspitiDefault ? DEFAULT_MAPPA2_CONFIG.bagnoOspitiLenM : rawBagnoOspitiLenM,
     robertaWidthM: num('robertaWidthM', 2.0, 7.0),
     robertaLenM: isLegacyRobertaDefault ? DEFAULT_MAPPA2_CONFIG.robertaLenM : rawRobertaLenM,
-    saloneWidthM: num('saloneWidthM', 3.5, 14.0),
+    saloneWidthM: isLegacySaloneWidth ? DEFAULT_MAPPA2_CONFIG.saloneWidthM : rawSaloneWidthM,
     saloneLenM: num('saloneLenM', 2.5, 10.0),
     ripostiglioWidthM: num('ripostiglioWidthM', 0.7, 3.5),
     ripostiglioLenM: num('ripostiglioLenM', 0.7, 3.5),
@@ -512,6 +556,12 @@ export function sanitizeMappa2Config(raw: unknown): Mappa2DimensionsConfig {
     confirmedFaceIds: cleanConfirmed,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
   };
+}
+
+export function getMappa2PhysicalOpeningKey(
+  op: Pick<Mappa2Opening, 'kind' | 'cx' | 'cz'>
+): string {
+  return `${op.kind}:${Math.round(op.cx * 1000)}:${Math.round(op.cz * 1000)}`;
 }
 
 export function formatMappa2Measurement(meters: number): string {
@@ -713,6 +763,20 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
   const corrEastWallBagnoNz = r3(-corrEastWallCorrNz);
 
   // Matrimoniale & Roberta (West wing)
+  // Porta Matrimoniale along West Corridoio wall (18 cm South from Maurizio door wall, 9 cm cornice inclusa; hinged inward West -> South, 81 x 210 cm)
+  const corrMatNorthWallLen = 0.18;
+  const matDoorStartZ = r3(corrStartZ + corrMatNorthWallLen); // 2.73 m at tInt=0.12
+  const matDoorWidth = 0.81; // 81 cm
+  const matDoorEndZ = r3(matDoorStartZ + matDoorWidth); // 3.54 m at tInt=0.12
+  const matDoorCornice = 0.09; // 9 cm
+
+  // 93 cm confirmed segment (cornici 9 cm incluse) South of Porta Matrimoniale -> Porta Camera Roberta (81 x 210 cm, cornici 9 cm)
+  const corrMatRobInterWallLen = 0.93;
+  const robDoorStartZ = r3(matDoorEndZ + corrMatRobInterWallLen); // 4.47 m at tInt=0.12
+  const robDoorWidth = 0.81; // 81 cm
+  const robDoorEndZ = r3(robDoorStartZ + robDoorWidth); // 5.28 m at tInt=0.12
+  const robDoorCornice = 0.09; // 9 cm
+
   const matEastX = r3(-tInt);
   const matWestX = r3(matEastX - cfg.matrimonialeWidthM);
   const matEndZ = cfg.matrimonialeLenM;
@@ -726,21 +790,63 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
   const ospitiEndZ = r3(ospitiStartZ + cfg.bagnoOspitiLenM);
 
   // Salone (South of Corridoio / Roberta / Bagno Ospiti)
+  // Exact NE Salone wall from Porta Corridoio East edge (x=0.890): 48.5cm (cornici incluse) + Madia 94cm + 40cm = 1.825m -> muro Est at x=2.715m
+  const saloneNorthEastStartX = r3(corrDoorSpallaW + corrDoorWidth); // 0.890 m
+  const saloneNorthEastDoorToMadiaM = 0.485; // 48.5 cm cornici incluse
+  const madiaWidthM = 0.94; // 94 cm
+  const madiaDepthM = 0.46; // 46 cm
+  const madiaHeightM = 1.41; // 1 m 41 cm
+  const madiaWallGapM = 0.015; // staccata 1.5 cm dalla parete nord-est
+  const saloneNorthEastMadiaToWallM = 0.40; // 40 cm fino al muro
+  const saloneNorthEastLenM = r3(
+    saloneNorthEastDoorToMadiaM + madiaWidthM + saloneNorthEastMadiaToWallM
+  ); // 1.825 m
+  const narwalWidthM = 0.36; // 36 cm
+  const narwalHeightM = 0.53; // 53 cm
+  const narwalDepthM = 0.25; // 25 cm
+  const narwalGapFromMadiaM = 0.055; // 5.5 cm dalla madia verso ovest
+  const narwalWallOffsetM = 0.01; // appoggiata al battiscopa (1 cm)
+  const madiaWestX = r3(saloneNorthEastStartX + saloneNorthEastDoorToMadiaM); // 1.375 m
+  const narwalCx = r3(madiaWestX - narwalGapFromMadiaM - narwalWidthM / 2); // 1.140 m
+  // Exact NW Salone wall from Porta Corridoio West edge (x=0.090): 24.5cm (cornici incluse) + 2 cassettoni 240.5cm + 27.5cm = 2.925m -> muro Ovest at x=-2.835m
+  const saloneNorthWestEndX = corrDoorSpallaW; // 0.090 m
+  const saloneNorthWestDoorToCassettoniM = 0.245; // 24.5 cm cornici incluse
+  const cassettoniWidthM = 2.405; // 240.5 cm (due cassettoni bianchi)
+  const cassettoniDepthM = 0.47; // 47 cm
+  const cassettoniHeightM = 0.39; // 39 cm
+  const cassettoniWallGapM = 0.015; // staccati 1.5 cm dal muro
+  const saloneNorthWestCassettoniToWallM = 0.275; // 27.5 cm fino alla fine del muro
+  const saloneNorthWestLenM = r3(
+    saloneNorthWestDoorToCassettoniM + cassettoniWidthM + saloneNorthWestCassettoniToWallM
+  ); // 2.925 m
   const saloneStartZ = r3(
     Math.max(corrDoorSouthZ, robEndZ + tInt, ospitiEndZ + tInt)
   );
   const saloneEndZ = r3(saloneStartZ + cfg.saloneLenM);
-  const saloneEastX = mEastX;
-  const saloneWestX = r3(saloneEastX - cfg.saloneWidthM);
+  const saloneEastX = r3(saloneNorthEastStartX + saloneNorthEastLenM); // 2.715 m
+  const saloneWestX = r3(saloneNorthWestEndX - saloneNorthWestLenM); // -2.835 m
+  const saloneExactWidthM = r3(saloneEastX - saloneWestX); // 5.550 m
+
+  const cassettoniCx = r3(
+    saloneNorthWestEndX - saloneNorthWestDoorToCassettoniM - cassettoniWidthM / 2
+  ); // -1.357 m (vertical center seam between left and right modules)
+  const cassettoniCz = r3(saloneStartZ + cassettoniWallGapM + cassettoniDepthM / 2); // 7.500 m
+  // TCL 75" TV resting on top of the right cassettone, with pedestal base starting at cassettoniCx
+  const tvWidthM = 1.668; // 166.8 cm (75" 16:9 TCL)
+  const tvDepthM = 0.34; // 34 cm stand depth
+  const tvHeightM = 1.03; // 103 cm total height with stand (top at 1.42 m from floor)
+  const tvStandWidthM = 0.4; // 40 cm central pedestal base starting on right module at cassettoniCx
+  const tvCx = r3(cassettoniCx + tvStandWidthM / 2); // -1.157 m
+  const tvCz = r3(cassettoniCz - 0.02); // 7.480 m
 
   // Ripostiglio (inside Salone SW corner)
-  const ripWidth = clamp(cfg.ripostiglioWidthM, 0.7, Math.max(0.9, cfg.saloneWidthM - 1.2));
+  const ripWidth = clamp(cfg.ripostiglioWidthM, 0.7, Math.max(0.9, saloneExactWidthM - 1.2));
   const ripLen = clamp(cfg.ripostiglioLenM, 0.7, Math.max(0.9, cfg.saloneLenM - 1.0));
   const ripEastX = r3(saloneWestX + ripWidth);
   const ripNorthZ = r3(saloneEndZ - ripLen);
 
   // Cucina (outside Salone SE corner, developing South->North, NO wall toward Salone)
-  const cucWidth = clamp(cfg.cucinaWidthM, 1.4, Math.max(1.8, cfg.saloneWidthM - ripWidth - 0.8));
+  const cucWidth = clamp(cfg.cucinaWidthM, 1.4, Math.max(1.8, saloneExactWidthM - ripWidth - 0.8));
   const cucWestX = r3(saloneEastX - cucWidth);
   const cucEndZ = r3(saloneEndZ + cfg.cucinaLenM);
 
@@ -805,7 +911,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
   // =========================================================================
 
   // North Exterior Wall (Matrimoniale + Camera Maurizio with Vetrata opening)
-  pushWall('wb_mat_nord', matWestX - tExt, matEastX, -tExt, 0, 0, H, false, true);
+  pushWall('wb_mat_nord', matWestX - tExt, matEastX, -tExt, 0, 0, H, confirmedIdSet.has('face_mat_nord'), true);
   pushWall('wb_mau_nord_ovest', matEastX, mNorthWestWall, -tExt, 0, 0, H, true, true);
   pushWall(
     'wb_mau_nord_architrave',
@@ -830,11 +936,12 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     true
   );
 
-  // Camera Maurizio West Divider (2.43 m exact) + Matrimoniale East extension along Corridoio
+  // Camera Maurizio West Divider (2.43 m exact) + Corridoio West wall: 18cm + Porta Matrimoniale 81cm + 93cm + Porta Roberta 81cm
   pushWall('wb_mau_mat_exact', matEastX, 0, 0, mWestLen, 0, H, true, false);
-  if (matEndZ > mWestLen) {
-    pushWall('wb_mat_corr_est', matEastX, 0, mWestLen, matEndZ, 0, H, false, false);
-  }
+  pushWall('wb_mat_corr_nord', matEastX, 0, corrStartZ, matDoorStartZ, 0, H, true, false);
+  pushWall('wb_mat_porta_architrave', matEastX, 0, matDoorStartZ, matDoorEndZ, 2.1, H, true, false);
+  pushWall('wb_corr_ovest_centro', matEastX, 0, matDoorEndZ, robDoorStartZ, 0, H, true, false);
+  pushWall('wb_rob_porta_architrave', matEastX, 0, robDoorStartZ, robDoorEndZ, 2.1, H, true, false);
 
   // Camera Maurizio Door Wall (z = 2.43..2.55)
   pushWall('wb_mau_porta_spalla_o', matEastX, mDoorSpallaW, mDoorZ, corrStartZ, 0, H, true, false);
@@ -885,11 +992,11 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     bagnoStartZ,
     0,
     H,
-    confirmedIdSet.has('face_mau_sud'),
+    confirmedIdSet.has('face_mau_sud') || confirmedIdSet.has('face_bagno_nord'),
     false
   );
 
-  // East Exterior Wall (Maurizio z = -tExt..3.16 + Bagni/Salone/Cucina) — transparent until confirmed
+  // East Exterior Wall (Maurizio z = -tExt..3.16 + Bagni/Salone/Cucina) — transparent until each room is confirmed
   pushWall(
     'wb_mau_est',
     mEastX,
@@ -901,15 +1008,68 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     confirmedIdSet.has('face_mau_est'),
     true
   );
-  pushWall('wb_est_sud_cucina', mEastX, mEastX + tExt, bagnoStartZ, cucEndZ + tExt, 0, H, false, true);
+  pushWall(
+    'wb_bagno_est',
+    mEastX,
+    mEastX + tExt,
+    bagnoStartZ,
+    ospitiStartZ,
+    0,
+    H,
+    confirmedIdSet.has('face_bagno_est'),
+    true
+  );
+  pushWall(
+    'wb_ospiti_est',
+    mEastX,
+    mEastX + tExt,
+    ospitiStartZ,
+    saloneEastX < mEastX - 0.01 ? ospitiEndZ : saloneStartZ,
+    0,
+    H,
+    confirmedIdSet.has('face_ospiti_est'),
+    true
+  );
+  pushWall(
+    'wb_salone_est',
+    saloneEastX,
+    saloneEastX + tExt,
+    saloneStartZ <= corrDoorSouthZ + 0.02 ? corrEndZ : r3(saloneStartZ - tInt),
+    saloneEndZ,
+    0,
+    H,
+    confirmedIdSet.has('face_salone_est'),
+    true
+  );
+  pushWall(
+    'wb_cucina_est',
+    saloneEastX,
+    saloneEastX + tExt,
+    saloneEndZ,
+    cucEndZ + tExt,
+    0,
+    H,
+    confirmedIdSet.has('face_cuc_est') || confirmedIdSet.has('face_cucina_est'),
+    true
+  );
 
   // Camera Matrimoniale West Exterior & South Divider vs Roberta
-  pushWall('wb_mat_ovest', matWestX - tExt, matWestX, 0, matEndZ + tInt, 0, H, false, true);
-  pushWall('wb_mat_rob_div', matWestX, 0, matEndZ, robStartZ, 0, H, false, false);
+  pushWall('wb_mat_ovest', matWestX - tExt, matWestX, 0, matEndZ + tInt, 0, H, confirmedIdSet.has('face_mat_ovest'), true);
+  pushWall(
+    'wb_mat_rob_div',
+    matWestX,
+    matEastX,
+    matEndZ,
+    robStartZ,
+    0,
+    H,
+    confirmedIdSet.has('face_mat_sud') || confirmedIdSet.has('face_rob_nord'),
+    false
+  );
 
-  // Camera Roberta West Exterior, East Corridor Divider, South Salone Divider
+  // Camera Roberta West Exterior, East Corridor Divider (south of Porta Roberta), South Salone Divider
   const robMinWest = Math.min(robWestX, matWestX);
-  pushWall('wb_rob_ovest', robWestX - tExt, robWestX, robStartZ, robEndZ + tInt, 0, H, false, true);
+  pushWall('wb_rob_ovest', robWestX - tExt, robWestX, robStartZ, robEndZ + tInt, 0, H, confirmedIdSet.has('face_rob_ovest'), true);
   if (Math.abs(robWestX - matWestX) > 0.01) {
     pushWall(
       'wb_rob_mat_step',
@@ -923,9 +1083,32 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
       true
     );
   }
-  // West corridor wall runs along Roberta (and up to saloneStartZ)
+  // West corridor wall south of Porta Roberta runs up to corrEndZ (confirmed via face_corr_ovest_sud), then junction to saloneStartZ
   const westCorrWallEndZ = Math.max(corrDoorSouthZ, robEndZ, saloneStartZ);
-  pushWall('wb_rob_corr_est', matEastX, 0, robStartZ, westCorrWallEndZ, 0, H, false, false);
+  pushWall(
+    'wb_rob_corr_est',
+    matEastX,
+    0,
+    robDoorEndZ,
+    Math.min(corrEndZ, westCorrWallEndZ),
+    0,
+    H,
+    confirmedIdSet.has('face_corr_ovest_sud') || confirmedIdSet.has('face_rob_est_sud'),
+    false
+  );
+  if (westCorrWallEndZ > corrEndZ + 0.005) {
+    pushWall(
+      'wb_rob_corr_est_sud_junction',
+      matEastX,
+      0,
+      corrEndZ,
+      westCorrWallEndZ,
+      0,
+      H,
+      confirmedIdSet.has('face_rob_est_sud'),
+      false
+    );
+  }
 
   // Bagno Principale & Bagno Ospiti East-of-Corridor angled 13 cm wall (1.005m at North -> 0.990m at South)
   const bagnoWallSouthLimit = Math.max(corrDoorSouthZ, ospitiEndZ, saloneStartZ);
@@ -1002,7 +1185,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     ospitiStartZ,
     0,
     H,
-    false,
+    confirmedIdSet.has('face_bagno_sud') || confirmedIdSet.has('face_ospiti_nord'),
     false
   );
 
@@ -1058,34 +1241,118 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
       false
     );
   }
-  // Close Roberta's south boundary if Roberta ends before saloneStartZ
+  // Close Roberta's south boundary (either full width if Roberta ends earlier, or SW overhang step west of Salone)
   if (robEndZ + tInt < saloneStartZ - 0.02) {
-    pushWall('wb_rob_sud', robWestX - tExt, 0, robEndZ, robEndZ + tInt, 0, H, false, false);
+    pushWall('wb_rob_sud', robWestX - tExt, 0, robEndZ, robEndZ + tInt, 0, H, confirmedIdSet.has('face_rob_sud'), false);
+  } else if (robWestX < saloneWestX - 0.01) {
+    pushWall(
+      'wb_rob_sud_ovest_step',
+      robWestX,
+      saloneWestX - tExt,
+      robEndZ,
+      Math.max(saloneStartZ, robEndZ + tInt),
+      0,
+      H,
+      confirmedIdSet.has('face_rob_sud'),
+      true
+    );
   }
-  // Close Bagno Ospiti's south boundary if Ospiti ends before saloneStartZ
+  // Close Bagno Ospiti's south boundary (either full width if Ospiti ends earlier, or the SE overhang step east of Salone)
   if (ospitiEndZ + tInt < saloneStartZ - 0.02) {
-    pushWall('wb_ospiti_sud', bagnoWestX, mEastX, ospitiEndZ, ospitiEndZ + tInt, 0, H, false, false);
+    pushWall('wb_ospiti_sud', bagnoWestX, mEastX + tExt, ospitiEndZ, ospitiEndZ + tInt, 0, H, confirmedIdSet.has('face_ospiti_sud'), false);
+  } else if (mEastX > saloneEastX + 0.01) {
+    pushWall(
+      'wb_ospiti_sud_est_step',
+      saloneEastX + tExt,
+      mEastX + tExt,
+      ospitiEndZ,
+      Math.max(saloneStartZ, ospitiEndZ + tInt),
+      0,
+      H,
+      confirmedIdSet.has('face_ospiti_sud'),
+      true
+    );
   }
-  // Salone North-West wing (west of corridor opening x=0)
+  // Salone North-West wing (exact measured 2.925 m from Porta Corridoio West edge: 24.5cm + 240.5cm + 27.5cm)
   const saloneNorthMinX = Math.min(saloneWestX, robWestX, robMinWest);
-  pushWall('wb_salone_nord_o', saloneWestX - tExt, 0, saloneNorthWallZ1, saloneStartZ, 0, H, false, false);
+  pushWall(
+    'wb_salone_nord_o',
+    saloneWestX,
+    0,
+    saloneNorthWallZ1,
+    saloneStartZ,
+    0,
+    H,
+    true,
+    false
+  );
   if (saloneWestX < robWestX - 0.01) {
     // Roof/facade overhang cap at saloneWestX
   }
-  // Salone North-East wing (east of corridor opening x=corrSouthEastX)
-  pushWall('wb_salone_nord_e', corrSouthEastX, saloneEastX, saloneNorthWallZ1, saloneStartZ, 0, H, false, false);
+  // Salone North-East wing (exact measured 1.825 m from Porta Corridoio East edge: 48.5cm + Madia 94cm + 40cm)
+  pushWall(
+    'wb_salone_nord_e',
+    corrSouthEastX,
+    saloneEastX,
+    saloneNorthWallZ1,
+    saloneStartZ,
+    0,
+    H,
+    true,
+    false
+  );
 
   // Salone Exterior West & South Walls (West portion up to Cucina West!)
-  pushWall('wb_salone_ovest', saloneWestX - tExt, saloneWestX, saloneNorthWallZ1, saloneEndZ + tExt, 0, H, false, true);
-  pushWall('wb_salone_sud_o', saloneWestX, cucWestX, saloneEndZ, saloneEndZ + tExt, 0, H, false, true);
+  pushWall(
+    'wb_salone_ovest',
+    saloneWestX - tExt,
+    saloneWestX,
+    saloneNorthWallZ1,
+    saloneEndZ + tExt,
+    0,
+    H,
+    confirmedIdSet.has('face_salone_ovest') || confirmedIdSet.has('face_rip_ovest'),
+    true
+  );
+  pushWall(
+    'wb_salone_sud_o',
+    saloneWestX,
+    cucWestX,
+    saloneEndZ,
+    saloneEndZ + tExt,
+    0,
+    H,
+    confirmedIdSet.has('face_salone_sud_centro') || confirmedIdSet.has('face_rip_sud'),
+    true
+  );
 
   // Ripostiglio Internal Partition Walls (SW corner inside Salone)
-  pushWall('wb_rip_nord', saloneWestX, ripEastX + tInt, ripNorthZ - tInt, ripNorthZ, 0, H, false, false);
-  pushWall('wb_rip_est', ripEastX, ripEastX + tInt, ripNorthZ, saloneEndZ, 0, H, false, false);
+  pushWall(
+    'wb_rip_nord',
+    saloneWestX,
+    ripEastX + tInt,
+    ripNorthZ - tInt,
+    ripNorthZ,
+    0,
+    H,
+    confirmedIdSet.has('face_rip_nord') || confirmedIdSet.has('face_salone_rip_nord'),
+    false
+  );
+  pushWall(
+    'wb_rip_est',
+    ripEastX,
+    ripEastX + tInt,
+    ripNorthZ,
+    saloneEndZ,
+    0,
+    H,
+    confirmedIdSet.has('face_rip_est') || confirmedIdSet.has('face_salone_rip_est'),
+    false
+  );
 
-  // Cucina Walls (West, South — NO WALL at North toward Salone! East is part of wb_est_sud_cucina)
-  pushWall('wb_cucina_ovest', cucWestX - tExt, cucWestX, saloneEndZ, cucEndZ + tExt, 0, H, false, true);
-  pushWall('wb_cucina_sud', cucWestX, saloneEastX, cucEndZ, cucEndZ + tExt, 0, H, false, true);
+  // Cucina Walls (West, South — NO WALL at North toward Salone! East is part of wb_cucina_est)
+  pushWall('wb_cucina_ovest', cucWestX - tExt, cucWestX, saloneEndZ, cucEndZ + tExt, 0, H, confirmedIdSet.has('face_cucina_ovest'), true);
+  pushWall('wb_cucina_sud', cucWestX, saloneEastX, cucEndZ, cucEndZ + tExt, 0, H, confirmedIdSet.has('face_cucina_sud'), true);
 
   void saloneNorthMinX;
 
@@ -1348,6 +1615,119 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     colorHex: '#f8fafc',
     openingNote: 'Scorrevole da Est a Ovest',
     isExact: true,
+    compositeGroupId: 'composite_salone_nord',
+    skipPhysicalMesh: true,
+  });
+
+  // Porta Matrimoniale (a battente verso sud · 81 x 210 cm · cornici 9 cm · spalla nord 18 cm dalla porta Maurizio)
+  const matDoorMidZ = r3(matDoorStartZ + matDoorWidth / 2);
+  const matDoorMidX = r3(matEastX / 2);
+  openings.push({
+    id: 'op_porta_matrimoniale',
+    kind: 'door',
+    roomId: 'camera_matrimoniale',
+    roomName: 'Camera Matrimoniale',
+    label: 'Porta Camera Matrimoniale',
+    cx: matDoorMidX,
+    cz: matDoorMidZ,
+    orientation: 'v',
+    widthM: matDoorWidth, // 0.81
+    heightM: 2.1,
+    sillM: 0,
+    leafThicknessM: 0.045, // 4.5 cm
+    wallThicknessM: tInt,
+    corniceSideM: matDoorCornice, // 9 cm
+    corniceTopM: matDoorCornice, // 9 cm
+    inwardNormalX: -1, // opens West inward into Camera Matrimoniale
+    inwardNormalZ: 0,
+    hingeAtStart: false, // hinged at South jamb (z = matDoorEndZ) so leaf swings toward South
+    doorStyle: 'hinged',
+    colorHex: '#f8fafc',
+    openingNote: 'A battente · si apre verso sud · cornici 9 cm',
+    isExact: true,
+    compositeGroupId: 'composite_mat_est',
+  });
+
+  openings.push({
+    id: 'op_porta_matrimoniale_corr',
+    kind: 'door',
+    roomId: 'corridoio',
+    roomName: 'Corridoio',
+    label: 'Porta Matrimoniale (lato Ovest)',
+    cx: matDoorMidX,
+    cz: matDoorMidZ,
+    orientation: 'v',
+    widthM: matDoorWidth, // 0.81
+    heightM: 2.1,
+    sillM: 0,
+    leafThicknessM: 0.045, // 4.5 cm
+    wallThicknessM: tInt,
+    corniceSideM: matDoorCornice, // 9 cm
+    corniceTopM: matDoorCornice, // 9 cm
+    inwardNormalX: 1, // faces East into Corridoio
+    inwardNormalZ: 0,
+    hingeAtStart: false,
+    doorStyle: 'hinged',
+    colorHex: '#f8fafc',
+    openingNote: 'A battente · si apre verso sud in Matrimoniale',
+    isExact: true,
+    compositeGroupId: 'composite_corr_ovest',
+    skipPhysicalMesh: true,
+  });
+
+  // Porta Camera Roberta (93 cm sud da Porta Matrimoniale, cornici 9 cm incluse · 81 x 210 cm · cornici 9 cm)
+  const robDoorMidZ = r3(robDoorStartZ + robDoorWidth / 2);
+  const robDoorMidX = r3(matEastX / 2);
+  openings.push({
+    id: 'op_porta_roberta',
+    kind: 'door',
+    roomId: 'camera_roberta',
+    roomName: 'Camera Roberta',
+    label: 'Porta Camera Roberta',
+    cx: robDoorMidX,
+    cz: robDoorMidZ,
+    orientation: 'v',
+    widthM: robDoorWidth, // 0.81
+    heightM: 2.1,
+    sillM: 0,
+    leafThicknessM: 0.045, // 4.5 cm
+    wallThicknessM: tInt,
+    corniceSideM: robDoorCornice, // 9 cm
+    corniceTopM: robDoorCornice, // 9 cm
+    inwardNormalX: -1, // opens West inward into Camera Roberta
+    inwardNormalZ: 0,
+    hingeAtStart: true, // hinged at North jamb (z = robDoorStartZ)
+    doorStyle: 'hinged',
+    colorHex: '#f8fafc',
+    openingNote: 'A battente · cornici 9 cm',
+    isExact: true,
+    compositeGroupId: 'composite_rob_est',
+  });
+
+  openings.push({
+    id: 'op_porta_roberta_corr',
+    kind: 'door',
+    roomId: 'corridoio',
+    roomName: 'Corridoio',
+    label: 'Porta Camera Roberta (lato Ovest)',
+    cx: robDoorMidX,
+    cz: robDoorMidZ,
+    orientation: 'v',
+    widthM: robDoorWidth, // 0.81
+    heightM: 2.1,
+    sillM: 0,
+    leafThicknessM: 0.045, // 4.5 cm
+    wallThicknessM: tInt,
+    corniceSideM: robDoorCornice, // 9 cm
+    corniceTopM: robDoorCornice, // 9 cm
+    inwardNormalX: 1, // faces East into Corridoio
+    inwardNormalZ: 0,
+    hingeAtStart: true,
+    doorStyle: 'hinged',
+    colorHex: '#f8fafc',
+    openingNote: 'A battente · si apre in Camera Roberta · cornici 9 cm',
+    isExact: true,
+    compositeGroupId: 'composite_corr_ovest',
     skipPhysicalMesh: true,
   });
 
@@ -1527,23 +1907,49 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     editableThicknessKey: 'exteriorWallThicknessM',
   });
   pushFace({
-    id: 'face_mat_est',
+    id: 'face_mat_est_nord',
     roomId: 'camera_matrimoniale',
     roomName: 'Camera Matrimoniale',
-    label: 'Parete Est Matrimoniale (visibile intera)',
+    label: 'Parete Est Matrimoniale (tratto nord porta)',
     wallKind: 'interior',
     x1: matEastX,
     z1: 0,
     x2: matEastX,
-    z2: matEndZ,
+    z2: matDoorStartZ,
     nx: -1,
     nz: 0,
     heightM: H,
     thicknessM: tInt,
     isExact: false,
-    editableParamKey: 'matrimonialeLenM',
+    isDeduced: true,
+    parentWallTotalM: matEndZ,
+    parentWallDescription: 'Parete Est Matrimoniale (nord porta + Porta 81cm + sud)',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_mat_est',
   });
+  if (matEndZ > matDoorEndZ + 0.005) {
+    pushFace({
+      id: 'face_mat_est_sud',
+      roomId: 'camera_matrimoniale',
+      roomName: 'Camera Matrimoniale',
+      label: 'Parete Est Matrimoniale (tratto sud porta)',
+      wallKind: 'interior',
+      x1: matEastX,
+      z1: matDoorEndZ,
+      x2: matEastX,
+      z2: matEndZ,
+      nx: -1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tInt,
+      isExact: false,
+      parentWallTotalM: matEndZ,
+      parentWallDescription: 'Parete Est Matrimoniale (nord porta + Porta 81cm + sud)',
+      editableParamKey: 'matrimonialeLenM',
+      editableThicknessKey: 'interiorWallThicknessM',
+      compositeGroupId: 'composite_mat_est',
+    });
+  }
   pushFace({
     id: 'face_mat_sud',
     roomId: 'camera_matrimoniale',
@@ -1722,22 +2128,65 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     compositeGroupId: 'composite_corr_sud',
   });
   pushFace({
-    id: 'face_corr_ovest',
+    id: 'face_corr_ovest_nord',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Ovest Corridoio',
+    label: 'Spalla Nord porta Matrimoniale (cornice 9cm inclusa)',
     wallKind: 'interior',
     x1: 0,
-    z1: corrEndZ,
+    z1: matDoorStartZ,
     x2: 0,
     z2: corrStartZ,
     nx: 1,
     nz: 0,
     heightM: H,
     thicknessM: tInt,
+    isExact: true,
+    parentWallTotalM: corrExactLenM,
+    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
+    editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_corr_ovest',
+  });
+  pushFace({
+    id: 'face_corr_ovest_centro',
+    roomId: 'corridoio',
+    roomName: 'Corridoio',
+    label: 'Parete Ovest (tra porta Matrimoniale e porta Roberta, cornici incluse)',
+    wallKind: 'interior',
+    x1: 0,
+    z1: robDoorStartZ,
+    x2: 0,
+    z2: matDoorEndZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tInt,
+    isExact: true,
+    parentWallTotalM: corrExactLenM,
+    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
+    editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_corr_ovest',
+  });
+  pushFace({
+    id: 'face_corr_ovest_sud',
+    roomId: 'corridoio',
+    roomName: 'Corridoio',
+    label: 'Parete Ovest Corridoio (sud porta Roberta)',
+    wallKind: 'interior',
+    x1: 0,
+    z1: corrEndZ,
+    x2: 0,
+    z2: robDoorEndZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tInt,
     isExact: false,
     isDeduced: true,
+    parentWallTotalM: corrExactLenM,
+    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_corr_ovest',
   });
 
   // --- Bagno Principale (Transparent Estimated) ---
@@ -1953,24 +2402,52 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     editableParamKey: 'robertaWidthM',
     editableThicknessKey: 'interiorWallThicknessM',
   });
-  pushFace({
-    id: 'face_rob_est',
-    roomId: 'camera_roberta',
-    roomName: 'Camera Roberta',
-    label: 'Parete Est Camera Roberta',
-    wallKind: 'interior',
-    x1: matEastX,
-    z1: robStartZ,
-    x2: matEastX,
-    z2: robEndZ,
-    nx: -1,
-    nz: 0,
-    heightM: H,
-    thicknessM: tInt,
-    isExact: false,
-    editableParamKey: 'robertaLenM',
-    editableThicknessKey: 'interiorWallThicknessM',
-  });
+  if (robStartZ < robDoorStartZ - 0.01) {
+    pushFace({
+      id: 'face_rob_est_nord',
+      roomId: 'camera_roberta',
+      roomName: 'Camera Roberta',
+      label: 'Parete Est Roberta (tratto nord porta)',
+      wallKind: 'interior',
+      x1: matEastX,
+      z1: robStartZ,
+      x2: matEastX,
+      z2: Math.min(robDoorStartZ, robEndZ),
+      nx: -1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tInt,
+      isExact: false,
+      isDeduced: true,
+      parentWallTotalM: cfg.robertaLenM,
+      parentWallDescription: 'Parete Est Camera Roberta (nord porta + Porta 81cm + sud)',
+      editableThicknessKey: 'interiorWallThicknessM',
+      compositeGroupId: 'composite_rob_est',
+    });
+  }
+  if (robEndZ > robDoorEndZ + 0.01) {
+    pushFace({
+      id: 'face_rob_est_sud',
+      roomId: 'camera_roberta',
+      roomName: 'Camera Roberta',
+      label: 'Parete Est Roberta (tratto sud porta)',
+      wallKind: 'interior',
+      x1: matEastX,
+      z1: Math.max(robDoorEndZ, robStartZ),
+      x2: matEastX,
+      z2: robEndZ,
+      nx: -1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tInt,
+      isExact: false,
+      parentWallTotalM: cfg.robertaLenM,
+      parentWallDescription: 'Parete Est Camera Roberta (nord porta + Porta 81cm + sud)',
+      editableParamKey: 'robertaLenM',
+      editableThicknessKey: 'interiorWallThicknessM',
+      compositeGroupId: 'composite_rob_est',
+    });
+  }
   pushFace({
     id: 'face_rob_sud',
     roomId: 'camera_roberta',
@@ -2008,7 +2485,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     editableThicknessKey: 'exteriorWallThicknessM',
   });
 
-  // --- Salone (Transparent Estimated) ---
+  // --- Salone (Transparent Estimated sides + Exact North walls) ---
   pushFace({
     id: 'face_salone_nord_o',
     roomId: 'salone',
@@ -2017,15 +2494,18 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     wallKind: 'interior',
     x1: saloneWestX,
     z1: saloneStartZ,
-    x2: 0,
+    x2: saloneNorthWestEndX,
     z2: saloneStartZ,
     nx: 0,
     nz: 1,
     heightM: H,
-    thicknessM: tInt,
-    isExact: false,
-    editableParamKey: 'saloneWidthM',
+    thicknessM: corrSouthWallThick,
+    isExact: true,
+    parentWallTotalM: saloneNorthWestLenM,
+    parentWallDescription:
+      '24,5cm (cornice porta → cassettoni) + Due cassettoni bianchi 2m 40,5cm (H 39cm, P 47cm, staccati 1,5cm) + 27,5cm (cassettoni → fine muro)',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_salone_nord',
   });
   pushFace({
     id: 'face_salone_nord_e',
@@ -2033,17 +2513,20 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     roomName: 'Salone',
     label: 'Parete Nord-Est Salone',
     wallKind: 'interior',
-    x1: corrSouthEastX,
+    x1: saloneNorthEastStartX,
     z1: saloneStartZ,
     x2: saloneEastX,
     z2: saloneStartZ,
     nx: 0,
     nz: 1,
     heightM: H,
-    thicknessM: tInt,
-    isExact: false,
-    editableParamKey: 'saloneWidthM',
+    thicknessM: corrSouthWallThick,
+    isExact: true,
+    parentWallTotalM: saloneNorthEastLenM,
+    parentWallDescription:
+      '48,5cm (cornice porta → madia) + Madia bianca 94×46cm (H 1m 41cm, staccata 1,5cm) + 40cm (madia → muro)',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_salone_nord',
   });
   pushFace({
     id: 'face_salone_est',
@@ -2078,7 +2561,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     heightM: H,
     thicknessM: tExt,
     isExact: false,
-    editableParamKey: 'saloneWidthM',
+    isDeduced: true,
     editableThicknessKey: 'exteriorWallThicknessM',
   });
   pushFace({
@@ -2289,7 +2772,10 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     name: 'Camera Matrimoniale',
     shortName: 'Matrimoniale',
     isExact: false,
-    floorRects: [{ x1: matWestX, x2: matEastX, z1: 0, z2: matEndZ }],
+    floorRects: [
+      { x1: matWestX, x2: matEastX, z1: 0, z2: matEndZ },
+      { x1: matEastX, x2: 0, z1: matDoorStartZ, z2: matDoorEndZ },
+    ],
     centerX: r3((matWestX + matEastX) / 2),
     centerZ: r3(matEndZ / 2),
     areaSqm: Math.round(cfg.matrimonialeWidthM * cfg.matrimonialeLenM * 10) / 10,
@@ -2380,7 +2866,10 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     name: 'Camera Roberta',
     shortName: 'Roberta',
     isExact: false,
-    floorRects: [{ x1: robWestX, x2: matEastX, z1: robStartZ, z2: robEndZ }],
+    floorRects: [
+      { x1: robWestX, x2: matEastX, z1: robStartZ, z2: robEndZ },
+      { x1: matEastX, x2: 0, z1: robDoorStartZ, z2: robDoorEndZ },
+    ],
     centerX: r3((robWestX + matEastX) / 2),
     centerZ: r3((robStartZ + robEndZ) / 2),
     areaSqm: Math.round(cfg.robertaWidthM * cfg.robertaLenM * 10) / 10,
@@ -2400,7 +2889,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     centerZ: r3((saloneStartZ + saloneEndZ) / 2),
     areaSqm:
       Math.round(
-        Math.max(1, cfg.saloneWidthM * cfg.saloneLenM - ripWidth * ripLen) * 10
+        Math.max(1, saloneExactWidthM * cfg.saloneLenM - ripWidth * ripLen) * 10
       ) / 10,
     focusDistance: 9.2,
   });
@@ -2765,6 +3254,207 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
             : []),
         ],
       },
+      {
+        id: 'composite_corr_ovest',
+        title: 'Parete Ovest Corridoio (5 segmenti)',
+        roomId: 'corridoio',
+        totalLengthM: corrExactLenM,
+        x1: 0,
+        z1: corrStartZ,
+        x2: 0,
+        z2: corrEndZ,
+        nx: 1,
+        nz: 0,
+        heightM: H,
+        segments: [
+          {
+            id: 'seg_corr_ovest_nord',
+            label: 'Spalla Nord porta Matrimoniale (cornice inclusa)',
+            shortLabel: '18 cm',
+            lengthM: corrMatNorthWallLen,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_corr_ovest_nord',
+          },
+          {
+            id: 'seg_corr_ovest_porta_mat',
+            label: 'Porta Matrimoniale',
+            shortLabel: 'Porta Mat.',
+            lengthM: matDoorWidth,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_porta_matrimoniale_corr',
+          },
+          {
+            id: 'seg_corr_ovest_centro',
+            label: 'Tra Matrimoniale e Roberta (cornici incluse)',
+            shortLabel: '93 cm',
+            lengthM: corrMatRobInterWallLen,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_corr_ovest_centro',
+          },
+          {
+            id: 'seg_corr_ovest_porta_rob',
+            label: 'Porta Camera Roberta',
+            shortLabel: 'Porta Rob.',
+            lengthM: robDoorWidth,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_porta_roberta_corr',
+          },
+          {
+            id: 'seg_corr_ovest_sud',
+            label: 'Parete Ovest Corridoio (sud porta Roberta)',
+            shortLabel: 'Tratto Sud',
+            lengthM: r3(corrEndZ - robDoorEndZ),
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_corr_ovest_sud',
+          },
+        ],
+      },
+      {
+        id: 'composite_mat_est',
+        title:
+          matEndZ > matDoorEndZ + 0.005
+            ? 'Parete Est Matrimoniale (3 segmenti)'
+            : 'Parete Est Matrimoniale (2 segmenti)',
+        roomId: 'camera_matrimoniale',
+        totalLengthM: matEndZ,
+        x1: matEastX,
+        z1: 0,
+        x2: matEastX,
+        z2: matEndZ,
+        nx: -1,
+        nz: 0,
+        heightM: H,
+        segments: [
+          {
+            id: 'seg_mat_est_nord',
+            label: 'Parete Est (tratto nord porta)',
+            shortLabel: 'Tratto Nord',
+            lengthM: matDoorStartZ,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_mat_est_nord',
+          },
+          {
+            id: 'seg_mat_est_porta',
+            label: 'Porta Camera Matrimoniale',
+            shortLabel: 'Porta',
+            lengthM: matDoorWidth,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_porta_matrimoniale',
+          },
+          ...(matEndZ > matDoorEndZ + 0.005
+            ? [
+                {
+                  id: 'seg_mat_est_sud',
+                  label: 'Parete Est (tratto sud porta)',
+                  shortLabel: 'Tratto Sud',
+                  lengthM: r3(matEndZ - matDoorEndZ),
+                  kind: 'wall' as const,
+                  targetKind: 'face' as const,
+                  targetId: 'face_mat_est_sud',
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        id: 'composite_rob_est',
+        title: 'Parete Est Camera Roberta',
+        roomId: 'camera_roberta',
+        totalLengthM: cfg.robertaLenM,
+        x1: matEastX,
+        z1: robStartZ,
+        x2: matEastX,
+        z2: robEndZ,
+        nx: -1,
+        nz: 0,
+        heightM: H,
+        segments: [
+          ...(robStartZ < robDoorStartZ - 0.01
+            ? [
+                {
+                  id: 'seg_rob_est_nord',
+                  label: 'Parete Est (tratto nord porta)',
+                  shortLabel: 'Tratto Nord',
+                  lengthM: r3(Math.min(robDoorStartZ, robEndZ) - robStartZ),
+                  kind: 'wall' as const,
+                  targetKind: 'face' as const,
+                  targetId: 'face_rob_est_nord',
+                },
+              ]
+            : []),
+          {
+            id: 'seg_rob_est_porta',
+            label: 'Porta Camera Roberta',
+            shortLabel: 'Porta',
+            lengthM: robDoorWidth,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_porta_roberta',
+          },
+          ...(robEndZ > robDoorEndZ + 0.01
+            ? [
+                {
+                  id: 'seg_rob_est_sud',
+                  label: 'Parete Est (tratto sud porta)',
+                  shortLabel: 'Tratto Sud',
+                  lengthM: r3(robEndZ - Math.max(robDoorEndZ, robStartZ)),
+                  kind: 'wall' as const,
+                  targetKind: 'face' as const,
+                  targetId: 'face_rob_est_sud',
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        id: 'composite_salone_nord',
+        title: 'Parete Nord Salone color mattone (3 segmenti)',
+        roomId: 'salone',
+        totalLengthM: saloneExactWidthM,
+        x1: saloneWestX,
+        z1: saloneStartZ,
+        x2: saloneEastX,
+        z2: saloneStartZ,
+        nx: 0,
+        nz: 1,
+        heightM: H,
+        segments: [
+          {
+            id: 'seg_salone_nord_o',
+            label: 'Parete Nord-Ovest Salone (dietro TV e cassettoni)',
+            shortLabel: 'Tratto Ovest',
+            lengthM: saloneNorthWestLenM,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_salone_nord_o',
+          },
+          {
+            id: 'seg_salone_nord_porta',
+            label: 'Porta Corridoio (lato Salone)',
+            shortLabel: 'Porta Corr.',
+            lengthM: corrDoorWidth,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_porta_corridoio_salone',
+          },
+          {
+            id: 'seg_salone_nord_e',
+            label: 'Parete Nord-Est Salone (dietro Madia)',
+            shortLabel: 'Tratto Est',
+            lengthM: saloneNorthEastLenM,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_salone_nord_e',
+          },
+        ],
+      },
     ];
 
   // Scrivania Nera 120x60 cm in Camera Maurizio NW corner (x=0, z=0)
@@ -2945,10 +3635,107 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
       colorHex: '#c2bfb8',
       linkedProductId: links.furn_mat_comodino_dx,
     },
+    {
+      id: 'furn_salone_madia',
+      kind: 'sideboard',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Madia Bianca',
+      subtitle: 'Push-pull · Parete Nord-Est · 48,5cm da porta · 40cm da muro · 1,5cm staccata',
+      widthM: madiaWidthM,
+      depthM: madiaDepthM,
+      heightM: madiaHeightM,
+      spanX: madiaWidthM,
+      spanZ: madiaDepthM,
+      cx: r3(saloneNorthEastStartX + saloneNorthEastDoorToMadiaM + madiaWidthM / 2),
+      cz: r3(saloneStartZ + madiaWallGapM + madiaDepthM / 2),
+      orientation: 'nord',
+      colorHex: '#f8fafc',
+      linkedProductId: links.furn_salone_madia,
+    },
+    {
+      id: 'furn_salone_cassettoni',
+      kind: 'lowboard',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Due Cassettoni Bianchi',
+      subtitle: '2 moduli · Parete Nord-Ovest · 24,5cm da porta · 27,5cm da muro · 1,5cm staccati',
+      widthM: cassettoniWidthM,
+      depthM: cassettoniDepthM,
+      heightM: cassettoniHeightM,
+      spanX: cassettoniWidthM,
+      spanZ: cassettoniDepthM,
+      cx: cassettoniCx,
+      cz: cassettoniCz,
+      orientation: 'nord',
+      colorHex: '#f8fafc',
+      linkedProductId: links.furn_salone_cassettoni,
+    },
+    {
+      id: 'furn_salone_tv',
+      kind: 'tv',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'TV TCL 75"',
+      subtitle: 'Base su cassettone dx dalla riga centrale · Top a 1m 42cm da terra',
+      widthM: tvWidthM,
+      depthM: tvDepthM,
+      heightM: tvHeightM,
+      baseY: cassettoniHeightM,
+      spanX: tvWidthM,
+      spanZ: tvDepthM,
+      cx: tvCx,
+      cz: tvCz,
+      orientation: 'nord',
+      colorHex: '#18181b',
+      linkedProductId: links.furn_salone_tv,
+    },
+    {
+      id: 'furn_salone_narwal',
+      kind: 'robot_dock',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Stazione Narwal Flow 2',
+      subtitle: 'Base nera · 5,5cm ovest da madia · 7cm da porta',
+      widthM: narwalWidthM,
+      depthM: narwalDepthM,
+      heightM: narwalHeightM,
+      spanX: narwalWidthM,
+      spanZ: narwalDepthM,
+      cx: narwalCx,
+      cz: r3(saloneStartZ + narwalWallOffsetM + narwalDepthM / 2),
+      orientation: 'nord',
+      colorHex: '#111827',
+      linkedProductId: links.furn_salone_narwal,
+    },
+  ];
+
+  const wallFinishes: Mappa2WallFinishItem[] = [
+    {
+      id: 'wf_salone_nord_mattone',
+      roomId: 'salone',
+      label: 'Parete Nord Salone color mattone (bordino bianco 2,7 cm)',
+      z: saloneStartZ,
+      x1: saloneWestX,
+      x2: saloneEastX,
+      yBottom: 0.016,
+      yTop: H,
+      nx: 0,
+      nz: 1,
+      colorHex: '#9e4232',
+      borderColorHex: '#f8fafc',
+      borderWidthM: 0.027,
+      cutout: {
+        x1: corrDoorSpallaW,
+        x2: saloneNorthEastStartX,
+        yBottom: 0,
+        yTop: 2.1,
+      },
+    },
   ];
 
   const minX = Math.min(matWestX, robWestX, saloneWestX) - tExt;
-  const maxX = mEastX + tExt;
+  const maxX = Math.max(mEastX, saloneEastX) + tExt;
   const minZ = -tExt;
   const maxZ = cucEndZ + tExt;
 
@@ -2960,6 +3747,7 @@ export function buildMappa2Model(rawCfg: Mappa2DimensionsConfig): Mappa2ModelSta
     compositeWalls,
     furniture,
     wallpapers,
+    wallFinishes,
     rooms,
     bounds: {
       minX: r3(minX),
