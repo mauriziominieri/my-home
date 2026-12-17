@@ -33,17 +33,20 @@ import {
   DEFAULT_MAPPA_CONFIG,
   formatMappaMeasurement,
   getMappaPhysicalOpeningKey,
+  isVenetaKitchenModuleKind,
   MAPPA_PARAM_META,
   MappaClickableFace,
   MappaCompositeSegment,
   MappaCompositeWallGroup,
   MappaDimensionsConfig,
   MappaEditableParamKey,
+  MappaFurnitureItem,
   MappaOpening,
   MappaRoomId,
   MappaSelection,
   parseMappaConfigFromArticles,
   readLocalMappaConfig,
+  resolveFurnitureEffectiveLinkedProductId,
   sanitizeMappaConfig,
   writeLocalMappaConfig,
 } from '../utils/mappaModel';
@@ -319,13 +322,14 @@ export function MappaView({
     return map;
   }, [researches]);
 
-  const activeFurnKind =
-    selection?.kind === 'furniture' ? selection.furniture.kind : undefined;
-  const activeFurnLinkedId =
+  const activeFurn =
     selection?.kind === 'furniture'
-      ? (config.furnitureLinks?.[selection.furniture.id] ??
-        (selection.furniture.id === 'furn_mau_scrivania' ? config.deskLinkedProductId : undefined))
-      : config.deskLinkedProductId;
+      ? model.furniture.find((f) => f.id === selection.furniture.id) ?? selection.furniture
+      : undefined;
+  const activeFurnKind = activeFurn?.kind;
+  const activeFurnLinkedId = activeFurn
+    ? resolveFurnitureEffectiveLinkedProductId(activeFurn, model.furniture).productId
+    : config.deskLinkedProductId;
 
   const sortedFilteredResearches = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -346,6 +350,12 @@ export function MappaView({
         } else if (activeFurnKind === 'nightstand') {
           if (/comodin|cassetti|tavolino/i.test(text)) s += 30;
           if (/matrimon/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'wardrobe') {
+          if (/armadi|guardarob|cabina|ante|tortora/i.test(text)) s += 30;
+          if (/matrimon/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'dresser') {
+          if (/com[oò]|cassettier|specchio|tortora|lampad|mobile/i.test(text)) s += 30;
+          if (/matrimon/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'sideboard') {
           if (/madia|credenza|vetrina|dispensa|mobile|cassettiera/i.test(text)) s += 30;
           if (/salone|soggiorno|cucina/i.test(item.room || '')) s += 15;
@@ -358,11 +368,29 @@ export function MappaView({
         } else if (activeFurnKind === 'robot_dock') {
           if (/narwal|flow|robot|aspirapol|lavapav|stazion|dock/i.test(text)) s += 30;
           if (/salone|soggiorno/i.test(item.room || '')) s += 15;
-        } else if (activeFurnKind === 'wall_shelf_unit') {
-          if (/paretin|mensol|pensil|scaffal|attrezzat|portaspezie|cucina/i.test(text)) s += 30;
-          if (/cucina|salone|soggiorno/i.test(item.room || '')) s += 15;
-        } else if (activeFurnKind === 'kitchen_run') {
-          if (/veneta|cucin|piano\s*cottura|induzion|cappa|lavello|miscelator|top/i.test(text)) s += 30;
+        } else if (activeFurnKind === 'dining_table') {
+          if (/tavol|pranzo|sedi/i.test(text)) s += 30;
+          if (/salone|soggiorno|cucina/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'chandelier') {
+          if (/lampadari|sospension|plafonier|lampad|luce|vetro|otton/i.test(text)) s += 30;
+          if (/salone|soggiorno|cucina/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'statue') {
+          if (/statu|bust|scultur|decor|soprammobil|vaso|bianc/i.test(text)) s += 30;
+          if (/salone|soggiorno|ingresso/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'sofa') {
+          if (/divan|sofa|angol|tappet|cuscin|salott/i.test(text)) s += 30;
+          if (/salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'piano') {
+          if (/pianofort|piano\b|pouf|medaglion/i.test(text)) s += 30;
+          if (/salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind && isVenetaKitchenModuleKind(activeFurnKind)) {
+          if (
+            /veneta|cucin|frigo|forno|dispensa|paretin|mensol|pensil|piano\s*cottura|induzion|cappa|lavello|miscelator|top/i.test(
+              text
+            )
+          ) {
+            s += 30;
+          }
           if (/cucina|salone|soggiorno/i.test(item.room || '')) s += 15;
         } else {
           if (/scrivani|desk|tavolo/i.test(text)) s += 30;
@@ -731,7 +759,11 @@ export function MappaView({
     setSaveError(null);
   };
 
-  const commitFurnitureLink = (itemId: string, productId?: string) => {
+  const commitFurnitureLink = (
+    itemId: string,
+    productId?: string,
+    extraIdsToClear?: string[]
+  ) => {
     if (readOnly) return;
     const baseCfg = configRef.current;
     const nextLinks = { ...(baseCfg.furnitureLinks || {}) };
@@ -739,6 +771,11 @@ export function MappaView({
       nextLinks[itemId] = productId;
     } else {
       delete nextLinks[itemId];
+      if (extraIdsToClear) {
+        for (const extraId of extraIdsToClear) {
+          delete nextLinks[extraId];
+        }
+      }
     }
     commitConfig({
       ...baseCfg,
@@ -1218,14 +1255,15 @@ export function MappaView({
                           {op.kind === 'door' ? (
                             (() => {
                               const physKey = getMappaPhysicalOpeningKey(op);
-                              const isDoorOpen = doorOpenByKey[physKey] ?? true;
+                              const defaultDoorOpen = !(op.defaultClosed ?? false);
+                              const isDoorOpen = doorOpenByKey[physKey] ?? defaultDoorOpen;
                               return (
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setDoorOpenByKey((prev) => ({
                                       ...prev,
-                                      [physKey]: !(prev[physKey] ?? true),
+                                      [physKey]: !(prev[physKey] ?? defaultDoorOpen),
                                     }))
                                   }
                                   className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -1344,17 +1382,78 @@ export function MappaView({
               ) : (
                 (() => {
                   const furn = activeSelection.furniture;
-                  const linkedProd = furn.linkedProductId
-                    ? researches.find((r) => r.id === furn.linkedProductId)
+                  const furnGroup = furn.groupId
+                    ? model.furnitureGroups.find((g) => g.id === furn.groupId)
+                    : undefined;
+                  const groupMembers = furnGroup
+                    ? furnGroup.memberIds
+                        .map((id) => model.furniture.find((m) => m.id === id))
+                        .filter((m): m is MappaFurnitureItem => Boolean(m))
+                    : [];
+                  const effectiveLink = resolveFurnitureEffectiveLinkedProductId(
+                    furn,
+                    model.furniture
+                  );
+                  const effectiveProductId = effectiveLink.productId;
+                  const linkedProd = effectiveProductId
+                    ? researches.find((r) => r.id === effectiveProductId)
                     : undefined;
                   const priceEur = linkedProd?.paidPriceEur ?? linkedProd?.priceEur;
+                  const linkTargetId =
+                    furnGroup && !furn.linkedProductId
+                      ? furnGroup.primaryFurnitureId
+                      : furn.id;
+                  const extraIdsToClear =
+                    furnGroup && linkTargetId === furnGroup.primaryFurnitureId
+                      ? ['furn_cuc_paretina']
+                      : undefined;
+                  const positionSummary =
+                    furn.kind === 'desk'
+                      ? `Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
+                      : furn.kind === 'sideboard'
+                        ? 'Parete Nord-Est'
+                        : furn.kind === 'lowboard'
+                          ? 'Parete Nord-Ovest'
+                          : furn.kind === 'tv'
+                            ? 'Sopra cassettone dx'
+                            : furn.kind === 'robot_dock'
+                              ? 'Parete Nord-Est'
+                              : furn.kind === 'wall_shelf_unit'
+                                ? 'Parete Est · Modulo Veneta Cucine'
+                                : furn.kind === 'kitchen_run'
+                                  ? 'Parete Est · Veneta Cucine'
+                                  : furn.kind === 'kitchen_fridge'
+                                    ? 'Veneta Cucine · Frigo'
+                                    : furn.kind === 'kitchen_oven'
+                                      ? 'Veneta Cucine · Forno'
+                                      : furn.kind === 'kitchen_pantry'
+                                        ? 'Veneta Cucine · Dispensa'
+                                        : furn.kind === 'wardrobe'
+                                          ? 'Parete Sud · 7 ante tortora'
+                                          : furn.kind === 'dresser'
+                                            ? 'Parete Est · 105cm da Nord · 50cm da cornice'
+                                            : furn.kind === 'dining_table'
+                                              ? 'Salone Est · vicino Vetrata Est'
+                                              : furn.kind === 'chandelier'
+                                                ? 'Soffitto Salone · sopra tavolo pranzo'
+                                                : furn.kind === 'statue'
+                                                  ? 'Sopra Madia Bianca · Parete Nord-Est'
+                                                  : furn.kind === 'sofa'
+                                                ? 'Salone Ovest · davanti Vetrata Ovest'
+                                                : furn.kind === 'piano'
+                                                  ? 'Parete Ripostiglio · zona ingresso'
+                                                  : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
 
                   return (
-                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 max-h-[260px] overflow-y-auto">
+                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 max-h-[300px] overflow-y-auto">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
-                            {furn.roomName} · {furn.subtitle}
+                            {furnGroup
+                              ? furn.id === furnGroup.primaryFurnitureId
+                                ? `${furn.roomName} · Composizione ${furnGroup.label} (${groupMembers.length} moduli)`
+                                : `${furn.roomName} · Parte di ${furnGroup.label}`
+                              : `${furn.roomName} · ${furn.subtitle}`}
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                             {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
@@ -1368,22 +1467,7 @@ export function MappaView({
                               {formatMappaMeasurement(furn.depthM)}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
-                              H {formatMappaMeasurement(furn.heightM)} ·{' '}
-                              {furn.kind === 'desk'
-                                ? `Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
-                                : furn.kind === 'sideboard'
-                                  ? 'Parete Nord-Est'
-                                  : furn.kind === 'lowboard'
-                                    ? 'Parete Nord-Ovest'
-                                    : furn.kind === 'tv'
-                                      ? 'Sopra cassettone dx'
-                                      : furn.kind === 'robot_dock'
-                                        ? 'Parete Nord-Est'
-                                        : furn.kind === 'wall_shelf_unit'
-                                          ? 'Parete Est · 1 cm da nord'
-                                          : furn.kind === 'kitchen_run'
-                                            ? 'Parete Est · Veneta Cucine'
-                                            : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`}
+                              H {formatMappaMeasurement(furn.heightM)} · {positionSummary}
                             </div>
                           </div>
                           {!readOnly && furn.kind === 'desk' && (
@@ -1431,13 +1515,53 @@ export function MappaView({
                         </div>
                       </div>
 
+                      {furnGroup && groupMembers.length > 0 && (
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
+                          <div className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                            <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                            <span>{furnGroup.label}</span>
+                          </div>
+                          <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-[220px]">
+                            {groupMembers.map((member) => {
+                              const isMemberSel = member.id === furn.id;
+                              return (
+                                <button
+                                  key={member.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelection({ kind: 'furniture', furniture: member })
+                                  }
+                                  className={`px-2 py-1 rounded-md border text-left transition-colors inline-flex items-baseline gap-1.5 ${
+                                    isMemberSel
+                                      ? 'bg-indigo-600 border-indigo-500 text-white'
+                                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span className="text-[11px] font-semibold whitespace-nowrap">
+                                    {member.groupRoleLabel ?? member.label}
+                                  </span>
+                                  <span className="text-[10px] font-mono tabular-nums opacity-85 whitespace-nowrap">
+                                    {formatMappaMeasurement(member.widthM)} ×{' '}
+                                    {formatMappaMeasurement(member.depthM)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200">
                             <Link2 className="w-3.5 h-3.5 text-indigo-500" />
-                            <span>Collegamento pagina Prodotti</span>
+                            <span>
+                              {furnGroup
+                                ? `Collegamento pagina Prodotti · ${furnGroup.label}`
+                                : 'Collegamento pagina Prodotti'}
+                            </span>
                           </div>
-                          {!readOnly && !furn.linkedProductId && researches.length > 0 && (
+                          {!readOnly && !effectiveProductId && researches.length > 0 && (
                             <div className="relative flex-1 max-w-[240px] min-w-[160px]">
                               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                               <input
@@ -1452,7 +1576,7 @@ export function MappaView({
                           )}
                         </div>
 
-                        {furn.linkedProductId ? (
+                        {effectiveProductId ? (
                           <div className="flex items-center justify-between gap-2.5 p-2 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-950/30">
                             <div className="flex items-center gap-2.5 min-w-0">
                               {linkedProd?.imageUrl && (
@@ -1472,6 +1596,9 @@ export function MappaView({
                                 <div className="text-[11px] text-slate-600 dark:text-stone-300 font-mono tabular-nums truncate">
                                   {linkedProd
                                     ? [
+                                        effectiveLink.inheritedFrom
+                                          ? `Composizione ${effectiveLink.inheritedFrom.label}`
+                                          : null,
                                         linkedProd.store || linkedProd.brand,
                                         typeof priceEur === 'number'
                                           ? `€ ${priceEur.toFixed(2).replace('.', ',')}`
@@ -1479,7 +1606,7 @@ export function MappaView({
                                       ]
                                         .filter(Boolean)
                                         .join(' · ') || 'Salvato in Prodotti'
-                                    : `ID: ${furn.linkedProductId}`}
+                                    : `ID: ${effectiveProductId}`}
                                 </div>
                               </div>
                             </div>
@@ -1509,7 +1636,9 @@ export function MappaView({
                               {!readOnly && (
                                 <button
                                   type="button"
-                                  onClick={() => commitFurnitureLink(furn.id, undefined)}
+                                  onClick={() =>
+                                    commitFurnitureLink(linkTargetId, undefined, extraIdsToClear)
+                                  }
                                   title="Rimuovi collegamento"
                                   className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/20 text-slate-600 hover:text-rose-600 dark:text-stone-300 dark:hover:text-rose-400 text-xs inline-flex items-center gap-1"
                                 >
@@ -1535,7 +1664,7 @@ export function MappaView({
                                 <button
                                   key={prod.id}
                                   type="button"
-                                  onClick={() => commitFurnitureLink(furn.id, prod.id)}
+                                  onClick={() => commitFurnitureLink(linkTargetId, prod.id)}
                                   className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left shrink-0 max-w-[200px] transition-colors"
                                 >
                                   <div className="text-xs font-semibold truncate">
@@ -1812,34 +1941,100 @@ export function MappaView({
                     ) : null}
 
                     {/* Room Furniture Quick Select */}
-                    {showFurniture && roomFurn.length > 0 && (
-                      <div className="px-2.5 flex flex-wrap items-center gap-1.5">
-                        {roomFurn.map((furn) => (
-                          <button
-                            key={furn.id}
-                            data-measure-row={furn.id}
-                            type="button"
-                            onClick={() => {
-                              setSelection({ kind: 'furniture', furniture: furn });
-                              if (furn.roomId === 'camera_maurizio') {
-                                triggerPreset({ type: 'maurizio' });
-                              } else {
-                                focusRoom(furn.roomId);
-                              }
-                            }}
-                            className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                              activeSelectionId === furn.id
-                                ? 'border-indigo-500 bg-indigo-600 text-white'
-                                : 'border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                            }`}
-                          >
-                            <span>
-                              {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {showFurniture && roomFurn.length > 0 && (() => {
+                      const roomGroups = model.furnitureGroups.filter((g) => g.roomId === rm.id);
+                      const groupedMemberIds = new Set(roomGroups.flatMap((g) => g.memberIds));
+                      const standaloneFurn = roomFurn.filter((f) => !groupedMemberIds.has(f.id));
+                      const selectFurnitureInRoom = (target: MappaFurnitureItem) => {
+                        setSelection({ kind: 'furniture', furniture: target });
+                        if (target.roomId === 'camera_maurizio') {
+                          triggerPreset({ type: 'maurizio' });
+                        } else {
+                          focusRoom(target.roomId);
+                        }
+                      };
+
+                      return (
+                        <div className="px-2.5 space-y-1.5">
+                          {roomGroups.map((grp) => {
+                            const members = grp.memberIds
+                              .map((id) => roomFurn.find((f) => f.id === id))
+                              .filter((f): f is MappaFurnitureItem => Boolean(f));
+                            const primaryMember =
+                              members.find((m) => m.id === grp.primaryFurnitureId) ?? members[0];
+                            if (!primaryMember) return null;
+                            const isGroupSelected = members.some(
+                              (m) => m.id === activeSelectionId
+                            );
+
+                            return (
+                              <div
+                                key={grp.id}
+                                className={`rounded-lg border p-2 space-y-1.5 transition-colors ${
+                                  isGroupSelected
+                                    ? 'border-indigo-400 bg-indigo-50/70 dark:border-indigo-500/45 dark:bg-indigo-950/30'
+                                    : 'border-slate-200 dark:border-white/12 bg-white dark:bg-stone-900'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => selectFurnitureInRoom(primaryMember)}
+                                  className="w-full flex items-center justify-between gap-2 text-left"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
+                                    <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                    <span className="truncate">{grp.label}</span>
+                                  </span>
+                                  <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
+                                    {members.length} moduli
+                                  </span>
+                                </button>
+
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {members.map((member) => (
+                                    <button
+                                      key={member.id}
+                                      data-measure-row={member.id}
+                                      type="button"
+                                      onClick={() => selectFurnitureInRoom(member)}
+                                      className={`h-6 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                                        activeSelectionId === member.id
+                                          ? 'border-indigo-500 bg-indigo-600 text-white'
+                                          : 'border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-stone-950 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                                      }`}
+                                    >
+                                      <span>{member.groupRoleLabel ?? member.label}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {standaloneFurn.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {standaloneFurn.map((furn) => (
+                                <button
+                                  key={furn.id}
+                                  data-measure-row={furn.id}
+                                  type="button"
+                                  onClick={() => selectFurnitureInRoom(furn)}
+                                  className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                                    activeSelectionId === furn.id
+                                      ? 'border-indigo-500 bg-indigo-600 text-white'
+                                      : 'border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                                  }`}
+                                >
+                                  <span>
+                                    {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Perimeter Measures List (Edge-to-edge, Unconfirmed first, Confirmed below) */}
                     <div>
@@ -1933,12 +2128,11 @@ export function MappaView({
 
                     {/* Section Door / Vetrata Controls at bottom of section */}
                     {(() => {
+                      const roomDoorOpenings = model.openings.filter(
+                        (o) => o.roomId === rm.id && o.kind === 'door'
+                      );
                       const roomDoorKeys = Array.from(
-                        new Set(
-                          model.openings
-                            .filter((o) => o.roomId === rm.id && o.kind === 'door')
-                            .map((o) => getMappaPhysicalOpeningKey(o))
-                        )
+                        new Set(roomDoorOpenings.map((o) => getMappaPhysicalOpeningKey(o)))
                       );
                       const roomVetrataKeys = Array.from(
                         new Set(
@@ -1949,7 +2143,10 @@ export function MappaView({
                       );
                       if (roomDoorKeys.length === 0 && roomVetrataKeys.length === 0) return null;
 
-                      const anyDoorOpen = roomDoorKeys.some((k) => doorOpenByKey[k] ?? true);
+                      const anyDoorOpen = roomDoorOpenings.some(
+                        (o) =>
+                          doorOpenByKey[getMappaPhysicalOpeningKey(o)] ?? !(o.defaultClosed ?? false)
+                      );
                       const anyVetrataOpen = roomVetrataKeys.some(
                         (k) => vetrataOpenByKey[k] ?? false
                       );

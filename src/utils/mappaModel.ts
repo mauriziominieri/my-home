@@ -65,17 +65,17 @@ export const DEFAULT_MAPPA_CONFIG: MappaDimensionsConfig = {
   interiorWallThicknessM: 0.12,
   exteriorWallThicknessM: 0.3,
   matrimonialeWidthM: 3.8,
-  matrimonialeLenM: 4.0,
+  matrimonialeLenM: 4.2,
   corridoioWidthM: 0.99,
   corridoioLenM: 4.57,
   bagnoPrincipaleLenM: 2.1,
   bagnoOspitiLenM: 1.74,
   robertaWidthM: 3.8,
-  robertaLenM: 3.0,
+  robertaLenM: 2.8,
   saloneWidthM: 5.55,
   saloneLenM: 4.625,
-  ripostiglioWidthM: 1.5,
-  ripostiglioLenM: 1.4,
+  ripostiglioWidthM: 2.15,
+  ripostiglioLenM: 1.2,
   cucinaWidthM: 2.4,
   cucinaLenM: 3.4,
   deskOrientation: 'nord',
@@ -353,6 +353,8 @@ export interface MappaOpening {
   /** Optional detailed asymmetrical twin-leaf breakdown */
   vetrataSpec?: MappaVetrataSpec;
   colorHex: string;
+  corniceColorHex?: string;
+  defaultClosed?: boolean;
   openingNote: string;
   isExact: boolean;
   compositeGroupId?: MappaCompositeWallGroupId;
@@ -381,23 +383,65 @@ export type MappaFurnitureId =
   | 'furn_mat_letto'
   | 'furn_mat_comodino_sx'
   | 'furn_mat_comodino_dx'
+  | 'furn_mat_armadio'
+  | 'furn_mat_como'
   | 'furn_salone_madia'
   | 'furn_salone_cassettoni'
   | 'furn_salone_tv'
   | 'furn_salone_narwal'
+  | 'furn_salone_tavolo'
+  | 'furn_salone_lampadario'
+  | 'furn_salone_statua'
+  | 'furn_salone_divano'
+  | 'furn_salone_pianoforte'
   | 'furn_cuc_paretina'
-  | 'furn_cuc_veneta';
+  | 'furn_cuc_veneta'
+  | 'furn_cuc_frigo'
+  | 'furn_cuc_forno'
+  | 'furn_cuc_dispensa';
+
+export type MappaFurnitureGroupId = 'group_cucina_veneta';
+
+export interface MappaFurnitureGroup {
+  id: MappaFurnitureGroupId;
+  roomId: MappaRoomId;
+  roomName: string;
+  label: string;
+  subtitle: string;
+  primaryFurnitureId: MappaFurnitureId;
+  memberIds: MappaFurnitureId[];
+}
 
 export type MappaFurnitureKind =
   | 'desk'
   | 'bed'
   | 'nightstand'
+  | 'wardrobe'
+  | 'dresser'
   | 'sideboard'
   | 'lowboard'
   | 'tv'
   | 'robot_dock'
+  | 'dining_table'
+  | 'chandelier'
+  | 'statue'
+  | 'sofa'
+  | 'piano'
   | 'wall_shelf_unit'
-  | 'kitchen_run';
+  | 'kitchen_run'
+  | 'kitchen_fridge'
+  | 'kitchen_oven'
+  | 'kitchen_pantry';
+
+export function isVenetaKitchenModuleKind(kind: MappaFurnitureKind): boolean {
+  return (
+    kind === 'kitchen_run' ||
+    kind === 'wall_shelf_unit' ||
+    kind === 'kitchen_fridge' ||
+    kind === 'kitchen_oven' ||
+    kind === 'kitchen_pantry'
+  );
+}
 
 export interface MappaFurnitureItem {
   id: MappaFurnitureId;
@@ -417,6 +461,26 @@ export interface MappaFurnitureItem {
   orientation: 'nord' | 'ovest' | 'sud' | 'est';
   colorHex: string;
   linkedProductId?: string;
+  groupId?: MappaFurnitureGroupId;
+  groupLabel?: string;
+  groupPrimaryId?: MappaFurnitureId;
+  groupRoleLabel?: string;
+}
+
+export function resolveFurnitureEffectiveLinkedProductId(
+  furn: MappaFurnitureItem,
+  allFurniture: MappaFurnitureItem[]
+): { productId?: string; inheritedFrom?: MappaFurnitureItem } {
+  if (furn.linkedProductId) {
+    return { productId: furn.linkedProductId };
+  }
+  if (furn.groupPrimaryId && furn.groupPrimaryId !== furn.id) {
+    const primary = allFurniture.find((f) => f.id === furn.groupPrimaryId);
+    if (primary?.linkedProductId) {
+      return { productId: primary.linkedProductId, inheritedFrom: primary };
+    }
+  }
+  return {};
 }
 
 export interface MappaWallpaperItem {
@@ -476,6 +540,7 @@ export interface MappaModelState {
   openings: MappaOpening[];
   compositeWalls: MappaCompositeWallGroup[];
   furniture: MappaFurnitureItem[];
+  furnitureGroups: MappaFurnitureGroup[];
   wallpapers: MappaWallpaperItem[];
   wallFinishes: MappaWallFinishItem[];
   rooms: MappaRoomVolume[];
@@ -538,15 +603,23 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
   const isLegacyDefaultCorr =
     Math.abs(migratedCorridoioLenM - 5.0) < 0.005;
   const rawBagnoOspitiLenM = num('bagnoOspitiLenM', 1.1, 5.0);
+  const rawMatrimonialeLenM = num('matrimonialeLenM', 2.5, 8.0);
+  const isLegacyMatrimonialeDefault =
+    Math.abs(rawMatrimonialeLenM - 4.0) < 0.005 &&
+    !cleanConfirmed.includes('face_mat_sud') &&
+    !cleanConfirmed.includes('face_mat_est_sud') &&
+    !cleanConfirmed.includes('face_mat_ovest');
   const rawRobertaLenM = num('robertaLenM', 1.8, 7.0);
   const isLegacyOspitiDefault =
     isLegacyDefaultCorr &&
     Math.abs(rawBagnoOspitiLenM - 2.05) < 0.005 &&
     !cleanConfirmed.includes('face_ospiti_sud');
   const isLegacyRobertaDefault =
-    isLegacyDefaultCorr &&
-    Math.abs(rawRobertaLenM - 3.31) < 0.005 &&
-    !cleanConfirmed.includes('face_rob_sud');
+    ((isLegacyDefaultCorr && Math.abs(rawRobertaLenM - 3.31) < 0.005) ||
+      (isLegacyMatrimonialeDefault && Math.abs(rawRobertaLenM - 3.0) < 0.005)) &&
+    !cleanConfirmed.includes('face_rob_sud') &&
+    !cleanConfirmed.includes('face_rob_est_sud') &&
+    !cleanConfirmed.includes('face_rob_ovest');
 
   const rawCorrWidthM = num('corridoioWidthM', 0.75, 2.4);
   const isLegacyCorrWidth = Math.abs(rawCorrWidthM - 1.005) < 0.005;
@@ -562,12 +635,25 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     !cleanConfirmed.includes('face_salone_est') &&
     !cleanConfirmed.includes('face_salone_est_sud');
 
+  const rawRipWidthM = num('ripostiglioWidthM', 0.7, 3.5);
+  const isLegacyRipWidth =
+    Math.abs(rawRipWidthM - 1.5) < 0.005 &&
+    !cleanConfirmed.includes('face_rip_est') &&
+    !cleanConfirmed.includes('face_salone_rip_est');
+  const rawRipLenM = num('ripostiglioLenM', 0.7, 3.5);
+  const isLegacyRipLen =
+    Math.abs(rawRipLenM - 1.4) < 0.005 &&
+    !cleanConfirmed.includes('face_rip_nord') &&
+    !cleanConfirmed.includes('face_salone_rip_nord');
+
   return {
     ceilingHeightM: num('ceilingHeightM', 2.2, 4.0),
     interiorWallThicknessM: num('interiorWallThicknessM', 0.05, 0.4),
     exteriorWallThicknessM: num('exteriorWallThicknessM', 0.12, 0.65),
     matrimonialeWidthM: num('matrimonialeWidthM', 2.2, 7.0),
-    matrimonialeLenM: num('matrimonialeLenM', 2.5, 8.0),
+    matrimonialeLenM: isLegacyMatrimonialeDefault
+      ? DEFAULT_MAPPA_CONFIG.matrimonialeLenM
+      : rawMatrimonialeLenM,
     corridoioWidthM: isLegacyCorrWidth ? DEFAULT_MAPPA_CONFIG.corridoioWidthM : rawCorrWidthM,
     corridoioLenM: isLegacyDefaultCorr ? DEFAULT_MAPPA_CONFIG.corridoioLenM : migratedCorridoioLenM,
     bagnoPrincipaleLenM: num('bagnoPrincipaleLenM', 1.2, 5.0),
@@ -576,8 +662,8 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     robertaLenM: isLegacyRobertaDefault ? DEFAULT_MAPPA_CONFIG.robertaLenM : rawRobertaLenM,
     saloneWidthM: isLegacySaloneWidth ? DEFAULT_MAPPA_CONFIG.saloneWidthM : rawSaloneWidthM,
     saloneLenM: isLegacySaloneLen ? DEFAULT_MAPPA_CONFIG.saloneLenM : rawSaloneLenM,
-    ripostiglioWidthM: num('ripostiglioWidthM', 0.7, 3.5),
-    ripostiglioLenM: num('ripostiglioLenM', 0.7, 3.5),
+    ripostiglioWidthM: isLegacyRipWidth ? DEFAULT_MAPPA_CONFIG.ripostiglioWidthM : rawRipWidthM,
+    ripostiglioLenM: isLegacyRipLen ? DEFAULT_MAPPA_CONFIG.ripostiglioLenM : rawRipLenM,
     cucinaWidthM: num('cucinaWidthM', 1.4, 5.0),
     cucinaLenM: num('cucinaLenM', 1.6, 7.0),
     deskOrientation: obj.deskOrientation === 'ovest' ? 'ovest' : 'nord',
@@ -900,11 +986,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const tvCx = r3(cassettoniCx + tvStandWidthM / 2); // -1.157 m
   const tvCz = r3(cassettoniCz - 0.02); // 7.480 m
 
-  // Ripostiglio (inside Salone SW corner)
+  // Ripostiglio (inside Salone SW corner) & Salone West opening
   const ripWidth = clamp(cfg.ripostiglioWidthM, 0.7, Math.max(0.9, saloneExactWidthM - 1.2));
   const ripLen = clamp(cfg.ripostiglioLenM, 0.7, Math.max(0.9, saloneExactLenM - 1.0));
   const ripEastX = r3(saloneWestX + ripWidth);
   const ripNorthZ = r3(saloneEndZ - ripLen);
+
+  // Vetrata Ovest Salone (estimated 2-panel sliding French glass door along West wall north of Ripostiglio)
+  const saloneOvestVetrataEndZ = r3(Math.min(ripNorthZ - tInt - 0.35, saloneEndZ - 1.2));
+  const saloneOvestVetrataWidthM = r3(
+    Math.min(2.05, Math.max(0, saloneOvestVetrataEndZ - (saloneStartZ + 0.55)))
+  );
+  const hasSaloneOvestVetrata = saloneOvestVetrataWidthM >= 1.2;
+  const saloneOvestVetrataStartZ = r3(saloneOvestVetrataEndZ - saloneOvestVetrataWidthM);
 
   // Cucina (parete nord lunga 73 cm verso est da fine parete est salone + 15 cm paretina attrezzata = 88 cm)
   const cucNorthWallFreeLenM = 0.73; // 73 cm verso est
@@ -924,8 +1018,30 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   );
   const cucWestX = r3(cucEastX - cucWidth);
   const cucEndZ = r3(saloneEndZ + cfg.cucinaLenM);
-  const cucRunLenM = r3(Math.max(2.9, Math.min(cfg.cucinaLenM, 3.4)));
+  const cucRunLenM = r3(Math.max(2.9, cfg.cucinaLenM));
   const cucParetinaEstX = r3(cucEastX - cucParetinaDepthM);
+
+  // Porta d'Ingresso Blindata along Salone South wall (between Ripostiglio and Cucina)
+  const saloneIngressoSpanW = r3(cucWestX - (ripEastX + tInt));
+  const ingrDoorWidthM = 0.92;
+  const hasIngressoDoor = saloneIngressoSpanW >= ingrDoorWidthM + 0.3;
+  const ingrDoorX2 = r3(cucWestX - 0.54);
+  const ingrDoorX1 = r3(ingrDoorX2 - ingrDoorWidthM);
+
+  // Porta Ripostiglio on East Ripostiglio wall facing entrance hall
+  const ripDoorWidthM = 0.72;
+  const hasRipDoor = ripLen >= ripDoorWidthM + 0.18;
+  const ripDoorEndZ = r3(saloneEndZ - 0.08);
+  const ripDoorStartZ = r3(ripDoorEndZ - ripDoorWidthM);
+  // Colonne Veneta Cucine lungo la parete Ovest (Dispensa a nord, Forno & Microonde al centro, Frigo a sud)
+  const cucColWidthM = 0.6; // 60 cm per colonna
+  const cucColDepthM = 0.6; // 60 cm profondità colonna
+  const cucColHeightM = r3(cucParetinaBaseYM + cucParetinaHeightM); // 2,155 m allineata a pensili/paretina
+  const cucColSouthGapM = 0.04; // 4 cm da parete sud cucina
+  const cucColFrigoCz = r3(cucEndZ - cucColSouthGapM - cucColWidthM / 2);
+  const cucColFornoCz = r3(cucColFrigoCz - cucColWidthM);
+  const cucColDispensaCz = r3(cucColFornoCz - cucColWidthM);
+  const cucColCx = r3(cucWestX + cucColDepthM / 2);
 
   const confirmedIdSet = new Set(cfg.confirmedFaceIds || []);
 
@@ -1412,29 +1528,106 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     false
   );
 
-  // Salone Exterior West & South Walls (West portion up to Cucina West!)
-  pushWall(
-    'wb_salone_ovest',
-    saloneWestX - tExt,
-    saloneWestX,
-    saloneNorthWallZ1,
-    saloneEndZ + tExt,
-    0,
-    H,
-    confirmedIdSet.has('face_salone_ovest') || confirmedIdSet.has('face_rip_ovest'),
-    true
-  );
-  pushWall(
-    'wb_salone_sud_o',
-    saloneWestX,
-    cucWestX,
-    saloneEndZ,
-    saloneEndZ + tExt,
-    0,
-    H,
-    confirmedIdSet.has('face_salone_sud_centro') || confirmedIdSet.has('face_rip_sud'),
-    true
-  );
+  // Salone Exterior West & South Walls (with Vetrata Ovest & Porta Blindata d'Ingresso)
+  const saloneOvestConfirmed =
+    confirmedIdSet.has('face_salone_ovest') || confirmedIdSet.has('face_rip_ovest');
+  if (hasSaloneOvestVetrata) {
+    pushWall(
+      'wb_salone_ovest_nord',
+      saloneWestX - tExt,
+      saloneWestX,
+      saloneNorthWallZ1,
+      saloneOvestVetrataStartZ,
+      0,
+      H,
+      saloneOvestConfirmed,
+      true
+    );
+    pushWall(
+      'wb_salone_ovest_architrave',
+      saloneWestX - tExt,
+      saloneWestX,
+      saloneOvestVetrataStartZ,
+      saloneOvestVetrataEndZ,
+      2.4,
+      H,
+      saloneOvestConfirmed,
+      true
+    );
+    pushWall(
+      'wb_salone_ovest_sud',
+      saloneWestX - tExt,
+      saloneWestX,
+      saloneOvestVetrataEndZ,
+      saloneEndZ + tExt,
+      0,
+      H,
+      saloneOvestConfirmed,
+      true
+    );
+  } else {
+    pushWall(
+      'wb_salone_ovest',
+      saloneWestX - tExt,
+      saloneWestX,
+      saloneNorthWallZ1,
+      saloneEndZ + tExt,
+      0,
+      H,
+      saloneOvestConfirmed,
+      true
+    );
+  }
+
+  const saloneSudConfirmed =
+    confirmedIdSet.has('face_salone_sud_centro') || confirmedIdSet.has('face_rip_sud');
+  if (hasIngressoDoor) {
+    pushWall(
+      'wb_salone_sud_rip',
+      saloneWestX,
+      ingrDoorX1,
+      saloneEndZ,
+      saloneEndZ + tExt,
+      0,
+      H,
+      saloneSudConfirmed,
+      true
+    );
+    pushWall(
+      'wb_salone_sud_ingresso_architrave',
+      ingrDoorX1,
+      ingrDoorX2,
+      saloneEndZ,
+      saloneEndZ + tExt,
+      2.12,
+      H,
+      saloneSudConfirmed,
+      true
+    );
+    pushWall(
+      'wb_salone_sud_ingresso_est',
+      ingrDoorX2,
+      cucWestX,
+      saloneEndZ,
+      saloneEndZ + tExt,
+      0,
+      H,
+      saloneSudConfirmed,
+      true
+    );
+  } else {
+    pushWall(
+      'wb_salone_sud_o',
+      saloneWestX,
+      cucWestX,
+      saloneEndZ,
+      saloneEndZ + tExt,
+      0,
+      H,
+      saloneSudConfirmed,
+      true
+    );
+  }
 
   // Ripostiglio Internal Partition Walls (SW corner inside Salone)
   pushWall(
@@ -1448,17 +1641,55 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     confirmedIdSet.has('face_rip_nord') || confirmedIdSet.has('face_salone_rip_nord'),
     false
   );
-  pushWall(
-    'wb_rip_est',
-    ripEastX,
-    ripEastX + tInt,
-    ripNorthZ,
-    saloneEndZ,
-    0,
-    H,
-    confirmedIdSet.has('face_rip_est') || confirmedIdSet.has('face_salone_rip_est'),
-    false
-  );
+  const ripEstConfirmed =
+    confirmedIdSet.has('face_rip_est') || confirmedIdSet.has('face_salone_rip_est');
+  if (hasRipDoor) {
+    pushWall(
+      'wb_rip_est_nord',
+      ripEastX,
+      ripEastX + tInt,
+      ripNorthZ,
+      ripDoorStartZ,
+      0,
+      H,
+      ripEstConfirmed,
+      false
+    );
+    pushWall(
+      'wb_rip_est_architrave',
+      ripEastX,
+      ripEastX + tInt,
+      ripDoorStartZ,
+      ripDoorEndZ,
+      2.1,
+      H,
+      ripEstConfirmed,
+      false
+    );
+    pushWall(
+      'wb_rip_est_sud',
+      ripEastX,
+      ripEastX + tInt,
+      ripDoorEndZ,
+      saloneEndZ,
+      0,
+      H,
+      ripEstConfirmed,
+      false
+    );
+  } else {
+    pushWall(
+      'wb_rip_est',
+      ripEastX,
+      ripEastX + tInt,
+      ripNorthZ,
+      saloneEndZ,
+      0,
+      H,
+      ripEstConfirmed,
+      false
+    );
+  }
 
   // Cucina Walls (West, South — open to Salone west of saloneEastX, exact 88 cm North wing east of saloneEastX)
   pushWall('wb_cucina_ovest', cucWestX - tExt, cucWestX, saloneEndZ, cucEndZ + tExt, 0, H, confirmedIdSet.has('face_cuc_ovest') || confirmedIdSet.has('face_cucina_ovest'), true);
@@ -1880,6 +2111,103 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     compositeGroupId: 'composite_salone_est',
   });
 
+  if (hasSaloneOvestVetrata) {
+    const ovestPaneW = r3((saloneOvestVetrataWidthM - 0.36) / 2);
+    openings.push({
+      id: 'op_vetrata_salone_ovest',
+      kind: 'vetrata',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Vetrata Ovest Salone',
+      cx: r3(saloneWestX - tExt / 2),
+      cz: r3(saloneOvestVetrataStartZ + saloneOvestVetrataWidthM / 2),
+      orientation: 'v',
+      widthM: saloneOvestVetrataWidthM,
+      heightM: 2.4,
+      sillM: 0,
+      leafThicknessM: 0.055,
+      wallThicknessM: tExt,
+      corniceSideM: 0.06,
+      corniceTopM: 0.08,
+      inwardNormalX: 1, // faces East inward into Salone
+      inwardNormalZ: 0,
+      hingeAtStart: true,
+      doorStyle: 'sliding',
+      slideDirection: -1,
+      vetrataSpec: {
+        outerStartM: 0.05,
+        innerStartM: 0.05,
+        stileStartM: 0.08,
+        pane1WidthM: ovestPaneW,
+        centerMullionM: 0.1,
+        pane2WidthM: ovestPaneW,
+        stileEndM: 0.08,
+        outerEndM: 0.05,
+      },
+      colorHex: '#c2a586',
+      openingNote: 'Vetrata scorrevole a due ante (stimata da foto)',
+      isExact: false,
+    });
+  }
+
+  if (hasIngressoDoor) {
+    openings.push({
+      id: 'op_porta_ingresso',
+      kind: 'door',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Porta d’ingresso blindata',
+      cx: r3((ingrDoorX1 + ingrDoorX2) / 2),
+      cz: r3(saloneEndZ + tExt / 2),
+      orientation: 'h',
+      widthM: ingrDoorWidthM,
+      heightM: 2.12,
+      sillM: 0,
+      leafThicknessM: 0.06,
+      wallThicknessM: tExt,
+      corniceSideM: 0.07,
+      corniceTopM: 0.07,
+      inwardNormalX: 0,
+      inwardNormalZ: -1, // faces North inward into Salone
+      hingeAtStart: true, // cerniere lato Ovest verso Ripostiglio, si apre verso il ripostiglio
+      doorStyle: 'hinged',
+      colorHex: '#f8fafc',
+      corniceColorHex: '#64748b',
+      defaultClosed: true,
+      openingNote:
+        'Porta blindata bianca con cornice grigia · cerniere verso ripostiglio, videocitofono a sinistra',
+      isExact: false,
+    });
+  }
+
+  if (hasRipDoor) {
+    openings.push({
+      id: 'op_porta_ripostiglio',
+      kind: 'door',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Porta Ripostiglio',
+      cx: r3(ripEastX + tInt / 2),
+      cz: r3((ripDoorStartZ + ripDoorEndZ) / 2),
+      orientation: 'v',
+      widthM: ripDoorWidthM,
+      heightM: 2.1,
+      sillM: 0,
+      leafThicknessM: 0.045,
+      wallThicknessM: tInt,
+      corniceSideM: 0.08,
+      corniceTopM: 0.08,
+      inwardNormalX: 1, // faces East toward entrance hall
+      inwardNormalZ: 0,
+      hingeAtStart: false,
+      doorStyle: 'hinged',
+      colorHex: '#f8fafc',
+      defaultClosed: true,
+      openingNote: 'Porta bianca ripostiglio (stimata da foto)',
+      isExact: false,
+    });
+  }
+
   // =========================================================================
   // 3. CLICKABLE ROOM-SCOPED VISIBLE FACES (ONE FACE PER ROOM SIDE!)
   // =========================================================================
@@ -2069,10 +2397,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     nz: 0,
     heightM: H,
     thicknessM: tInt,
-    isExact: false,
-    isDeduced: true,
+    isExact: true,
     parentWallTotalM: matEndZ,
-    parentWallDescription: 'Parete Est Matrimoniale (nord porta + Porta 81cm + sud)',
+    parentWallDescription: 'Parete Est Matrimoniale (105cm + Comò 109cm + 50cm + cornice 9cm + Porta 81cm + sud)',
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_mat_est',
   });
@@ -2721,11 +3048,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     id: 'face_salone_sud_centro',
     roomId: 'salone',
     roomName: 'Salone',
-    label: 'Parete Sud Salone (tra Ripostiglio e Cucina)',
+    label: hasIngressoDoor
+      ? 'Parete Sud Salone (lato videocitofono)'
+      : 'Parete Sud Salone (tra Ripostiglio e Cucina)',
     wallKind: 'exterior',
     x1: cucWestX,
     z1: saloneEndZ,
-    x2: ripEastX + tInt,
+    x2: hasIngressoDoor ? ingrDoorX2 : ripEastX + tInt,
     z2: saloneEndZ,
     nx: 0,
     nz: -1,
@@ -2735,6 +3064,25 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isDeduced: true,
     editableThicknessKey: 'exteriorWallThicknessM',
   });
+  if (hasIngressoDoor && ingrDoorX1 > ripEastX + tInt + 0.02) {
+    pushFace({
+      id: 'face_salone_sud_ovest',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Parete Sud Salone (ovest porta ingresso)',
+      wallKind: 'exterior',
+      x1: ingrDoorX1,
+      z1: saloneEndZ,
+      x2: ripEastX + tInt,
+      z2: saloneEndZ,
+      nx: 0,
+      nz: -1,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+      editableThicknessKey: 'exteriorWallThicknessM',
+    });
+  }
   pushFace({
     id: 'face_salone_rip_nord',
     roomId: 'salone',
@@ -2771,24 +3119,64 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     editableParamKey: 'ripostiglioLenM',
     editableThicknessKey: 'interiorWallThicknessM',
   });
-  pushFace({
-    id: 'face_salone_ovest',
-    roomId: 'salone',
-    roomName: 'Salone',
-    label: 'Parete Ovest Salone (dedotta · non misurata)',
-    wallKind: 'exterior',
-    x1: saloneWestX,
-    z1: ripNorthZ - tInt,
-    x2: saloneWestX,
-    z2: saloneStartZ,
-    nx: 1,
-    nz: 0,
-    heightM: H,
-    thicknessM: tExt,
-    isExact: false,
-    isDeduced: true,
-    editableThicknessKey: 'exteriorWallThicknessM',
-  });
+  if (hasSaloneOvestVetrata) {
+    pushFace({
+      id: 'face_salone_ovest',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Parete Ovest Salone (tratto nord vetrata)',
+      wallKind: 'exterior',
+      x1: saloneWestX,
+      z1: saloneOvestVetrataStartZ,
+      x2: saloneWestX,
+      z2: saloneStartZ,
+      nx: 1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+      isDeduced: true,
+      editableThicknessKey: 'exteriorWallThicknessM',
+    });
+    if (ripNorthZ - tInt > saloneOvestVetrataEndZ + 0.02) {
+      pushFace({
+        id: 'face_salone_ovest_sud',
+        roomId: 'salone',
+        roomName: 'Salone',
+        label: 'Parete Ovest Salone (tratto sud vetrata)',
+        wallKind: 'exterior',
+        x1: saloneWestX,
+        z1: ripNorthZ - tInt,
+        x2: saloneWestX,
+        z2: saloneOvestVetrataEndZ,
+        nx: 1,
+        nz: 0,
+        heightM: H,
+        thicknessM: tExt,
+        isExact: false,
+        editableThicknessKey: 'exteriorWallThicknessM',
+      });
+    }
+  } else {
+    pushFace({
+      id: 'face_salone_ovest',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Parete Ovest Salone (dedotta · non misurata)',
+      wallKind: 'exterior',
+      x1: saloneWestX,
+      z1: ripNorthZ - tInt,
+      x2: saloneWestX,
+      z2: saloneStartZ,
+      nx: 1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+      isDeduced: true,
+      editableThicknessKey: 'exteriorWallThicknessM',
+    });
+  }
 
   // --- Ripostiglio (SW corner inside Salone) ---
   pushFace({
@@ -3754,9 +4142,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const bedW = 1.82;
   const bedD = 2.16;
   const bedH = 1.12;
-  const nsW = 0.52;
-  const nsD = 0.45;
-  const nsH = 0.48;
+  const nsW = 0.55;
+  const nsD = 0.47;
+  const nsH = 0.5;
   const wallGap = 0.02;
 
   const matMidX = r3((matWestX + matEastX) / 2);
@@ -3890,7 +4278,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_matrimoniale',
       roomName: 'Camera Matrimoniale',
       label: 'Comodino Sinistro',
-      subtitle: 'Grigio tortora · 2 cassetti',
+      subtitle: 'Grigio tortora · 2 cassetti · 55×47×50 cm',
       widthM: nsW,
       depthM: nsD,
       heightM: nsH,
@@ -3908,7 +4296,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_matrimoniale',
       roomName: 'Camera Matrimoniale',
       label: 'Comodino Destro',
-      subtitle: 'Grigio tortora · 2 cassetti',
+      subtitle: 'Grigio tortora · 2 cassetti · 55×47×50 cm',
       widthM: nsW,
       depthM: nsD,
       heightM: nsH,
@@ -3920,6 +4308,60 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       colorHex: '#c2bfb8',
       linkedProductId: links.furn_mat_comodino_dx,
     },
+    (() => {
+      const armadioWestGapM = 0.22; // 22 cm lato ovest per tenda/finestra
+      const armadioEastGapM = 0.02; // 2 cm vicino parete est / stipite porta
+      const armadioWidthM = r3(
+        Math.max(1.8, cfg.matrimonialeWidthM - armadioWestGapM - armadioEastGapM)
+      );
+      const armadioDepthM = 0.6;
+      const armadioHeightM = r3(Math.min(H - 0.14, 2.54));
+      return {
+        id: 'furn_mat_armadio' as const,
+        kind: 'wardrobe' as const,
+        roomId: 'camera_matrimoniale' as const,
+        roomName: 'Camera Matrimoniale',
+        label: 'Armadio 7 ante tortora',
+        subtitle: 'Parete Sud · 7 ante tortora con profili verticali a tutta altezza · H 2m 54cm',
+        widthM: armadioWidthM,
+        depthM: armadioDepthM,
+        heightM: armadioHeightM,
+        baseY: 0,
+        spanX: armadioWidthM,
+        spanZ: armadioDepthM,
+        cx: r3((matWestX + armadioWestGapM + matEastX - armadioEastGapM) / 2),
+        cz: r3(matEndZ - armadioDepthM / 2 - 0.01),
+        orientation: 'sud' as const,
+        colorHex: '#bcb0a3',
+        linkedProductId: links.furn_mat_armadio,
+      };
+    })(),
+    (() => {
+      const comoWidthM = 1.09; // 109 cm esatti
+      const comoDepthM = 0.48; // 48 cm
+      const comoHeightM = 0.78; // 78 cm (3 cassetti)
+      const comoWallGapM = 0.015; // 1.5 cm da parete est
+      const comoFromNorthM = 1.05; // 105 cm dalla parete nord (lascia 50 cm fino alla cornice da 9 cm = 2m 73cm totali)
+      return {
+        id: 'furn_mat_como' as const,
+        kind: 'dresser' as const,
+        roomId: 'camera_matrimoniale' as const,
+        roomName: 'Camera Matrimoniale',
+        label: 'Comò 3 cassetti tortora',
+        subtitle: 'Parete Est · 109×48 cm · 105cm da Nord · 50cm da cornice · Specchio rotondo',
+        widthM: comoWidthM,
+        depthM: comoDepthM,
+        heightM: comoHeightM,
+        baseY: 0,
+        spanX: comoDepthM,
+        spanZ: comoWidthM,
+        cx: r3(matEastX - comoWallGapM - comoDepthM / 2),
+        cz: r3(comoFromNorthM + comoWidthM / 2),
+        orientation: 'ovest' as const,
+        colorHex: '#bcb0a3',
+        linkedProductId: links.furn_mat_como,
+      };
+    })(),
     {
       id: 'furn_salone_madia',
       kind: 'sideboard',
@@ -3994,23 +4436,96 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       linkedProductId: links.furn_salone_narwal,
     },
     {
-      id: 'furn_cuc_paretina',
-      kind: 'wall_shelf_unit',
-      roomId: 'cucina',
-      roomName: 'Cucina',
-      label: 'Paretina attrezzata',
-      subtitle: 'Noce scuro con LED e tubolari · 70×15 cm · 1 cm da parete nord',
-      widthM: cucParetinaWidthM,
-      depthM: cucParetinaDepthM,
-      heightM: cucParetinaHeightM,
-      baseY: cucParetinaBaseYM,
-      spanX: cucParetinaDepthM,
-      spanZ: cucParetinaWidthM,
-      cx: r3(cucEastX - cucParetinaDepthM / 2),
-      cz: r3(saloneEndZ + cucParetinaNorthGapM + cucParetinaWidthM / 2),
-      orientation: 'est',
-      colorHex: '#6b4b34',
-      linkedProductId: links.furn_cuc_paretina,
+      id: 'furn_salone_tavolo',
+      kind: 'dining_table',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Tavolo da Pranzo con 4 Sedie',
+      subtitle: 'Legno noce e metallo · 4 sedie beige e vaso centrotavola',
+      widthM: 0.9,
+      depthM: 1.6,
+      heightM: 0.76,
+      spanX: 0.9,
+      spanZ: 1.6,
+      cx: r3(saloneEastX - 1.12),
+      cz: r3(saloneStartZ + 1.85),
+      orientation: 'nord',
+      colorHex: '#5d4a3e',
+      linkedProductId: links.furn_salone_tavolo,
+    },
+    {
+      id: 'furn_salone_lampadario',
+      kind: 'chandelier',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Lampadario Salone',
+      subtitle: 'Sospensione in ottone e tubi di vetro sopra tavolo da pranzo',
+      widthM: 0.52,
+      depthM: 0.52,
+      heightM: r3(H - 1.88),
+      baseY: 1.88,
+      spanX: 0.52,
+      spanZ: 0.52,
+      cx: r3(saloneEastX - 1.12),
+      cz: r3(saloneStartZ + 1.85),
+      orientation: 'nord',
+      colorHex: '#c59f4e',
+      linkedProductId: links.furn_salone_lampadario,
+    },
+    {
+      id: 'furn_salone_statua',
+      kind: 'statue',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Statua Bianca sopra Madia',
+      subtitle: 'Busto classico scolpito bianco sopra Madia Bianca',
+      widthM: 0.28,
+      depthM: 0.22,
+      heightM: 0.42,
+      baseY: madiaHeightM,
+      spanX: 0.28,
+      spanZ: 0.22,
+      cx: r3(saloneNorthEastStartX + saloneNorthEastDoorToMadiaM + madiaWidthM / 2 + 0.22),
+      cz: r3(saloneStartZ + madiaWallGapM + madiaDepthM / 2 + 0.02),
+      orientation: 'nord',
+      colorHex: '#f3f1ec',
+      linkedProductId: links.furn_salone_statua,
+    },
+    {
+      id: 'furn_salone_divano',
+      kind: 'sofa',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Divano ad Angolo Beige + Tappeto Rosso',
+      subtitle: 'Zona living ovest · tessuto beige, cuscini bordeaux e tappeto rosso scuro',
+      widthM: 2.38,
+      depthM: 1.86,
+      heightM: 0.94,
+      spanX: 2.38,
+      spanZ: 1.86,
+      cx: r3(saloneWestX + 0.14 + 2.38 / 2),
+      cz: r3(ripNorthZ - tInt - 0.80 - 1.86 / 2),
+      orientation: 'nord',
+      colorHex: '#cfc2ae',
+      linkedProductId: links.furn_salone_divano,
+    },
+    {
+      id: 'furn_salone_pianoforte',
+      kind: 'piano',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Pianoforte Verticale + Medaglione',
+      subtitle: 'Legno scuro lucido su parete Ripostiglio · grande medaglione traforato e pouf grigio',
+      widthM: 1.44,
+      depthM: 0.58,
+      heightM: 1.12,
+      spanX: 1.44,
+      spanZ: 0.58,
+      cx: r3(ripEastX - 0.12 - 1.44 / 2),
+      cz: r3(ripNorthZ - tInt - 0.02 - 0.58 / 2),
+      orientation: 'sud',
+      colorHex: '#4a2816',
+      linkedProductId: links.furn_salone_pianoforte,
     },
     {
       id: 'furn_cuc_veneta',
@@ -4018,7 +4533,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'cucina',
       roomName: 'Cucina',
       label: 'Cucina Veneta Cucine',
-      subtitle: 'H 89,5 cm · top marmo, gole antracite, penisola noce, cappa, induzione e lavello',
+      subtitle: 'H 89,5 cm · top marmo, gole antracite, penisola noce, cappa, induzione, lavello, pensili, colonne e paretina',
       widthM: cucRunLenM,
       depthM: cucBaseDepthM,
       heightM: cucBaseHeightM,
@@ -4029,9 +4544,127 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: r3(saloneEndZ + cucRunLenM / 2),
       orientation: 'est',
       colorHex: '#fafaf9',
-      linkedProductId: links.furn_cuc_veneta,
+      linkedProductId: links.furn_cuc_veneta ?? links.furn_cuc_paretina,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Basi, top e pensili',
+    },
+    {
+      id: 'furn_cuc_paretina',
+      kind: 'wall_shelf_unit',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Paretina attrezzata',
+      subtitle: 'Parte di Cucina Veneta Cucine · Noce scuro con LED e tubolari · 70×15 cm · 1 cm da parete nord',
+      widthM: cucParetinaWidthM,
+      depthM: cucParetinaDepthM,
+      heightM: cucParetinaHeightM,
+      baseY: cucParetinaBaseYM,
+      spanX: cucParetinaDepthM,
+      spanZ: cucParetinaWidthM,
+      cx: r3(cucEastX - cucParetinaDepthM / 2),
+      cz: r3(saloneEndZ + cucParetinaNorthGapM + cucParetinaWidthM / 2),
+      orientation: 'est',
+      colorHex: '#6b4b34',
+      linkedProductId:
+        links.furn_cuc_paretina &&
+        links.furn_cuc_veneta &&
+        links.furn_cuc_paretina !== links.furn_cuc_veneta
+          ? links.furn_cuc_paretina
+          : undefined,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Paretina attrezzata',
+    },
+    {
+      id: 'furn_cuc_dispensa',
+      kind: 'kitchen_pantry',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Colonna Dispensa',
+      subtitle: 'Parte di Cucina Veneta Cucine · Parete Ovest (nord) · Dispensa 2 ante bianco opaco',
+      widthM: cucColWidthM,
+      depthM: cucColDepthM,
+      heightM: cucColHeightM,
+      baseY: 0,
+      spanX: cucColDepthM,
+      spanZ: cucColWidthM,
+      cx: cucColCx,
+      cz: cucColDispensaCz,
+      orientation: 'ovest',
+      colorHex: '#fafaf9',
+      linkedProductId: links.furn_cuc_dispensa,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Dispensa',
+    },
+    {
+      id: 'furn_cuc_forno',
+      kind: 'kitchen_oven',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Colonna Forno e Microonde',
+      subtitle: 'Parte di Cucina Veneta Cucine · Parete Ovest (centro) · Forno e microonde incassati vetro nero e acciaio',
+      widthM: cucColWidthM,
+      depthM: cucColDepthM,
+      heightM: cucColHeightM,
+      baseY: 0,
+      spanX: cucColDepthM,
+      spanZ: cucColWidthM,
+      cx: cucColCx,
+      cz: cucColFornoCz,
+      orientation: 'ovest',
+      colorHex: '#fafaf9',
+      linkedProductId: links.furn_cuc_forno,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Forno e Microonde',
+    },
+    {
+      id: 'furn_cuc_frigo',
+      kind: 'kitchen_fridge',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Colonna Frigo',
+      subtitle: 'Parte di Cucina Veneta Cucine · Parete Ovest (sud) · Frigo e freezer incassati bianco opaco',
+      widthM: cucColWidthM,
+      depthM: cucColDepthM,
+      heightM: cucColHeightM,
+      baseY: 0,
+      spanX: cucColDepthM,
+      spanZ: cucColWidthM,
+      cx: cucColCx,
+      cz: cucColFrigoCz,
+      orientation: 'ovest',
+      colorHex: '#fafaf9',
+      linkedProductId: links.furn_cuc_frigo,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Frigo',
     },
   ];
+
+  const venetaGroupMembers = furniture.filter((f) => f.groupId === 'group_cucina_veneta');
+  const furnitureGroups: MappaFurnitureGroup[] =
+    venetaGroupMembers.length > 0
+      ? [
+          {
+            id: 'group_cucina_veneta',
+            roomId: 'cucina',
+            roomName: 'Cucina',
+            label: 'Cucina Veneta Cucine',
+            subtitle:
+              'Composizione Veneta Cucine completa (parete est + paretina attrezzata + colonne frigo, forno/microonde e dispensa)',
+            primaryFurnitureId: 'furn_cuc_veneta',
+            memberIds: venetaGroupMembers.map((m) => m.id),
+          },
+        ]
+      : [];
 
   const wallFinishes: MappaWallFinishItem[] = [
     {
@@ -4070,6 +4703,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       colorHex: '#cf986e',
       borderColorHex: '#f8fafc',
       borderWidthM: 0.027,
+      skipLeftBorder: true,
       skipRightBorder: true,
     },
     {
@@ -4129,6 +4763,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       colorHex: '#cf986e',
       borderColorHex: '#f8fafc',
       borderWidthM: 0.027,
+      skipLeftBorder: true,
       skipRightBorder: true,
     },
   ];
@@ -4145,6 +4780,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     openings,
     compositeWalls,
     furniture,
+    furnitureGroups,
     wallpapers,
     wallFinishes,
     rooms,
