@@ -13,7 +13,8 @@ export type MappaRoomId =
   | 'camera_roberta'
   | 'salone'
   | 'ripostiglio'
-  | 'cucina';
+  | 'cucina'
+  | 'terrazza_est';
 
 export type MappaEditableParamKey =
   | 'matrimonialeWidthM'
@@ -30,6 +31,7 @@ export type MappaEditableParamKey =
   | 'ripostiglioLenM'
   | 'cucinaWidthM'
   | 'cucinaLenM'
+  | 'terrazzaEstDepthM'
   | 'interiorWallThicknessM'
   | 'exteriorWallThicknessM'
   | 'ceilingHeightM';
@@ -52,6 +54,7 @@ export interface MappaDimensionsConfig {
   ripostiglioLenM: number;
   cucinaWidthM: number;
   cucinaLenM: number;
+  terrazzaEstDepthM?: number;
   deskOrientation?: 'nord' | 'ovest';
   deskLinkedProductId?: string;
   bedWall?: 'nord' | 'est';
@@ -78,6 +81,7 @@ export const DEFAULT_MAPPA_CONFIG: MappaDimensionsConfig = {
   ripostiglioLenM: 1.2,
   cucinaWidthM: 2.4,
   cucinaLenM: 3.4,
+  terrazzaEstDepthM: 1.85,
   deskOrientation: 'nord',
   bedWall: 'nord',
   furnitureLinks: {},
@@ -206,6 +210,14 @@ export const MAPPA_PARAM_META: Record<MappaEditableParamKey, MappaParamMeta> = {
     maxCm: 700,
     stepCm: 5,
   },
+  terrazzaEstDepthM: {
+    key: 'terrazzaEstDepthM',
+    label: 'Profondità Terrazza Est',
+    roomName: 'Terrazza Est',
+    minCm: 100,
+    maxCm: 380,
+    stepCm: 5,
+  },
   interiorWallThicknessM: {
     key: 'interiorWallThicknessM',
     label: 'Spessore pareti interne',
@@ -326,7 +338,7 @@ export interface MappaVetrataSpec {
 
 export interface MappaOpening {
   id: string;
-  kind: 'door' | 'vetrata';
+  kind: 'door' | 'vetrata' | 'window';
   roomId: MappaRoomId;
   roomName: string;
   label: string;
@@ -368,6 +380,7 @@ export interface MappaRoomVolume {
   shortName: string;
   isExact: boolean;
   isOpenToParent?: boolean;
+  isOutdoor?: boolean;
   /** List of axis-aligned floor rectangles covering this room's interior floor */
   floorRects: { x1: number; x2: number; z1: number; z2: number }[];
   /** Optional polygon quads in XZ for slightly angled rooms */
@@ -380,27 +393,54 @@ export interface MappaRoomVolume {
 
 export type MappaFurnitureId =
   | 'furn_mau_scrivania'
+  | 'furn_mau_sedia'
+  | 'furn_mau_monitor_sx'
+  | 'furn_mau_monitor_dx'
   | 'furn_mat_letto'
   | 'furn_mat_comodino_sx'
   | 'furn_mat_comodino_dx'
   | 'furn_mat_armadio'
   | 'furn_mat_como'
+  | 'furn_mat_telecamera'
   | 'furn_salone_madia'
   | 'furn_salone_cassettoni'
+  | 'furn_salone_pensili_tv'
+  | 'furn_salone_telecamera'
   | 'furn_salone_tv'
   | 'furn_salone_narwal'
   | 'furn_salone_tavolo'
+  | 'furn_salone_sedie'
   | 'furn_salone_lampadario'
   | 'furn_salone_statua'
   | 'furn_salone_divano'
+  | 'furn_salone_tappeto'
   | 'furn_salone_pianoforte'
+  | 'furn_salone_medaglione'
   | 'furn_cuc_paretina'
   | 'furn_cuc_veneta'
+  | 'furn_cuc_induzione'
+  | 'furn_cuc_sgabelli'
   | 'furn_cuc_frigo'
   | 'furn_cuc_forno'
-  | 'furn_cuc_dispensa';
+  | 'furn_cuc_microonde'
+  | 'furn_cuc_dispensa'
+  | 'furn_ospiti_mobile'
+  | 'furn_ospiti_specchio'
+  | 'furn_ospiti_bidet'
+  | 'furn_ospiti_wc'
+  | 'furn_ospiti_box_doccia'
+  | 'furn_ospiti_lavatrice'
+  | 'furn_ospiti_asciugatrice'
+  | 'furn_ospiti_plafoniera'
+  | 'furn_bagno_mobile'
+  | 'furn_bagno_specchio'
+  | 'furn_bagno_pensile'
+  | 'furn_bagno_wc'
+  | 'furn_bagno_bidet'
+  | 'furn_bagno_box_doccia'
+  | 'furn_bagno_plafoniera';
 
-export type MappaFurnitureGroupId = 'group_cucina_veneta';
+export type MappaFurnitureGroupId = 'group_cucina_veneta' | 'group_febal' | 'group_telecamerina';
 
 export interface MappaFurnitureGroup {
   id: MappaFurnitureGroupId;
@@ -414,31 +454,49 @@ export interface MappaFurnitureGroup {
 
 export type MappaFurnitureKind =
   | 'desk'
+  | 'desk_chair'
+  | 'monitor'
   | 'bed'
   | 'nightstand'
   | 'wardrobe'
   | 'dresser'
   | 'sideboard'
   | 'lowboard'
+  | 'tv_wall_unit'
+  | 'security_camera'
   | 'tv'
   | 'robot_dock'
   | 'dining_table'
+  | 'dining_chairs'
   | 'chandelier'
   | 'statue'
   | 'sofa'
+  | 'rug'
   | 'piano'
+  | 'wall_medallion'
   | 'wall_shelf_unit'
   | 'kitchen_run'
+  | 'barstools'
+  | 'induction_hob'
   | 'kitchen_fridge'
   | 'kitchen_oven'
-  | 'kitchen_pantry';
+  | 'kitchen_microwave'
+  | 'kitchen_pantry'
+  | 'bath_vanity'
+  | 'bath_mirror'
+  | 'bath_cabinet'
+  | 'bidet'
+  | 'toilet'
+  | 'shower_enclosure'
+  | 'washing_machine'
+  | 'dryer'
+  | 'ceiling_light';
 
 export function isVenetaKitchenModuleKind(kind: MappaFurnitureKind): boolean {
   return (
     kind === 'kitchen_run' ||
     kind === 'wall_shelf_unit' ||
     kind === 'kitchen_fridge' ||
-    kind === 'kitchen_oven' ||
     kind === 'kitchen_pantry'
   );
 }
@@ -504,6 +562,7 @@ export interface MappaWallFinishItem {
   id: string;
   roomId: MappaRoomId;
   label: string;
+  style?: 'solid' | 'tiles_bagno_ospiti' | 'tiles_bagno_principale';
   orientation?: 'h' | 'v';
   x?: number;
   z: number;
@@ -511,6 +570,7 @@ export interface MappaWallFinishItem {
   x2: number;
   z1?: number;
   z2?: number;
+  yawOffsetRad?: number;
   yBottom: number;
   yTop: number;
   nx: number;
@@ -523,6 +583,12 @@ export interface MappaWallFinishItem {
   cutout?: {
     x1: number;
     x2: number;
+    yBottom: number;
+    yTop: number;
+  };
+  cutoutZ?: {
+    z1: number;
+    z2: number;
     yBottom: number;
     yTop: number;
   };
@@ -666,6 +732,7 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     ripostiglioLenM: isLegacyRipLen ? DEFAULT_MAPPA_CONFIG.ripostiglioLenM : rawRipLenM,
     cucinaWidthM: num('cucinaWidthM', 1.4, 5.0),
     cucinaLenM: num('cucinaLenM', 1.6, 7.0),
+    terrazzaEstDepthM: num('terrazzaEstDepthM', 1.0, 3.8),
     deskOrientation: obj.deskOrientation === 'ovest' ? 'ovest' : 'nord',
     deskLinkedProductId: cleanLinks.furn_mau_scrivania,
     bedWall: obj.bedWall === 'est' ? 'est' : 'nord',
@@ -725,6 +792,7 @@ export function areMappaConfigsEqual(
     'ripostiglioLenM',
     'cucinaWidthM',
     'cucinaLenM',
+    'terrazzaEstDepthM',
     'deskOrientation',
     'deskLinkedProductId',
     'bedWall',
@@ -903,8 +971,21 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
 
   // Bagni (East wing south of Camera Maurizio)
   const bagnoEndZ = r3(bagnoStartZ + cfg.bagnoPrincipaleLenM);
+  const bagnoWinWidthM = r3(Math.min(0.76, Math.max(0.45, cfg.bagnoPrincipaleLenM - 1.1)));
+  const bagnoWinEndZ = r3(bagnoEndZ - 0.14);
+  const bagnoWinStartZ = r3(bagnoWinEndZ - bagnoWinWidthM);
+  const bagnoWinSillM = 1.04;
+  const bagnoWinHeightM = Math.min(1.28, Math.max(0.6, H - bagnoWinSillM - 0.34));
+  const bagnoWinTopM = r3(bagnoWinSillM + bagnoWinHeightM);
+
   const ospitiStartZ = r3(bagnoEndZ + tInt);
   const ospitiEndZ = r3(ospitiStartZ + cfg.bagnoOspitiLenM);
+  const ospitiWinStartZ = r3(ospitiStartZ + 0.24);
+  const ospitiWinWidthM = r3(Math.min(0.76, Math.max(0.45, cfg.bagnoOspitiLenM - 0.96)));
+  const ospitiWinEndZ = r3(ospitiWinStartZ + ospitiWinWidthM);
+  const ospitiWinSillM = 1.04;
+  const ospitiWinHeightM = Math.min(1.28, Math.max(0.6, H - ospitiWinSillM - 0.34));
+  const ospitiWinTopM = r3(ospitiWinSillM + ospitiWinHeightM);
 
   // Salone (South of Corridoio / Roberta / Bagno Ospiti)
   // Exact NE Salone wall from Porta Corridoio East edge (x=0.890): 48.5cm (cornici incluse) + Madia 94cm + 40cm = 1.825m -> muro Est at x=2.715m
@@ -1020,6 +1101,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const cucEndZ = r3(saloneEndZ + cfg.cucinaLenM);
   const cucRunLenM = r3(Math.max(2.9, cfg.cucinaLenM));
   const cucParetinaEstX = r3(cucEastX - cucParetinaDepthM);
+
+  // Terrazza Est (outside Vetrata Est Salone)
+  const terraceWestX = r3(saloneEastX + tExt); // 3.015 m
+  const cucOuterEastX = r3(cucEastX + tExt); // 3.895 m
+  const terraceDepthM = clamp(
+    cfg.terrazzaEstDepthM ?? DEFAULT_MAPPA_CONFIG.terrazzaEstDepthM ?? 1.85,
+    1.0,
+    3.8
+  );
+  const terraceEastX = r3(Math.max(cucOuterEastX + 0.35, terraceWestX + terraceDepthM));
+  const terraceNorthZ = saloneStartZ;
+  const terraceSouthInnerZ = r3(saloneEndZ - tExt);
+  const terraceSouthOuterZ = saloneEndZ;
 
   // Porta d'Ingresso Blindata along Salone South wall (between Ripostiglio and Cucina)
   const saloneIngressoSpanW = r3(cucWestX - (ripEastX + tInt));
@@ -1201,26 +1295,95 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     confirmedIdSet.has('face_mau_est'),
     true
   );
+  const bagnoEstConfirmed = confirmedIdSet.has('face_bagno_est');
   pushWall(
-    'wb_bagno_est',
+    'wb_bagno_est_nord',
     mEastX,
     mEastX + tExt,
     bagnoStartZ,
-    ospitiStartZ,
+    bagnoWinStartZ,
     0,
     H,
-    confirmedIdSet.has('face_bagno_est'),
+    bagnoEstConfirmed,
     true
   );
   pushWall(
-    'wb_ospiti_est',
+    'wb_bagno_est_sill',
+    mEastX,
+    mEastX + tExt,
+    bagnoWinStartZ,
+    bagnoWinEndZ,
+    0,
+    bagnoWinSillM,
+    bagnoEstConfirmed,
+    true
+  );
+  pushWall(
+    'wb_bagno_est_architrave',
+    mEastX,
+    mEastX + tExt,
+    bagnoWinStartZ,
+    bagnoWinEndZ,
+    bagnoWinTopM,
+    H,
+    bagnoEstConfirmed,
+    true
+  );
+  pushWall(
+    'wb_bagno_est_sud',
+    mEastX,
+    mEastX + tExt,
+    bagnoWinEndZ,
+    ospitiStartZ,
+    0,
+    H,
+    bagnoEstConfirmed,
+    true
+  );
+  const ospitiEstEndZ = saloneEastX < mEastX - 0.01 ? ospitiEndZ : saloneStartZ;
+  const ospitiEstConfirmed = confirmedIdSet.has('face_ospiti_est');
+  pushWall(
+    'wb_ospiti_est_nord',
     mEastX,
     mEastX + tExt,
     ospitiStartZ,
-    saloneEastX < mEastX - 0.01 ? ospitiEndZ : saloneStartZ,
+    ospitiWinStartZ,
     0,
     H,
-    confirmedIdSet.has('face_ospiti_est'),
+    ospitiEstConfirmed,
+    true
+  );
+  pushWall(
+    'wb_ospiti_est_sill',
+    mEastX,
+    mEastX + tExt,
+    ospitiWinStartZ,
+    ospitiWinEndZ,
+    0,
+    ospitiWinSillM,
+    ospitiEstConfirmed,
+    true
+  );
+  pushWall(
+    'wb_ospiti_est_architrave',
+    mEastX,
+    mEastX + tExt,
+    ospitiWinStartZ,
+    ospitiWinEndZ,
+    ospitiWinTopM,
+    H,
+    ospitiEstConfirmed,
+    true
+  );
+  pushWall(
+    'wb_ospiti_est_sud',
+    mEastX,
+    mEastX + tExt,
+    ospitiWinEndZ,
+    ospitiEstEndZ,
+    0,
+    H,
+    ospitiEstConfirmed,
     true
   );
   pushWall(
@@ -1838,6 +2001,32 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     skipPhysicalMesh: true,
   });
 
+  // Finestra Est Bagno Principale (telaio rovere + tenda a vetro bianca · cerniera Sud, maniglia Nord)
+  openings.push({
+    id: 'op_finestra_bagno_principale',
+    kind: 'window',
+    roomId: 'bagno_principale',
+    roomName: 'Bagno Principale',
+    label: 'Finestra Bagno Principale',
+    cx: r3(mEastX + tExt / 2),
+    cz: r3((bagnoWinStartZ + bagnoWinEndZ) / 2),
+    orientation: 'v',
+    widthM: bagnoWinWidthM,
+    heightM: bagnoWinHeightM,
+    sillM: bagnoWinSillM,
+    leafThicknessM: 0.055,
+    wallThicknessM: tExt,
+    corniceSideM: 0.055,
+    corniceTopM: 0.055,
+    inwardNormalX: -1,
+    inwardNormalZ: 0,
+    hingeAtStart: false,
+    doorStyle: 'hinged',
+    colorHex: '#c2a586',
+    openingNote: 'Legno rovere · tenda a vetro bianca · apertura interna',
+    isExact: false,
+  });
+
   // Porta Bagno Ospiti (59 cm South of Porta Bagno Principale; scorrevole da Nord a Sud · 70 x 210 cm · cornici 9 cm · parete 13 cm -> 15 cm)
   const ospitiDoorMidZ = r3(ospitiDoorStartZ + ospitiDoorWidth / 2);
   const ospitiDoorWallMidX = r3(corrEstX(ospitiDoorMidZ) + bagnoCorrWallThick / 2);
@@ -1898,6 +2087,32 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: true,
     compositeGroupId: 'composite_corr_est',
     skipPhysicalMesh: true,
+  });
+
+  // Finestra Est Bagno Ospiti (telaio rovere + tenda a vetro bianca · davanzale 104 cm · H 128 cm)
+  openings.push({
+    id: 'op_finestra_bagno_ospiti',
+    kind: 'window',
+    roomId: 'bagno_ospiti',
+    roomName: 'Bagno Ospiti',
+    label: 'Finestra Bagno Ospiti',
+    cx: r3(mEastX + tExt / 2),
+    cz: r3((ospitiWinStartZ + ospitiWinEndZ) / 2),
+    orientation: 'v',
+    widthM: ospitiWinWidthM,
+    heightM: ospitiWinHeightM,
+    sillM: ospitiWinSillM,
+    leafThicknessM: 0.055,
+    wallThicknessM: tExt,
+    corniceSideM: 0.055,
+    corniceTopM: 0.055,
+    inwardNormalX: -1,
+    inwardNormalZ: 0,
+    hingeAtStart: true,
+    doorStyle: 'hinged',
+    colorHex: '#c2a586',
+    openingNote: 'Legno rovere · tenda a vetro bianca · apertura interna',
+    isExact: false,
   });
 
   // Porta Corridoio (scorrevole da Est a Ovest · 80 x 210 cm · cornici 9 cm · spessore 13 cm -> 15 cm con cornici)
@@ -2199,11 +2414,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       corniceTopM: 0.08,
       inwardNormalX: 1, // faces East toward entrance hall
       inwardNormalZ: 0,
-      hingeAtStart: false,
+      hingeAtStart: true, // cerniere a Nord (ripDoorStartZ): si apre verso Nord
       doorStyle: 'hinged',
       colorHex: '#f8fafc',
       defaultClosed: true,
-      openingNote: 'Porta bianca ripostiglio (stimata da foto)',
+      openingNote: 'Porta bianca ripostiglio · si apre verso nord',
       isExact: false,
     });
   }
@@ -3347,6 +3562,75 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     editableThicknessKey: 'exteriorWallThicknessM',
   });
 
+  // --- Terrazza Est (outside Vetrata Est Salone) ---
+  pushFace({
+    id: 'face_terrazza_est',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parapetto Est Terrazza (vetro satinato)',
+    wallKind: 'exterior',
+    x1: terraceEastX,
+    z1: terraceNorthZ,
+    x2: terraceEastX,
+    z2: terraceSouthOuterZ,
+    nx: -1,
+    nz: 0,
+    heightM: 1.08,
+    thicknessM: 0.12,
+    isExact: false,
+    editableParamKey: 'terrazzaEstDepthM',
+  });
+  pushFace({
+    id: 'face_terrazza_nord',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parete Nord Terrazza (pilastro e vano)',
+    wallKind: 'exterior',
+    x1: terraceWestX,
+    z1: terraceNorthZ,
+    x2: terraceEastX,
+    z2: terraceNorthZ,
+    nx: 0,
+    nz: 1,
+    heightM: H,
+    thicknessM: 0.3,
+    isExact: false,
+    editableParamKey: 'terrazzaEstDepthM',
+  });
+  pushFace({
+    id: 'face_terrazza_sud',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parapetto Sud Terrazza',
+    wallKind: 'exterior',
+    x1: terraceEastX,
+    z1: terraceSouthOuterZ,
+    x2: cucOuterEastX,
+    z2: terraceSouthOuterZ,
+    nx: 0,
+    nz: -1,
+    heightM: 1.08,
+    thicknessM: 0.12,
+    isExact: false,
+    editableParamKey: 'terrazzaEstDepthM',
+  });
+  pushFace({
+    id: 'face_terrazza_cuc_nord',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parete Nord Cucina (lato Terrazza)',
+    wallKind: 'exterior',
+    x1: cucOuterEastX,
+    z1: terraceSouthInnerZ,
+    x2: terraceWestX,
+    z2: terraceSouthInnerZ,
+    nx: 0,
+    nz: -1,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: true,
+  });
+
   // =========================================================================
   // 4. ROOM VOLUMES (FLOOR RECTANGLES + CAMERA FOCUS METADATA)
   // =========================================================================
@@ -3515,6 +3799,24 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     centerZ: r3((saloneEndZ + cucEndZ) / 2),
     areaSqm: Math.round(cucWidth * cfg.cucinaLenM * 10) / 10,
     focusDistance: 5.4,
+  });
+
+  const terraceInnerArea = Math.max(0, cucOuterEastX - terraceWestX) * Math.max(0, terraceSouthInnerZ - terraceNorthZ);
+  const terraceOuterArea = Math.max(0, terraceEastX - cucOuterEastX) * Math.max(0, terraceSouthOuterZ - terraceNorthZ);
+  rooms.push({
+    id: 'terrazza_est',
+    name: 'Terrazza Est',
+    shortName: 'Terrazza Est',
+    isExact: false,
+    isOutdoor: true,
+    floorRects: [
+      { x1: terraceWestX, x2: cucOuterEastX, z1: terraceNorthZ, z2: terraceSouthInnerZ },
+      { x1: cucOuterEastX, x2: terraceEastX, z1: terraceNorthZ, z2: terraceSouthOuterZ },
+    ],
+    centerX: r3((terraceWestX + terraceEastX) / 2),
+    centerZ: r3((terraceNorthZ + terraceSouthOuterZ) / 2),
+    areaSqm: Math.round((terraceInnerArea + terraceOuterArea) * 10) / 10,
+    focusDistance: 6.4,
   });
 
   const compositeWalls: MappaCompositeWallGroup[] = [
@@ -4136,6 +4438,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const deskSpanX = deskOrientation === 'nord' ? 1.2 : 0.6;
   const deskSpanZ = deskOrientation === 'nord' ? 0.6 : 1.2;
   const deskMargin = 0.015;
+  const deskCx = r3(deskMargin + deskSpanX / 2);
+  const deskCz = r3(deskMargin + deskSpanZ / 2);
+  const deskLocalToWorld = (lx: number, lz: number) =>
+    deskOrientation === 'nord'
+      ? { cx: r3(deskCx + lx), cz: r3(deskCz + lz) }
+      : { cx: r3(deskCx + lz), cz: r3(deskCz - lx) };
 
   // Camera Matrimoniale Bed, Nightstands & Wallpaper behind bed
   const bedWall = cfg.bedWall === 'est' ? 'est' : 'nord';
@@ -4235,6 +4543,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     });
   }
 
+  const febalPrimaryLinkedId =
+    links.furn_salone_madia ??
+    links.furn_salone_cassettoni ??
+    links.furn_salone_pensili_tv ??
+    links.furn_mat_letto ??
+    links.furn_mat_armadio;
+
   const furniture: MappaFurnitureItem[] = [
     {
       id: 'furn_mau_scrivania',
@@ -4242,18 +4557,84 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_maurizio',
       roomName: 'Camera Maurizio',
       label: 'Scrivania Nera',
-      subtitle: 'Angolo Nord-Ovest · 120×60',
+      subtitle: 'Angolo Nord-Ovest · 120×60 cm',
       widthM: 1.2,
       depthM: 0.6,
       heightM: 0.75,
       spanX: deskSpanX,
       spanZ: deskSpanZ,
-      cx: r3(deskMargin + deskSpanX / 2),
-      cz: r3(deskMargin + deskSpanZ / 2),
+      cx: deskCx,
+      cz: deskCz,
       orientation: deskOrientation,
       colorHex: '#171717',
       linkedProductId: links.furn_mau_scrivania ?? cfg.deskLinkedProductId,
     },
+    (() => {
+      const pos = deskLocalToWorld(0.04, 0.44);
+      return {
+        id: 'furn_mau_sedia' as const,
+        kind: 'desk_chair' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'Sedia Gaming Scrivania',
+        subtitle: 'Sedia ergonomica nero/rosso davanti alla scrivania',
+        widthM: 0.56,
+        depthM: 0.56,
+        heightM: 1.22,
+        baseY: 0,
+        spanX: 0.56,
+        spanZ: 0.56,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#b91c1c',
+        linkedProductId: links.furn_mau_sedia,
+      };
+    })(),
+    (() => {
+      const pos = deskLocalToWorld(-0.25, -0.14);
+      return {
+        id: 'furn_mau_monitor_sx' as const,
+        kind: 'monitor' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'Monitor Sinistro',
+        subtitle: 'Schermo sinistro sulla scrivania · 50 × 12 × H 39 cm',
+        widthM: 0.5,
+        depthM: 0.14,
+        heightM: 0.39,
+        baseY: 0.75,
+        spanX: deskOrientation === 'nord' ? 0.5 : 0.18,
+        spanZ: deskOrientation === 'nord' ? 0.18 : 0.5,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#18181b',
+        linkedProductId: links.furn_mau_monitor_sx,
+      };
+    })(),
+    (() => {
+      const pos = deskLocalToWorld(0.25, -0.14);
+      return {
+        id: 'furn_mau_monitor_dx' as const,
+        kind: 'monitor' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'Monitor Destro',
+        subtitle: 'Schermo destro sulla scrivania · 50 × 12 × H 39 cm',
+        widthM: 0.5,
+        depthM: 0.14,
+        heightM: 0.39,
+        baseY: 0.75,
+        spanX: deskOrientation === 'nord' ? 0.5 : 0.18,
+        spanZ: deskOrientation === 'nord' ? 0.18 : 0.5,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#18181b',
+        linkedProductId: links.furn_mau_monitor_dx,
+      };
+    })(),
     {
       id: 'furn_mat_letto',
       kind: 'bed',
@@ -4270,7 +4651,16 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: bedCz,
       orientation: bedFacing,
       colorHex: '#d5cec4',
-      linkedProductId: links.furn_mat_letto,
+      linkedProductId:
+        links.furn_mat_letto &&
+        febalPrimaryLinkedId &&
+        links.furn_mat_letto !== febalPrimaryLinkedId
+          ? links.furn_mat_letto
+          : undefined,
+      groupId: 'group_febal',
+      groupLabel: 'Febal Casa',
+      groupPrimaryId: 'furn_salone_madia',
+      groupRoleLabel: 'Struttura Letto',
     },
     {
       id: 'furn_mat_comodino_sx',
@@ -4333,7 +4723,16 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         cz: r3(matEndZ - armadioDepthM / 2 - 0.01),
         orientation: 'sud' as const,
         colorHex: '#bcb0a3',
-        linkedProductId: links.furn_mat_armadio,
+        linkedProductId:
+          links.furn_mat_armadio &&
+          febalPrimaryLinkedId &&
+          links.furn_mat_armadio !== febalPrimaryLinkedId
+            ? links.furn_mat_armadio
+            : undefined,
+        groupId: 'group_febal' as const,
+        groupLabel: 'Febal Casa',
+        groupPrimaryId: 'furn_salone_madia' as const,
+        groupRoleLabel: 'Armadio 7 ante',
       };
     })(),
     (() => {
@@ -4362,6 +4761,38 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         linkedProductId: links.furn_mat_como,
       };
     })(),
+    (() => {
+      const comoWidthM = 1.09;
+      const comoDepthM = 0.48;
+      const comoHeightM = 0.78;
+      const comoWallGapM = 0.015;
+      const comoFromNorthM = 1.05;
+      const comoCx = r3(matEastX - comoWallGapM - comoDepthM / 2);
+      const comoCz = r3(comoFromNorthM + comoWidthM / 2);
+      return {
+        id: 'furn_mat_telecamera' as const,
+        kind: 'security_camera' as const,
+        roomId: 'camera_matrimoniale' as const,
+        roomName: 'Camera Matrimoniale',
+        label: 'Telecamerina Wi-Fi',
+        subtitle: 'Sopra mini-cassettiera sul comò · stesso modello di quella in Salone',
+        widthM: 0.07,
+        depthM: 0.07,
+        heightM: 0.08,
+        baseY: r3(comoHeightM + 0.3),
+        spanX: 0.07,
+        spanZ: 0.07,
+        cx: r3(comoCx + 0.02),
+        cz: r3(comoCz - 0.27),
+        orientation: 'ovest' as const,
+        colorHex: '#f8fafc',
+        linkedProductId: undefined,
+        groupId: 'group_telecamerina' as const,
+        groupLabel: 'Telecamerina Wi-Fi',
+        groupPrimaryId: 'furn_salone_telecamera' as const,
+        groupRoleLabel: 'Camera Matrimoniale',
+      };
+    })(),
     {
       id: 'furn_salone_madia',
       kind: 'sideboard',
@@ -4378,7 +4809,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: r3(saloneStartZ + madiaWallGapM + madiaDepthM / 2),
       orientation: 'nord',
       colorHex: '#f8fafc',
-      linkedProductId: links.furn_salone_madia,
+      linkedProductId: febalPrimaryLinkedId,
+      groupId: 'group_febal',
+      groupLabel: 'Febal Casa',
+      groupPrimaryId: 'furn_salone_madia',
+      groupRoleLabel: 'Madia Bianca',
     },
     {
       id: 'furn_salone_cassettoni',
@@ -4396,7 +4831,67 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: cassettoniCz,
       orientation: 'nord',
       colorHex: '#f8fafc',
-      linkedProductId: links.furn_salone_cassettoni,
+      linkedProductId:
+        links.furn_salone_cassettoni &&
+        febalPrimaryLinkedId &&
+        links.furn_salone_cassettoni !== febalPrimaryLinkedId
+          ? links.furn_salone_cassettoni
+          : undefined,
+      groupId: 'group_febal',
+      groupLabel: 'Febal Casa',
+      groupPrimaryId: 'furn_salone_madia',
+      groupRoleLabel: 'Due Cassettoni',
+    },
+    {
+      id: 'furn_salone_pensili_tv',
+      kind: 'tv_wall_unit',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Pensili Cassettoni sopra TV',
+      subtitle: '2 moduli sospesi bianchi + 4 vani aperti noce sopra TV · Parete Nord-Ovest',
+      widthM: r3(cassettoniWidthM - 0.02),
+      depthM: 0.34,
+      heightM: 0.64,
+      baseY: 1.66,
+      spanX: r3(cassettoniWidthM - 0.02),
+      spanZ: 0.34,
+      cx: cassettoniCx,
+      cz: r3(saloneStartZ + 0.34 / 2),
+      orientation: 'nord',
+      colorHex: '#3e2d24',
+      linkedProductId:
+        links.furn_salone_pensili_tv &&
+        febalPrimaryLinkedId &&
+        links.furn_salone_pensili_tv !== febalPrimaryLinkedId
+          ? links.furn_salone_pensili_tv
+          : undefined,
+      groupId: 'group_febal',
+      groupLabel: 'Febal Casa',
+      groupPrimaryId: 'furn_salone_madia',
+      groupRoleLabel: 'Pensili sopra TV',
+    },
+    {
+      id: 'furn_salone_telecamera',
+      kind: 'security_camera',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Telecamerina Wi-Fi',
+      subtitle: 'Sopra i due cassettoni bianchi · stesso modello di quella in Camera Matrimoniale',
+      widthM: 0.07,
+      depthM: 0.07,
+      heightM: 0.08,
+      baseY: cassettoniHeightM,
+      spanX: 0.07,
+      spanZ: 0.07,
+      cx: r3(cassettoniCx + cassettoniWidthM / 2 - 0.1),
+      cz: r3(cassettoniCz + 0.08),
+      orientation: 'nord',
+      colorHex: '#f8fafc',
+      linkedProductId: links.furn_salone_telecamera ?? links.furn_mat_telecamera,
+      groupId: 'group_telecamerina',
+      groupLabel: 'Telecamerina Wi-Fi',
+      groupPrimaryId: 'furn_salone_telecamera',
+      groupRoleLabel: 'Salone (su cassettoni)',
     },
     {
       id: 'furn_salone_tv',
@@ -4440,8 +4935,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       kind: 'dining_table',
       roomId: 'salone',
       roomName: 'Salone',
-      label: 'Tavolo da Pranzo con 4 Sedie',
-      subtitle: 'Legno noce e metallo · 4 sedie beige e vaso centrotavola',
+      label: 'Tavolo da Pranzo',
+      subtitle: 'Legno noce e metallo · con vaso centrotavola',
       widthM: 0.9,
       depthM: 1.6,
       heightM: 0.76,
@@ -4452,6 +4947,25 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#5d4a3e',
       linkedProductId: links.furn_salone_tavolo,
+    },
+    {
+      id: 'furn_salone_sedie',
+      kind: 'dining_chairs',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Set 4 Sedie Sala da Pranzo',
+      subtitle: '4 sedie velluto beige intorno al tavolo da pranzo (44 × 43 cm cad.)',
+      widthM: 0.44,
+      depthM: 0.43,
+      heightM: 0.9,
+      baseY: 0,
+      spanX: 1.74,
+      spanZ: 1.2,
+      cx: r3(saloneEastX - 1.12),
+      cz: r3(saloneStartZ + 1.85),
+      orientation: 'nord',
+      colorHex: '#d8ccb7',
+      linkedProductId: links.furn_salone_sedie,
     },
     {
       id: 'furn_salone_lampadario',
@@ -4496,8 +5010,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       kind: 'sofa',
       roomId: 'salone',
       roomName: 'Salone',
-      label: 'Divano ad Angolo Beige + Tappeto Rosso',
-      subtitle: 'Zona living ovest · tessuto beige, cuscini bordeaux e tappeto rosso scuro',
+      label: 'Divano ad Angolo Beige',
+      subtitle: 'Zona living ovest · tessuto beige e cuscini bordeaux',
       widthM: 2.38,
       depthM: 1.86,
       heightM: 0.94,
@@ -4510,12 +5024,31 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       linkedProductId: links.furn_salone_divano,
     },
     {
+      id: 'furn_salone_tappeto',
+      kind: 'rug',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Tappeto Rosso Salone',
+      subtitle: 'Sotto il divano ad angolo · tessuto rosso scuro',
+      widthM: 2.82,
+      depthM: 2.32,
+      heightM: 0.012,
+      baseY: 0.016,
+      spanX: 2.82,
+      spanZ: 2.32,
+      cx: r3(saloneWestX + 0.14 + 2.38 / 2 + 0.16),
+      cz: r3(ripNorthZ - tInt - 0.80 - 1.86 / 2 + 0.02),
+      orientation: 'nord',
+      colorHex: '#7f1122',
+      linkedProductId: links.furn_salone_tappeto,
+    },
+    {
       id: 'furn_salone_pianoforte',
       kind: 'piano',
       roomId: 'salone',
       roomName: 'Salone',
-      label: 'Pianoforte Verticale + Medaglione',
-      subtitle: 'Legno scuro lucido su parete Ripostiglio · grande medaglione traforato e pouf grigio',
+      label: 'Pianoforte Verticale',
+      subtitle: 'Legno scuro lucido su parete Ripostiglio e pouf grigio',
       widthM: 1.44,
       depthM: 0.58,
       heightM: 1.12,
@@ -4528,12 +5061,31 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       linkedProductId: links.furn_salone_pianoforte,
     },
     {
+      id: 'furn_salone_medaglione',
+      kind: 'wall_medallion',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Medaglione Traforato',
+      subtitle: 'Decorazione murale bronzo antico sopra il pianoforte',
+      widthM: 1.11,
+      depthM: 0.04,
+      heightM: 1.11,
+      baseY: 1.205,
+      spanX: 1.11,
+      spanZ: 0.04,
+      cx: r3(ripEastX - 0.12 - 1.44 / 2),
+      cz: r3(ripNorthZ - tInt - 0.012),
+      orientation: 'sud',
+      colorHex: '#8b7251',
+      linkedProductId: links.furn_salone_medaglione,
+    },
+    {
       id: 'furn_cuc_veneta',
       kind: 'kitchen_run',
       roomId: 'cucina',
       roomName: 'Cucina',
       label: 'Cucina Veneta Cucine',
-      subtitle: 'H 89,5 cm · top marmo, gole antracite, penisola noce, cappa, induzione, lavello, pensili, colonne e paretina',
+      subtitle: 'H 89,5 cm · top marmo, gole antracite, penisola noce, cappa, lavello, pensili, colonne e paretina',
       widthM: cucRunLenM,
       depthM: cucBaseDepthM,
       heightM: cucBaseHeightM,
@@ -4549,6 +5101,48 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Cucina Veneta Cucine',
       groupPrimaryId: 'furn_cuc_veneta',
       groupRoleLabel: 'Basi, top e pensili',
+    },
+    (() => {
+      const hoodStartRel = 0.725;
+      const hoodW = Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25));
+      return {
+        id: 'furn_cuc_induzione' as const,
+        kind: 'induction_hob' as const,
+        roomId: 'cucina' as const,
+        roomName: 'Cucina',
+        label: 'Piano a Induzione',
+        subtitle: 'Incasso su top marmo sotto Pensile Cappa · vetroceramica nero 64 × 51 cm',
+        widthM: 0.64,
+        depthM: 0.51,
+        heightM: 0.01,
+        baseY: cucBaseHeightM,
+        spanX: 0.51,
+        spanZ: 0.64,
+        cx: r3(cucEastX - cucBaseDepthM / 2 - 0.01),
+        cz: r3(saloneEndZ + hoodStartRel + hoodW / 2),
+        orientation: 'est' as const,
+        colorHex: '#09090b',
+        linkedProductId: links.furn_cuc_induzione,
+      };
+    })(),
+    {
+      id: 'furn_cuc_sgabelli',
+      kind: 'barstools',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Set 2 Sgabelli Rossi Cucina',
+      subtitle: '2 sgabelli in velluto bordeaux sotto la penisola in noce (36 × 36 × H 88 cm cad.)',
+      widthM: 0.36,
+      depthM: 0.36,
+      heightM: 0.88,
+      baseY: 0,
+      spanX: 0.81,
+      spanZ: 0.38,
+      cx: r3(cucEastX - cucBaseDepthM - 0.465),
+      cz: r3(saloneEndZ + 0.8),
+      orientation: 'sud',
+      colorHex: '#881337',
+      linkedProductId: links.furn_cuc_sgabelli,
     },
     {
       id: 'furn_cuc_paretina',
@@ -4606,23 +5200,38 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       kind: 'kitchen_oven',
       roomId: 'cucina',
       roomName: 'Cucina',
-      label: 'Colonna Forno e Microonde',
-      subtitle: 'Parte di Cucina Veneta Cucine · Parete Ovest (centro) · Forno e microonde incassati vetro nero e acciaio',
+      label: 'Forno Incassato',
+      subtitle: 'Colonna centrale Cucina · vetro nero e acciaio · H 59 cm',
       widthM: cucColWidthM,
       depthM: cucColDepthM,
-      heightM: cucColHeightM,
-      baseY: 0,
+      heightM: 0.59,
+      baseY: 0.729,
       spanX: cucColDepthM,
       spanZ: cucColWidthM,
       cx: cucColCx,
       cz: cucColFornoCz,
       orientation: 'ovest',
-      colorHex: '#fafaf9',
+      colorHex: '#18181b',
       linkedProductId: links.furn_cuc_forno,
-      groupId: 'group_cucina_veneta',
-      groupLabel: 'Cucina Veneta Cucine',
-      groupPrimaryId: 'furn_cuc_veneta',
-      groupRoleLabel: 'Forno e Microonde',
+    },
+    {
+      id: 'furn_cuc_microonde',
+      kind: 'kitchen_microwave',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Microonde Incassato',
+      subtitle: 'Sopra il forno in colonna centrale · vetro nero e acciaio · H 38 cm',
+      widthM: cucColWidthM,
+      depthM: cucColDepthM,
+      heightM: 0.38,
+      baseY: 1.331,
+      spanX: cucColDepthM,
+      spanZ: cucColWidthM,
+      cx: cucColCx,
+      cz: cucColFornoCz,
+      orientation: 'ovest',
+      colorHex: '#18181b',
+      linkedProductId: links.furn_cuc_microonde,
     },
     {
       id: 'furn_cuc_frigo',
@@ -4647,24 +5256,378 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupPrimaryId: 'furn_cuc_veneta',
       groupRoleLabel: 'Frigo',
     },
+    // --- Bagno Ospiti (da foto IMG_7459 e IMG_7460) ---
+    ...(() => {
+      const ospCenterZ = r3((ospitiStartZ + ospitiEndZ) / 2);
+      const ospCenterX = r3((bagnoWestXAt(ospCenterZ) + mEastX) / 2);
+      const ospVanityCx = r3(bagnoWestXAt(ospitiStartZ) + 0.52);
+      const ospBidetCx = r3(ospVanityCx + 0.78);
+      const ospWcCx = r3(mEastX - 0.44);
+      const ospLaundryCx = r3(bagnoWestXAt(ospitiEndZ - 0.32) + 0.34);
+      const ospLaundryCz = r3(ospitiEndZ - 0.32);
+      const ospShowerW = 1.0;
+      const ospShowerD = r3(Math.min(0.78, Math.max(0.65, cfg.bagnoOspitiLenM * 0.448)));
+      const ospShowerCx = r3(mEastX - ospShowerW / 2);
+      const ospShowerCz = r3(ospitiEndZ - ospShowerD / 2);
+
+      return [
+        {
+          id: 'furn_ospiti_mobile' as const,
+          kind: 'bath_vanity' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Mobile Bagno con Lavabo',
+          subtitle: 'Mobile sospeso 2 cassetti grigio opaco, top bianco e lavabo ovale d’appoggio',
+          widthM: 0.8,
+          depthM: 0.45,
+          heightM: 0.65,
+          baseY: 0.3,
+          spanX: 0.8,
+          spanZ: 0.45,
+          cx: ospVanityCx,
+          cz: r3(ospitiStartZ + 0.01 + 0.225),
+          orientation: 'nord' as const,
+          colorHex: '#dcd9d3',
+          linkedProductId: links.furn_ospiti_mobile,
+        },
+        {
+          id: 'furn_ospiti_specchio' as const,
+          kind: 'bath_mirror' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Specchio Tondo Bagno',
+          subtitle: 'Specchio rotondo retroilluminato Ø 80 cm sopra lavabo (con bordo scuro)',
+          widthM: 0.8,
+          depthM: 0.03,
+          heightM: 0.8,
+          baseY: 1.06,
+          spanX: 0.8,
+          spanZ: 0.03,
+          cx: ospVanityCx,
+          cz: r3(ospitiStartZ + 0.018),
+          orientation: 'nord' as const,
+          colorHex: '#cbd5e1',
+          linkedProductId: links.furn_ospiti_specchio,
+        },
+        {
+          id: 'furn_ospiti_bidet' as const,
+          kind: 'bidet' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Bidet Sospeso',
+          subtitle: 'Ceramica bianca sospesa su parete nord con miscelatore cromato',
+          widthM: 0.36,
+          depthM: 0.52,
+          heightM: 0.35,
+          baseY: 0.1,
+          spanX: 0.36,
+          spanZ: 0.52,
+          cx: ospBidetCx,
+          cz: r3(ospitiStartZ + 0.26),
+          orientation: 'nord' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_ospiti_bidet,
+        },
+        {
+          id: 'furn_ospiti_wc' as const,
+          kind: 'toilet' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'WC Sospeso',
+          subtitle: 'Vaso sospeso in ceramica bianca con copriwater slim soft-close',
+          widthM: 0.36,
+          depthM: 0.53,
+          heightM: 0.36,
+          baseY: 0.09,
+          spanX: 0.36,
+          spanZ: 0.53,
+          cx: ospWcCx,
+          cz: r3(ospitiStartZ + 0.265),
+          orientation: 'nord' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_ospiti_wc,
+        },
+        {
+          id: 'furn_ospiti_box_doccia' as const,
+          kind: 'shower_enclosure' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Box Doccia Angolare',
+          subtitle: 'Vetro con fascia centrale satinata, profili cromati e colonna doccia',
+          widthM: ospShowerW,
+          depthM: ospShowerD,
+          heightM: 2.0,
+          baseY: 0.016,
+          spanX: ospShowerW,
+          spanZ: ospShowerD,
+          cx: ospShowerCx,
+          cz: ospShowerCz,
+          orientation: 'sud' as const,
+          colorHex: '#d4d4d8',
+          linkedProductId: links.furn_ospiti_box_doccia,
+        },
+        {
+          id: 'furn_ospiti_lavatrice' as const,
+          kind: 'washing_machine' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Lavatrice AEG',
+          subtitle: 'Base colonna lavanderia nicchia Sud-Ovest (60 × 62 × H 85 cm)',
+          widthM: 0.6,
+          depthM: 0.62,
+          heightM: 0.85,
+          baseY: 0.016,
+          spanX: 0.6,
+          spanZ: 0.62,
+          cx: ospLaundryCx,
+          cz: ospLaundryCz,
+          orientation: 'sud' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_ospiti_lavatrice,
+        },
+        {
+          id: 'furn_ospiti_asciugatrice' as const,
+          kind: 'dryer' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Asciugatrice AEG',
+          subtitle: 'Impilata sopra lavatrice in nicchia Sud-Ovest (60 × 62 × H 85 cm)',
+          widthM: 0.6,
+          depthM: 0.62,
+          heightM: 0.85,
+          baseY: 0.88,
+          spanX: 0.6,
+          spanZ: 0.62,
+          cx: ospLaundryCx,
+          cz: ospLaundryCz,
+          orientation: 'sud' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_ospiti_asciugatrice,
+        },
+        {
+          id: 'furn_ospiti_plafoniera' as const,
+          kind: 'ceiling_light' as const,
+          roomId: 'bagno_ospiti' as const,
+          roomName: 'Bagno Ospiti',
+          label: 'Plafoniera LED Tonda',
+          subtitle: 'Plafoniera tonda bianca da soffitto Ø 44 cm',
+          widthM: 0.44,
+          depthM: 0.44,
+          heightM: 0.065,
+          baseY: r3(H - 0.065),
+          spanX: 0.44,
+          spanZ: 0.44,
+          cx: ospCenterX,
+          cz: ospCenterZ,
+          orientation: 'nord' as const,
+          colorHex: '#ffffff',
+          linkedProductId: links.furn_ospiti_plafoniera,
+        },
+      ];
+    })(),
+    ...(() => {
+      const bpCenterZ = r3((bagnoStartZ + bagnoEndZ) / 2);
+      const bpCenterX = r3((bagnoWestXAt(bpCenterZ) + mEastX) / 2);
+      const bpShowerW = 1.2;
+      const bpShowerD = 0.78;
+      const bpShowerX0 = r3(
+        Math.max(bagnoWestXAt(bagnoStartZ), bagnoWestXAt(bagnoStartZ + bpShowerD))
+      );
+      const bpShowerCx = r3(bpShowerX0 + bpShowerW / 2);
+      const bpShowerCz = r3(bagnoStartZ + bpShowerD / 2);
+      const bpVanityW = 1.2;
+      const bpVanityD = 0.5;
+      const bpVanityCx = r3(bagnoWestXAt(bagnoEndZ) + 0.54 + bpVanityW / 2);
+      const bpVanityCz = r3(bagnoEndZ - bpVanityD / 2 - 0.005);
+
+      return [
+        {
+          id: 'furn_bagno_box_doccia' as const,
+          kind: 'shower_enclosure' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Box Doccia Angolare',
+          subtitle: 'Cristallo trasparente a tutta altezza, profili cromati e soffione rettangolare',
+          widthM: bpShowerW,
+          depthM: bpShowerD,
+          heightM: 2.0,
+          baseY: 0.016,
+          spanX: bpShowerW,
+          spanZ: bpShowerD,
+          cx: bpShowerCx,
+          cz: bpShowerCz,
+          orientation: 'nord' as const,
+          colorHex: '#d4d4d8',
+          linkedProductId: links.furn_bagno_box_doccia,
+        },
+        {
+          id: 'furn_bagno_mobile' as const,
+          kind: 'bath_vanity' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Mobile Bagno Rovere Doppio Miscelatore',
+          subtitle: 'Mobile a terra 2 cassetti rovere naturale con consolle bianca e 2 rubinetti',
+          widthM: bpVanityW,
+          depthM: bpVanityD,
+          heightM: 0.85,
+          baseY: 0.016,
+          spanX: bpVanityW,
+          spanZ: bpVanityD,
+          cx: bpVanityCx,
+          cz: bpVanityCz,
+          orientation: 'sud' as const,
+          colorHex: '#c4a47c',
+          linkedProductId: links.furn_bagno_mobile,
+        },
+        {
+          id: 'furn_bagno_specchio' as const,
+          kind: 'bath_mirror' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Specchio Rettangolare con 2 Faretti LED',
+          subtitle: 'Specchio 120 × 90 cm sopra lavabo con 2 applique cromate e specchietto tondo',
+          widthM: bpVanityW,
+          depthM: 0.03,
+          heightM: 0.9,
+          baseY: 0.96,
+          spanX: bpVanityW,
+          spanZ: 0.03,
+          cx: bpVanityCx,
+          cz: r3(bagnoEndZ - 0.018),
+          orientation: 'sud' as const,
+          colorHex: '#cbd5e1',
+          linkedProductId: links.furn_bagno_specchio,
+        },
+        {
+          id: 'furn_bagno_pensile' as const,
+          kind: 'bath_cabinet' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Pensile Bagno Rovere a Giorno',
+          subtitle: 'Pensile pensile in rovere con anta e vani a giorno su parete Est',
+          widthM: 0.62,
+          depthM: 0.22,
+          heightM: 0.45,
+          baseY: 1.48,
+          spanX: 0.22,
+          spanZ: 0.62,
+          cx: r3(mEastX - 0.11),
+          cz: r3(bagnoStartZ + 0.52),
+          orientation: 'est' as const,
+          colorHex: '#c4a47c',
+          linkedProductId: links.furn_bagno_pensile,
+        },
+        {
+          id: 'furn_bagno_wc' as const,
+          kind: 'toilet' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'WC Sospeso',
+          subtitle: 'Vaso sospeso in ceramica bianca su parete Est',
+          widthM: 0.36,
+          depthM: 0.54,
+          heightM: 0.38,
+          baseY: 0.09,
+          spanX: 0.54,
+          spanZ: 0.36,
+          cx: r3(mEastX - 0.27),
+          cz: r3(bagnoStartZ + 0.48),
+          orientation: 'est' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_bagno_wc,
+        },
+        {
+          id: 'furn_bagno_bidet' as const,
+          kind: 'bidet' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Bidet Sospeso',
+          subtitle: 'Bidet sospeso in ceramica bianca sotto finestra Est',
+          widthM: 0.36,
+          depthM: 0.52,
+          heightM: 0.35,
+          baseY: 0.1,
+          spanX: 0.52,
+          spanZ: 0.36,
+          cx: r3(mEastX - 0.26),
+          cz: r3(bagnoWinStartZ + 0.36),
+          orientation: 'est' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_bagno_bidet,
+        },
+        {
+          id: 'furn_bagno_plafoniera' as const,
+          kind: 'ceiling_light' as const,
+          roomId: 'bagno_principale' as const,
+          roomName: 'Bagno Principale',
+          label: 'Plafoniera LED Tonda Satinata',
+          subtitle: 'Plafoniera tonda a soffitto Ø 36 cm bordo acciaio satinato',
+          widthM: 0.36,
+          depthM: 0.36,
+          heightM: 0.085,
+          baseY: r3(H - 0.085),
+          spanX: 0.36,
+          spanZ: 0.36,
+          cx: bpCenterX,
+          cz: bpCenterZ,
+          orientation: 'nord' as const,
+          colorHex: '#e4e4e7',
+          linkedProductId: links.furn_bagno_plafoniera,
+        },
+      ];
+    })(),
   ];
 
   const venetaGroupMembers = furniture.filter((f) => f.groupId === 'group_cucina_veneta');
-  const furnitureGroups: MappaFurnitureGroup[] =
-    venetaGroupMembers.length > 0
+  const febalGroupMembers = furniture.filter((f) => f.groupId === 'group_febal');
+  const camGroupMembers = furniture.filter((f) => f.groupId === 'group_telecamerina');
+  const furnitureGroups: MappaFurnitureGroup[] = [
+    ...(venetaGroupMembers.length > 0
       ? [
           {
-            id: 'group_cucina_veneta',
-            roomId: 'cucina',
+            id: 'group_cucina_veneta' as const,
+            roomId: 'cucina' as const,
             roomName: 'Cucina',
             label: 'Cucina Veneta Cucine',
             subtitle:
-              'Composizione Veneta Cucine completa (parete est + paretina attrezzata + colonne frigo, forno/microonde e dispensa)',
-            primaryFurnitureId: 'furn_cuc_veneta',
+              'Composizione Veneta Cucine (parete est + paretina attrezzata + colonne frigo e dispensa)',
+            primaryFurnitureId: 'furn_cuc_veneta' as const,
             memberIds: venetaGroupMembers.map((m) => m.id),
           },
         ]
-      : [];
+      : []),
+    ...(febalGroupMembers.length > 0
+      ? [
+          {
+            id: 'group_febal' as const,
+            roomId: 'salone' as const,
+            roomName: 'Salone · Camera Matrimoniale',
+            label: 'Febal Casa',
+            subtitle:
+              'Acquisto unico Febal (madia, due cassettoni, pensili sopra TV, struttura letto e armadio)',
+            primaryFurnitureId: 'furn_salone_madia' as const,
+            memberIds: febalGroupMembers.map((m) => m.id),
+          },
+        ]
+      : []),
+    ...(camGroupMembers.length > 0
+      ? [
+          {
+            id: 'group_telecamerina' as const,
+            roomId: 'salone' as const,
+            roomName: 'Salone · Camera Matrimoniale',
+            label: 'Telecamerina Wi-Fi (×2)',
+            subtitle:
+              'Stesso modello di telecamera in Salone (sopra i cassettoni) e in Camera Matrimoniale (sopra il comò)',
+            primaryFurnitureId: 'furn_salone_telecamera' as const,
+            memberIds: camGroupMembers.map((m) => m.id),
+          },
+        ]
+      : []),
+  ];
+
+  const ospTileTopY = r3(Math.min(H - 0.05, 2.36));
+  const ospCenterZForFinish = r3((ospitiStartZ + ospitiEndZ) / 2);
 
   const wallFinishes: MappaWallFinishItem[] = [
     {
@@ -4766,10 +5729,168 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       skipLeftBorder: true,
       skipRightBorder: true,
     },
+    {
+      id: 'wf_ospiti_nord_piastrelle',
+      roomId: 'bagno_ospiti',
+      style: 'tiles_bagno_ospiti',
+      label: 'Rivestimento grès grigio chiaro Parete Nord Bagno Ospiti (H 236 cm)',
+      orientation: 'h',
+      z: ospitiStartZ,
+      x1: bagnoWestXAt(ospitiStartZ),
+      x2: mEastX,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: 0,
+      nz: 1,
+      colorHex: '#cbc8c2',
+    },
+    {
+      id: 'wf_ospiti_est_piastrelle',
+      roomId: 'bagno_ospiti',
+      style: 'tiles_bagno_ospiti',
+      label: 'Rivestimento grès grigio chiaro Parete Est Bagno Ospiti (H 236 cm)',
+      orientation: 'v',
+      x: mEastX,
+      z: ospCenterZForFinish,
+      x1: mEastX,
+      x2: mEastX,
+      z1: ospitiStartZ,
+      z2: ospitiEndZ,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: -1,
+      nz: 0,
+      colorHex: '#cbc8c2',
+      cutoutZ: {
+        z1: ospitiWinStartZ,
+        z2: ospitiWinEndZ,
+        yBottom: ospitiWinSillM,
+        yTop: ospitiWinTopM,
+      },
+    },
+    {
+      id: 'wf_ospiti_sud_piastrelle',
+      roomId: 'bagno_ospiti',
+      style: 'tiles_bagno_ospiti',
+      label: 'Rivestimento grès grigio chiaro Parete Sud Bagno Ospiti (H 236 cm)',
+      orientation: 'h',
+      z: ospitiEndZ,
+      x1: bagnoWestXAt(ospitiEndZ),
+      x2: mEastX,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: 0,
+      nz: -1,
+      colorHex: '#cbc8c2',
+    },
+    {
+      id: 'wf_ospiti_ovest_piastrelle',
+      roomId: 'bagno_ospiti',
+      style: 'tiles_bagno_ospiti',
+      label: 'Rivestimento grès grigio chiaro Parete Ovest Bagno Ospiti (H 236 cm)',
+      orientation: 'v',
+      x: bagnoWestXAt(ospCenterZForFinish),
+      z: ospCenterZForFinish,
+      x1: bagnoWestXAt(ospitiStartZ),
+      x2: bagnoWestXAt(ospitiEndZ),
+      z1: ospitiStartZ,
+      z2: ospitiEndZ,
+      yawOffsetRad: corrEastWallYawRad,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: corrEastWallBagnoNx,
+      nz: corrEastWallBagnoNz,
+      colorHex: '#cbc8c2',
+      cutoutZ: {
+        z1: ospitiDoorStartZ,
+        z2: ospitiDoorEndZ,
+        yBottom: 0,
+        yTop: 2.1,
+      },
+    },
+    {
+      id: 'wf_bagno_nord_piastrelle',
+      roomId: 'bagno_principale',
+      style: 'tiles_bagno_principale',
+      label: 'Rivestimento marmo grigio venato Parete Nord Bagno Principale (H 236 cm)',
+      orientation: 'h',
+      z: bagnoStartZ,
+      x1: bagnoWestXAt(bagnoStartZ),
+      x2: mEastX,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: 0,
+      nz: 1,
+      colorHex: '#6c7075',
+    },
+    {
+      id: 'wf_bagno_est_piastrelle',
+      roomId: 'bagno_principale',
+      style: 'tiles_bagno_principale',
+      label: 'Rivestimento marmo grigio venato Parete Est Bagno Principale (H 236 cm)',
+      orientation: 'v',
+      x: mEastX,
+      z: r3((bagnoStartZ + bagnoEndZ) / 2),
+      x1: mEastX,
+      x2: mEastX,
+      z1: bagnoStartZ,
+      z2: bagnoEndZ,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: -1,
+      nz: 0,
+      colorHex: '#6c7075',
+      cutoutZ: {
+        z1: bagnoWinStartZ,
+        z2: bagnoWinEndZ,
+        yBottom: bagnoWinSillM,
+        yTop: bagnoWinTopM,
+      },
+    },
+    {
+      id: 'wf_bagno_sud_piastrelle',
+      roomId: 'bagno_principale',
+      style: 'tiles_bagno_principale',
+      label: 'Rivestimento marmo grigio venato Parete Sud Bagno Principale (H 236 cm)',
+      orientation: 'h',
+      z: bagnoEndZ,
+      x1: bagnoWestXAt(bagnoEndZ),
+      x2: mEastX,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: 0,
+      nz: -1,
+      colorHex: '#6c7075',
+    },
+    {
+      id: 'wf_bagno_ovest_piastrelle',
+      roomId: 'bagno_principale',
+      style: 'tiles_bagno_principale',
+      label: 'Rivestimento marmo grigio venato Parete Ovest Bagno Principale (H 236 cm)',
+      orientation: 'v',
+      x: bagnoWestXAt(r3((bagnoStartZ + bagnoEndZ) / 2)),
+      z: r3((bagnoStartZ + bagnoEndZ) / 2),
+      x1: bagnoWestXAt(bagnoStartZ),
+      x2: bagnoWestXAt(bagnoEndZ),
+      z1: bagnoStartZ,
+      z2: bagnoEndZ,
+      yawOffsetRad: corrEastWallYawRad,
+      yBottom: 0.016,
+      yTop: ospTileTopY,
+      nx: corrEastWallBagnoNx,
+      nz: corrEastWallBagnoNz,
+      colorHex: '#6c7075',
+      cutoutZ: {
+        z1: bagnoDoorStartZ,
+        z2: bagnoDoorEndZ,
+        yBottom: 0,
+        yTop: 2.1,
+      },
+    },
   ];
 
   const minX = Math.min(matWestX, robWestX, saloneWestX) - tExt;
-  const maxX = Math.max(mEastX, saloneEastX, cucEastX) + tExt;
+  const maxX = Math.max(mEastX + tExt, saloneEastX + tExt, cucEastX + tExt, terraceEastX);
   const minZ = -tExt;
   const maxZ = cucEndZ + tExt;
 
