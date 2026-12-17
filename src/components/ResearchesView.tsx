@@ -167,14 +167,14 @@ import {
   parseResearchQueueDiffDetails,
   ResearchSiteRefreshDiff,
 } from '../utils/researchDiff';
-import { Mappa2FurnitureItem } from '../utils/mappa2Model';
+import { MappaFurnitureItem } from '../utils/mappaModel';
 
 interface ResearchesViewProps {
   researches: ProductResearchRecord[];
   researchDocuments: HomeDocumentRecord[];
   readOnly?: boolean;
   onSignIn?: () => void;
-  linkedFurnitureByResearchId?: Record<string, Mappa2FurnitureItem[]>;
+  linkedFurnitureByResearchId?: Record<string, MappaFurnitureItem[]>;
   onOpenFurnitureOnMap?: (furnitureId: string) => void;
   focusResearchRequest?: { researchId: string; nonce: number } | null;
   onConsumeFocusResearch?: () => void;

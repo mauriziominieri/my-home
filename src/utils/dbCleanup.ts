@@ -60,6 +60,10 @@ import {
   PASTICCI_SEED_MARKER_ID,
   SYSTEM_ROOM_PASTICCI,
 } from './pasticciStore';
+import {
+  MAPPA_DOC_ID,
+  SYSTEM_ROOM_MAPPA,
+} from './mappaModel';
 
 const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_CAR,
@@ -75,6 +79,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_TELEMETRY,
   SYSTEM_ROOM_APP_SETTINGS,
   SYSTEM_ROOM_MIGRATION_META,
+  SYSTEM_ROOM_MAPPA,
 ]);
 
 const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
@@ -91,6 +96,7 @@ const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   MIGRATION_DONE_DOC_ID,
   RECURRING_DOCS_CONFIG_DOC_ID,
   VAULT_E2EE_CONFIG_DOC_ID,
+  MAPPA_DOC_ID,
 ]);
 
 export type CleanupCandidateCategory =

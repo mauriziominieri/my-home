@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,39 +28,39 @@ import {
 } from 'lucide-react';
 import { HomeArticleRecord, ProductResearchRecord } from '../types/home';
 import {
-  areMappa2ConfigsEqual,
-  buildMappa2Model,
-  DEFAULT_MAPPA2_CONFIG,
-  formatMappa2Measurement,
-  getMappa2PhysicalOpeningKey,
-  MAPPA2_PARAM_META,
-  Mappa2ClickableFace,
-  Mappa2CompositeSegment,
-  Mappa2CompositeWallGroup,
-  Mappa2DimensionsConfig,
-  Mappa2EditableParamKey,
-  Mappa2Opening,
-  Mappa2RoomId,
-  Mappa2Selection,
-  parseMappa2ConfigFromArticles,
-  readLocalMappa2Config,
-  sanitizeMappa2Config,
-  writeLocalMappa2Config,
-} from '../utils/mappa2Model';
-import { Mappa2CameraPreset, Mappa2Canvas3D } from './Mappa2Canvas3D';
+  areMappaConfigsEqual,
+  buildMappaModel,
+  DEFAULT_MAPPA_CONFIG,
+  formatMappaMeasurement,
+  getMappaPhysicalOpeningKey,
+  MAPPA_PARAM_META,
+  MappaClickableFace,
+  MappaCompositeSegment,
+  MappaCompositeWallGroup,
+  MappaDimensionsConfig,
+  MappaEditableParamKey,
+  MappaOpening,
+  MappaRoomId,
+  MappaSelection,
+  parseMappaConfigFromArticles,
+  readLocalMappaConfig,
+  sanitizeMappaConfig,
+  writeLocalMappaConfig,
+} from '../utils/mappaModel';
+import { MappaCameraPreset, MappaCanvas3D } from './MappaCanvas3D';
 
-interface Mappa2ViewProps {
+interface MappaViewProps {
   articles: HomeArticleRecord[];
   articlesLoaded: boolean;
   researches?: ProductResearchRecord[];
   readOnly: boolean;
-  onSaveConfig: (cfg: Mappa2DimensionsConfig) => Promise<void> | void;
+  onSaveConfig: (cfg: MappaDimensionsConfig) => Promise<void> | void;
   onOpenProductResearch?: (researchId: string) => void;
   focusFurnitureRequest?: { furnitureId: string; nonce: number } | null;
   onConsumeFocusFurniture?: () => void;
 }
 
-const ORDERED_ESTIMATE_KEYS: Mappa2EditableParamKey[] = [
+const ORDERED_ESTIMATE_KEYS: MappaEditableParamKey[] = [
   'matrimonialeLenM',
   'matrimonialeWidthM',
   'bagnoPrincipaleLenM',
@@ -73,14 +74,14 @@ const ORDERED_ESTIMATE_KEYS: Mappa2EditableParamKey[] = [
   'cucinaWidthM',
 ];
 
-const GLOBAL_SETTING_KEYS: Mappa2EditableParamKey[] = ['ceilingHeightM'];
+const GLOBAL_SETTING_KEYS: MappaEditableParamKey[] = ['ceilingHeightM'];
 
-const ALL_PARAM_KEYS: Mappa2EditableParamKey[] = [
+const ALL_PARAM_KEYS: MappaEditableParamKey[] = [
   ...ORDERED_ESTIMATE_KEYS,
   ...GLOBAL_SETTING_KEYS,
 ];
 
-const ROOM_SLIDER_PARAMS: Record<Mappa2RoomId, Mappa2EditableParamKey[]> = {
+const ROOM_SLIDER_PARAMS: Record<MappaRoomId, MappaEditableParamKey[]> = {
   camera_maurizio: [],
   camera_matrimoniale: ['matrimonialeWidthM', 'matrimonialeLenM'],
   corridoio: [],
@@ -100,7 +101,7 @@ type RoomPerimeterMeasureItem =
       lengthM: number;
       isExact: boolean;
       isDeduced?: boolean;
-      face: Mappa2ClickableFace;
+      face: MappaClickableFace;
     }
   | {
       kind: 'opening';
@@ -108,7 +109,7 @@ type RoomPerimeterMeasureItem =
       label: string;
       lengthM: number;
       isExact: boolean;
-      opening: Mappa2Opening;
+      opening: MappaOpening;
     };
 
 function metersToCmString(m: number): string {
@@ -116,7 +117,7 @@ function metersToCmString(m: number): string {
   return Math.abs(cm - Math.round(cm)) < 0.05 ? String(Math.round(cm)) : cm.toFixed(1);
 }
 
-export function Mappa2View({
+export function MappaView({
   articles,
   articlesLoaded,
   researches = [],
@@ -125,29 +126,34 @@ export function Mappa2View({
   onOpenProductResearch,
   focusFurnitureRequest,
   onConsumeFocusFurniture,
-}: Mappa2ViewProps) {
-  const dbBaselineConfig = useMemo(
-    () => parseMappa2ConfigFromArticles(articles) ?? DEFAULT_MAPPA2_CONFIG,
+}: MappaViewProps) {
+  const cloudConfig = useMemo(
+    () => parseMappaConfigFromArticles(articles),
     [articles]
   );
+  const dbBaselineConfig = cloudConfig ?? DEFAULT_MAPPA_CONFIG;
   const [optimisticSavedConfig, setOptimisticSavedConfig] =
-    useState<Mappa2DimensionsConfig | null>(null);
+    useState<MappaDimensionsConfig | null>(null);
+  const optimisticSavedConfigRef = useRef<MappaDimensionsConfig | null>(null);
+  optimisticSavedConfigRef.current = optimisticSavedConfig;
   const savedDbConfig = optimisticSavedConfig ?? dbBaselineConfig;
 
-  const [config, setConfig] = useState<Mappa2DimensionsConfig>(
-    () => parseMappa2ConfigFromArticles(articles) ?? readLocalMappa2Config() ?? DEFAULT_MAPPA2_CONFIG
+  const [config, setConfig] = useState<MappaDimensionsConfig>(
+    () => parseMappaConfigFromArticles(articles) ?? readLocalMappaConfig() ?? DEFAULT_MAPPA_CONFIG
   );
-  const [hydratedFromCloud, setHydratedFromCloud] = useState(false);
-  const [undoStack, setUndoStack] = useState<Mappa2DimensionsConfig[]>([]);
+  const lastCloudBaselineRef = useRef<MappaDimensionsConfig | null>(cloudConfig);
+  const userEditedSinceMountRef = useRef(false);
+  const [undoStack, setUndoStack] = useState<MappaDimensionsConfig[]>([]);
   const [isSavingDb, setIsSavingDb] = useState(false);
   const [justSavedDb, setJustSavedDb] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== 'undefined'
       ? document.documentElement.classList.contains('dark')
       : true
   );
-  const [selection, setSelection] = useState<Mappa2Selection | null>(null);
+  const [selection, setSelection] = useState<MappaSelection | null>(null);
   const [doorOpenByKey, setDoorOpenByKey] = useState<Record<string, boolean>>({});
   const [vetrataOpenByKey, setVetrataOpenByKey] = useState<Record<string, boolean>>({});
   const [showRoomLabels, setShowRoomLabels] = useState(false);
@@ -155,7 +161,7 @@ export function Mappa2View({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedRooms, setExpandedRooms] = useState<Record<string, boolean>>({});
   const [globalExpanded, setGlobalExpanded] = useState(false);
-  const [cameraRequest, setCameraRequest] = useState<Mappa2CameraPreset | null>(null);
+  const [cameraRequest, setCameraRequest] = useState<MappaCameraPreset | null>(null);
   const [productSearch, setProductSearch] = useState('');
 
   const [inlineCmDraft, setInlineCmDraft] = useState('');
@@ -165,12 +171,12 @@ export function Mappa2View({
   configRef.current = config;
   const undoStackRef = useRef(undoStack);
   undoStackRef.current = undoStack;
-  const continuousBaseRef = useRef<Mappa2DimensionsConfig | null>(null);
+  const continuousBaseRef = useRef<MappaDimensionsConfig | null>(null);
   const continuousTimerRef = useRef<number | null>(null);
   const focusedFieldRef = useRef<string | null>(null);
   const consumedFocusNonceRef = useRef<number | null>(null);
   const accordionScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingScrollRef = useRef<{ roomId: Mappa2RoomId; itemId: string } | null>(null);
+  const pendingScrollRef = useRef<{ roomId: MappaRoomId; itemId: string } | null>(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -182,32 +188,50 @@ export function Mappa2View({
   }, []);
 
   useEffect(() => {
-    if (!articlesLoaded || hydratedFromCloud) return;
-    const fromCloud = parseMappa2ConfigFromArticles(articles);
-    if (fromCloud) {
-      setConfig(fromCloud);
-      writeLocalMappa2Config(fromCloud);
+    if (!articlesLoaded) return;
+    if (!cloudConfig) return;
+    if (optimisticSavedConfigRef.current) {
+      if (areMappaConfigsEqual(cloudConfig, optimisticSavedConfigRef.current)) {
+        lastCloudBaselineRef.current = cloudConfig;
+        setOptimisticSavedConfig(null);
+      }
+      return;
     }
-    setHydratedFromCloud(true);
-  }, [articles, articlesLoaded, hydratedFromCloud]);
+    const prevCloud = lastCloudBaselineRef.current;
+    const isInitialOrChanged =
+      !prevCloud ||
+      !areMappaConfigsEqual(prevCloud, cloudConfig) ||
+      (!userEditedSinceMountRef.current && !areMappaConfigsEqual(configRef.current, cloudConfig));
+    if (!isInitialOrChanged) return;
+    const hasLocalUnsavedDraft =
+      userEditedSinceMountRef.current &&
+      (prevCloud ? !areMappaConfigsEqual(configRef.current, prevCloud) : true);
+    lastCloudBaselineRef.current = cloudConfig;
+    if (!hasLocalUnsavedDraft) {
+      setConfig(cloudConfig);
+      writeLocalMappaConfig(cloudConfig);
+      setUndoStack([]);
+      setSaveError(null);
+    }
+  }, [articlesLoaded, cloudConfig]);
 
   useEffect(() => {
-    if (optimisticSavedConfig && areMappa2ConfigsEqual(dbBaselineConfig, optimisticSavedConfig)) {
+    if (optimisticSavedConfig && areMappaConfigsEqual(dbBaselineConfig, optimisticSavedConfig)) {
       setOptimisticSavedConfig(null);
     }
   }, [dbBaselineConfig, optimisticSavedConfig]);
 
   const hasUnsavedChanges = useMemo(
-    () => !areMappa2ConfigsEqual(config, savedDbConfig),
+    () => !areMappaConfigsEqual(config, savedDbConfig),
     [config, savedDbConfig]
   );
   const isAlreadyDefault = useMemo(
-    () => areMappa2ConfigsEqual(config, DEFAULT_MAPPA2_CONFIG),
+    () => areMappaConfigsEqual(config, DEFAULT_MAPPA_CONFIG),
     [config]
   );
   const canUndo = undoStack.length > 0 || continuousBaseRef.current !== null;
 
-  const model = useMemo(() => buildMappa2Model(config), [config]);
+  const model = useMemo(() => buildMappaModel(config), [config]);
 
   const userConfirmedSet = useMemo(
     () => new Set(config.confirmedFaceIds || []),
@@ -217,7 +241,7 @@ export function Mappa2View({
   // Per-room perimeter checklist & confirmation progress
   const roomSummaries = useMemo(() => {
     const map: Record<
-      Mappa2RoomId,
+      MappaRoomId,
       {
         items: RoomPerimeterMeasureItem[];
         confirmedCount: number;
@@ -258,7 +282,7 @@ export function Mappa2View({
       });
     }
 
-    for (const roomId of Object.keys(map) as Mappa2RoomId[]) {
+    for (const roomId of Object.keys(map) as MappaRoomId[]) {
       const entry = map[roomId];
       // Show unconfirmed ("da confermare") items first, then confirmed items
       entry.items.sort((a, b) => Number(a.isExact) - Number(b.isExact));
@@ -334,6 +358,12 @@ export function Mappa2View({
         } else if (activeFurnKind === 'robot_dock') {
           if (/narwal|flow|robot|aspirapol|lavapav|stazion|dock/i.test(text)) s += 30;
           if (/salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'wall_shelf_unit') {
+          if (/paretin|mensol|pensil|scaffal|attrezzat|portaspezie|cucina/i.test(text)) s += 30;
+          if (/cucina|salone|soggiorno/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'kitchen_run') {
+          if (/veneta|cucin|piano\s*cottura|induzion|cappa|lavello|miscelator|top/i.test(text)) s += 30;
+          if (/cucina|salone|soggiorno/i.test(item.room || '')) s += 15;
         } else {
           if (/scrivani|desk|tavolo/i.test(text)) s += 30;
           if (/maurizio/i.test(item.room || '')) s += 15;
@@ -344,7 +374,7 @@ export function Mappa2View({
     });
   }, [activeFurnKind, activeFurnLinkedId, productSearch, researches]);
 
-  const activeSelection = useMemo<Mappa2Selection | null>(() => {
+  const activeSelection = useMemo<MappaSelection | null>(() => {
     if (!selection) return null;
     if (selection.kind === 'face') {
       const updated = model.faces.find((f) => f.id === selection.face.id);
@@ -472,7 +502,7 @@ export function Mappa2View({
     onConsumeFocusFurniture?.();
   }, [focusFurnitureRequest, model.furniture, onConsumeFocusFurniture]);
 
-  const activeComposite: Mappa2CompositeWallGroup | null = useMemo(() => {
+  const activeComposite: MappaCompositeWallGroup | null = useMemo(() => {
     if (!activeSelection || activeSelection.kind === 'furniture') return null;
     const compId =
       activeSelection.kind === 'face'
@@ -482,7 +512,7 @@ export function Mappa2View({
     return model.compositeWalls.find((c) => c.id === compId) || null;
   }, [activeSelection, model.compositeWalls]);
 
-  const handleSelectCompositeSegment = (seg: Mappa2CompositeSegment) => {
+  const handleSelectCompositeSegment = (seg: MappaCompositeSegment) => {
     if (seg.targetKind === 'face') {
       const f = model.faces.find((x) => x.id === seg.targetId);
       if (f) setSelection({ kind: 'face', face: f });
@@ -492,7 +522,7 @@ export function Mappa2View({
     }
   };
 
-  const renderCompositeBreakdown = (group: Mappa2CompositeWallGroup) => {
+  const renderCompositeBreakdown = (group: MappaCompositeWallGroup) => {
     const activeTargetId =
       activeSelection?.kind === 'face'
         ? activeSelection.face.id
@@ -505,7 +535,7 @@ export function Mappa2View({
         <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap shrink-0">
           Totale parete{' '}
           <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
-            {formatMappa2Measurement(group.totalLengthM)}
+            {formatMappaMeasurement(group.totalLengthM)}
           </span>
         </div>
 
@@ -529,7 +559,7 @@ export function Mappa2View({
               >
                 <span className="text-[10px] truncate opacity-85">{seg.shortLabel}</span>
                 <span className="text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0">
-                  {formatMappa2Measurement(seg.lengthM)}
+                  {formatMappaMeasurement(seg.lengthM)}
                 </span>
               </button>
             );
@@ -575,7 +605,7 @@ export function Mappa2View({
     }
     const base = continuousBaseRef.current;
     continuousBaseRef.current = null;
-    if (base && !areMappa2ConfigsEqual(base, configRef.current)) {
+    if (base && !areMappaConfigsEqual(base, configRef.current)) {
       setUndoStack((prev) => [...prev.slice(-39), base]);
     }
   }, []);
@@ -589,13 +619,16 @@ export function Mappa2View({
   }, []);
 
   const applyDraftContinuous = useCallback(
-    (nextRaw: Mappa2DimensionsConfig) => {
-      const clean = sanitizeMappa2Config({ ...nextRaw, updatedAt: new Date().toISOString() });
+    (nextRaw: MappaDimensionsConfig) => {
+      if (readOnly) return;
+      const clean = sanitizeMappaConfig({ ...nextRaw, updatedAt: new Date().toISOString() });
       if (continuousBaseRef.current === null) {
         continuousBaseRef.current = configRef.current;
       }
+      userEditedSinceMountRef.current = true;
+      setSaveError(null);
       setConfig(clean);
-      writeLocalMappa2Config(clean);
+      writeLocalMappaConfig(clean);
       if (continuousTimerRef.current !== null) {
         window.clearTimeout(continuousTimerRef.current);
       }
@@ -603,23 +636,27 @@ export function Mappa2View({
         finalizeContinuousUndo();
       }, 750);
     },
-    [finalizeContinuousUndo]
+    [finalizeContinuousUndo, readOnly]
   );
 
   const commitConfig = useCallback(
-    (nextRaw: Mappa2DimensionsConfig) => {
+    (nextRaw: MappaDimensionsConfig) => {
+      if (readOnly) return;
       finalizeContinuousUndo();
-      const clean = sanitizeMappa2Config({ ...nextRaw, updatedAt: new Date().toISOString() });
-      if (!areMappa2ConfigsEqual(configRef.current, clean)) {
+      const clean = sanitizeMappaConfig({ ...nextRaw, updatedAt: new Date().toISOString() });
+      if (!areMappaConfigsEqual(configRef.current, clean)) {
         setUndoStack((prev) => [...prev.slice(-39), configRef.current]);
       }
+      userEditedSinceMountRef.current = true;
+      setSaveError(null);
       setConfig(clean);
-      writeLocalMappa2Config(clean);
+      writeLocalMappaConfig(clean);
     },
-    [finalizeContinuousUndo]
+    [finalizeContinuousUndo, readOnly]
   );
 
   const handleUndo = useCallback(() => {
+    if (readOnly) return;
     if (continuousTimerRef.current !== null) {
       window.clearTimeout(continuousTimerRef.current);
       continuousTimerRef.current = null;
@@ -627,12 +664,12 @@ export function Mappa2View({
     focusedFieldRef.current = null;
     if (
       continuousBaseRef.current &&
-      !areMappa2ConfigsEqual(continuousBaseRef.current, configRef.current)
+      !areMappaConfigsEqual(continuousBaseRef.current, configRef.current)
     ) {
       const restored = continuousBaseRef.current;
       continuousBaseRef.current = null;
       setConfig(restored);
-      writeLocalMappa2Config(restored);
+      writeLocalMappaConfig(restored);
       return;
     }
     continuousBaseRef.current = null;
@@ -641,10 +678,11 @@ export function Mappa2View({
     const prevCfg = stack[stack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setConfig(prevCfg);
-    writeLocalMappa2Config(prevCfg);
-  }, []);
+    writeLocalMappaConfig(prevCfg);
+  }, [readOnly]);
 
   useEffect(() => {
+    if (readOnly) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
         const target = e.target as HTMLElement | null;
@@ -655,41 +693,55 @@ export function Mappa2View({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo]);
+  }, [handleUndo, readOnly]);
 
   const handleSaveToDb = async () => {
     if (readOnly || isSavingDb) return;
     finalizeContinuousUndo();
-    const clean = sanitizeMappa2Config({ ...configRef.current, updatedAt: new Date().toISOString() });
+    const clean = sanitizeMappaConfig({ ...configRef.current, updatedAt: new Date().toISOString() });
     setIsSavingDb(true);
+    setSaveError(null);
     try {
       await onSaveConfig(clean);
       continuousBaseRef.current = null;
+      userEditedSinceMountRef.current = false;
+      lastCloudBaselineRef.current = clean;
       setUndoStack([]);
       setOptimisticSavedConfig(clean);
       setConfig(clean);
-      writeLocalMappa2Config(clean);
+      writeLocalMappaConfig(clean);
       setJustSavedDb(true);
       window.setTimeout(() => setJustSavedDb(false), 2200);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Salvataggio su DB non riuscito. Verifica la connessione e riprova.';
+      setSaveError(msg);
     } finally {
       setIsSavingDb(false);
     }
   };
 
   const handleRestoreSavedDb = () => {
+    if (readOnly) return;
     focusedFieldRef.current = null;
     commitConfig(savedDbConfig);
+    userEditedSinceMountRef.current = false;
+    setSaveError(null);
   };
 
   const commitFurnitureLink = (itemId: string, productId?: string) => {
-    const nextLinks = { ...(config.furnitureLinks || {}) };
+    if (readOnly) return;
+    const baseCfg = configRef.current;
+    const nextLinks = { ...(baseCfg.furnitureLinks || {}) };
     if (productId) {
       nextLinks[itemId] = productId;
     } else {
       delete nextLinks[itemId];
     }
     commitConfig({
-      ...config,
+      ...baseCfg,
       furnitureLinks: nextLinks,
       deskLinkedProductId:
         itemId === 'furn_mau_scrivania' ? productId : nextLinks.furn_mau_scrivania,
@@ -710,15 +762,16 @@ export function Mappa2View({
   };
 
   const applyParamCmLive = (
-    key: Mappa2EditableParamKey,
+    key: MappaEditableParamKey,
     rawStr: string,
     clampIfOutOfRange = false
   ) => {
+    if (readOnly) return;
     const normalized = rawStr.trim().replace(',', '.');
     if (!normalized) return;
     const parsed = Number(normalized);
     if (!Number.isFinite(parsed)) return;
-    const meta = MAPPA2_PARAM_META[key];
+    const meta = MAPPA_PARAM_META[key];
     if (!clampIfOutOfRange && (parsed < meta.minCm || parsed > meta.maxCm)) {
       return;
     }
@@ -730,19 +783,20 @@ export function Mappa2View({
   };
 
   const handleResetDefaults = () => {
+    if (readOnly) return;
     focusedFieldRef.current = null;
-    commitConfig({ ...DEFAULT_MAPPA2_CONFIG });
+    commitConfig({ ...DEFAULT_MAPPA_CONFIG });
   };
 
-  const triggerPreset = (preset: Omit<Mappa2CameraPreset, 'nonce'>) => {
-    setCameraRequest({ ...preset, nonce: Date.now() } as Mappa2CameraPreset);
+  const triggerPreset = (preset: Omit<MappaCameraPreset, 'nonce'>) => {
+    setCameraRequest({ ...preset, nonce: Date.now() } as MappaCameraPreset);
   };
 
-  const focusRoom = (roomId: Mappa2RoomId) => {
+  const focusRoom = (roomId: MappaRoomId) => {
     setCameraRequest({ type: 'room', roomId, nonce: Date.now() });
   };
 
-  const toggleRoomAccordion = (roomId: Mappa2RoomId) => {
+  const toggleRoomAccordion = (roomId: MappaRoomId) => {
     setExpandedRooms((prev) => ({
       ...prev,
       [roomId]: !prev[roomId],
@@ -750,11 +804,11 @@ export function Mappa2View({
   };
 
   const renderParamSliderControl = (
-    key: Mappa2EditableParamKey,
+    key: MappaEditableParamKey,
     idPrefix: string,
     customHint?: string
   ) => {
-    const meta = MAPPA2_PARAM_META[key];
+    const meta = MAPPA_PARAM_META[key];
     const currentMeters = config[key] as number;
     const currentCm = Math.round(currentMeters * 1000) / 10;
     const draftVal = allDrafts[key] ?? metersToCmString(currentMeters);
@@ -773,7 +827,7 @@ export function Mappa2View({
               {meta.label}
             </label>
             <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums">
-              {formatMappa2Measurement(currentMeters)}
+              {formatMappaMeasurement(currentMeters)}
               {customHint ? ` · ${customHint}` : ''}
             </div>
           </div>
@@ -804,7 +858,9 @@ export function Mappa2View({
                   }));
                 }
               }}
-              className="w-14 h-6 px-1.5 rounded border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              className={`w-14 h-6 px-1.5 rounded border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 ${
+                readOnly ? 'opacity-65 cursor-not-allowed' : ''
+              }`}
             />
             <span className="text-[11px] text-slate-400">cm</span>
           </div>
@@ -826,7 +882,9 @@ export function Mappa2View({
           onPointerUp={finalizeContinuousUndo}
           onTouchEnd={finalizeContinuousUndo}
           onKeyUp={finalizeContinuousUndo}
-          className="w-full h-1.5 accent-indigo-600 cursor-pointer"
+          className={`w-full h-1.5 accent-indigo-600 ${
+            readOnly ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+          }`}
         />
       </div>
     );
@@ -836,7 +894,7 @@ export function Mappa2View({
     <div className="flex flex-col lg:flex-row gap-3 w-full lg:h-[calc(100dvh-96px)] lg:min-h-[540px]">
       {/* Left: Main 3D Interactive Canvas Viewport */}
       <div className="relative flex-1 min-w-0 h-[52dvh] min-h-[340px] lg:h-full rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-stone-950">
-        <Mappa2Canvas3D
+        <MappaCanvas3D
           model={model}
           selection={activeSelection}
           onSelect={setSelection}
@@ -851,13 +909,42 @@ export function Mappa2View({
 
         {/* Minimal Top Bar Overlay */}
         <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex items-center gap-3 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
             <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
               Mappa · Piantina 3D
             </div>
             <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
               Pareti confermate opache · Da confermare trasparenti
             </span>
+            {readOnly && (
+              <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 inline-flex items-center gap-1 whitespace-nowrap">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Solo lettura</span>
+              </span>
+            )}
+            {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+              <button
+                type="button"
+                onClick={() => void handleSaveToDb()}
+                disabled={isSavingDb}
+                className="h-6 px-2.5 rounded bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Save className="w-3 h-3" />
+                <span>{isSavingDb ? 'Salvo su DB...' : 'Salva su DB'}</span>
+              </button>
+            )}
+            {!readOnly && !hasUnsavedChanges && justSavedDb && (
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap">
+                <Check className="w-3 h-3" />
+                <span>Salvata su DB</span>
+              </span>
+            )}
+            {!readOnly && saveError && (
+              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span className="truncate max-w-[240px]">{saveError}</span>
+              </span>
+            )}
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs overflow-x-auto max-w-full">
@@ -993,11 +1080,11 @@ export function Mappa2View({
                         )}
                       <div className="text-right">
                         <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
-                          {formatMappa2Measurement(activeSelection.face.lengthM)}
+                          {formatMappaMeasurement(activeSelection.face.lengthM)}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
-                          H {formatMappa2Measurement(activeSelection.face.heightM)} · Sp.{' '}
-                          {formatMappa2Measurement(activeSelection.face.thicknessM)}
+                          H {formatMappaMeasurement(activeSelection.face.heightM)} · Sp.{' '}
+                          {formatMappaMeasurement(activeSelection.face.thicknessM)}
                         </div>
                       </div>
                       <button
@@ -1045,20 +1132,20 @@ export function Mappa2View({
 
                   {activeSelection.face.editableParamKey && !readOnly && (() => {
                     const paramKey = activeSelection.face.editableParamKey;
-                    const meta = MAPPA2_PARAM_META[paramKey];
+                    const meta = MAPPA_PARAM_META[paramKey];
                     const currentCm = Math.round((config[paramKey] as number) * 1000) / 10;
                     return (
                       <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <label
-                            htmlFor="mappa2-face-len-slider"
+                            htmlFor="mappa-face-len-slider"
                             className="text-xs font-medium text-slate-600 dark:text-stone-300 truncate"
                           >
                             {meta.label}
                           </label>
                           <div className="flex items-center border border-slate-300 dark:border-white/20 rounded-md bg-slate-50 dark:bg-stone-950 px-2 h-7 shrink-0">
                             <input
-                              id="mappa2-face-len-input"
+                              id="mappa-face-len-input"
                               type="text"
                               inputMode="decimal"
                               value={inlineCmDraft}
@@ -1084,7 +1171,7 @@ export function Mappa2View({
                           </div>
                         </div>
                         <input
-                          id="mappa2-face-len-slider"
+                          id="mappa-face-len-slider"
                           type="range"
                           min={meta.minCm}
                           max={meta.maxCm}
@@ -1109,9 +1196,11 @@ export function Mappa2View({
                   const op = activeSelection.opening;
                   const sameCorniceSideTop =
                     Math.abs(op.corniceSideM - op.corniceTopM) < 0.002;
-                  const corniceDimText = sameCorniceSideTop
-                    ? formatMappa2Measurement(op.corniceSideM)
-                    : `${formatMappa2Measurement(op.corniceSideM)} / ${formatMappa2Measurement(op.corniceTopM)}`;
+                  const corniceDimText = op.vetrataSpec
+                    ? `${formatMappaMeasurement(op.vetrataSpec.outerStartM)} / ${formatMappaMeasurement(op.vetrataSpec.outerEndM)}`
+                    : sameCorniceSideTop
+                      ? formatMappaMeasurement(op.corniceSideM)
+                      : `${formatMappaMeasurement(op.corniceSideM)} / ${formatMappaMeasurement(op.corniceTopM)}`;
 
                   return (
                     <div className="px-3.5 py-2.5 space-y-2">
@@ -1128,7 +1217,7 @@ export function Mappa2View({
                         <div className="flex items-center gap-1.5 shrink-0">
                           {op.kind === 'door' ? (
                             (() => {
-                              const physKey = getMappa2PhysicalOpeningKey(op);
+                              const physKey = getMappaPhysicalOpeningKey(op);
                               const isDoorOpen = doorOpenByKey[physKey] ?? true;
                               return (
                                 <button
@@ -1148,7 +1237,7 @@ export function Mappa2View({
                             })()
                           ) : (
                             (() => {
-                              const physKey = getMappa2PhysicalOpeningKey(op);
+                              const physKey = getMappaPhysicalOpeningKey(op);
                               const isVetOpen = vetrataOpenByKey[physKey] ?? false;
                               return (
                                 <button
@@ -1185,11 +1274,11 @@ export function Mappa2View({
                             Spessore
                           </span>
                           <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
-                            {formatMappa2Measurement(op.wallThicknessM)}
+                            {formatMappaMeasurement(op.wallThicknessM)}
                             {op.corniceDepthM && (
                               <span className="text-amber-600 dark:text-amber-400 font-semibold">
                                 {' '}
-                                (con cornici {formatMappa2Measurement(op.corniceDepthM)})
+                                (con cornici {formatMappaMeasurement(op.corniceDepthM)})
                               </span>
                             )}
                           </span>
@@ -1199,7 +1288,7 @@ export function Mappa2View({
                             Anta
                           </span>
                           <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {formatMappa2Measurement(op.leafThicknessM)}
+                            {formatMappaMeasurement(op.leafThicknessM)}
                           </span>
                         </div>
                         <div className="whitespace-nowrap">
@@ -1207,8 +1296,8 @@ export function Mappa2View({
                             Vano
                           </span>
                           <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {formatMappa2Measurement(op.widthM)} ×{' '}
-                            {formatMappa2Measurement(op.heightM)}
+                            {formatMappaMeasurement(op.widthM)} ×{' '}
+                            {formatMappaMeasurement(op.heightM)}
                           </span>
                         </div>
                         <div className="whitespace-nowrap">
@@ -1220,6 +1309,33 @@ export function Mappa2View({
                           </span>
                         </div>
                       </div>
+
+                      {op.vetrataSpec && (
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-4 sm:grid-cols-8 gap-1 text-[10px] tabular-nums">
+                          {[
+                            { lbl: 'Corn. vet.', val: op.vetrataSpec.outerStartM, glass: false },
+                            { lbl: 'Interna', val: op.vetrataSpec.innerStartM, glass: false },
+                            { lbl: 'Telaio N', val: op.vetrataSpec.stileStartM, glass: false },
+                            { lbl: 'Vetro 1', val: op.vetrataSpec.pane1WidthM, glass: true },
+                            { lbl: 'Centro', val: op.vetrataSpec.centerMullionM, glass: false },
+                            { lbl: 'Vetro 2', val: op.vetrataSpec.pane2WidthM, glass: true },
+                            { lbl: 'Telaio S', val: op.vetrataSpec.stileEndM, glass: false },
+                            { lbl: 'Corn. muro', val: op.vetrataSpec.outerEndM, glass: false },
+                          ].map((part) => (
+                            <div
+                              key={part.lbl}
+                              className={`rounded px-1.5 py-1 border ${
+                                part.glass
+                                  ? 'border-sky-300/70 bg-sky-50/80 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/35 dark:text-sky-200'
+                                  : 'border-slate-200 bg-slate-50/80 text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-stone-200'
+                              }`}
+                            >
+                              <div className="truncate opacity-80">{part.lbl}</div>
+                              <div className="font-mono font-bold">{formatMappaMeasurement(part.val)}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {activeComposite && renderCompositeBreakdown(activeComposite)}
                     </div>
@@ -1248,11 +1364,11 @@ export function Mappa2View({
                         <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
                             <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
-                              {formatMappa2Measurement(furn.widthM)} ×{' '}
-                              {formatMappa2Measurement(furn.depthM)}
+                              {formatMappaMeasurement(furn.widthM)} ×{' '}
+                              {formatMappaMeasurement(furn.depthM)}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
-                              H {formatMappa2Measurement(furn.heightM)} ·{' '}
+                              H {formatMappaMeasurement(furn.heightM)} ·{' '}
                               {furn.kind === 'desk'
                                 ? `Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
                                 : furn.kind === 'sideboard'
@@ -1263,7 +1379,11 @@ export function Mappa2View({
                                       ? 'Sopra cassettone dx'
                                       : furn.kind === 'robot_dock'
                                         ? 'Parete Nord-Est'
-                                        : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`}
+                                        : furn.kind === 'wall_shelf_unit'
+                                          ? 'Parete Est · 1 cm da nord'
+                                          : furn.kind === 'kitchen_run'
+                                            ? 'Parete Est · Veneta Cucine'
+                                            : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`}
                             </div>
                           </div>
                           {!readOnly && furn.kind === 'desk' && (
@@ -1271,7 +1391,7 @@ export function Mappa2View({
                               type="button"
                               onClick={() =>
                                 commitConfig({
-                                  ...config,
+                                  ...configRef.current,
                                   deskOrientation: furn.orientation === 'nord' ? 'ovest' : 'nord',
                                 })
                               }
@@ -1287,8 +1407,8 @@ export function Mappa2View({
                               type="button"
                               onClick={() =>
                                 commitConfig({
-                                  ...config,
-                                  bedWall: config.bedWall === 'est' ? 'nord' : 'est',
+                                  ...configRef.current,
+                                  bedWall: configRef.current.bedWall === 'est' ? 'nord' : 'est',
                                 })
                               }
                               title="Sposta testiera e carta da parati tra Parete Nord e Parete Est"
@@ -1364,7 +1484,18 @@ export function Mappa2View({
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveToDb()}
+                                  disabled={isSavingDb}
+                                  className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <Save className="w-3 h-3" />
+                                  <span>{isSavingDb ? 'Salvo...' : 'Salva su DB'}</span>
+                                </button>
+                              )}
                               {linkedProd && onOpenProductResearch && (
                                 <button
                                   type="button"
@@ -1388,37 +1519,39 @@ export function Mappa2View({
                               )}
                             </div>
                           </div>
-                        ) : !readOnly ? (
-                          researches.length === 0 ? (
-                            <div className="text-xs text-slate-500 dark:text-stone-400">
-                              Nessun prodotto presente nella sezione Prodotti.
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                              {sortedFilteredResearches.slice(0, 24).map((prod) => {
-                                const pVal = prod.paidPriceEur ?? prod.priceEur;
-                                return (
-                                  <button
-                                    key={prod.id}
-                                    type="button"
-                                    onClick={() => commitFurnitureLink(furn.id, prod.id)}
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left shrink-0 max-w-[200px] transition-colors"
-                                  >
-                                    <div className="text-xs font-semibold truncate">
-                                      {prod.title}
-                                    </div>
-                                    <div className="text-[10px] font-mono tabular-nums truncate text-slate-500 dark:text-stone-400">
-                                      {prod.store || prod.category}
-                                      {typeof pVal === 'number'
-                                        ? ` · € ${pVal.toFixed(0)}`
-                                        : ''}
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )
-                        ) : null}
+                        ) : readOnly ? (
+                          <div className="text-xs text-slate-500 dark:text-stone-400">
+                            Nessun prodotto collegato a questo arredo.
+                          </div>
+                        ) : researches.length === 0 ? (
+                          <div className="text-xs text-slate-500 dark:text-stone-400">
+                            Nessun prodotto presente nella sezione Prodotti.
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                            {sortedFilteredResearches.slice(0, 24).map((prod) => {
+                              const pVal = prod.paidPriceEur ?? prod.priceEur;
+                              return (
+                                <button
+                                  key={prod.id}
+                                  type="button"
+                                  onClick={() => commitFurnitureLink(furn.id, prod.id)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left shrink-0 max-w-[200px] transition-colors"
+                                >
+                                  <div className="text-xs font-semibold truncate">
+                                    {prod.title}
+                                  </div>
+                                  <div className="text-[10px] font-mono tabular-nums truncate text-slate-500 dark:text-stone-400">
+                                    {prod.store || prod.category}
+                                    {typeof pVal === 'number'
+                                      ? ` · € ${pVal.toFixed(0)}`
+                                      : ''}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1471,16 +1604,25 @@ export function Mappa2View({
           {/* DB Save / Undo / Restore Strip */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
             <div className="text-[11px] font-medium text-slate-600 dark:text-stone-300 truncate inline-flex items-center gap-1.5">
-              {justSavedDb && (
-                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              {readOnly ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400 shrink-0" />
+                  <span>Modalità sola lettura</span>
+                </>
+              ) : (
+                <>
+                  {justSavedDb && (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                  <span>
+                    {justSavedDb
+                      ? 'Salvata su DB'
+                      : hasUnsavedChanges
+                        ? 'Modifiche in bozza'
+                        : 'Allineata al DB'}
+                  </span>
+                </>
               )}
-              <span>
-                {justSavedDb
-                  ? 'Salvata su DB'
-                  : hasUnsavedChanges
-                    ? 'Modifiche in bozza'
-                    : 'Allineata al DB'}
-              </span>
             </div>
 
             {!readOnly && (canUndo || hasUnsavedChanges || isSavingDb) && (
@@ -1523,6 +1665,13 @@ export function Mappa2View({
               </div>
             )}
           </div>
+
+          {saveError && (
+            <div className="px-2.5 py-1.5 rounded-md border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 text-[11px] font-medium text-rose-700 dark:text-rose-200 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="min-w-0 break-words">{saveError}</span>
+            </div>
+          )}
         </div>
 
         {/* Scrollable Vertical Room Accordions */}
@@ -1645,7 +1794,7 @@ export function Mappa2View({
                               0.5,
                               3.605 - (config.corridoioWidthM + 0.13)
                             );
-                            hint = `Bagno largh. ${formatMappa2Measurement(bagnoActualW)}`;
+                            hint = `Bagno largh. ${formatMappaMeasurement(bagnoActualW)}`;
                           }
                           return renderParamSliderControl(pKey, `rm-${rm.id}`, hint);
                         })}
@@ -1744,25 +1893,25 @@ export function Mappa2View({
                                   </div>
                                   <div className="text-[10px] text-slate-500 dark:text-stone-400 truncate">
                                     {item.kind === 'opening'
-                                      ? `Confermata · Spessore ${formatMappa2Measurement(item.opening.wallThicknessM)}${
+                                      ? `Confermata · Spessore ${formatMappaMeasurement(item.opening.wallThicknessM)}${
                                           item.opening.corniceDepthM
-                                            ? ` (con cornici ${formatMappa2Measurement(item.opening.corniceDepthM)})`
+                                            ? ` (con cornici ${formatMappaMeasurement(item.opening.corniceDepthM)})`
                                             : ''
-                                        } · Anta ${formatMappa2Measurement(item.opening.leafThicknessM)}`
+                                        } · Anta ${formatMappaMeasurement(item.opening.leafThicknessM)}`
                                       : item.isExact
                                         ? isBuiltInLocked
-                                          ? `Confermata (fissa) · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
-                                          : `Confermata · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
+                                          ? `Confermata (fissa) · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
+                                          : `Confermata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
                                         : item.isDeduced
-                                          ? `Da confermare · dedotta ortogonale · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`
-                                          : `Da confermare · stimata · Sp. ${formatMappa2Measurement(item.face.thicknessM)}`}
+                                          ? `Da confermare · dedotta ortogonale · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
+                                          : `Da confermare · stimata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`}
                                   </div>
                                 </div>
                               </button>
 
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                                  {formatMappa2Measurement(item.lengthM)}
+                                  {formatMappaMeasurement(item.lengthM)}
                                 </span>
 
                                 {!readOnly && item.kind === 'face' && !item.isExact && (
@@ -1788,14 +1937,14 @@ export function Mappa2View({
                         new Set(
                           model.openings
                             .filter((o) => o.roomId === rm.id && o.kind === 'door')
-                            .map((o) => getMappa2PhysicalOpeningKey(o))
+                            .map((o) => getMappaPhysicalOpeningKey(o))
                         )
                       );
                       const roomVetrataKeys = Array.from(
                         new Set(
                           model.openings
                             .filter((o) => o.roomId === rm.id && o.kind === 'vetrata')
-                            .map((o) => getMappa2PhysicalOpeningKey(o))
+                            .map((o) => getMappaPhysicalOpeningKey(o))
                         )
                       );
                       if (roomDoorKeys.length === 0 && roomVetrataKeys.length === 0) return null;
@@ -1901,7 +2050,7 @@ export function Mappa2View({
                     Altezza soffitto casa
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
-                    H {formatMappa2Measurement(config.ceilingHeightM)} · Tutti gli ambienti
+                    H {formatMappaMeasurement(config.ceilingHeightM)} · Tutti gli ambienti
                   </div>
                 </div>
               </div>

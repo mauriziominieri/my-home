@@ -550,6 +550,9 @@ function diffHomeArticleFields(
       changedDetails.push(
         docId.startsWith('lavoro_profile_') ? 'Profilo lavoro/pensione aggiornato' : 'Dati cedolino aggiornati'
       );
+    } else if (docId === MAPPA_DOC_ID || next.room === SYSTEM_ROOM_MAPPA) {
+      changedFields.push('manualExtractText');
+      changedDetails.push('Configurazione mappa e collegamenti arredi aggiornati');
     }
   }
 
@@ -821,18 +824,20 @@ import {
 import { WorkCareerView } from './components/WorkCareerView';
 import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
-import { Mappa2View } from './components/Mappa2View';
+import { MappaView } from './components/MappaView';
 import {
-  buildMappa2Model,
-  DEFAULT_MAPPA2_CONFIG,
-  MAPPA2_DOC_ID,
-  Mappa2DimensionsConfig,
-  mappa2ConfigToArticlePayload,
-  Mappa2FurnitureItem,
-  parseMappa2ConfigFromArticles,
-  readLocalMappa2Config,
-  sanitizeMappa2Config,
-} from './utils/mappa2Model';
+  buildMappaModel,
+  DEFAULT_MAPPA_CONFIG,
+  MAPPA_DOC_ID,
+  MappaDimensionsConfig,
+  mappaConfigToArticlePayload,
+  MappaFurnitureItem,
+  parseMappaConfigFromArticles,
+  readLocalMappaConfig,
+  sanitizeMappaConfig,
+  SYSTEM_ROOM_MAPPA,
+  writeLocalMappaConfig,
+} from './utils/mappaModel';
 import { SettingsView } from './components/SettingsView';
 import {
   SimulatedOpsQueueList,
@@ -931,7 +936,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'panoramica', label: 'Panoramica', icon: LayoutDashboard },
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
   { id: 'domotica', label: 'Clima & Domotica', icon: Thermometer },
-  { id: 'mappa2', label: 'Mappa', icon: Box },
+  { id: 'mappa', label: 'Mappa', icon: Box },
   { id: 'bollette', label: 'Bollette', icon: Receipt },
   { id: 'documenti', label: 'Documenti', icon: FolderOpen },
   { id: 'lavoro', label: 'Lavoro', icon: Briefcase },
@@ -953,18 +958,16 @@ const ACTIVE_NAV_STORAGE_KEY = 'myhome_active_nav';
 
 function resolveInitialNavSection(): NavSection {
   if (typeof window !== 'undefined') {
-    const hashStr = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
-    const hashNormalized = (hashStr === 'mappa' ? 'mappa2' : hashStr) as NavSection;
-    if (VALID_NAV_SECTIONS.has(hashNormalized)) {
-      return hashNormalized;
+    const hashStr = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() as NavSection;
+    if (VALID_NAV_SECTIONS.has(hashStr)) {
+      return hashStr;
     }
     const startSetting = getAppSettings().defaultStartSection;
     if (startSetting !== 'remember_last' && VALID_NAV_SECTIONS.has(startSetting)) {
       return startSetting;
     }
     try {
-      const savedRaw = window.localStorage.getItem(ACTIVE_NAV_STORAGE_KEY);
-      const saved = (savedRaw === 'mappa' ? 'mappa2' : savedRaw) as NavSection | null;
+      const saved = window.localStorage.getItem(ACTIVE_NAV_STORAGE_KEY) as NavSection | null;
       if (saved && VALID_NAV_SECTIONS.has(saved)) {
         return saved;
       }
@@ -1948,13 +1951,12 @@ export default function App() {
 
   useEffect(() => {
     const syncFromHash = () => {
-      const rawHash = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
-      const hashNormalized = (rawHash === 'mappa' ? 'mappa2' : rawHash) as NavSection;
-      if (VALID_NAV_SECTIONS.has(hashNormalized)) {
+      const rawHash = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() as NavSection;
+      if (VALID_NAV_SECTIONS.has(rawHash)) {
         hasUserNavigatedRef.current = true;
-        setActiveNav(hashNormalized);
+        setActiveNav(rawHash);
         try {
-          window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, hashNormalized);
+          window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, rawHash);
         } catch {
           // ignore
         }
@@ -1986,6 +1988,9 @@ export default function App() {
   );
   const [publicClimateAutopilot, setPublicClimateAutopilot] =
     useState<ClimateAutopilotConfig | null>(null);
+  const [publicMappaArticle, setPublicMappaArticle] =
+    useState<HomeArticleRecord | null>(null);
+  const [publicMappaLoaded, setPublicMappaLoaded] = useState(false);
   const [electricityBills, setElectricityBills] = useState<BillRecord[]>([]);
   const [waterBills, setWaterBills] = useState<WaterBillRecord[]>([]);
   const [tariBills, setTariBills] = useState<TariBillRecord[]>([]);
@@ -1993,22 +1998,6 @@ export default function App() {
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
   const latestHomeArticlesRef = useRef<HomeArticleRecord[]>([]);
   latestHomeArticlesRef.current = homeArticles;
-  const resolvedMappa2Furniture = useMemo(() => {
-    const cfg =
-      parseMappa2ConfigFromArticles(homeArticles) ??
-      readLocalMappa2Config() ??
-      DEFAULT_MAPPA2_CONFIG;
-    return buildMappa2Model(cfg).furniture;
-  }, [homeArticles]);
-  const linkedFurnitureByResearchId = useMemo(() => {
-    const map: Record<string, Mappa2FurnitureItem[]> = {};
-    for (const furn of resolvedMappa2Furniture) {
-      if (!furn.linkedProductId) continue;
-      if (!map[furn.linkedProductId]) map[furn.linkedProductId] = [];
-      map[furn.linkedProductId].push(furn);
-    }
-    return map;
-  }, [resolvedMappa2Furniture]);
   const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>(() => {
     const ownerHint = readCachedPublicOwnerUid();
     const cached = readCachedSpesaArticles();
@@ -2274,6 +2263,31 @@ export default function App() {
   }, [dataOwnerUid]);
 
   const isHouseOwner = Boolean(user && dataOwnerUid);
+  const effectiveMappaArticles = useMemo<HomeArticleRecord[]>(() => {
+    if (dataOwnerUid) return homeArticles;
+    return publicMappaArticle ? [publicMappaArticle] : [];
+  }, [dataOwnerUid, homeArticles, publicMappaArticle]);
+  const effectiveMappaArticlesLoaded = Boolean(
+    dataOwnerUid ? homeArticlesLoaded : publicMappaLoaded
+  );
+  const resolvedMappaFurniture = useMemo(() => {
+    const fromCloud = parseMappaConfigFromArticles(effectiveMappaArticles);
+    const cfg =
+      fromCloud ??
+      (effectiveMappaArticlesLoaded
+        ? DEFAULT_MAPPA_CONFIG
+        : (readLocalMappaConfig() ?? DEFAULT_MAPPA_CONFIG));
+    return buildMappaModel(cfg).furniture;
+  }, [effectiveMappaArticles, effectiveMappaArticlesLoaded]);
+  const linkedFurnitureByResearchId = useMemo(() => {
+    const map: Record<string, MappaFurnitureItem[]> = {};
+    for (const furn of resolvedMappaFurniture) {
+      if (!furn.linkedProductId) continue;
+      if (!map[furn.linkedProductId]) map[furn.linkedProductId] = [];
+      map[furn.linkedProductId].push(furn);
+    }
+    return map;
+  }, [resolvedMappaFurniture]);
   const canEdit = isHouseOwner;
   const spesaOwnerUid = dataOwnerUid || publicOwnerUid;
   const canEditSpesa = Boolean(
@@ -4102,6 +4116,37 @@ export default function App() {
       }
     );
 
+    const publicMappaPath = `users/${publicOwnerUid}/homeArticles/${MAPPA_DOC_ID}`;
+    const unsubPublicMappa = onSnapshot(
+      doc(db, publicMappaPath),
+      (snap) => {
+        if (!snap.exists()) {
+          setPublicMappaArticle(null);
+          if (!snap.metadata.fromCache) {
+            setPublicMappaLoaded(true);
+          }
+          return;
+        }
+        const parsed = mapRawHomeArticles([{ id: snap.id, data: snap.data() }])[0] || null;
+        setPublicMappaArticle(parsed);
+        setPublicMappaLoaded(true);
+        if (!snap.metadata.fromCache && parsed) {
+          const parsedCfg = parseMappaConfigFromArticles([parsed]);
+          if (parsedCfg) writeLocalMappaConfig(parsedCfg);
+        }
+      },
+      (error) => {
+        if (isResilientFirestoreOutage(error)) {
+          console.warn('Firestore unavailable/quota for public mappa state.');
+          setPublicMappaLoaded(true);
+          return;
+        }
+        setPublicMappaArticle(null);
+        setPublicMappaLoaded(true);
+        console.warn('Public mappa state listener warning:', error);
+      }
+    );
+
     const publicElectricityBillsPath = `users/${publicOwnerUid}/electricityBills`;
     const publicElectricityBillsQuery = query(
       collection(db, publicElectricityBillsPath),
@@ -4304,6 +4349,7 @@ export default function App() {
       unsubReadings();
       unsubClimate();
       unsubAutopilot();
+      unsubPublicMappa();
       unsubPublicElectricityBills();
       unsubPublicWaterBills();
       unsubPublicTariBills();
@@ -4311,6 +4357,14 @@ export default function App() {
       unsubPublicResearches();
     };
   }, [authReady, dataOwnerUid, publicOwnerUid, isHouseOwner, isAppForeground, isPublicNonSpesaTab]);
+
+  useEffect(() => {
+    if (!homeArticlesServerSynced) return;
+    const syncedMappaCfg = parseMappaConfigFromArticles(homeArticles);
+    if (syncedMappaCfg) {
+      writeLocalMappaConfig(syncedMappaCfg);
+    }
+  }, [homeArticles, homeArticlesServerSynced]);
 
   const readings = useMemo(
     () => firestoreReadings.filter((r) => r.date && r.date <= todayIso),
@@ -7035,9 +7089,9 @@ export default function App() {
         groupTitle: article.name.slice(0, 80),
       };
     }
-    if (docId === MAPPA2_DOC_ID) {
+    if (docId === MAPPA_DOC_ID) {
       return {
-        groupKey: 'mappa2:model',
+        groupKey: 'mappa:model',
         groupSection: 'Mappa',
         groupTitle: 'Configurazione Modello 3D & Misure',
       };
@@ -9513,11 +9567,13 @@ export default function App() {
     await handleUpdateArticle(docId, userAvatarToArticlePayload(email, dataUrl));
   }
 
-  async function handleSaveMappa2Config(cfg: Mappa2DimensionsConfig) {
-    if (!canEdit) return;
+  async function handleSaveMappaConfig(cfg: MappaDimensionsConfig) {
+    if (!canEdit || !user || !dataOwnerUid) {
+      throw new Error('Accesso in scrittura non disponibile. Accedi con l’account proprietario.');
+    }
     await handleUpdateArticle(
-      MAPPA2_DOC_ID,
-      mappa2ConfigToArticlePayload(sanitizeMappa2Config(cfg))
+      MAPPA_DOC_ID,
+      mappaConfigToArticlePayload(sanitizeMappaConfig(cfg))
     );
   }
 
@@ -10354,9 +10410,17 @@ export default function App() {
       return;
     }
     const queueArtDiff = artUpdateDiff;
+    const docExistsInRawSnapshot = Boolean(
+      rawSnapshotsRef.current.homeArticles?.some((entry) => entry.id === id)
+    );
+    const canMergeExisting =
+      Boolean(prevArticle) &&
+      (docExistsInRawSnapshot ||
+        isFirestoreWritesDisabled() ||
+        isFirestoreQuotaExceededActive());
     let useArticleMerge = false;
     let articleWritePayload: Record<string, unknown> = payload;
-    if (prevArticle && changedArticleKeys.size > 0) {
+    if (canMergeExisting && changedArticleKeys.size > 0) {
       useArticleMerge = true;
       const partialArticlePayload: Record<string, unknown> = {
         ownerId: dataOwnerUid,
@@ -10899,7 +10963,7 @@ export default function App() {
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
-        activeNav === 'mappa2' ||
+        activeNav === 'mappa' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -10920,7 +10984,7 @@ export default function App() {
         activeNav === 'panoramica' ||
         activeNav === 'consumi' ||
         activeNav === 'domotica' ||
-        activeNav === 'mappa2' ||
+        activeNav === 'mappa' ||
         activeNav === 'bollette' ||
         activeNav === 'documenti' ||
         activeNav === 'lavoro' ||
@@ -11217,7 +11281,7 @@ export default function App() {
           activeNav === 'ricette' ||
           activeNav === 'promemoria' ||
           activeNav === 'panoramica' ||
-          activeNav === 'mappa2' ||
+          activeNav === 'mappa' ||
           activeNav === 'documenti' ||
           activeNav === 'lavoro' ||
           activeNav === 'macchina' ||
@@ -11810,7 +11874,7 @@ export default function App() {
             activeNav === 'panoramica' ||
             activeNav === 'consumi' ||
             activeNav === 'domotica' ||
-            activeNav === 'mappa2' ||
+            activeNav === 'mappa' ||
             activeNav === 'bollette' ||
             activeNav === 'documenti' ||
             activeNav === 'lavoro' ||
@@ -11897,13 +11961,13 @@ export default function App() {
             />
           )}
 
-          {activeNav === 'mappa2' && (
-            <Mappa2View
-              articles={homeArticles}
-              articlesLoaded={Boolean(user && homeArticlesLoaded)}
+          {activeNav === 'mappa' && (
+            <MappaView
+              articles={effectiveMappaArticles}
+              articlesLoaded={effectiveMappaArticlesLoaded}
               researches={productResearches}
               readOnly={!canEdit}
-              onSaveConfig={handleSaveMappa2Config}
+              onSaveConfig={handleSaveMappaConfig}
               focusFurnitureRequest={mapFocusFurnitureRequest}
               onConsumeFocusFurniture={() => setMapFocusFurnitureRequest(null)}
               onOpenProductResearch={(researchId) => {
@@ -11950,7 +12014,7 @@ export default function App() {
               linkedFurnitureByResearchId={linkedFurnitureByResearchId}
               onOpenFurnitureOnMap={(furnitureId) => {
                 setMapFocusFurnitureRequest({ furnitureId, nonce: Date.now() });
-                navigateToSection('mappa2');
+                navigateToSection('mappa');
               }}
               focusResearchRequest={researchesFocusRequest}
               onConsumeFocusResearch={() => setResearchesFocusRequest(null)}

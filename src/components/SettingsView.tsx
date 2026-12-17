@@ -273,7 +273,7 @@ const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
   { value: 'panoramica', label: 'Panoramica' },
   { value: 'consumi', label: 'Consumi Annuali' },
   { value: 'domotica', label: 'Clima & Domotica' },
-  { value: 'mappa2', label: 'Mappa (3D)' },
+  { value: 'mappa', label: 'Mappa (3D)' },
   { value: 'bollette', label: 'Bollette' },
   { value: 'ricerche', label: 'Prodotti' },
   { value: 'documenti', label: 'Documenti' },

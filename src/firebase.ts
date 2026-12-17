@@ -697,7 +697,7 @@ function describePathSectionAndTitle(
                       ? 'Documenti'
                       : room === '__macchina__' || docId.startsWith('car_')
                         ? 'Macchina'
-                        : room === '__mappa2__' || docId === 'house_mappa2_state'
+                        : room === '__mappa__' || docId === 'house_mappa_state'
                           ? 'Mappa'
                           : 'Archivio';
     const title =

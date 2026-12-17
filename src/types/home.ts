@@ -8,7 +8,7 @@ export type NavSection =
   | 'home'
   | 'panoramica'
   | 'domotica'
-  | 'mappa2'
+  | 'mappa'
   | 'consumi'
   | 'bollette'
   | 'ricerche'

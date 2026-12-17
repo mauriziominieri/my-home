@@ -576,7 +576,7 @@ service cloud.firestore {
         && (canManageHouse(userId)
           || (articleId == 'climate_autopilot_state' && isPublicDataOwner(userId))
           || (articleId == 'grocery_shopping_list_state' && isPublicDataOwner(userId))
-          || (articleId == 'house_floorplan_state' && isPublicDataOwner(userId))
+          || (articleId == 'house_mappa_state' && isPublicDataOwner(userId))
           || (articleId == 'spesa_push_subscriptions_state' && isSpesaPartnerForUser(userId))
           || (isPublicDataOwner(userId) && existing().room == '__spesa__' && articleId != 'spesa_push_subscriptions_state'));
       allow list: if (canManageHouse(userId) && existing().ownerId == userId)

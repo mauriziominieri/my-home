@@ -39,7 +39,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   panoramica: 'Panoramica',
   consumi: 'Consumi Annuali',
   domotica: 'Clima & Domotica',
-  mappa2: 'Mappa (3D)',
+  mappa: 'Mappa (3D)',
   bollette: 'Bollette',
   ricerche: 'Prodotti',
   documenti: 'Documenti',
@@ -118,7 +118,7 @@ const OTHER_SECTIONS: LauncherTile[] = ([
     iconBoxClass: 'bg-blue-500/12 text-blue-600 dark:bg-blue-400/15 dark:text-blue-300',
   },
   {
-    id: 'mappa2',
+    id: 'mappa',
     label: 'Mappa',
     description: 'Modello 3D camere e misure',
     icon: Box,

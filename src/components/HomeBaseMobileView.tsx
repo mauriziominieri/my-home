@@ -44,7 +44,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   panoramica: 'Panoramica',
   consumi: 'Consumi Annuali',
   domotica: 'Clima & Domotica',
-  mappa2: 'Mappa (3D)',
+  mappa: 'Mappa (3D)',
   bollette: 'Bollette',
   ricerche: 'Prodotti',
   documenti: 'Documenti',
@@ -116,12 +116,12 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     keywords: ['ariston', 'pompa di calore', 'vmc', 'caldaia', 'riscaldamento', 'raffrescamento', 'temperatura', 'clima'],
   },
   {
-    id: 'mappa2',
+    id: 'mappa',
     label: 'Mappa',
     shortDesc: 'Modello 3D camere e pareti',
     group: 'casa',
     menuOrder: 6,
-    keywords: ['mappa', 'mappa2', 'piantina', 'planimetria', '3d', 'camera maurizio', 'pareti', 'vetrata', 'porta', 'misure', 'corridoio', 'salone'],
+    keywords: ['mappa', 'piantina', 'planimetria', '3d', 'camera maurizio', 'pareti', 'vetrata', 'porta', 'misure', 'corridoio', 'salone'],
   },
   {
     id: 'bollette',
@@ -314,7 +314,7 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
           </>
         );
 
-      case 'mappa2':
+      case 'mappa':
         return (
           <>
             {/* Modello 3D isometrico camere e pareti */}
