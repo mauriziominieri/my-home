@@ -148,6 +148,7 @@ export function MappaView({
   const [selection, setSelection] = useState<MappaSelection | null>(null);
   const [doorOpenByKey, setDoorOpenByKey] = useState<Record<string, boolean>>({});
   const [vetrataOpenByKey, setVetrataOpenByKey] = useState<Record<string, boolean>>({});
+  const [curtainOpenByKey, setCurtainOpenByKey] = useState<Record<string, boolean>>({});
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -506,11 +507,14 @@ export function MappaView({
           if (/monitor|scherm|display|pollic|ips|oled|curv|lg|samsung|asus|acer|dell|benq|msi|aoc/i.test(text)) s += 30;
           if (/maurizio|studio|ufficio|camer/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'bath_vanity') {
-          if (/mobile.*bagn|lavabo|lavandino|sottolavab|miscelator|sospes/i.test(text)) s += 30;
-          if (/bagn|ospit|lavanderi/i.test(item.room || '')) s += 15;
+          if (/mobile.*bagn|lavabo|lavandino|sottolavab|miscelator|sospes|consoll|rovere/i.test(text)) s += 30;
+          if (/bagn|ospit|lavanderi|princip/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'bath_mirror') {
-          if (/specchi|retroillumin|tond|led.*bagn/i.test(text)) s += 30;
-          if (/bagn|ospit/i.test(item.room || '')) s += 15;
+          if (/specchi|retroillumin|tond|rettangol|faret|led.*bagn/i.test(text)) s += 30;
+          if (/bagn|ospit|princip/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'bath_cabinet') {
+          if (/pensil|giorn|mobile.*bagn|rovere|vetrin/i.test(text)) s += 30;
+          if (/bagn|princip/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'bidet') {
           if (/bidet|sanitar|ceramic/i.test(text)) s += 30;
           if (/bagn|ospit/i.test(item.room || '')) s += 15;
@@ -526,12 +530,45 @@ export function MappaView({
         } else if (activeFurnKind === 'dryer') {
           if (/asciugatric|aeg|pompa\s*calor|lavanderi/i.test(text)) s += 30;
           if (/bagn|ospit|lavanderi/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'laundry_cabinet') {
+          if (/lavanderi|colonn|armad|nicchi|mobile.*bagn|coprilavatric/i.test(text)) s += 30;
+          if (/bagn|ospit|lavanderi/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'ceiling_light') {
           if (/plafonier|lampad|soffitt|led|illuminazion/i.test(text)) s += 30;
           if (/bagn|ospit/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'pc_tower') {
+          if (/pc|computer|tower|case|fisso|desktop/i.test(text)) s += 30;
+          if (/maurizio|studio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'wire_rack' || activeFurnKind === 'wall_shelves_group') {
+          if (/scaffal|mensol|ripian|libreri|organizer/i.test(text)) s += 30;
+          if (/maurizio|studio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'guitar' || activeFurnKind === 'ukulele' || activeFurnKind === 'guitar_amp') {
+          if (/chitarr|ukulele|ibanez|amplific|musica|strument/i.test(text)) s += 30;
+          if (/maurizio|studio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'armchair' || activeFurnKind === 'folding_chairs') {
+          if (/poltron|sedi|pieghevol/i.test(text)) s += 30;
+          if (/maurizio|studio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'exercise_bike') {
+          if (/cyclette|bici|fitness|ultrasport|palestra/i.test(text)) s += 30;
+          if (/maurizio|studio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'cabinet_tall') {
+          if (/mobile|colonn|armad|credenz|cassett/i.test(text)) s += 30;
+          if (/roberta|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'side_table') {
+          if (/tavolin|comod|cons|abbat|lampad/i.test(text)) s += 30;
+          if (/roberta|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'printer_stand') {
+          if (/stampant|mobile|scaffal|ripian|uffici/i.test(text)) s += 30;
+          if (/roberta|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'floor_lamp') {
+          if (/piantan|lampad|terra|illuminazion/i.test(text)) s += 30;
+          if (/roberta|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'curtain') {
+          if (/tend|tende|tessut|tenda/i.test(text)) s += 30;
+          if (/roberta|maurizio|camer/i.test(item.room || '')) s += 15;
         } else {
           if (/scrivani|desk|tavolo/i.test(text)) s += 30;
-          if (/maurizio/i.test(item.room || '')) s += 15;
+          if (/maurizio|roberta/i.test(item.room || '')) s += 15;
         }
         return s;
       };
@@ -1052,6 +1089,7 @@ export function MappaView({
           onSelect={setSelection}
           doorOpenByKey={doorOpenByKey}
           vetrataOpenByKey={vetrataOpenByKey}
+          curtainOpenByKey={curtainOpenByKey}
           showRoomLabels={showRoomLabels}
           showFurniture={showFurniture}
           isDark={isDark}
@@ -1458,7 +1496,7 @@ export function MappaView({
                       </div>
 
                       {op.vetrataSpec && (
-                        <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-4 sm:grid-cols-8 gap-1 text-[10px] tabular-nums">
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap gap-1 text-[10px] tabular-nums">
                           {[
                             { lbl: 'Corn. vet.', val: op.vetrataSpec.outerStartM, glass: false },
                             { lbl: 'Interna', val: op.vetrataSpec.innerStartM, glass: false },
@@ -1468,19 +1506,23 @@ export function MappaView({
                             { lbl: 'Vetro 2', val: op.vetrataSpec.pane2WidthM, glass: true },
                             { lbl: 'Telaio S', val: op.vetrataSpec.stileEndM, glass: false },
                             { lbl: 'Corn. muro', val: op.vetrataSpec.outerEndM, glass: false },
-                          ].map((part) => (
-                            <div
-                              key={part.lbl}
-                              className={`rounded px-1.5 py-1 border ${
-                                part.glass
-                                  ? 'border-sky-300/70 bg-sky-50/80 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/35 dark:text-sky-200'
-                                  : 'border-slate-200 bg-slate-50/80 text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-stone-200'
-                              }`}
-                            >
-                              <div className="truncate opacity-80">{part.lbl}</div>
-                              <div className="font-mono font-bold">{formatMappaMeasurement(part.val)}</div>
-                            </div>
-                          ))}
+                          ]
+                            .filter((part) => part.val > 0.001)
+                            .map((part) => (
+                              <div
+                                key={part.lbl}
+                                className={`flex-1 min-w-[64px] rounded px-1.5 py-1 border ${
+                                  part.glass
+                                    ? 'border-sky-300/70 bg-sky-50/80 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/35 dark:text-sky-200'
+                                    : 'border-slate-200 bg-slate-50/80 text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-stone-200'
+                                }`}
+                              >
+                                <div className="truncate opacity-80">{part.lbl}</div>
+                                <div className="font-mono font-bold">
+                                  {formatMappaMeasurement(part.val)}
+                                </div>
+                              </div>
+                            ))}
                         </div>
                       )}
 
@@ -1517,7 +1559,7 @@ export function MappaView({
                         : furn.id;
                   const extraIdsToClear =
                     furnGroup?.id === 'group_telecamerina'
-                      ? ['furn_salone_telecamera', 'furn_mat_telecamera']
+                      ? ['furn_salone_telecamera', 'furn_mat_telecamera', 'furn_rob_telecamera']
                       : furnGroup?.id === 'group_febal'
                         ? [
                             'furn_salone_madia',
@@ -1545,9 +1587,13 @@ export function MappaView({
                             : furn.kind === 'security_camera'
                               ? furn.roomId === 'camera_matrimoniale'
                                 ? 'Sopra comò (stesso modello Salone)'
-                                : 'Sopra cassettoni bianchi (stesso modello Matr.)'
+                                : furn.roomId === 'camera_roberta'
+                                  ? 'Sopra tavolino tortora · Camera Roberta'
+                                  : 'Sopra cassettoni bianchi (stesso modello Matr.)'
                               : furn.kind === 'tv'
-                                ? 'Sopra cassettone dx'
+                                ? furn.roomId === 'camera_roberta'
+                                  ? 'Sopra mobiletto alto · angolo NO'
+                                  : 'Sopra cassettone dx'
                                 : furn.kind === 'robot_dock'
                                   ? 'Parete Nord-Est'
                                   : furn.kind === 'wall_shelf_unit'
@@ -1575,11 +1621,15 @@ export function MappaView({
                                                         : furn.kind === 'dining_chairs'
                                                           ? 'Intorno al tavolo da pranzo (×4)'
                                                           : furn.kind === 'chandelier'
-                                                            ? 'Soffitto Salone · sopra tavolo pranzo'
+                                                            ? furn.roomId === 'camera_roberta'
+                                                              ? 'Soffitto centro Camera Roberta'
+                                                              : 'Soffitto Salone · sopra tavolo pranzo'
                                                             : furn.kind === 'statue'
                                                               ? 'Sopra Madia Bianca · Parete Nord-Est'
                                                               : furn.kind === 'sofa'
-                                                                ? 'Salone Ovest · davanti Vetrata Ovest'
+                                                                ? furn.roomId === 'camera_roberta'
+                                                                  ? 'Parete Sud · Camera Roberta'
+                                                                  : 'Salone Ovest · davanti Vetrata Ovest'
                                                                 : furn.kind === 'rug'
                                                                   ? 'Sotto il divano ad angolo'
                                                                   : furn.kind === 'piano'
@@ -1587,22 +1637,64 @@ export function MappaView({
                                                                     : furn.kind === 'wall_medallion'
                                                                       ? 'Sopra pianoforte · Parete Ripostiglio'
                                                                       : furn.kind === 'bath_vanity'
-                                                                        ? 'Parete Nord · Bagno Ospiti'
+                                                                        ? furn.roomId === 'bagno_principale'
+                                                                          ? 'Parete Sud · Rovere doppio miscelatore'
+                                                                          : 'Parete Nord · Bagno Ospiti'
                                                                         : furn.kind === 'bath_mirror'
-                                                                          ? 'Sopra lavabo · Parete Nord'
-                                                                          : furn.kind === 'bidet'
-                                                                            ? 'Parete Nord · accanto al mobile'
-                                                                            : furn.kind === 'toilet'
-                                                                              ? 'Parete Nord · lato finestra Est'
-                                                                              : furn.kind === 'shower_enclosure'
-                                                                                ? 'Angolo Sud-Est · vetro satinato'
-                                                                                : furn.kind === 'washing_machine'
-                                                                                  ? 'Nicchia lavanderia Sud-Ovest (base)'
-                                                                                  : furn.kind === 'dryer'
-                                                                                    ? 'Sopra lavatrice · Nicchia Sud-Ovest'
-                                                                                    : furn.kind === 'ceiling_light'
-                                                                                      ? 'Soffitto Bagno Ospiti · centro'
-                                                                                      : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
+                                                                          ? furn.roomId === 'bagno_principale'
+                                                                            ? 'Sopra lavabo · Parete Sud con LED'
+                                                                            : 'Sopra lavabo · Parete Nord'
+                                                                          : furn.kind === 'bath_cabinet'
+                                                                            ? 'Parete Est · Pensile rovere a giorno'
+                                                                            : furn.kind === 'bidet'
+                                                                              ? furn.roomId === 'bagno_principale'
+                                                                                ? 'Parete Sud · fronte WC'
+                                                                                : 'Parete Nord · accanto al mobile'
+                                                                              : furn.kind === 'toilet'
+                                                                                ? furn.roomId === 'bagno_principale'
+                                                                                  ? 'Parete Nord · fronte bidet'
+                                                                                  : 'Parete Nord · lato finestra Est'
+                                                                                : furn.kind === 'shower_enclosure'
+                                                                                  ? furn.roomId === 'bagno_principale'
+                                                                                    ? 'Angolo Nord-Ovest · cristallo trasparente'
+                                                                                    : 'Angolo Sud-Est · vetro satinato'
+                                                                                  : furn.kind === 'washing_machine'
+                                                                                    ? 'Nicchia lavanderia Sud-Ovest (base)'
+                                                                                    : furn.kind === 'dryer'
+                                                                                      ? 'Sopra lavatrice · Nicchia Sud-Ovest'
+                                                                                      : furn.kind === 'laundry_cabinet'
+                                                                                        ? 'Parete Sud · Struttura lavanderia beige'
+                                                                                        : furn.kind === 'ceiling_light'
+                                                                                        ? furn.roomId === 'bagno_principale'
+                                                                                          ? 'Soffitto Bagno Principale · centro'
+                                                                                          : 'Soffitto Bagno Ospiti · centro'
+                                                                                        : furn.kind === 'pc_tower'
+                                                                                          ? 'Lato destro scrivania · a pavimento'
+                                                                                          : furn.kind === 'wire_rack'
+                                                                                            ? 'Angolo Nord-Est · Camera Maurizio'
+                                                                                            : furn.kind === 'guitar' || furn.kind === 'ukulele' || furn.kind === 'guitar_amp'
+                                                                                              ? 'Parete Est · zona strumenti'
+                                                                                              : furn.kind === 'wall_shelves_group'
+                                                                                                ? 'Parete Est · mensole nere'
+                                                                                                : furn.kind === 'armchair'
+                                                                                                  ? 'Angolo Sud-Est · Camera Maurizio'
+                                                                                                  : furn.kind === 'folding_chairs'
+                                                                                                    ? 'Parete Sud · sedie ripiegate'
+                                                                                                    : furn.kind === 'exercise_bike'
+                                                                                                      ? 'Davanti parete Sud · cyclette'
+                                                                                                      : furn.kind === 'cabinet_tall'
+                                                                                                        ? 'Angolo Nord-Ovest · Camera Roberta'
+                                                                                                        : furn.kind === 'side_table'
+                                                                                                          ? 'Parete Est · accanto porta Roberta'
+                                                                                                          : furn.kind === 'printer_stand'
+                                                                                                            ? 'Parete Sud · ovest divano'
+                                                                                                            : furn.kind === 'floor_lamp'
+                                                                                                              ? 'Angolo Sud-Ovest · accanto tenda'
+                                                                                                              : furn.kind === 'curtain'
+                                                                                                                ? furn.roomId === 'camera_roberta'
+                                                                                                                  ? 'Parete Ovest · binario a soffitto'
+                                                                                                                  : 'Parete Nord · davanti Vetrata Nord'
+                                                                                                                : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
 
                   return (
                     <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 max-h-[300px] overflow-y-auto">
@@ -1616,7 +1708,7 @@ export function MappaView({
                               : `${furn.roomName} · ${furn.subtitle}`}
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                            {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
+                            {furn.id === 'furn_mau_scrivania' ? `${furn.label} 120×60` : furn.label}
                           </h3>
                         </div>
 
@@ -1630,7 +1722,7 @@ export function MappaView({
                               H {formatMappaMeasurement(furn.heightM)} · {positionSummary}
                             </div>
                           </div>
-                          {!readOnly && furn.kind === 'desk' && (
+                          {!readOnly && furn.id === 'furn_mau_scrivania' && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1661,6 +1753,46 @@ export function MappaView({
                               <RotateCw className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">
                                 Parete {config.bedWall === 'est' ? 'Nord' : 'Est'}
+                              </span>
+                            </button>
+                          )}
+                          {(furn.kind === 'laundry_cabinet' ||
+                            furn.kind === 'washing_machine' ||
+                            furn.kind === 'dryer') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  bagno_ospiti_lavanderia: !prev.bagno_ospiti_lavanderia,
+                                }))
+                              }
+                              title="Apri o chiudi l'anta della struttura lavanderia"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.bagno_ospiti_lavanderia
+                                  ? 'Chiudi anta'
+                                  : 'Apri anta'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.kind === 'curtain' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCurtainOpenByKey((prev) => ({
+                                  ...prev,
+                                  [furn.id]: !(prev[furn.id] ?? false),
+                                }))
+                              }
+                              title="Apri o chiudi la tenda lungo il binario"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {curtainOpenByKey[furn.id] ? 'Chiudi tenda' : 'Apri tenda'}
                               </span>
                             </button>
                           )}
@@ -2128,6 +2260,12 @@ export function MappaView({
                       const standaloneFurn = roomFurn.filter((f) => !groupedMemberIds.has(f.id));
                       const selectFurnitureInRoom = (target: MappaFurnitureItem) => {
                         setShowFurniture(true);
+                        if (target.kind === 'washing_machine' || target.kind === 'dryer') {
+                          setDoorOpenByKey((prev) => ({
+                            ...prev,
+                            bagno_ospiti_lavanderia: true,
+                          }));
+                        }
                         setSelection({ kind: 'furniture', furniture: target });
                         if (target.roomId === 'camera_maurizio') {
                           triggerPreset({ type: 'maurizio' });
@@ -2365,7 +2503,22 @@ export function MappaView({
                       const isWindowOnly =
                         roomGlazingOpenings.length > 0 &&
                         roomGlazingOpenings.every((o) => o.kind === 'window');
-                      if (roomDoorKeys.length === 0 && roomVetrataKeys.length === 0) return null;
+                      const hasLaundryAnta = rm.id === 'bagno_ospiti';
+                      const isLaundryAntaOpen = Boolean(doorOpenByKey.bagno_ospiti_lavanderia);
+                      const roomCurtains = model.furniture.filter(
+                        (f) => f.roomId === rm.id && f.kind === 'curtain'
+                      );
+                      const anyCurtainOpen = roomCurtains.some(
+                        (c) => curtainOpenByKey[c.id] ?? false
+                      );
+                      if (
+                        roomDoorKeys.length === 0 &&
+                        roomVetrataKeys.length === 0 &&
+                        !hasLaundryAnta &&
+                        roomCurtains.length === 0
+                      ) {
+                        return null;
+                      }
 
                       const anyDoorOpen = roomDoorOpenings.some(
                         (o) =>
@@ -2374,12 +2527,16 @@ export function MappaView({
                       const anyVetrataOpen = roomVetrataKeys.some(
                         (k) => vetrataOpenByKey[k] ?? false
                       );
-                      const hasBoth = roomDoorKeys.length > 0 && roomVetrataKeys.length > 0;
+                      const buttonCount =
+                        (roomDoorKeys.length > 0 ? 1 : 0) +
+                        (roomVetrataKeys.length > 0 ? 1 : 0) +
+                        (hasLaundryAnta ? 1 : 0) +
+                        (roomCurtains.length > 0 ? 1 : 0);
 
                       return (
                         <div
                           className={`px-3 ${
-                            hasBoth ? 'grid grid-cols-2 gap-2' : 'flex'
+                            buttonCount > 1 ? 'grid grid-cols-2 gap-2' : 'flex'
                           }`}
                         >
                           {roomDoorKeys.length > 0 && (
@@ -2438,6 +2595,51 @@ export function MappaView({
                                     : anyVetrataOpen
                                       ? 'Chiudi vetrata'
                                       : 'Apri vetrata'}
+                              </span>
+                            </button>
+                          )}
+
+                          {hasLaundryAnta && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  bagno_ospiti_lavanderia: !prev.bagno_ospiti_lavanderia,
+                                }))
+                              }
+                              className="col-span-2 w-full h-8 px-3 rounded-lg border border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-xs font-semibold text-slate-700 dark:text-stone-100 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:border-indigo-500/40 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-2xs"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {isLaundryAntaOpen
+                                  ? 'Chiudi anta lavanderia'
+                                  : 'Apri anta lavanderia'}
+                              </span>
+                            </button>
+                          )}
+
+                          {roomCurtains.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOpen = !anyCurtainOpen;
+                                if (nextOpen) setShowFurniture(true);
+                                setCurtainOpenByKey((prev) => {
+                                  const next = { ...prev };
+                                  for (const c of roomCurtains) {
+                                    next[c.id] = nextOpen;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className={`${
+                                buttonCount > 1 && buttonCount % 2 === 1 ? 'col-span-2 ' : ''
+                              }w-full h-8 px-3 rounded-lg border border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-xs font-semibold text-slate-700 dark:text-stone-100 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:border-indigo-500/40 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-2xs`}
+                            >
+                              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {anyCurtainOpen ? 'Chiudi tenda' : 'Apri tenda'}
                               </span>
                             </button>
                           )}
