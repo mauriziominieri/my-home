@@ -64,6 +64,8 @@ export interface MappaDimensionsConfig {
   segmentMeasureOverrides?: Record<string, number>;
   confirmedFurnitureMeasureIds?: string[];
   furnitureMeasureOverrides?: Record<string, MappaFurnitureCustomDims>;
+  confirmedOpeningMeasureIds?: string[];
+  openingMeasureOverrides?: Record<string, MappaOpeningCustomDims>;
   unlockedOverrideKeys?: string[];
   updatedAt?: string;
 }
@@ -95,6 +97,8 @@ export const DEFAULT_MAPPA_CONFIG: MappaDimensionsConfig = {
   segmentMeasureOverrides: {},
   confirmedFurnitureMeasureIds: [],
   furnitureMeasureOverrides: {},
+  confirmedOpeningMeasureIds: [],
+  openingMeasureOverrides: {},
   unlockedOverrideKeys: [],
 };
 
@@ -297,13 +301,22 @@ export interface MappaClickableFace {
 
 export type MappaCompositeWallGroupId =
   | 'composite_mau_nord'
+  | 'composite_mau_est'
+  | 'composite_mau_sud'
+  | 'composite_mau_ovest'
   | 'composite_mau_porta'
   | 'composite_corr_porta'
   | 'composite_corr_est'
   | 'composite_corr_ovest'
   | 'composite_corr_sud'
+  | 'composite_mat_nord'
   | 'composite_mat_est'
+  | 'composite_mat_sud'
+  | 'composite_mat_ovest'
+  | 'composite_rob_nord'
   | 'composite_rob_est'
+  | 'composite_rob_sud'
+  | 'composite_rob_ovest'
   | 'composite_bagno_nord'
   | 'composite_bagno_est'
   | 'composite_bagno_sud'
@@ -316,7 +329,15 @@ export type MappaCompositeWallGroupId =
   | 'composite_salone_est'
   | 'composite_salone_sud'
   | 'composite_salone_rip_est'
-  | 'composite_cuc_nord';
+  | 'composite_salone_rip_nord'
+  | 'composite_salone_ovest'
+  | 'composite_cuc_nord'
+  | 'composite_cuc_est'
+  | 'composite_cuc_sud'
+  | 'composite_cuc_ovest'
+  | 'composite_terrazza_est'
+  | 'composite_terrazza_nord'
+  | 'composite_terrazza_ovest_nord';
 
 export interface MappaCompositeSegment {
   id: string;
@@ -392,6 +413,26 @@ export interface MappaOpening {
   compositeGroupId?: MappaCompositeWallGroupId;
   /** True when the physical 3D mesh/leaf is already rendered by the opposite side's opening entry */
   skipPhysicalMesh?: boolean;
+  confirmedAxes?: MappaOpeningConfirmedAxes;
+  builtinConfirmedAxes?: MappaOpeningConfirmedAxes;
+}
+
+export type MappaOpeningAxis = 'w' | 'h' | 'wall' | 'leaf' | 'cornice';
+
+export interface MappaOpeningConfirmedAxes {
+  w?: boolean;
+  h?: boolean;
+  wall?: boolean;
+  leaf?: boolean;
+  cornice?: boolean;
+}
+
+export interface MappaOpeningCustomDims {
+  widthM?: number;
+  heightM?: number;
+  wallThicknessM?: number;
+  leafThicknessM?: number;
+  corniceSideM?: number;
 }
 
 export interface MappaRoomVolume {
@@ -843,6 +884,70 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     }
   }
 
+  const cleanConfirmedOpeningMeasures = Array.isArray(obj.confirmedOpeningMeasureIds)
+    ? Array.from(
+        new Set(
+          obj.confirmedOpeningMeasureIds
+            .filter(
+              (x): x is string =>
+                typeof x === 'string' &&
+                /^(door|vetrata|window):-?\d+:-?\d+:(w|h|wall|leaf|cornice)$/.test(x.trim())
+            )
+            .map((x) => x.trim().slice(0, 64))
+        )
+      )
+        .sort()
+        .slice(0, 300)
+    : [];
+
+  const cleanOpeningOverrides: Record<string, MappaOpeningCustomDims> = {};
+  if (
+    obj.openingMeasureOverrides &&
+    typeof obj.openingMeasureOverrides === 'object' &&
+    !Array.isArray(obj.openingMeasureOverrides)
+  ) {
+    for (const [k, rawDims] of Object.entries(
+      obj.openingMeasureOverrides as Record<string, unknown>
+    )) {
+      if (
+        typeof k !== 'string' ||
+        !/^(door|vetrata|window):-?\d+:-?\d+$/.test(k) ||
+        !rawDims ||
+        typeof rawDims !== 'object' ||
+        Array.isArray(rawDims)
+      ) {
+        continue;
+      }
+      const d = rawDims as Record<string, unknown>;
+      const cleaned: MappaOpeningCustomDims = {};
+      const wVal = Number(d.widthM);
+      if (Number.isFinite(wVal) && wVal > 0) cleaned.widthM = r3(clamp(wVal, 0.2, 6));
+      const hVal = Number(d.heightM);
+      if (Number.isFinite(hVal) && hVal > 0) cleaned.heightM = r3(clamp(hVal, 0.2, 4));
+      const wallVal = Number(d.wallThicknessM);
+      if (Number.isFinite(wallVal) && wallVal > 0) {
+        cleaned.wallThicknessM = r3(clamp(wallVal, 0.04, 0.8));
+      }
+      const leafVal = Number(d.leafThicknessM);
+      if (Number.isFinite(leafVal) && leafVal > 0) {
+        cleaned.leafThicknessM = r3(clamp(leafVal, 0.01, 0.3));
+      }
+      const corVal = Number(d.corniceSideM);
+      if (Number.isFinite(corVal) && corVal >= 0) {
+        cleaned.corniceSideM = r3(clamp(corVal, 0, 0.4));
+      }
+      if (
+        cleaned.widthM !== undefined ||
+        cleaned.heightM !== undefined ||
+        cleaned.wallThicknessM !== undefined ||
+        cleaned.leafThicknessM !== undefined ||
+        cleaned.corniceSideM !== undefined
+      ) {
+        cleanOpeningOverrides[k.slice(0, 60)] = cleaned;
+      }
+    }
+  }
+
   const cleanSegOverrides: Record<string, number> = {};
   if (
     obj.segmentMeasureOverrides &&
@@ -989,6 +1094,8 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     segmentMeasureOverrides: cleanSegOverrides,
     confirmedFurnitureMeasureIds: cleanConfirmedFurnMeasures,
     furnitureMeasureOverrides: cleanFurnOverrides,
+    confirmedOpeningMeasureIds: cleanConfirmedOpeningMeasures,
+    openingMeasureOverrides: cleanOpeningOverrides,
     unlockedOverrideKeys: cleanUnlockedOverrideKeys,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
   };
@@ -1081,6 +1188,31 @@ export function areMappaConfigsEqual(
       dimA.widthM !== dimB.widthM ||
       dimA.depthM !== dimB.depthM ||
       dimA.heightM !== dimB.heightM
+    ) {
+      return false;
+    }
+  }
+  const confOpA = a.confirmedOpeningMeasureIds || [];
+  const confOpB = b.confirmedOpeningMeasureIds || [];
+  if (confOpA.length !== confOpB.length) return false;
+  for (let i = 0; i < confOpA.length; i += 1) {
+    if (confOpA[i] !== confOpB[i]) return false;
+  }
+  const opOvA = a.openingMeasureOverrides || {};
+  const opOvB = b.openingMeasureOverrides || {};
+  const opOvKeysA = Object.keys(opOvA);
+  const opOvKeysB = Object.keys(opOvB);
+  if (opOvKeysA.length !== opOvKeysB.length) return false;
+  for (const k of opOvKeysA) {
+    const dimA = opOvA[k];
+    const dimB = opOvB[k];
+    if (!dimB) return false;
+    if (
+      dimA.widthM !== dimB.widthM ||
+      dimA.heightM !== dimB.heightM ||
+      dimA.wallThicknessM !== dimB.wallThicknessM ||
+      dimA.leafThicknessM !== dimB.leafThicknessM ||
+      dimA.corniceSideM !== dimB.corniceSideM
     ) {
       return false;
     }
@@ -1207,6 +1339,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const ospitiDoorStartZ = r3(bagnoDoorEndZ + corrBagnoInterWallLen); // 5.67 m
   const ospitiDoorWidth = 0.70; // 70 cm
   const ospitiDoorEndZ = r3(ospitiDoorStartZ + ospitiDoorWidth); // 6.37 m
+  const ospitiDoorCorniceSide = 0.09; // 9 cm cornice porta Bagno Ospiti
 
   // 65 cm cornice esclusa from Porta Bagno Ospiti (9 cm south cornice) to Porta Corridoio cornice (1 cm north projection) = 75 cm total wall segment
   const corrBagnoSouthWallLen = 0.75;
@@ -1255,9 +1388,97 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const matEastX = r3(-tInt);
   const matWestX = r3(matEastX - cfg.matrimonialeWidthM);
   const matEndZ = cfg.matrimonialeLenM;
+  const matEstNorthCorniceEdgeZ = r3(Math.max(0, matDoorStartZ - matDoorCornice)); // 2.640 m
+  const matEstSouthCorniceEdgeZ = r3(Math.min(matEndZ, matDoorEndZ + matDoorCornice)); // 3.630 m
+  const matEstNorthCorniceLenM = r3(Math.max(0, matDoorStartZ - matEstNorthCorniceEdgeZ)); // 0.090 m
+  const matEstSouthCorniceLenM = r3(Math.max(0, matEstSouthCorniceEdgeZ - matDoorEndZ)); // 0.090 m
+  const matEstBareSouthLenM = r3(Math.max(0, matEndZ - matEstSouthCorniceEdgeZ)); // 0.570 m
+  const matComoFromNorthM = 1.05; // 105 cm dalla parete nord
+  const matComoWidthM = 1.09; // 109 cm esatti
+  const matComoEndZ = r3(matComoFromNorthM + matComoWidthM); // 2.140 m
+  const matEstSpazioDopoComoM = r3(Math.max(0, matEstNorthCorniceEdgeZ - matComoEndZ)); // 0.500 m
   const robStartZ = r3(matEndZ + tInt);
   const robWestX = r3(matEastX - cfg.robertaWidthM);
   const robEndZ = r3(robStartZ + cfg.robertaLenM);
+  const robDoorNorthCorniceEdgeZ = r3(
+    Math.max(robStartZ, robDoorStartZ - robDoorCornice)
+  );
+  const robDoorSouthCorniceEdgeZ = r3(
+    Math.min(robEndZ, robDoorEndZ + robDoorCornice)
+  );
+  const robEstBareNorthLenM = r3(Math.max(0, robDoorNorthCorniceEdgeZ - robStartZ));
+  const robEstNorthCorniceLenM = r3(Math.max(0, robDoorStartZ - robDoorNorthCorniceEdgeZ));
+  const robEstSouthCorniceLenM = r3(Math.max(0, robDoorSouthCorniceEdgeZ - robDoorEndZ));
+
+  // Vetrata Ovest Camera Matrimoniale (apertura interna doppia anta, come Camera Maurizio: 141.5 x 240 cm, cornici 6 + 5 cm)
+  const matVetrataWidth = r3(Math.min(mVetrataWidth, Math.max(0.8, matEndZ - 0.6)));
+  const matVetrataHeightM = r3(Math.min(2.4, Math.max(1.8, H - 0.2)));
+  const matVetrataStartZ = r3(Math.max(0.2, (matEndZ - matVetrataWidth) / 2));
+  const matVetrataEndZ = r3(matVetrataStartZ + matVetrataWidth);
+  const matVetrataNorthWallM = matVetrataStartZ;
+  const matVetrataSouthWallM = r3(Math.max(0, matEndZ - matVetrataEndZ));
+  const matVetGlassW = r3(Math.max(0.2, matVetrataWidth - 0.06 * 2 - 0.05 * 2));
+
+  // Vetrata Ovest Camera Roberta (scorrevole verso Nord: 141.5 x 240 cm, cornici 6 + 5 cm)
+  const robVetrataWidth = r3(Math.min(mVetrataWidth, Math.max(0.8, cfg.robertaLenM - 0.6)));
+  const robVetrataHeightM = r3(Math.min(2.4, Math.max(1.8, H - 0.2)));
+  const robVetrataStartZ = r3(robStartZ + Math.max(0.2, (cfg.robertaLenM - robVetrataWidth) / 2));
+  const robVetrataEndZ = r3(robVetrataStartZ + robVetrataWidth);
+  const robVetrataNorthWallM = r3(Math.max(0, robVetrataStartZ - robStartZ));
+  const robVetrataSouthWallM = r3(Math.max(0, robEndZ - robVetrataEndZ));
+  const robVetGlassW = r3(Math.max(0.2, robVetrataWidth - 0.06 * 2 - 0.05 * 2));
+
+  // Corridoio cornice constants & bare wall edges (all 4 walls)
+  const mauDoorCorniceSide = 0.085; // 8,5 cm cornice porta Camera Maurizio (lato Corridoio)
+  const corrDoorCorniceSide = 0.09; // 9 cm cornice porta Corridoio
+  const corrNorthCorniceWestEdgeX = r3(Math.max(0, mDoorSpallaW - mauDoorCorniceSide)); // 0.015 m
+  const corrNorthCorniceEastEdgeX = r3(
+    Math.min(corrRecessEastX, mDoorSpallaW + mDoorWidth + mauDoorCorniceSide)
+  ); // 1.000 m
+  const corrNorthBareWestLenM = corrNorthCorniceWestEdgeX; // 0.015 m
+  const corrNorthWestCorniceLenM = r3(Math.max(0, mDoorSpallaW - corrNorthCorniceWestEdgeX)); // 0.085 m
+  const corrNorthEastCorniceLenM = r3(
+    Math.max(0, corrNorthCorniceEastEdgeX - (mDoorSpallaW + mDoorWidth))
+  ); // 0.085 m
+  const corrNorthBareEastLenM = r3(Math.max(0, corrRecessEastX - corrNorthCorniceEastEdgeX)); // 0.005 m
+
+  // Camera Maurizio cornice & desk orientation constants (all walls)
+  const mauDeskOrientation = cfg.deskOrientation === 'ovest' ? 'ovest' : 'nord';
+  const mauDoorCorniceWestEdgeX = r3(Math.max(0, mDoorSpallaW - mauDoorCorniceSide)); // 0.015 m
+  const mauDoorCorniceEastEdgeX = r3(
+    Math.min(mDoorWallTotal, mDoorSpallaW + mDoorWidth + mauDoorCorniceSide)
+  ); // 1.000 m
+  const mauDoorBareWestLenM = mauDoorCorniceWestEdgeX; // 0.015 m
+  const mauDoorWestCorniceLenM = r3(Math.max(0, mDoorSpallaW - mauDoorCorniceWestEdgeX)); // 0.085 m
+  const mauDoorEastCorniceLenM = r3(
+    Math.max(0, mauDoorCorniceEastEdgeX - (mDoorSpallaW + mDoorWidth))
+  ); // 0.085 m
+  const mauDoorBareEastLenM = r3(Math.max(0, mDoorWallTotal - mauDoorCorniceEastEdgeX)); // 0.105 m
+
+  const corrSudCorniceWestEdgeX = r3(Math.max(0, corrDoorSpallaW - corrDoorCorniceSide)); // 0.000 m
+  const corrSudCorniceEastEdgeX = r3(
+    Math.min(corrSouthEastX, corrDoorSpallaW + corrDoorWidth + corrDoorCorniceSide)
+  ); // 0.980 m
+  const corrSudBareWestLenM = corrSudCorniceWestEdgeX; // 0.000 m
+  const corrSudWestCorniceLenM = r3(Math.max(0, corrDoorSpallaW - corrSudCorniceWestEdgeX)); // 0.090 m
+  const corrSudEastCorniceLenM = r3(
+    Math.max(0, corrSudCorniceEastEdgeX - (corrDoorSpallaW + corrDoorWidth))
+  ); // 0.090 m
+  const corrSudBareEastLenM = r3(Math.max(0, corrSouthEastX - corrSudCorniceEastEdgeX)); // 0.010 m
+
+  const matDoorNorthCorniceEdgeZ = r3(Math.max(corrStartZ, matDoorStartZ - matDoorCornice)); // 2.640 m
+  const matDoorSouthCorniceEdgeZ = r3(Math.min(corrEndZ, matDoorEndZ + matDoorCornice)); // 3.630 m
+  const corrRobDoorNorthCorniceEdgeZ = r3(Math.max(corrStartZ, robDoorStartZ - robDoorCornice)); // 4.380 m
+  const corrRobDoorSouthCorniceEdgeZ = r3(Math.min(corrEndZ, robDoorEndZ + robDoorCornice)); // 5.370 m
+  const corrOvestBareNorthLenM = r3(Math.max(0, matDoorNorthCorniceEdgeZ - corrStartZ)); // 0.090 m
+  const corrOvestMatCorniceNLenM = r3(Math.max(0, matDoorStartZ - matDoorNorthCorniceEdgeZ)); // 0.090 m
+  const corrOvestMatCorniceSLenM = r3(Math.max(0, matDoorSouthCorniceEdgeZ - matDoorEndZ)); // 0.090 m
+  const corrOvestBareCenterLenM = r3(
+    Math.max(0, corrRobDoorNorthCorniceEdgeZ - matDoorSouthCorniceEdgeZ)
+  ); // 0.750 m
+  const corrOvestRobCorniceNLenM = r3(Math.max(0, robDoorStartZ - corrRobDoorNorthCorniceEdgeZ)); // 0.090 m
+  const corrOvestRobCorniceSLenM = r3(Math.max(0, corrRobDoorSouthCorniceEdgeZ - robDoorEndZ)); // 0.090 m
+  const corrOvestBareSouthLenM = r3(Math.max(0, corrEndZ - corrRobDoorSouthCorniceEdgeZ)); // 1.750 m
 
   // Bagni (East wing south of Camera Maurizio)
   // Parete Ovest Bagno Principale: Doccia 79 cm (altro lato 118,5 cm) + 21,5 cm muro + 9 cm cornice (30,5 cm a filo vano) + Porta 80 cm + 9 cm cornice + 3 cm muro (12 cm a filo vano) = 201,5 cm
@@ -1366,12 +1587,67 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const ospitiEstMidWallLenM = r3(
     Math.max(0, ospitiEstWallLenM - ospitiNorthWallToWinM - ospitiWinWidthM - ospitiShowerEastLenM)
   );
+  const corrBagnoDoorNorthCorniceEdgeZ = r3(
+    Math.max(corrStartZ, bagnoDoorStartZ - bagnoDoorCorniceSide)
+  );
+  const corrBagnoDoorSouthCorniceEdgeZ = r3(
+    Math.min(corrEndZ, bagnoDoorEndZ + bagnoDoorCorniceSide)
+  );
+  const corrOspitiDoorNorthCorniceEdgeZ = r3(
+    Math.max(corrStartZ, ospitiDoorStartZ - ospitiDoorCorniceSide)
+  );
+  const corrOspitiDoorSouthCorniceEdgeZ = r3(
+    Math.min(corrEndZ, ospitiDoorEndZ + ospitiDoorCorniceSide)
+  );
+  const corrEstBareNorthLenM = r3(Math.max(0, corrBagnoDoorNorthCorniceEdgeZ - corrStartZ)); // 1.640 m
+  const corrEstBagnoCorniceNLenM = r3(
+    Math.max(0, bagnoDoorStartZ - corrBagnoDoorNorthCorniceEdgeZ)
+  ); // 0.090 m
+  const corrEstBagnoCorniceSLenM = r3(
+    Math.max(0, corrBagnoDoorSouthCorniceEdgeZ - bagnoDoorEndZ)
+  ); // 0.090 m
+  const corrEstBareCenterLenM = r3(
+    Math.max(0, corrOspitiDoorNorthCorniceEdgeZ - corrBagnoDoorSouthCorniceEdgeZ)
+  ); // 0.410 m
+  const corrEstOspitiCorniceNLenM = r3(
+    Math.max(0, ospitiDoorStartZ - corrOspitiDoorNorthCorniceEdgeZ)
+  ); // 0.090 m
+  const corrEstOspitiCorniceSLenM = r3(
+    Math.max(0, corrOspitiDoorSouthCorniceEdgeZ - ospitiDoorEndZ)
+  ); // 0.090 m
+  const corrEstBareSouthLenM = r3(Math.max(0, corrEndZ - corrOspitiDoorSouthCorniceEdgeZ)); // 0.660 m
   const ospitiColonnaOpenW = 0.75; // 75 cm vano aperto con lavatrice e asciugatrice
   const ospitiColonnaDoorW = 0.365; // 36,5 cm colonna laterale con anta
   const ospitiColonnaW = r3(ospitiColonnaOpenW + ospitiColonnaDoorW); // 111,5 cm totali
+  const ospitiColonnaD = 0.65; // 65 cm profondità nicchia lavanderia
   const ospitiSouthMidWallLenM = r3(
     Math.max(0, ospitiSouthTotalM - ospitiColonnaW - ospitiShowerSouthLenM)
   ); // 48,5 cm
+  const ospitiDoorNorthCorniceEdgeZ = r3(
+    Math.max(ospitiStartZ, ospitiDoorStartZ - ospitiDoorCorniceSide)
+  );
+  const ospitiDoorSouthCorniceEdgeZ = r3(
+    Math.min(ospitiEndZ, ospitiDoorEndZ + ospitiDoorCorniceSide)
+  );
+  const ospitiColonnaStartZ = r3(Math.max(ospitiStartZ, ospitiEndZ - ospitiColonnaD));
+  const ospitiWestBareNorthLenM = r3(
+    Math.max(0, ospitiDoorNorthCorniceEdgeZ - ospitiStartZ)
+  );
+  const ospitiWestNorthCorniceLenM = r3(
+    Math.max(0, ospitiDoorStartZ - ospitiDoorNorthCorniceEdgeZ)
+  );
+  const ospitiWestSouthCorniceLenM = r3(
+    Math.max(0, ospitiDoorSouthCorniceEdgeZ - ospitiDoorEndZ)
+  );
+  const ospitiWestBareSouthLenM = r3(
+    Math.max(0, ospitiColonnaStartZ - ospitiDoorSouthCorniceEdgeZ)
+  );
+  const ospitiWestColonnaLenM = r3(
+    Math.max(0, ospitiEndZ - ospitiColonnaStartZ)
+  );
+  const ospitiOvestWallLenM = r3(
+    Math.hypot(bagnoWestXAt(ospitiEndZ) - bagnoWestXAt(ospitiStartZ), cfg.bagnoOspitiLenM)
+  );
 
   // Salone (South of Corridoio / Roberta / Bagno Ospiti)
   // Exact NE Salone wall from Porta Corridoio East edge (x=0.890): 48.5cm (cornici incluse) + Madia 94cm + 40cm = 1.825m -> muro Est at x=2.715m
@@ -1906,8 +2182,21 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     true
   );
 
-  // Camera Matrimoniale West Exterior & South Divider vs Roberta
-  pushWall('wb_mat_ovest', matWestX - tExt, matWestX, 0, matEndZ + tInt, 0, H, confirmedIdSet.has('face_mat_ovest'), true);
+  // Camera Matrimoniale West Exterior (with inward-opening Vetrata cutout) & South Divider vs Roberta
+  const matOvestWallConfirmed = confirmedIdSet.has('face_mat_ovest');
+  pushWall('wb_mat_ovest_nord', matWestX - tExt, matWestX, 0, matVetrataStartZ, 0, H, matOvestWallConfirmed, true);
+  pushWall(
+    'wb_mat_ovest_architrave',
+    matWestX - tExt,
+    matWestX,
+    matVetrataStartZ,
+    matVetrataEndZ,
+    matVetrataHeightM,
+    H,
+    matOvestWallConfirmed,
+    true
+  );
+  pushWall('wb_mat_ovest_sud', matWestX - tExt, matWestX, matVetrataEndZ, matEndZ + tInt, 0, H, matOvestWallConfirmed, true);
   pushWall(
     'wb_mat_rob_div',
     matWestX,
@@ -1920,9 +2209,22 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     false
   );
 
-  // Camera Roberta West Exterior, East Corridor Divider (south of Porta Roberta), South Salone Divider
+  // Camera Roberta West Exterior (with sliding-North Vetrata cutout), East Corridor Divider (south of Porta Roberta), South Salone Divider
   const robMinWest = Math.min(robWestX, matWestX);
-  pushWall('wb_rob_ovest', robWestX - tExt, robWestX, robStartZ, robEndZ + tInt, 0, H, confirmedIdSet.has('face_rob_ovest'), true);
+  const robOvestWallConfirmed = confirmedIdSet.has('face_rob_ovest');
+  pushWall('wb_rob_ovest_nord', robWestX - tExt, robWestX, robStartZ, robVetrataStartZ, 0, H, robOvestWallConfirmed, true);
+  pushWall(
+    'wb_rob_ovest_architrave',
+    robWestX - tExt,
+    robWestX,
+    robVetrataStartZ,
+    robVetrataEndZ,
+    robVetrataHeightM,
+    H,
+    robOvestWallConfirmed,
+    true
+  );
+  pushWall('wb_rob_ovest_sud', robWestX - tExt, robWestX, robVetrataEndZ, robEndZ + tInt, 0, H, robOvestWallConfirmed, true);
   if (Math.abs(robWestX - matWestX) > 0.01) {
     pushWall(
       'wb_rob_mat_step',
@@ -2452,6 +2754,60 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     compositeGroupId: 'composite_mau_nord',
   });
 
+  // Vetrata Ovest Camera Matrimoniale (doppia anta ad apertura interna, come Camera Maurizio)
+  openings.push({
+    id: 'op_vetrata_matrimoniale',
+    kind: 'vetrata',
+    roomId: 'camera_matrimoniale',
+    roomName: 'Camera Matrimoniale',
+    label: 'Vetrata Camera Matrimoniale',
+    cx: r3(matWestX - tExt / 2),
+    cz: r3(matVetrataStartZ + matVetrataWidth / 2),
+    orientation: 'v',
+    widthM: matVetrataWidth,
+    heightM: matVetrataHeightM,
+    sillM: 0,
+    leafThicknessM: 0.055,
+    wallThicknessM: tExt,
+    corniceSideM: 0.06,
+    corniceTopM: 0.06,
+    inwardNormalX: 1, // opens East inward into Camera Matrimoniale
+    inwardNormalZ: 0,
+    hingeAtStart: true,
+    colorHex: '#c2a586',
+    openingNote: 'Arriva al pavimento · cornici 6cm · apertura interna',
+    isExact: false,
+    compositeGroupId: 'composite_mat_ovest',
+  });
+
+  // Vetrata Ovest Camera Roberta (scorrevole verso Nord)
+  openings.push({
+    id: 'op_vetrata_roberta',
+    kind: 'vetrata',
+    roomId: 'camera_roberta',
+    roomName: 'Camera Roberta',
+    label: 'Vetrata Camera Roberta',
+    cx: r3(robWestX - tExt / 2),
+    cz: r3(robVetrataStartZ + robVetrataWidth / 2),
+    orientation: 'v',
+    widthM: robVetrataWidth,
+    heightM: robVetrataHeightM,
+    sillM: 0,
+    leafThicknessM: 0.055,
+    wallThicknessM: tExt,
+    corniceSideM: 0.06,
+    corniceTopM: 0.06,
+    inwardNormalX: 1, // faces East inward into Camera Roberta
+    inwardNormalZ: 0,
+    hingeAtStart: true,
+    doorStyle: 'sliding',
+    slideDirection: -1, // scorrevole verso Nord (-Z world = -X local)
+    colorHex: '#c2a586',
+    openingNote: 'Arriva al pavimento · cornici 6cm · scorrevole verso nord',
+    isExact: false,
+    compositeGroupId: 'composite_rob_ovest',
+  });
+
   // Porta Bagno Principale (scorrevole da Sud a Nord · 80 x 210 cm · cornici 9 cm · parete 13 cm -> 15 cm con cornici)
   const bagnoDoorMidZ = r3(bagnoDoorStartZ + bagnoDoorWidth / 2);
   const bagnoDoorWallMidX = r3(corrEstX(bagnoDoorMidZ) + bagnoCorrWallThick / 2);
@@ -2563,8 +2919,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     sillM: 0,
     leafThicknessM: 0.045, // 4.5 cm
     wallThicknessM: bagnoCorrWallThick, // 13 cm
-    corniceSideM: 0.09, // 9 cm
-    corniceTopM: 0.09, // 9 cm
+    corniceSideM: ospitiDoorCorniceSide, // 9 cm
+    corniceTopM: ospitiDoorCorniceSide, // 9 cm
     corniceDepthM: 0.15,
     inwardNormalX: 1, // faces East into Bagno Ospiti
     inwardNormalZ: 0,
@@ -2592,8 +2948,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     sillM: 0,
     leafThicknessM: 0.045, // 4.5 cm
     wallThicknessM: bagnoCorrWallThick, // 13 cm
-    corniceSideM: 0.09, // 9 cm
-    corniceTopM: 0.09, // 9 cm
+    corniceSideM: ospitiDoorCorniceSide, // 9 cm
+    corniceTopM: ospitiDoorCorniceSide, // 9 cm
     corniceDepthM: 0.15,
     inwardNormalX: -1, // faces West into Corridoio
     inwardNormalZ: 0,
@@ -2885,6 +3241,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       openingNote:
         'Scorrevole 2 ante · bordini marroncini 20 + 11 + 20cm, vetri 101 + 101cm (cornici da dettagliare)',
       isExact: false,
+      compositeGroupId: 'composite_salone_ovest',
     });
   }
 
@@ -3013,8 +3370,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: H,
     thicknessM: mauEastAvgThickM,
     isExact: false,
-    isDeduced: true,
     editableThicknessKey: 'exteriorWallThicknessM',
+    isDeduced: true,
+    compositeGroupId: 'composite_mau_est',
   });
   pushFace({
     id: 'face_mau_sud',
@@ -3032,6 +3390,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: mauBagnoWallThickM,
     isExact: false,
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_mau_sud',
   });
   pushFace({
     id: 'face_mau_rientranza',
@@ -3058,7 +3417,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     wallKind: 'interior',
     x1: mDoorWallTotal,
     z1: mDoorZ,
-    x2: mDoorSpallaW + mDoorWidth,
+    x2: mauDoorCorniceEastEdgeX,
     z2: mDoorZ,
     nx: 0,
     nz: -1,
@@ -3066,7 +3425,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: tInt,
     isExact: false,
     parentWallTotalM: mDoorWallTotal,
-    parentWallDescription: 'Parete porta completa (19cm + Porta 81.5cm + 10cm)',
+    parentWallDescription: `Ovest → Est: ${formatMappaMeasurement(mauDoorBareWestLenM)} muro + ${formatMappaMeasurement(mauDoorWestCorniceLenM)} cornice + Porta ${formatMappaMeasurement(mDoorWidth)} + ${formatMappaMeasurement(mauDoorEastCorniceLenM)} cornice + ${formatMappaMeasurement(mauDoorBareEastLenM)} muro (tot. ${formatMappaMeasurement(mDoorWallTotal)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_mau_porta',
   });
@@ -3076,7 +3435,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     roomName: 'Camera Maurizio',
     label: 'Spalla Ovest porta',
     wallKind: 'interior',
-    x1: mDoorSpallaW,
+    x1: mauDoorCorniceWestEdgeX,
     z1: mDoorZ,
     x2: 0,
     z2: mDoorZ,
@@ -3086,7 +3445,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: tInt,
     isExact: false,
     parentWallTotalM: mDoorWallTotal,
-    parentWallDescription: 'Parete porta completa (19cm + Porta 81.5cm + 10cm)',
+    parentWallDescription: `Ovest → Est: ${formatMappaMeasurement(mauDoorBareWestLenM)} muro + ${formatMappaMeasurement(mauDoorWestCorniceLenM)} cornice + Porta ${formatMappaMeasurement(mDoorWidth)} + ${formatMappaMeasurement(mauDoorEastCorniceLenM)} cornice + ${formatMappaMeasurement(mauDoorBareEastLenM)} muro (tot. ${formatMappaMeasurement(mDoorWallTotal)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_mau_porta',
   });
@@ -3106,6 +3465,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: tInt,
     isExact: false,
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: mauDeskOrientation === 'ovest' ? 'composite_mau_ovest' : undefined,
   });
 
   // --- Camera Matrimoniale (Transparent Estimated) ---
@@ -3126,36 +3486,37 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     editableParamKey: 'matrimonialeWidthM',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: cfg.bedWall === 'est' ? undefined : 'composite_mat_nord',
   });
   pushFace({
     id: 'face_mat_est_nord',
     roomId: 'camera_matrimoniale',
     roomName: 'Camera Matrimoniale',
-    label: 'Parete Est Matrimoniale (tratto nord porta)',
+    label: 'Parete Est Matrimoniale (tratto nord · fino a cornice)',
     wallKind: 'interior',
     x1: matEastX,
     z1: 0,
     x2: matEastX,
-    z2: matDoorStartZ,
+    z2: matEstNorthCorniceEdgeZ,
     nx: -1,
     nz: 0,
     heightM: H,
     thicknessM: tInt,
     isExact: false,
     parentWallTotalM: matEndZ,
-    parentWallDescription: 'Parete Est Matrimoniale (105cm + Comò 109cm + 50cm + cornice 9cm + Porta 81cm + sud)',
+    parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(matComoFromNorthM)} + Comò ${formatMappaMeasurement(matComoWidthM)} + ${formatMappaMeasurement(matEstSpazioDopoComoM)} + cornice ${formatMappaMeasurement(matEstNorthCorniceLenM)} + Porta ${formatMappaMeasurement(matDoorWidth)} + cornice ${formatMappaMeasurement(matEstSouthCorniceLenM)}${matEstBareSouthLenM > 0.002 ? ` + ${formatMappaMeasurement(matEstBareSouthLenM)}` : ''} (tot. ${formatMappaMeasurement(matEndZ)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_mat_est',
   });
-  if (matEndZ > matDoorEndZ + 0.005) {
+  if (matEndZ > matEstSouthCorniceEdgeZ + 0.005) {
     pushFace({
       id: 'face_mat_est_sud',
       roomId: 'camera_matrimoniale',
       roomName: 'Camera Matrimoniale',
-      label: 'Parete Est Matrimoniale (tratto sud porta)',
+      label: 'Parete Est Matrimoniale (tratto sud oltre cornice)',
       wallKind: 'interior',
       x1: matEastX,
-      z1: matDoorEndZ,
+      z1: matEstSouthCorniceEdgeZ,
       x2: matEastX,
       z2: matEndZ,
       nx: -1,
@@ -3164,7 +3525,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       thicknessM: tInt,
       isExact: false,
       parentWallTotalM: matEndZ,
-      parentWallDescription: 'Parete Est Matrimoniale (nord porta + Porta 81cm + sud)',
+      parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(matComoFromNorthM)} + Comò ${formatMappaMeasurement(matComoWidthM)} + ${formatMappaMeasurement(matEstSpazioDopoComoM)} + cornice ${formatMappaMeasurement(matEstNorthCorniceLenM)} + Porta ${formatMappaMeasurement(matDoorWidth)} + cornice ${formatMappaMeasurement(matEstSouthCorniceLenM)} + ${formatMappaMeasurement(matEstBareSouthLenM)} (tot. ${formatMappaMeasurement(matEndZ)})`,
       editableParamKey: 'matrimonialeLenM',
       editableThicknessKey: 'interiorWallThicknessM',
       compositeGroupId: 'composite_mat_est',
@@ -3187,57 +3548,82 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     editableParamKey: 'matrimonialeWidthM',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_mat_sud',
   });
   pushFace({
-    id: 'face_mat_ovest',
+    id: 'face_mat_ovest_nord',
     roomId: 'camera_matrimoniale',
     roomName: 'Camera Matrimoniale',
-    label: 'Parete Ovest Matrimoniale',
+    label: 'Parete Ovest Matrimoniale (tratto nord vetrata)',
     wallKind: 'exterior',
     x1: matWestX,
-    z1: matEndZ,
+    z1: matVetrataStartZ,
     x2: matWestX,
     z2: 0,
     nx: 1,
     nz: 0,
     heightM: H,
     thicknessM: tExt,
-    isExact: false,
+    isExact: matOvestWallConfirmed,
+    parentWallTotalM: matEndZ,
+    parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(matVetrataNorthWallM)} + Vetrata ${formatMappaMeasurement(matVetrataWidth)} + ${formatMappaMeasurement(matVetrataSouthWallM)}`,
     editableParamKey: 'matrimonialeLenM',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_mat_ovest',
+  });
+  pushFace({
+    id: 'face_mat_ovest_sud',
+    roomId: 'camera_matrimoniale',
+    roomName: 'Camera Matrimoniale',
+    label: 'Parete Ovest Matrimoniale (tratto sud vetrata)',
+    wallKind: 'exterior',
+    x1: matWestX,
+    z1: matEndZ,
+    x2: matWestX,
+    z2: matVetrataEndZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: matOvestWallConfirmed,
+    parentWallTotalM: matEndZ,
+    parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(matVetrataNorthWallM)} + Vetrata ${formatMappaMeasurement(matVetrataWidth)} + ${formatMappaMeasurement(matVetrataSouthWallM)}`,
+    editableParamKey: 'matrimonialeLenM',
+    editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_mat_ovest',
   });
 
   // --- Corridoio (Transparent side walls + South side of Maurizio door wall) ---
-  const corrDoorRightStart = r3(mDoorSpallaW + mDoorWidth);
-  const corrDoorRightLen = r3(Math.max(0, corrRecessEastX - corrDoorRightStart));
-  pushFace({
-    id: 'face_corr_spalla_ovest',
-    roomId: 'corridoio',
-    roomName: 'Corridoio',
-    label: 'Spalla Ovest porta (lato Sud)',
-    wallKind: 'interior',
-    x1: 0,
-    z1: corrStartZ,
-    x2: mDoorSpallaW,
-    z2: corrStartZ,
-    nx: 0,
-    nz: 1,
-    heightM: H,
-    thicknessM: tInt,
-    isExact: false,
-    parentWallTotalM: corrRecessEastX,
-    parentWallDescription: 'Parete Porta lato Corridoio (10cm + Porta 81.5cm + 9cm)',
-    editableThicknessKey: 'interiorWallThicknessM',
-    compositeGroupId: 'composite_corr_porta',
-  });
-  if (corrDoorRightLen >= 0.01) {
+  if (corrNorthBareWestLenM > 0.002) {
+    pushFace({
+      id: 'face_corr_spalla_ovest',
+      roomId: 'corridoio',
+      roomName: 'Corridoio',
+      label: 'Spalla Ovest porta (muro fino a cornice)',
+      wallKind: 'interior',
+      x1: 0,
+      z1: corrStartZ,
+      x2: corrNorthCorniceWestEdgeX,
+      z2: corrStartZ,
+      nx: 0,
+      nz: 1,
+      heightM: H,
+      thicknessM: tInt,
+      isExact: false,
+      parentWallTotalM: corrRecessEastX,
+      parentWallDescription: `Ovest → Est: ${formatMappaMeasurement(corrNorthBareWestLenM)} muro + ${formatMappaMeasurement(corrNorthWestCorniceLenM)} cornice + Porta ${formatMappaMeasurement(mDoorWidth)} + ${formatMappaMeasurement(corrNorthEastCorniceLenM)} cornice${corrNorthBareEastLenM > 0.002 ? ` + ${formatMappaMeasurement(corrNorthBareEastLenM)} muro` : ''} (tot. ${formatMappaMeasurement(corrRecessEastX)})`,
+      editableThicknessKey: 'interiorWallThicknessM',
+      compositeGroupId: 'composite_corr_porta',
+    });
+  }
+  if (corrNorthBareEastLenM > 0.002) {
     pushFace({
       id: 'face_corr_spalla_est',
       roomId: 'corridoio',
       roomName: 'Corridoio',
-      label: 'Spalla Est porta (lato Sud)',
+      label: 'Spalla Est porta (muro oltre cornice)',
       wallKind: 'interior',
-      x1: corrDoorRightStart,
+      x1: corrNorthCorniceEastEdgeX,
       z1: corrStartZ,
       x2: corrRecessEastX,
       z2: corrStartZ,
@@ -3247,7 +3633,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       thicknessM: tInt,
       isExact: false,
       parentWallTotalM: corrRecessEastX,
-      parentWallDescription: 'Parete Porta lato Corridoio (10cm + Porta 81.5cm + 9cm)',
+      parentWallDescription: `Ovest → Est: ${formatMappaMeasurement(corrNorthBareWestLenM)} muro + ${formatMappaMeasurement(corrNorthWestCorniceLenM)} cornice + Porta ${formatMappaMeasurement(mDoorWidth)} + ${formatMappaMeasurement(corrNorthEastCorniceLenM)} cornice + ${formatMappaMeasurement(corrNorthBareEastLenM)} muro (tot. ${formatMappaMeasurement(corrRecessEastX)})`,
       editableThicknessKey: 'interiorWallThicknessM',
       compositeGroupId: 'composite_corr_porta',
     });
@@ -3256,48 +3642,48 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     id: 'face_corr_est_nord',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Est (fino a Porta Bagno Princ.)',
+    label: 'Parete Est (fino a cornice Bagno Princ.)',
     wallKind: 'interior',
     x1: corrRecessEastX,
     z1: corrStartZ,
-    x2: corrEstX(bagnoDoorStartZ),
-    z2: bagnoDoorStartZ,
+    x2: corrEstX(corrBagnoDoorNorthCorniceEdgeZ),
+    z2: corrBagnoDoorNorthCorniceEdgeZ,
     nx: corrEastWallCorrNx,
     nz: corrEastWallCorrNz,
     heightM: H,
     thicknessM: bagnoCorrWallThick,
     isExact: false,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Est Corridoio (173cm + Porta B. Princ. + 59cm + Porta B. Ospiti + 75cm [65cm netti])',
+    parentWallDescription: `Parete Est Corridoio (${formatMappaMeasurement(corrEstBareNorthLenM)} + 9 + 80 + 9 + ${formatMappaMeasurement(corrEstBareCenterLenM)} + 9 + 70 + 9 + ${formatMappaMeasurement(corrEstBareSouthLenM)})`,
     compositeGroupId: 'composite_corr_est',
   });
   pushFace({
     id: 'face_corr_est_centro',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Est (tra le due porte bagno, cornici incluse)',
+    label: 'Parete Est (tra le due porte bagno, cornici escluse)',
     wallKind: 'interior',
-    x1: corrEstX(bagnoDoorEndZ),
-    z1: bagnoDoorEndZ,
-    x2: corrEstX(ospitiDoorStartZ),
-    z2: ospitiDoorStartZ,
+    x1: corrEstX(corrBagnoDoorSouthCorniceEdgeZ),
+    z1: corrBagnoDoorSouthCorniceEdgeZ,
+    x2: corrEstX(corrOspitiDoorNorthCorniceEdgeZ),
+    z2: corrOspitiDoorNorthCorniceEdgeZ,
     nx: corrEastWallCorrNx,
     nz: corrEastWallCorrNz,
     heightM: H,
     thicknessM: bagnoCorrWallThick,
     isExact: false,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Est Corridoio (173cm + Porta B. Princ. + 59cm + Porta B. Ospiti + 75cm [65cm netti])',
+    parentWallDescription: `Parete Est Corridoio (${formatMappaMeasurement(corrEstBareNorthLenM)} + 9 + 80 + 9 + ${formatMappaMeasurement(corrEstBareCenterLenM)} + 9 + 70 + 9 + ${formatMappaMeasurement(corrEstBareSouthLenM)})`,
     compositeGroupId: 'composite_corr_est',
   });
   pushFace({
     id: 'face_corr_est_sud',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Est Sud (65cm netti tra cornici · 75cm tot.)',
+    label: 'Parete Est Sud (oltre cornice Bagno Ospiti)',
     wallKind: 'interior',
-    x1: corrEstX(ospitiDoorEndZ),
-    z1: ospitiDoorEndZ,
+    x1: corrEstX(corrOspitiDoorSouthCorniceEdgeZ),
+    z1: corrOspitiDoorSouthCorniceEdgeZ,
     x2: corrSouthEastX,
     z2: corrEndZ,
     nx: corrEastWallCorrNx,
@@ -3306,55 +3692,59 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: bagnoCorrWallThick,
     isExact: false,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Est Corridoio (173cm + Porta B. Princ. + 59cm + Porta B. Ospiti + 75cm [65cm netti])',
+    parentWallDescription: `Parete Est Corridoio (${formatMappaMeasurement(corrEstBareNorthLenM)} + 9 + 80 + 9 + ${formatMappaMeasurement(corrEstBareCenterLenM)} + 9 + 70 + 9 + ${formatMappaMeasurement(corrEstBareSouthLenM)})`,
     compositeGroupId: 'composite_corr_est',
   });
-  pushFace({
-    id: 'face_corr_sud_spalla_o',
-    roomId: 'corridoio',
-    roomName: 'Corridoio',
-    label: 'Spalla Ovest porta corridoio (cornice inclusa)',
-    wallKind: 'interior',
-    x1: corrDoorSpallaW,
-    z1: corrEndZ,
-    x2: 0,
-    z2: corrEndZ,
-    nx: 0,
-    nz: -1,
-    heightM: H,
-    thicknessM: corrSouthWallThick,
-    isExact: false,
-    parentWallTotalM: corrSouthEastX,
-    parentWallDescription: 'Parete Sud Corridoio (9cm + Porta 80cm + 10cm = 99cm)',
-    compositeGroupId: 'composite_corr_sud',
-  });
-  pushFace({
-    id: 'face_corr_sud_spalla_e',
-    roomId: 'corridoio',
-    roomName: 'Corridoio',
-    label: 'Spalla Est porta corridoio (cornice inclusa)',
-    wallKind: 'interior',
-    x1: corrSouthEastX,
-    z1: corrEndZ,
-    x2: r3(corrDoorSpallaW + corrDoorWidth),
-    z2: corrEndZ,
-    nx: 0,
-    nz: -1,
-    heightM: H,
-    thicknessM: corrSouthWallThick,
-    isExact: false,
-    parentWallTotalM: corrSouthEastX,
-    parentWallDescription: 'Parete Sud Corridoio (9cm + Porta 80cm + 10cm = 99cm)',
-    compositeGroupId: 'composite_corr_sud',
-  });
+  if (corrSudBareWestLenM > 0.002) {
+    pushFace({
+      id: 'face_corr_sud_spalla_o',
+      roomId: 'corridoio',
+      roomName: 'Corridoio',
+      label: 'Spalla Ovest porta corridoio (muro fino a cornice)',
+      wallKind: 'interior',
+      x1: corrSudCorniceWestEdgeX,
+      z1: corrEndZ,
+      x2: 0,
+      z2: corrEndZ,
+      nx: 0,
+      nz: -1,
+      heightM: H,
+      thicknessM: corrSouthWallThick,
+      isExact: false,
+      parentWallTotalM: corrSouthEastX,
+      parentWallDescription: `Parete Sud Corridoio (${formatMappaMeasurement(corrSudBareWestLenM)} + 9 + 80 + 9${corrSudBareEastLenM > 0.002 ? ` + ${formatMappaMeasurement(corrSudBareEastLenM)}` : ''} = ${formatMappaMeasurement(corrSouthEastX)})`,
+      compositeGroupId: 'composite_corr_sud',
+    });
+  }
+  if (corrSudBareEastLenM > 0.002) {
+    pushFace({
+      id: 'face_corr_sud_spalla_e',
+      roomId: 'corridoio',
+      roomName: 'Corridoio',
+      label: 'Spalla Est porta corridoio (muro oltre cornice)',
+      wallKind: 'interior',
+      x1: corrSouthEastX,
+      z1: corrEndZ,
+      x2: corrSudCorniceEastEdgeX,
+      z2: corrEndZ,
+      nx: 0,
+      nz: -1,
+      heightM: H,
+      thicknessM: corrSouthWallThick,
+      isExact: false,
+      parentWallTotalM: corrSouthEastX,
+      parentWallDescription: `Parete Sud Corridoio (9 + 80 + 9 + ${formatMappaMeasurement(corrSudBareEastLenM)} = ${formatMappaMeasurement(corrSouthEastX)})`,
+      compositeGroupId: 'composite_corr_sud',
+    });
+  }
   pushFace({
     id: 'face_corr_ovest_nord',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Spalla Nord porta Matrimoniale (cornice 9cm inclusa)',
+    label: 'Spalla Nord porta Matrimoniale (fino a cornice)',
     wallKind: 'interior',
     x1: 0,
-    z1: matDoorStartZ,
+    z1: matDoorNorthCorniceEdgeZ,
     x2: 0,
     z2: corrStartZ,
     nx: 1,
@@ -3363,7 +3753,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: tInt,
     isExact: false,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
+    parentWallDescription: `Parete Ovest Corridoio (${formatMappaMeasurement(corrOvestBareNorthLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareCenterLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareSouthLenM)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_corr_ovest',
   });
@@ -3371,19 +3761,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     id: 'face_corr_ovest_centro',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Ovest (tra porta Matrimoniale e porta Roberta, cornici incluse)',
+    label: 'Parete Ovest (tra porta Matrimoniale e porta Roberta, cornici escluse)',
     wallKind: 'interior',
     x1: 0,
-    z1: robDoorStartZ,
+    z1: corrRobDoorNorthCorniceEdgeZ,
     x2: 0,
-    z2: matDoorEndZ,
+    z2: matDoorSouthCorniceEdgeZ,
     nx: 1,
     nz: 0,
     heightM: H,
     thicknessM: tInt,
     isExact: false,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
+    parentWallDescription: `Parete Ovest Corridoio (${formatMappaMeasurement(corrOvestBareNorthLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareCenterLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareSouthLenM)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_corr_ovest',
   });
@@ -3391,12 +3781,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     id: 'face_corr_ovest_sud',
     roomId: 'corridoio',
     roomName: 'Corridoio',
-    label: 'Parete Ovest Corridoio (sud porta Roberta)',
+    label: 'Parete Ovest Corridoio (oltre cornice porta Roberta)',
     wallKind: 'interior',
     x1: 0,
     z1: corrEndZ,
     x2: 0,
-    z2: robDoorEndZ,
+    z2: corrRobDoorSouthCorniceEdgeZ,
     nx: 1,
     nz: 0,
     heightM: H,
@@ -3404,7 +3794,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     isDeduced: true,
     parentWallTotalM: corrExactLenM,
-    parentWallDescription: 'Parete Ovest Corridoio (18cm + Porta Mat. 81cm + 93cm + Porta Rob. 81cm + tratto sud)',
+    parentWallDescription: `Parete Ovest Corridoio (${formatMappaMeasurement(corrOvestBareNorthLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareCenterLenM)} + 9 + 81 + 9 + ${formatMappaMeasurement(corrOvestBareSouthLenM)})`,
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_corr_ovest',
   });
@@ -3574,15 +3964,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     editableThicknessKey: 'interiorWallThicknessM',
     compositeGroupId: 'composite_ospiti_sud',
   });
-  if (ospitiStartZ < ospitiDoorStartZ - 0.01) {
+  if (ospitiStartZ < ospitiDoorNorthCorniceEdgeZ - 0.005) {
     pushFace({
       id: 'face_ospiti_ovest_nord',
       roomId: 'bagno_ospiti',
       roomName: 'Bagno Ospiti',
-      label: 'Parete Ovest (tratto nord porta)',
+      label: 'Parete Ovest (tratto nord · fino a cornice)',
       wallKind: 'interior',
-      x1: bagnoWestXAt(Math.min(ospitiDoorStartZ, ospitiEndZ)),
-      z1: Math.min(ospitiDoorStartZ, ospitiEndZ),
+      x1: bagnoWestXAt(ospitiDoorNorthCorniceEdgeZ),
+      z1: ospitiDoorNorthCorniceEdgeZ,
       x2: bagnoWestXAt(ospitiStartZ),
       z2: ospitiStartZ,
       nx: corrEastWallBagnoNx,
@@ -3591,31 +3981,31 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       thicknessM: bagnoCorrWallThick,
       isExact: false,
       isDeduced: true,
-      parentWallTotalM: cfg.bagnoOspitiLenM,
+      parentWallTotalM: ospitiOvestWallLenM,
       parentWallDescription:
-        'Parete Ovest Bagno Ospiti (31cm con cornice / ~22cm muro + Porta 70cm + 75cm)',
+        `Nord → Sud: ${formatMappaMeasurement(ospitiWestBareNorthLenM)} muro + ${formatMappaMeasurement(ospitiWestNorthCorniceLenM)} cornice + Porta 70cm + ${formatMappaMeasurement(ospitiWestSouthCorniceLenM)} cornice${ospitiWestBareSouthLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiWestBareSouthLenM)} muro` : ''} + Lavanderia ${formatMappaMeasurement(ospitiWestColonnaLenM)} (tot. ${formatMappaMeasurement(ospitiOvestWallLenM)})`,
       compositeGroupId: 'composite_ospiti_ovest',
     });
   }
-  if (ospitiEndZ > ospitiDoorEndZ + 0.01) {
+  if (ospitiEndZ > ospitiDoorSouthCorniceEdgeZ + 0.005) {
     pushFace({
       id: 'face_ospiti_ovest_sud',
       roomId: 'bagno_ospiti',
       roomName: 'Bagno Ospiti',
-      label: 'Parete Ovest (tratto sud porta)',
+      label: 'Parete Ovest (tratto sud oltre cornice)',
       wallKind: 'interior',
       x1: bagnoWestXAt(ospitiEndZ),
       z1: ospitiEndZ,
-      x2: bagnoWestXAt(Math.max(ospitiDoorEndZ, ospitiStartZ)),
-      z2: Math.max(ospitiDoorEndZ, ospitiStartZ),
+      x2: bagnoWestXAt(ospitiDoorSouthCorniceEdgeZ),
+      z2: ospitiDoorSouthCorniceEdgeZ,
       nx: corrEastWallBagnoNx,
       nz: corrEastWallBagnoNz,
       heightM: H,
       thicknessM: bagnoCorrWallThick,
       isExact: false,
-      parentWallTotalM: cfg.bagnoOspitiLenM,
+      parentWallTotalM: ospitiOvestWallLenM,
       parentWallDescription:
-        'Parete Ovest Bagno Ospiti (31cm con cornice / ~22cm muro + Porta 70cm + 75cm)',
+        `Nord → Sud: ${formatMappaMeasurement(ospitiWestBareNorthLenM)} muro + ${formatMappaMeasurement(ospitiWestNorthCorniceLenM)} cornice + Porta 70cm + ${formatMappaMeasurement(ospitiWestSouthCorniceLenM)} cornice${ospitiWestBareSouthLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiWestBareSouthLenM)} muro` : ''} + Lavanderia ${formatMappaMeasurement(ospitiWestColonnaLenM)} (tot. ${formatMappaMeasurement(ospitiOvestWallLenM)})`,
       editableParamKey: 'bagnoOspitiLenM',
       compositeGroupId: 'composite_ospiti_ovest',
     });
@@ -3639,18 +4029,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     editableParamKey: 'robertaWidthM',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_rob_nord',
   });
-  if (robStartZ < robDoorStartZ - 0.01) {
+  if (robStartZ < robDoorNorthCorniceEdgeZ - 0.005) {
     pushFace({
       id: 'face_rob_est_nord',
       roomId: 'camera_roberta',
       roomName: 'Camera Roberta',
-      label: 'Parete Est Roberta (tratto nord porta)',
+      label: 'Parete Est Roberta (tratto nord · fino a cornice)',
       wallKind: 'interior',
       x1: matEastX,
       z1: robStartZ,
       x2: matEastX,
-      z2: Math.min(robDoorStartZ, robEndZ),
+      z2: robDoorNorthCorniceEdgeZ,
       nx: -1,
       nz: 0,
       heightM: H,
@@ -3658,20 +4049,20 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       isExact: false,
       isDeduced: true,
       parentWallTotalM: cfg.robertaLenM,
-      parentWallDescription: 'Parete Est Camera Roberta (nord porta + Porta 81cm + sud)',
+      parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(robEstBareNorthLenM)} muro + ${formatMappaMeasurement(robEstNorthCorniceLenM)} cornice + Porta 81cm + ${formatMappaMeasurement(robEstSouthCorniceLenM)} cornice + sud (tot. ${formatMappaMeasurement(cfg.robertaLenM)})`,
       editableThicknessKey: 'interiorWallThicknessM',
       compositeGroupId: 'composite_rob_est',
     });
   }
-  if (robEndZ > robDoorEndZ + 0.01) {
+  if (robEndZ > robDoorSouthCorniceEdgeZ + 0.005) {
     pushFace({
       id: 'face_rob_est_sud',
       roomId: 'camera_roberta',
       roomName: 'Camera Roberta',
-      label: 'Parete Est Roberta (tratto sud porta)',
+      label: 'Parete Est Roberta (tratto sud oltre cornice)',
       wallKind: 'interior',
       x1: matEastX,
-      z1: Math.max(robDoorEndZ, robStartZ),
+      z1: robDoorSouthCorniceEdgeZ,
       x2: matEastX,
       z2: robEndZ,
       nx: -1,
@@ -3680,7 +4071,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       thicknessM: tInt,
       isExact: false,
       parentWallTotalM: cfg.robertaLenM,
-      parentWallDescription: 'Parete Est Camera Roberta (nord porta + Porta 81cm + sud)',
+      parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(robEstBareNorthLenM)} muro + ${formatMappaMeasurement(robEstNorthCorniceLenM)} cornice + Porta 81cm + ${formatMappaMeasurement(robEstSouthCorniceLenM)} cornice + sud (tot. ${formatMappaMeasurement(cfg.robertaLenM)})`,
       editableParamKey: 'robertaLenM',
       editableThicknessKey: 'interiorWallThicknessM',
       compositeGroupId: 'composite_rob_est',
@@ -3703,24 +4094,49 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     editableParamKey: 'robertaWidthM',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_rob_sud',
   });
   pushFace({
-    id: 'face_rob_ovest',
+    id: 'face_rob_ovest_nord',
     roomId: 'camera_roberta',
     roomName: 'Camera Roberta',
-    label: 'Parete Ovest Camera Roberta',
+    label: 'Parete Ovest Camera Roberta (tratto nord vetrata)',
     wallKind: 'exterior',
     x1: robWestX,
-    z1: robEndZ,
+    z1: robVetrataStartZ,
     x2: robWestX,
     z2: robStartZ,
     nx: 1,
     nz: 0,
     heightM: H,
     thicknessM: tExt,
-    isExact: false,
+    isExact: robOvestWallConfirmed,
+    parentWallTotalM: cfg.robertaLenM,
+    parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(robVetrataNorthWallM)} + Vetrata ${formatMappaMeasurement(robVetrataWidth)} + ${formatMappaMeasurement(robVetrataSouthWallM)}`,
     editableParamKey: 'robertaLenM',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_rob_ovest',
+  });
+  pushFace({
+    id: 'face_rob_ovest_sud',
+    roomId: 'camera_roberta',
+    roomName: 'Camera Roberta',
+    label: 'Parete Ovest Camera Roberta (tratto sud vetrata)',
+    wallKind: 'exterior',
+    x1: robWestX,
+    z1: robEndZ,
+    x2: robWestX,
+    z2: robVetrataEndZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: robOvestWallConfirmed,
+    parentWallTotalM: cfg.robertaLenM,
+    parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(robVetrataNorthWallM)} + Vetrata ${formatMappaMeasurement(robVetrataWidth)} + ${formatMappaMeasurement(robVetrataSouthWallM)}`,
+    editableParamKey: 'robertaLenM',
+    editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_rob_ovest',
   });
 
   // --- Salone (Transparent Estimated sides + Exact North walls) ---
@@ -3876,6 +4292,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     parentWallDescription:
       '38.5cm (da angolo est) + Pianoforte 150cm + 34cm (fino a parete ovest) = 222.5cm',
     editableThicknessKey: 'interiorWallThicknessM',
+    compositeGroupId: 'composite_salone_rip_nord',
   });
   if (hasRipDoor) {
     pushFace({
@@ -3959,7 +4376,10 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       thicknessM: tExt,
       isExact: false,
       isDeduced: true,
+      parentWallTotalM: r3(ripNorthZ - tInt - saloneStartZ),
+      parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(Math.max(0, saloneOvestVetrataStartZ - saloneStartZ))} + Vetrata ${formatMappaMeasurement(saloneOvestVetrataWidthM)} + ${formatMappaMeasurement(Math.max(0, ripNorthZ - tInt - saloneOvestVetrataEndZ))}`,
       editableThicknessKey: 'exteriorWallThicknessM',
+      compositeGroupId: 'composite_salone_ovest',
     });
     if (ripNorthZ - tInt > saloneOvestVetrataEndZ + 0.02) {
       pushFace({
@@ -3977,7 +4397,10 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         heightM: H,
         thicknessM: tExt,
         isExact: false,
+        parentWallTotalM: r3(ripNorthZ - tInt - saloneStartZ),
+        parentWallDescription: `Nord → Sud: ${formatMappaMeasurement(Math.max(0, saloneOvestVetrataStartZ - saloneStartZ))} + Vetrata ${formatMappaMeasurement(saloneOvestVetrataWidthM)} + ${formatMappaMeasurement(Math.max(0, ripNorthZ - tInt - saloneOvestVetrataEndZ))}`,
         editableThicknessKey: 'exteriorWallThicknessM',
+        compositeGroupId: 'composite_salone_ovest',
       });
     }
   } else {
@@ -4130,8 +4553,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: H,
     thicknessM: tExt,
     isExact: false,
+    parentWallTotalM: cucRunLenM,
+    parentWallDescription:
+      '1cm (muro N) + 70cm (paretina) + 1.5cm (spazio) + 88cm (pensile cappa) + 4cm (spazio) + 189cm (finestra) + 4cm (spazio) + 72cm (pensile sud) + 3cm (muro S) = 432.5cm',
     editableParamKey: 'cucinaLenM',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_cuc_est',
   });
   pushFace({
     id: 'face_cuc_sud',
@@ -4148,10 +4575,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: H,
     thicknessM: tExt,
     isExact: false,
+    parentWallTotalM: cucWidth,
     parentWallDescription:
-      '2cm (bordino est) + 62cm (top porcellanato) + ~111cm (parete libera, ~113cm misurati) + 63.5cm (frigo) = 238.5cm',
+      '2cm (bordino est) + 62cm (top porcellanato) + 111cm (parete libera) + 63.5cm (frigo) = 238.5cm',
     editableParamKey: 'cucinaWidthM',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_cuc_sud',
   });
   pushFace({
     id: 'face_cuc_ovest',
@@ -4168,7 +4597,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: H,
     thicknessM: tExt,
     isExact: false,
+    parentWallTotalM: cucWestLenM,
+    parentWallDescription:
+      '80cm (colonna frigo) + 66cm (colonna forno/microonde) + 75cm (colonna dispensa) + 12cm (bordino nord) = 233cm',
     editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_cuc_ovest',
   });
 
   // --- Terrazza Est (Salone East → Bagni & Maurizio East → Maurizio North West-arm) ---
@@ -4187,7 +4620,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: 1.08,
     thicknessM: 0.16,
     isExact: false,
+    parentWallTotalM: r3(terraceSouthOuterZ - terraceNorthZ),
+    parentWallDescription:
+      'Pilastro NE + loggia Maurizio + pilastro + loggia Bagno Principale + pilastro + loggia Bagno Ospiti (frangisole) + pilastro Salone + balaustra vetro Salone + muretto sud',
     editableParamKey: 'terrazzaEstDepthM',
+    compositeGroupId: 'composite_terrazza_est',
   });
   pushFace({
     id: 'face_terrazza_nord',
@@ -4204,7 +4641,10 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: 1.06,
     thicknessM: 0.12,
     isExact: false,
+    parentWallTotalM: r3(terraceEastX - terraceNorthArmWestX),
+    parentWallDescription: 'Pilastro NO (26cm) + balaustra vetro satinato + Pilastro NE (24cm)',
     editableParamKey: 'terrazzaEstDepthM',
+    compositeGroupId: 'composite_terrazza_nord',
   });
   pushFace({
     id: 'face_terrazza_ovest_nord',
@@ -4221,6 +4661,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: H,
     thicknessM: 0.12,
     isExact: false,
+    parentWallTotalM: r3(-tExt - terraceNorthZ),
+    parentWallDescription: 'Schermo privacy vetro + frangisole nero + Pilastro NO (24cm)',
+    compositeGroupId: 'composite_terrazza_ovest_nord',
   });
   pushFace({
     id: 'face_terrazza_sud',
@@ -4519,132 +4962,583 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   });
 
   const compositeWalls: MappaCompositeWallGroup[] = [
-    {
-      id: 'composite_mau_nord',
-      title: 'Parete Nord Vetrata (con cornici esterne e interne)',
-      roomId: 'camera_maurizio',
-      totalLengthM: mNorthTotal,
-      x1: 0,
-      z1: 0,
-      x2: mEastX,
-      z2: 0,
-      nx: 0,
-      nz: 1,
-      heightM: H,
-      segments: [
+    ...(() => {
+      const mauDeskMargin = 0.015;
+      const mauDeskW = 1.2;
+      const mauPcW = 0.21;
+      const mauPcStart = r3(1.34 - mauPcW / 2); // 1.235 m
+      const mauPcEnd = r3(mauPcStart + mauPcW); // 1.445 m
+      const mauDeskEnd = r3(mauDeskMargin + mauDeskW); // 1.215 m
+      const mauDeskPcGap = r3(Math.max(0, mauPcStart - mauDeskEnd)); // 0.020 m
+      const mauNordPcVetGap = r3(Math.max(0, mNorthWestWall - mauPcEnd)); // 0.060 m
+      const mauVetGlassW = r3(Math.max(0.2, mVetrataWidth - 0.06 * 2 - 0.05 * 2)); // 1.195 m
+      const mauNordTitleWest =
+        mauDeskOrientation === 'nord'
+          ? `${formatMappaMeasurement(mauDeskMargin)} + ${formatMappaMeasurement(mauDeskW)}${mauDeskPcGap > 0.002 ? ` + ${formatMappaMeasurement(mauDeskPcGap)}` : ''} + ${formatMappaMeasurement(mauPcW)}${mauNordPcVetGap > 0.002 ? ` + ${formatMappaMeasurement(mauNordPcVetGap)}` : ''}`
+          : formatMappaMeasurement(mNorthWestWall);
+
+      // Parete Est (Nord -> Sud): muro N + scaffale + spazio + chitarra ac. + spazio + ukulele + spazio + chitarra el. + spazio + ampli + spazio + poltrona + muro S
+      const mauShelfZ0 = r3(0.42 - 0.52 / 2); // 0.16
+      const mauShelfW = 0.52;
+      const mauShelfZ1 = r3(mauShelfZ0 + mauShelfW); // 0.68
+      const mauAcZ0 = r3(0.96 - 0.4 / 2); // 0.76
+      const mauAcW = 0.4;
+      const mauAcZ1 = r3(mauAcZ0 + mauAcW); // 1.16
+      const mauUkuZ0 = r3(1.28 - 0.22 / 2); // 1.17
+      const mauUkuW = 0.22;
+      const mauUkuZ1 = r3(mauUkuZ0 + mauUkuW); // 1.39
+      const mauElZ0 = r3(1.62 - 0.34 / 2); // 1.45
+      const mauElW = 0.34;
+      const mauElZ1 = r3(mauElZ0 + mauElW); // 1.79
+      const mauAmpZ0 = r3(1.98 - 0.32 / 2); // 1.82
+      const mauAmpW = 0.32;
+      const mauAmpZ1 = r3(mauAmpZ0 + mauAmpW); // 2.14
+      const mauArmchairW = 0.66;
+      const mauArmchairZ0 = r3(mSouthZ - 0.42 - mauArmchairW / 2); // 2.29
+      const mauArmchairZ1 = r3(mauArmchairZ0 + mauArmchairW); // 2.95
+      const mauEstGap0 = r3(Math.max(0, mauShelfZ0));
+      const mauEstGap1 = r3(Math.max(0, mauAcZ0 - mauShelfZ1));
+      const mauEstGap2 = r3(Math.max(0, mauUkuZ0 - mauAcZ1));
+      const mauEstGap3 = r3(Math.max(0, mauElZ0 - mauUkuZ1));
+      const mauEstGap4 = r3(Math.max(0, mauAmpZ0 - mauElZ1));
+      const mauEstGap5 = r3(Math.max(0, mauArmchairZ0 - mauAmpZ1));
+      const mauEstGap6 = r3(Math.max(0, mSouthZ - mauArmchairZ1));
+
+      // Parete Sud (Ovest -> Est): muro O + sedie pieghevoli + spazio + poltrona + muro E
+      const mauFoldW = 0.46;
+      const mauFoldX0 = r3(2.58 - mauFoldW / 2); // 2.35
+      const mauFoldX1 = r3(mauFoldX0 + mauFoldW); // 2.81
+      const mauArmchairX0 = r3(mSouthEastX - 0.42 - mauArmchairW / 2); // 2.865
+      const mauArmchairX1 = r3(mauArmchairX0 + mauArmchairW); // 3.525
+      const mauSudGap0 = r3(Math.max(0, mauFoldX0 - mDoorWallTotal)); // 1.245
+      const mauSudGap1 = r3(Math.max(0, mauArmchairX0 - mauFoldX1)); // 0.055
+      const mauSudGap2 = r3(Math.max(0, mSouthEastX - mauArmchairX1)); // 0.090
+
+      // Parete Ovest (Nord -> Sud, solo quando scrivania è a ovest)
+      const mauOvestPcSouthGap = r3(Math.max(0, mWestLen - mauPcEnd)); // 0.985
+
+      return [
         {
-          id: 'seg_nord_ovest',
-          label: 'Parete Nord (tratto ovest)',
-          shortLabel: 'Tratto Ovest',
-          lengthM: mNorthWestWall,
-          kind: 'wall',
-          targetKind: 'face',
-          targetId: 'face_mau_nord_ovest',
+          id: 'composite_mau_nord' as const,
+          title: `Parete Nord Camera Maurizio (${mauNordTitleWest} + 6cm + 5cm + ${formatMappaMeasurement(mauVetGlassW)} + 5cm + 6cm + ${formatMappaMeasurement(mNorthEastWall)})`,
+          roomId: 'camera_maurizio' as const,
+          totalLengthM: mNorthTotal,
+          x1: 0,
+          z1: 0,
+          x2: mEastX,
+          z2: 0,
+          nx: 0,
+          nz: 1,
+          heightM: H,
+          segments: [
+            ...(mauDeskOrientation === 'nord'
+              ? [
+                  {
+                    id: 'seg_nord_muro_o',
+                    label: `Muro ovest → scrivania (${formatMappaMeasurement(mauDeskMargin)})`,
+                    shortLabel: 'Muro O',
+                    lengthM: mauDeskMargin,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_nord_ovest',
+                  },
+                  {
+                    id: 'seg_nord_scrivania',
+                    label: `Scrivania Nera (${formatMappaMeasurement(mauDeskW)})`,
+                    shortLabel: 'Scrivania',
+                    lengthM: mauDeskW,
+                    kind: 'furniture' as const,
+                    targetKind: 'furniture' as const,
+                    targetId: 'furn_mau_scrivania',
+                  },
+                  ...(mauDeskPcGap > 0.002
+                    ? [
+                        {
+                          id: 'seg_nord_spazio_pc',
+                          label: `Spazio scrivania → case PC (${formatMappaMeasurement(mauDeskPcGap)})`,
+                          shortLabel: 'Spazio',
+                          lengthM: mauDeskPcGap,
+                          kind: 'wall' as const,
+                          targetKind: 'face' as const,
+                          targetId: 'face_mau_nord_ovest',
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'seg_nord_pc',
+                    label: `Case PC Fisso (${formatMappaMeasurement(mauPcW)})`,
+                    shortLabel: 'Case PC',
+                    lengthM: mauPcW,
+                    kind: 'furniture' as const,
+                    targetKind: 'furniture' as const,
+                    targetId: 'furn_mau_pc_tower',
+                  },
+                  ...(mauNordPcVetGap > 0.002
+                    ? [
+                        {
+                          id: 'seg_nord_muro_vet',
+                          label: `Spazio case PC → vetrata (${formatMappaMeasurement(mauNordPcVetGap)})`,
+                          shortLabel: 'Spazio',
+                          lengthM: mauNordPcVetGap,
+                          kind: 'wall' as const,
+                          targetKind: 'face' as const,
+                          targetId: 'face_mau_nord_ovest',
+                        },
+                      ]
+                    : []),
+                ]
+              : [
+                  {
+                    id: 'seg_nord_ovest',
+                    label: `Parete Nord (tratto ovest · ${formatMappaMeasurement(mNorthWestWall)})`,
+                    shortLabel: 'Muro O',
+                    lengthM: mNorthWestWall,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_nord_ovest',
+                  },
+                ]),
+            {
+              id: 'seg_nord_vetrata_cornice_est_o',
+              label: 'Cornice esterna ovest vetrata (6 cm)',
+              shortLabel: 'Corn. est. O',
+              lengthM: 0.06,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_vetrata_maurizio',
+            },
+            {
+              id: 'seg_nord_vetrata_cornice_int_o',
+              label: 'Cornice interna ovest vetrata (5 cm)',
+              shortLabel: 'Corn. int. O',
+              lengthM: 0.05,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_vetrata_maurizio',
+            },
+            {
+              id: 'seg_nord_vetrata',
+              label: `Vetrata Camera Maurizio (vetri + montante · ${formatMappaMeasurement(mauVetGlassW)})`,
+              shortLabel: 'Vetrata',
+              lengthM: mauVetGlassW,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_vetrata_maurizio',
+            },
+            {
+              id: 'seg_nord_vetrata_cornice_int_e',
+              label: 'Cornice interna est vetrata (5 cm)',
+              shortLabel: 'Corn. int. E',
+              lengthM: 0.05,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_vetrata_maurizio',
+            },
+            {
+              id: 'seg_nord_vetrata_cornice_est_e',
+              label: 'Cornice esterna est vetrata (6 cm)',
+              shortLabel: 'Corn. est. E',
+              lengthM: 0.06,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_vetrata_maurizio',
+            },
+            {
+              id: 'seg_nord_est',
+              label: `Parete Nord (tratto est · ${formatMappaMeasurement(mNorthEastWall)})`,
+              shortLabel: 'Muro E',
+              lengthM: mNorthEastWall,
+              kind: 'wall' as const,
+              targetKind: 'face' as const,
+              targetId: 'face_mau_nord_est',
+            },
+          ],
         },
         {
-          id: 'seg_nord_vetrata_cornice_est_o',
-          label: 'Cornice esterna ovest vetrata (6 cm)',
-          shortLabel: 'Corn. est. O',
-          lengthM: 0.06,
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_vetrata_maurizio',
+          id: 'composite_mau_est' as const,
+          title: `Parete Est Camera Maurizio (${mauEstGap0 > 0.002 ? `${formatMappaMeasurement(mauEstGap0)} + ` : ''}${formatMappaMeasurement(mauShelfW)} + ${formatMappaMeasurement(mauAcW)} + ${formatMappaMeasurement(mauUkuW)} + ${formatMappaMeasurement(mauElW)} + ${formatMappaMeasurement(mauAmpW)} + ${formatMappaMeasurement(mauArmchairW)}${mauEstGap6 > 0.002 ? ` + ${formatMappaMeasurement(mauEstGap6)}` : ''})`,
+          roomId: 'camera_maurizio' as const,
+          totalLengthM: r3(mSouthZ),
+          x1: mEastX,
+          z1: 0,
+          x2: mSouthEastX,
+          z2: mSouthZ,
+          nx: mEastWallNx,
+          nz: mEastWallNz,
+          heightM: H,
+          segments: [
+            ...(mauEstGap0 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_muro_n',
+                    label: `Muro nord → scaffale (${formatMappaMeasurement(mauEstGap0)})`,
+                    shortLabel: 'Muro N',
+                    lengthM: mauEstGap0,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_scaffale',
+              label: `Scaffale Metallico 4 Ripiani (${formatMappaMeasurement(mauShelfW)})`,
+              shortLabel: 'Scaffale',
+              lengthM: mauShelfW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_scaffale',
+            },
+            ...(mauEstGap1 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_spazio_1',
+                    label: `Spazio scaffale → chitarra acustica (${formatMappaMeasurement(mauEstGap1)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauEstGap1,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_chitarra_ac',
+              label: `Chitarra Acustica (${formatMappaMeasurement(mauAcW)})`,
+              shortLabel: 'Chit. Ac.',
+              lengthM: mauAcW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_chitarra_acustica',
+            },
+            ...(mauEstGap2 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_spazio_2',
+                    label: `Spazio chitarra ac. → ukulele (${formatMappaMeasurement(mauEstGap2)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauEstGap2,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_ukulele',
+              label: `Ukulele (${formatMappaMeasurement(mauUkuW)})`,
+              shortLabel: 'Ukulele',
+              lengthM: mauUkuW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_ukulele',
+            },
+            ...(mauEstGap3 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_spazio_3',
+                    label: `Spazio ukulele → chitarra elettrica (${formatMappaMeasurement(mauEstGap3)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauEstGap3,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_chitarra_el',
+              label: `Chitarra Elettrica (${formatMappaMeasurement(mauElW)})`,
+              shortLabel: 'Chit. El.',
+              lengthM: mauElW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_chitarra_elettrica',
+            },
+            ...(mauEstGap4 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_spazio_4',
+                    label: `Spazio chitarra el. → amplificatore (${formatMappaMeasurement(mauEstGap4)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauEstGap4,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_ampli',
+              label: `Amplificatore Chitarra (${formatMappaMeasurement(mauAmpW)})`,
+              shortLabel: 'Ampli',
+              lengthM: mauAmpW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_ampli',
+            },
+            ...(mauEstGap5 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_spazio_5',
+                    label: `Spazio amplificatore → poltrona (${formatMappaMeasurement(mauEstGap5)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauEstGap5,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_est_poltrona',
+              label: `Poltrona Nera (${formatMappaMeasurement(mauArmchairW)})`,
+              shortLabel: 'Poltrona',
+              lengthM: mauArmchairW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_poltrona',
+            },
+            ...(mauEstGap6 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_est_muro_s',
+                    label: `Poltrona → muro sud (${formatMappaMeasurement(mauEstGap6)})`,
+                    shortLabel: 'Muro S',
+                    lengthM: mauEstGap6,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_est',
+                  },
+                ]
+              : []),
+          ],
         },
         {
-          id: 'seg_nord_vetrata_cornice_int_o',
-          label: 'Cornice interna ovest vetrata (5 cm)',
-          shortLabel: 'Corn. int. O',
-          lengthM: 0.05,
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_vetrata_maurizio',
+          id: 'composite_mau_sud' as const,
+          title: `Parete Sud Camera Maurizio (${mauSudGap0 > 0.002 ? `${formatMappaMeasurement(mauSudGap0)} + ` : ''}${formatMappaMeasurement(mauFoldW)}${mauSudGap1 > 0.002 ? ` + ${formatMappaMeasurement(mauSudGap1)}` : ''} + ${formatMappaMeasurement(mauArmchairW)}${mauSudGap2 > 0.002 ? ` + ${formatMappaMeasurement(mauSudGap2)}` : ''})`,
+          roomId: 'camera_maurizio' as const,
+          totalLengthM: mSouthTotal,
+          x1: mDoorWallTotal,
+          z1: mSouthZ,
+          x2: mSouthEastX,
+          z2: mSouthZ,
+          nx: 0,
+          nz: -1,
+          heightM: H,
+          segments: [
+            ...(mauSudGap0 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_sud_muro_o',
+                    label: `Rientranza → sedie pieghevoli (${formatMappaMeasurement(mauSudGap0)})`,
+                    shortLabel: 'Muro O',
+                    lengthM: mauSudGap0,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_sud',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_sud_sedie',
+              label: `Sedie Pieghevoli Bianche (${formatMappaMeasurement(mauFoldW)})`,
+              shortLabel: 'Sedie',
+              lengthM: mauFoldW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_sedie_pieghevoli',
+            },
+            ...(mauSudGap1 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_sud_spazio',
+                    label: `Spazio sedie → poltrona (${formatMappaMeasurement(mauSudGap1)})`,
+                    shortLabel: 'Spazio',
+                    lengthM: mauSudGap1,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_sud',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_mau_sud_poltrona',
+              label: `Poltrona Nera (${formatMappaMeasurement(mauArmchairW)})`,
+              shortLabel: 'Poltrona',
+              lengthM: mauArmchairW,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_mau_poltrona',
+            },
+            ...(mauSudGap2 > 0.002
+              ? [
+                  {
+                    id: 'seg_mau_sud_muro_e',
+                    label: `Poltrona → muro est (${formatMappaMeasurement(mauSudGap2)})`,
+                    shortLabel: 'Muro E',
+                    lengthM: mauSudGap2,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_sud',
+                  },
+                ]
+              : []),
+          ],
         },
+        ...(mauDeskOrientation === 'ovest'
+          ? [
+              {
+                id: 'composite_mau_ovest' as const,
+                title: `Parete Ovest Camera Maurizio (${formatMappaMeasurement(mauDeskMargin)} + ${formatMappaMeasurement(mauDeskW)}${mauDeskPcGap > 0.002 ? ` + ${formatMappaMeasurement(mauDeskPcGap)}` : ''} + ${formatMappaMeasurement(mauPcW)}${mauOvestPcSouthGap > 0.002 ? ` + ${formatMappaMeasurement(mauOvestPcSouthGap)}` : ''})`,
+                roomId: 'camera_maurizio' as const,
+                totalLengthM: mWestLen,
+                x1: 0,
+                z1: 0,
+                x2: 0,
+                z2: mDoorZ,
+                nx: 1,
+                nz: 0,
+                heightM: H,
+                segments: [
+                  {
+                    id: 'seg_mau_ovest_muro_n',
+                    label: `Muro nord → scrivania (${formatMappaMeasurement(mauDeskMargin)})`,
+                    shortLabel: 'Muro N',
+                    lengthM: mauDeskMargin,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_ovest',
+                  },
+                  {
+                    id: 'seg_mau_ovest_scrivania',
+                    label: `Scrivania Nera (${formatMappaMeasurement(mauDeskW)})`,
+                    shortLabel: 'Scrivania',
+                    lengthM: mauDeskW,
+                    kind: 'furniture' as const,
+                    targetKind: 'furniture' as const,
+                    targetId: 'furn_mau_scrivania',
+                  },
+                  ...(mauDeskPcGap > 0.002
+                    ? [
+                        {
+                          id: 'seg_mau_ovest_spazio_pc',
+                          label: `Spazio scrivania → case PC (${formatMappaMeasurement(mauDeskPcGap)})`,
+                          shortLabel: 'Spazio',
+                          lengthM: mauDeskPcGap,
+                          kind: 'wall' as const,
+                          targetKind: 'face' as const,
+                          targetId: 'face_mau_ovest',
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'seg_mau_ovest_pc',
+                    label: `Case PC Fisso (${formatMappaMeasurement(mauPcW)})`,
+                    shortLabel: 'Case PC',
+                    lengthM: mauPcW,
+                    kind: 'furniture' as const,
+                    targetKind: 'furniture' as const,
+                    targetId: 'furn_mau_pc_tower',
+                  },
+                  ...(mauOvestPcSouthGap > 0.002
+                    ? [
+                        {
+                          id: 'seg_mau_ovest_muro_s',
+                          label: `Case PC → porta (${formatMappaMeasurement(mauOvestPcSouthGap)})`,
+                          shortLabel: 'Muro S',
+                          lengthM: mauOvestPcSouthGap,
+                          kind: 'wall' as const,
+                          targetKind: 'face' as const,
+                          targetId: 'face_mau_ovest',
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ]
+          : []),
         {
-          id: 'seg_nord_vetrata',
-          label: 'Vetrata Camera Maurizio (vetri + montante centrale)',
-          shortLabel: 'Vetrata',
-          lengthM: r3(Math.max(0.2, mVetrataWidth - 0.06 * 2 - 0.05 * 2)),
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_vetrata_maurizio',
+          id: 'composite_mau_porta' as const,
+          title: `Parete Porta Camera Maurizio (${mauDoorBareWestLenM > 0.002 ? `${formatMappaMeasurement(mauDoorBareWestLenM)} + ` : ''}${mauDoorWestCorniceLenM > 0.002 ? `${formatMappaMeasurement(mauDoorWestCorniceLenM)} + ` : ''}${formatMappaMeasurement(mDoorWidth)}${mauDoorEastCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(mauDoorEastCorniceLenM)}` : ''}${mauDoorBareEastLenM > 0.002 ? ` + ${formatMappaMeasurement(mauDoorBareEastLenM)}` : ''})`,
+          roomId: 'camera_maurizio' as const,
+          totalLengthM: mDoorWallTotal,
+          x1: 0,
+          z1: mDoorZ,
+          x2: mDoorWallTotal,
+          z2: mDoorZ,
+          nx: 0,
+          nz: -1,
+          heightM: H,
+          segments: [
+            ...(mauDoorBareWestLenM > 0.002
+              ? [
+                  {
+                    id: 'seg_porta_spalla_o',
+                    label: `Spalla Ovest → cornice (${formatMappaMeasurement(mauDoorBareWestLenM)} · ${formatMappaMeasurement(mDoorSpallaW)} con cornice)`,
+                    shortLabel: 'Muro O',
+                    lengthM: mauDoorBareWestLenM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_spalla_ovest',
+                  },
+                ]
+              : []),
+            ...(mauDoorWestCorniceLenM > 0.002
+              ? [
+                  {
+                    id: 'seg_porta_cornice_o',
+                    label: `Cornice ovest porta Maurizio (${formatMappaMeasurement(mauDoorWestCorniceLenM)})`,
+                    shortLabel: 'Cornice O',
+                    lengthM: mauDoorWestCorniceLenM,
+                    kind: 'opening' as const,
+                    targetKind: 'opening' as const,
+                    targetId: 'op_porta_maurizio',
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_porta_anta',
+              label: 'Porta Camera Maurizio',
+              shortLabel: 'Porta',
+              lengthM: mDoorWidth,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_porta_maurizio',
+            },
+            ...(mauDoorEastCorniceLenM > 0.002
+              ? [
+                  {
+                    id: 'seg_porta_cornice_e',
+                    label: `Cornice est porta Maurizio (${formatMappaMeasurement(mauDoorEastCorniceLenM)})`,
+                    shortLabel: 'Cornice E',
+                    lengthM: mauDoorEastCorniceLenM,
+                    kind: 'opening' as const,
+                    targetKind: 'opening' as const,
+                    targetId: 'op_porta_maurizio',
+                  },
+                ]
+              : []),
+            ...(mauDoorBareEastLenM > 0.002
+              ? [
+                  {
+                    id: 'seg_porta_spalla_e',
+                    label: `Spalla Est oltre cornice (${formatMappaMeasurement(mauDoorBareEastLenM)} · ${formatMappaMeasurement(mDoorSpallaE)} con cornice)`,
+                    shortLabel: 'Muro E',
+                    lengthM: mauDoorBareEastLenM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_mau_spalla_est',
+                  },
+                ]
+              : []),
+          ],
         },
-        {
-          id: 'seg_nord_vetrata_cornice_int_e',
-          label: 'Cornice interna est vetrata (5 cm)',
-          shortLabel: 'Corn. int. E',
-          lengthM: 0.05,
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_vetrata_maurizio',
-        },
-        {
-          id: 'seg_nord_vetrata_cornice_est_e',
-          label: 'Cornice esterna est vetrata (6 cm)',
-          shortLabel: 'Corn. est. E',
-          lengthM: 0.06,
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_vetrata_maurizio',
-        },
-        {
-          id: 'seg_nord_est',
-          label: 'Parete Nord (tratto est)',
-          shortLabel: 'Tratto Est',
-          lengthM: mNorthEastWall,
-          kind: 'wall',
-          targetKind: 'face',
-          targetId: 'face_mau_nord_est',
-        },
-      ],
-    },
-    {
-      id: 'composite_mau_porta',
-      title: 'Parete Porta Camera Maurizio (3 segmenti)',
-      roomId: 'camera_maurizio',
-      totalLengthM: mDoorWallTotal,
-      x1: 0,
-      z1: mDoorZ,
-      x2: mDoorWallTotal,
-      z2: mDoorZ,
-      nx: 0,
-      nz: -1,
-      heightM: H,
-      segments: [
-        {
-          id: 'seg_porta_spalla_o',
-          label: 'Spalla Ovest porta',
-          shortLabel: 'Spalla Ovest',
-          lengthM: mDoorSpallaW,
-          kind: 'wall',
-          targetKind: 'face',
-          targetId: 'face_mau_spalla_ovest',
-        },
-        {
-          id: 'seg_porta_anta',
-          label: 'Porta',
-          shortLabel: 'Porta',
-          lengthM: mDoorWidth,
-          kind: 'opening',
-          targetKind: 'opening',
-          targetId: 'op_porta_maurizio',
-        },
-        {
-          id: 'seg_porta_spalla_e',
-          label: 'Spalla Est porta',
-          shortLabel: 'Spalla Est',
-          lengthM: mDoorSpallaE,
-          kind: 'wall',
-          targetKind: 'face',
-          targetId: 'face_mau_spalla_est',
-        },
-      ],
-    },
+      ];
+    })(),
     {
       id: 'composite_corr_porta',
-      title:
-        corrDoorRightLen >= 0.01
-          ? 'Parete Porta lato Corridoio (3 segmenti)'
-          : 'Parete Porta lato Corridoio (2 segmenti)',
+      title: `Parete Nord Corridoio (${corrNorthBareWestLenM > 0.002 ? `${formatMappaMeasurement(corrNorthBareWestLenM)} + ` : ''}${corrNorthWestCorniceLenM > 0.002 ? `${formatMappaMeasurement(corrNorthWestCorniceLenM)} + ` : ''}${formatMappaMeasurement(mDoorWidth)}${corrNorthEastCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(corrNorthEastCorniceLenM)}` : ''}${corrNorthBareEastLenM > 0.002 ? ` + ${formatMappaMeasurement(corrNorthBareEastLenM)}` : ''})`,
       roomId: 'corridoio',
       totalLengthM: corrRecessEastX,
       x1: 0,
@@ -4655,141 +5549,269 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       nz: 1,
       heightM: H,
       segments: [
-        {
-          id: 'seg_corr_spalla_o',
-          label: 'Spalla Ovest porta (lato Sud)',
-          shortLabel: 'Spalla Ovest',
-          lengthM: mDoorSpallaW,
-          kind: 'wall',
-          targetKind: 'face',
-          targetId: 'face_corr_spalla_ovest',
-        },
+        ...(corrNorthBareWestLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_spalla_o',
+                label: `Spalla Ovest → cornice (${formatMappaMeasurement(corrNorthBareWestLenM)} · ${formatMappaMeasurement(mDoorSpallaW)} con cornice)`,
+                shortLabel: 'Muro O',
+                lengthM: corrNorthBareWestLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_spalla_ovest',
+              },
+            ]
+          : []),
+        ...(corrNorthWestCorniceLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_porta_cornice_o',
+                label: `Cornice ovest porta Maurizio (${formatMappaMeasurement(corrNorthWestCorniceLenM)})`,
+                shortLabel: 'Cornice O',
+                lengthM: corrNorthWestCorniceLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_maurizio_sud',
+              },
+            ]
+          : []),
         {
           id: 'seg_corr_porta_anta',
-          label: 'Porta (lato Sud)',
+          label: 'Porta Camera Maurizio',
           shortLabel: 'Porta',
           lengthM: mDoorWidth,
           kind: 'opening',
           targetKind: 'opening',
           targetId: 'op_porta_maurizio_sud',
         },
-          ...(corrDoorRightLen >= 0.01
-            ? [
-                {
-                  id: 'seg_corr_spalla_e',
-                  label: 'Spalla Est porta (lato Sud)',
-                  shortLabel: 'Spalla Est',
-                  lengthM: corrDoorRightLen,
-                  kind: 'wall' as const,
-                  targetKind: 'face' as const,
-                  targetId: 'face_corr_spalla_est',
-                },
-              ]
-            : []),
-        ],
-      },
-      {
-        id: 'composite_corr_est',
-        title: 'Parete Est Corridoio (5 segmenti)',
-        roomId: 'corridoio',
-        totalLengthM: corrExactLenM,
-        x1: corrRecessEastX,
-        z1: corrStartZ,
-        x2: corrSouthEastX,
-        z2: corrEndZ,
-        nx: corrEastWallCorrNx,
-        nz: corrEastWallCorrNz,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_corr_est_nord',
-            label: 'Parete Est (fino a Porta Bagno Princ.)',
-            shortLabel: 'Nord',
-            lengthM: corrBagnoNorthWallLen,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_est_nord',
-          },
-          {
-            id: 'seg_corr_est_porta_bagno',
-            label: 'Porta Bagno Principale',
-            shortLabel: 'B. Princ.',
-            lengthM: bagnoDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_bagno_corr',
-          },
-          {
-            id: 'seg_corr_est_centro',
-            label: 'Parete Est (tra le due porte bagno)',
-            shortLabel: 'Centro',
-            lengthM: corrBagnoInterWallLen,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_est_centro',
-          },
-          {
-            id: 'seg_corr_est_porta_ospiti',
-            label: 'Porta Bagno Ospiti',
-            shortLabel: 'B. Ospiti',
-            lengthM: ospitiDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_ospiti_corr',
-          },
-          {
-            id: 'seg_corr_est_sud',
-            label: 'Parete Est Sud (65cm netti tra cornici · 75cm tot.)',
-            shortLabel: '65cm netti',
-            lengthM: corrBagnoSouthWallLen,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_est_sud',
-          },
-        ],
-      },
-      {
-        id: 'composite_corr_sud',
-        title: 'Parete Sud Corridoio · Porta (3 segmenti)',
-        roomId: 'corridoio',
-        totalLengthM: corrSouthEastX,
-        x1: 0,
-        z1: corrEndZ,
-        x2: corrSouthEastX,
-        z2: corrEndZ,
-        nx: 0,
-        nz: -1,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_corr_sud_spalla_o',
-            label: 'Spalla Ovest porta corridoio',
-            shortLabel: 'Spalla Ovest',
-            lengthM: corrDoorSpallaW,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_sud_spalla_o',
-          },
-          {
-            id: 'seg_corr_sud_porta',
-            label: 'Porta Corridoio',
-            shortLabel: 'Porta Corr.',
-            lengthM: corrDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_corridoio',
-          },
-          {
-            id: 'seg_corr_sud_spalla_e',
-            label: 'Spalla Est porta corridoio',
-            shortLabel: 'Spalla Est',
-            lengthM: corrDoorSpallaE,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_sud_spalla_e',
-          },
-        ],
-      },
+        ...(corrNorthEastCorniceLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_porta_cornice_e',
+                label: `Cornice est porta Maurizio (${formatMappaMeasurement(corrNorthEastCorniceLenM)})`,
+                shortLabel: 'Cornice E',
+                lengthM: corrNorthEastCorniceLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_maurizio_sud',
+              },
+            ]
+          : []),
+        ...(corrNorthBareEastLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_spalla_e',
+                label: `Spalla Est oltre cornice (${formatMappaMeasurement(corrNorthBareEastLenM)} · ${formatMappaMeasurement(mCorrDoorSpallaE)} con cornice)`,
+                shortLabel: 'Muro E',
+                lengthM: corrNorthBareEastLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_spalla_est',
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: 'composite_corr_est',
+      title: `Parete Est Corridoio (${formatMappaMeasurement(corrEstBareNorthLenM)} + ${formatMappaMeasurement(corrEstBagnoCorniceNLenM)} + ${formatMappaMeasurement(bagnoDoorWidth)} + ${formatMappaMeasurement(corrEstBagnoCorniceSLenM)} + ${formatMappaMeasurement(corrEstBareCenterLenM)} + ${formatMappaMeasurement(corrEstOspitiCorniceNLenM)} + ${formatMappaMeasurement(ospitiDoorWidth)} + ${formatMappaMeasurement(corrEstOspitiCorniceSLenM)} + ${formatMappaMeasurement(corrEstBareSouthLenM)})`,
+      roomId: 'corridoio',
+      totalLengthM: corrExactLenM,
+      x1: corrRecessEastX,
+      z1: corrStartZ,
+      x2: corrSouthEastX,
+      z2: corrEndZ,
+      nx: corrEastWallCorrNx,
+      nz: corrEastWallCorrNz,
+      heightM: H,
+      segments: [
+        ...(corrEstBareNorthLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_nord',
+                label: `Parete Est → cornice Bagno Princ. (${formatMappaMeasurement(corrEstBareNorthLenM)} · ${formatMappaMeasurement(corrBagnoNorthWallLen)} con cornice)`,
+                shortLabel: 'Muro N',
+                lengthM: corrEstBareNorthLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_est_nord',
+              },
+            ]
+          : []),
+        ...(corrEstBagnoCorniceNLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_bagno_cornice_n',
+                label: `Cornice nord porta Bagno Princ. (${formatMappaMeasurement(corrEstBagnoCorniceNLenM)})`,
+                shortLabel: 'Cornice N',
+                lengthM: corrEstBagnoCorniceNLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_bagno_corr',
+              },
+            ]
+          : []),
+        {
+          id: 'seg_corr_est_porta_bagno',
+          label: 'Porta Bagno Principale',
+          shortLabel: 'B. Princ.',
+          lengthM: bagnoDoorWidth,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_porta_bagno_corr',
+        },
+        ...(corrEstBagnoCorniceSLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_bagno_cornice_s',
+                label: `Cornice sud porta Bagno Princ. (${formatMappaMeasurement(corrEstBagnoCorniceSLenM)})`,
+                shortLabel: 'Cornice S',
+                lengthM: corrEstBagnoCorniceSLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_bagno_corr',
+              },
+            ]
+          : []),
+        ...(corrEstBareCenterLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_centro',
+                label: `Tra cornici Bagno Princ. e Ospiti (${formatMappaMeasurement(corrEstBareCenterLenM)} · ${formatMappaMeasurement(corrBagnoInterWallLen)} con cornici)`,
+                shortLabel: 'Centro',
+                lengthM: corrEstBareCenterLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_est_centro',
+              },
+            ]
+          : []),
+        ...(corrEstOspitiCorniceNLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_ospiti_cornice_n',
+                label: `Cornice nord porta Bagno Ospiti (${formatMappaMeasurement(corrEstOspitiCorniceNLenM)})`,
+                shortLabel: 'Cornice N',
+                lengthM: corrEstOspitiCorniceNLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_ospiti_corr',
+              },
+            ]
+          : []),
+        {
+          id: 'seg_corr_est_porta_ospiti',
+          label: 'Porta Bagno Ospiti',
+          shortLabel: 'B. Ospiti',
+          lengthM: ospitiDoorWidth,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_porta_ospiti_corr',
+        },
+        ...(corrEstOspitiCorniceSLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_ospiti_cornice_s',
+                label: `Cornice sud porta Bagno Ospiti (${formatMappaMeasurement(corrEstOspitiCorniceSLenM)})`,
+                shortLabel: 'Cornice S',
+                lengthM: corrEstOspitiCorniceSLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_ospiti_corr',
+              },
+            ]
+          : []),
+        ...(corrEstBareSouthLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_est_sud',
+                label: `Parete Est Sud oltre cornice (${formatMappaMeasurement(corrEstBareSouthLenM)} · ${formatMappaMeasurement(corrBagnoSouthWallLen)} con cornice)`,
+                shortLabel: 'Muro S',
+                lengthM: corrEstBareSouthLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_est_sud',
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: 'composite_corr_sud',
+      title: `Parete Sud Corridoio (${corrSudBareWestLenM > 0.002 ? `${formatMappaMeasurement(corrSudBareWestLenM)} + ` : ''}${corrSudWestCorniceLenM > 0.002 ? `${formatMappaMeasurement(corrSudWestCorniceLenM)} + ` : ''}${formatMappaMeasurement(corrDoorWidth)}${corrSudEastCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(corrSudEastCorniceLenM)}` : ''}${corrSudBareEastLenM > 0.002 ? ` + ${formatMappaMeasurement(corrSudBareEastLenM)}` : ''})`,
+      roomId: 'corridoio',
+      totalLengthM: corrSouthEastX,
+      x1: 0,
+      z1: corrEndZ,
+      x2: corrSouthEastX,
+      z2: corrEndZ,
+      nx: 0,
+      nz: -1,
+      heightM: H,
+      segments: [
+        ...(corrSudBareWestLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_sud_spalla_o',
+                label: `Spalla Ovest → cornice (${formatMappaMeasurement(corrSudBareWestLenM)} · ${formatMappaMeasurement(corrDoorSpallaW)} con cornice)`,
+                shortLabel: 'Muro O',
+                lengthM: corrSudBareWestLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_sud_spalla_o',
+              },
+            ]
+          : []),
+        ...(corrSudWestCorniceLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_sud_cornice_o',
+                label: `Cornice ovest porta corridoio (${formatMappaMeasurement(corrSudWestCorniceLenM)})`,
+                shortLabel: 'Cornice O',
+                lengthM: corrSudWestCorniceLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_corridoio',
+              },
+            ]
+          : []),
+        {
+          id: 'seg_corr_sud_porta',
+          label: 'Porta Corridoio',
+          shortLabel: 'Porta Corr.',
+          lengthM: corrDoorWidth,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_porta_corridoio',
+        },
+        ...(corrSudEastCorniceLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_sud_cornice_e',
+                label: `Cornice est porta corridoio (${formatMappaMeasurement(corrSudEastCorniceLenM)})`,
+                shortLabel: 'Cornice E',
+                lengthM: corrSudEastCorniceLenM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_corridoio',
+              },
+            ]
+          : []),
+        ...(corrSudBareEastLenM > 0.002
+          ? [
+              {
+                id: 'seg_corr_sud_spalla_e',
+                label: `Spalla Est oltre cornice (${formatMappaMeasurement(corrSudBareEastLenM)} · ${formatMappaMeasurement(corrDoorSpallaE)} con cornice)`,
+                shortLabel: 'Muro E',
+                lengthM: corrSudBareEastLenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_corr_sud_spalla_e',
+              },
+            ]
+          : []),
+      ],
+    },
       ...(() => {
         const bpCenterZ = r3((bagnoStartZ + bagnoEndZ) / 2);
         const bpFixturesCx = r3(eastWingBagniXAt(bpCenterZ) - 0.46);
@@ -5172,11 +6194,278 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             : []),
         ],
       },
+      ...(() => {
+        const ospWestNorthX = bagnoWestXAt(ospitiStartZ);
+        const ospVanityW = 0.86;
+        const ospBidetW = 0.37;
+        const ospWcW = 0.37;
+        const ospVanityStartX = r3(ospWestNorthX + 0.27);
+        const ospVanityEndX = r3(ospVanityStartX + ospVanityW);
+        const ospWcX1 = r3(ospitiEastNorthX - 0.21);
+        const ospWcX0 = r3(ospWcX1 - ospWcW);
+        const ospMidSpan = Math.max(ospBidetW, ospWcX0 - ospVanityEndX);
+        const ospBidetX0 = r3(ospVanityEndX + (ospMidSpan - ospBidetW) / 2);
+        const ospBidetX1 = r3(ospBidetX0 + ospBidetW);
+        const ospNordMuroOM = r3(Math.max(0, ospVanityStartX - ospWestNorthX));
+        const ospNordSpazio1M = r3(Math.max(0, ospBidetX0 - ospVanityEndX));
+        const ospNordSpazio2M = r3(Math.max(0, ospWcX0 - ospBidetX1));
+        const ospNordMuroEM = r3(Math.max(0, ospitiEastNorthX - ospWcX1));
+
+        return [
+          {
+            id: 'composite_ospiti_nord' as const,
+            title: `Parete Nord Bagno Ospiti (${ospNordMuroOM > 0.002 ? `${formatMappaMeasurement(ospNordMuroOM)} + ` : ''}${formatMappaMeasurement(ospVanityW)}${ospNordSpazio1M > 0.002 ? ` + ${formatMappaMeasurement(ospNordSpazio1M)}` : ''} + ${formatMappaMeasurement(ospBidetW)}${ospNordSpazio2M > 0.002 ? ` + ${formatMappaMeasurement(ospNordSpazio2M)}` : ''} + ${formatMappaMeasurement(ospWcW)}${ospNordMuroEM > 0.002 ? ` + ${formatMappaMeasurement(ospNordMuroEM)}` : ''})`,
+            roomId: 'bagno_ospiti' as const,
+            totalLengthM: ospitiNorthTotalM,
+            x1: ospWestNorthX,
+            z1: ospitiStartZ,
+            x2: ospitiEastNorthX,
+            z2: ospitiStartZ,
+            nx: 0,
+            nz: 1,
+            heightM: H,
+            segments: [
+              ...(ospNordMuroOM > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_nord_muro_o',
+                      label: `Muro ovest → lavabo (${formatMappaMeasurement(ospNordMuroOM)})`,
+                      shortLabel: 'Muro O',
+                      lengthM: ospNordMuroOM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_nord',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_nord_lavabo',
+                label: `Lavabo 86 × 38cm`,
+                shortLabel: 'Lavabo',
+                lengthM: ospVanityW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_mobile',
+                isBuiltinExact: true,
+              },
+              ...(ospNordSpazio1M > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_nord_spazio_1',
+                      label: `Spazio lavabo → bidet (${formatMappaMeasurement(ospNordSpazio1M)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: ospNordSpazio1M,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_nord',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_nord_bidet',
+                label: `Bidet (${formatMappaMeasurement(ospBidetW)})`,
+                shortLabel: 'Bidet',
+                lengthM: ospBidetW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_bidet',
+                isBuiltinExact: true,
+              },
+              ...(ospNordSpazio2M > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_nord_spazio_2',
+                      label: `Spazio bidet → WC (${formatMappaMeasurement(ospNordSpazio2M)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: ospNordSpazio2M,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_nord',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_nord_wc',
+                label: `WC (${formatMappaMeasurement(ospWcW)})`,
+                shortLabel: 'WC',
+                lengthM: ospWcW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_wc',
+                isBuiltinExact: true,
+              },
+              ...(ospNordMuroEM > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_nord_muro_e',
+                      label: `Spazio WC → muro est (${formatMappaMeasurement(ospNordMuroEM)})`,
+                      shortLabel: 'Muro E',
+                      lengthM: ospNordMuroEM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_nord',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_ospiti_est' as const,
+            title: `Parete Est Bagno Ospiti (${ospitiNorthWallToWinM > 0.002 ? `${formatMappaMeasurement(ospitiNorthWallToWinM)} + ` : ''}${formatMappaMeasurement(ospitiWinOuterFrameM)} + ${formatMappaMeasurement(ospitiWinInnerFrameM)} + ${formatMappaMeasurement(ospitiWinGlassW)} + ${formatMappaMeasurement(ospitiWinInnerFrameM)} + ${formatMappaMeasurement(ospitiWinOuterFrameM)}${ospitiEstMidWallLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiEstMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerEastLenM)})`,
+            roomId: 'bagno_ospiti' as const,
+            totalLengthM: ospitiEstWallLenM,
+            x1: ospitiEastNorthX,
+            z1: ospitiStartZ,
+            x2: ospitiEastSouthX,
+            z2: ospitiEndZ,
+            nx: ospitiEastNx,
+            nz: ospitiEastNz,
+            heightM: H,
+            segments: [
+              ...(ospitiNorthWallToWinM > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_est_muro_n',
+                      label: `Muro nord → cornice esterna (${formatMappaMeasurement(ospitiNorthWallToWinM)})`,
+                      shortLabel: 'Muro N',
+                      lengthM: ospitiNorthWallToWinM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_est_cornice_est_n',
+                label: `Cornice esterna nord finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
+                shortLabel: 'Corn. est. N',
+                lengthM: ospitiWinOuterFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_ospiti',
+              },
+              {
+                id: 'seg_ospiti_est_cornice_int_n',
+                label: `Cornice interna nord finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
+                shortLabel: 'Corn. int. N',
+                lengthM: ospitiWinInnerFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_ospiti',
+              },
+              {
+                id: 'seg_ospiti_est_finestra',
+                label: `Finestra Bagno Ospiti (vetro · ${formatMappaMeasurement(ospitiWinGlassW)})`,
+                shortLabel: 'Finestra',
+                lengthM: ospitiWinGlassW,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_ospiti',
+              },
+              {
+                id: 'seg_ospiti_est_cornice_int_s',
+                label: `Cornice interna sud finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
+                shortLabel: 'Corn. int. S',
+                lengthM: ospitiWinInnerFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_ospiti',
+              },
+              {
+                id: 'seg_ospiti_est_cornice_est_s',
+                label: `Cornice esterna sud finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
+                shortLabel: 'Corn. est. S',
+                lengthM: ospitiWinOuterFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_ospiti',
+              },
+              ...(ospitiEstMidWallLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_est_muro_s',
+                      label: `Muro finestra → doccia (${formatMappaMeasurement(ospitiEstMidWallLenM)})`,
+                      shortLabel: 'Muro',
+                      lengthM: ospitiEstMidWallLenM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_est_doccia',
+                label: `Box Doccia (lato Est · ${formatMappaMeasurement(ospitiShowerEastLenM)})`,
+                shortLabel: 'Doccia',
+                lengthM: ospitiShowerEastLenM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_box_doccia',
+              },
+            ],
+          },
+          {
+            id: 'composite_ospiti_sud' as const,
+            title: `Parete Sud Bagno Ospiti (${formatMappaMeasurement(ospitiColonnaOpenW)} + ${formatMappaMeasurement(ospitiColonnaDoorW)}${ospitiSouthMidWallLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiSouthMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerSouthLenM)})`,
+            roomId: 'bagno_ospiti' as const,
+            totalLengthM: ospitiSouthTotalM,
+            x1: bagnoWestXAt(ospitiEndZ),
+            z1: ospitiEndZ,
+            x2: ospitiEastSouthX,
+            z2: ospitiEndZ,
+            nx: 0,
+            nz: -1,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_ospiti_sud_colonna_vano',
+                label: `Armadio Lavanderia · vano aperto (${formatMappaMeasurement(ospitiColonnaOpenW)})`,
+                shortLabel: 'Vano lav.',
+                lengthM: ospitiColonnaOpenW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_colonna',
+              },
+              {
+                id: 'seg_ospiti_sud_colonna_anta',
+                label: `Armadio Lavanderia · colonna con anta (${formatMappaMeasurement(ospitiColonnaDoorW)})`,
+                shortLabel: 'Anta arm.',
+                lengthM: ospitiColonnaDoorW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_colonna',
+              },
+              ...(ospitiSouthMidWallLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_ospiti_sud_muro',
+                      label: `Parete libera lavanderia → doccia (${formatMappaMeasurement(ospitiSouthMidWallLenM)})`,
+                      shortLabel: 'Muro',
+                      lengthM: ospitiSouthMidWallLenM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_ospiti_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_ospiti_sud_doccia',
+                label: `Box Doccia (lato Sud · ${formatMappaMeasurement(ospitiShowerSouthLenM)})`,
+                shortLabel: 'Doccia',
+                lengthM: ospitiShowerSouthLenM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_ospiti_box_doccia',
+              },
+            ],
+          },
+        ];
+      })(),
       {
         id: 'composite_ospiti_ovest',
-        title: 'Parete Ovest Bagno Ospiti',
+        title: `Parete Ovest Bagno Ospiti (${ospitiWestBareNorthLenM > 0.002 ? `${formatMappaMeasurement(ospitiWestBareNorthLenM)} + ` : ''}${ospitiWestNorthCorniceLenM > 0.002 ? `${formatMappaMeasurement(ospitiWestNorthCorniceLenM)} + ` : ''}${formatMappaMeasurement(ospitiDoorWidth)}${ospitiWestSouthCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiWestSouthCorniceLenM)}` : ''}${ospitiWestBareSouthLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiWestBareSouthLenM)}` : ''}${ospitiWestColonnaLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiWestColonnaLenM)}` : ''})`,
         roomId: 'bagno_ospiti',
-        totalLengthM: cfg.bagnoOspitiLenM,
+        totalLengthM: ospitiOvestWallLenM,
         x1: bagnoWestXAt(ospitiStartZ),
         z1: ospitiStartZ,
         x2: bagnoWestXAt(ospitiEndZ),
@@ -5185,17 +6474,29 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         nz: corrEastWallBagnoNz,
         heightM: H,
         segments: [
-          ...(ospitiStartZ < ospitiDoorStartZ - 0.01
+          ...(ospitiWestBareNorthLenM > 0.002
             ? [
                 {
                   id: 'seg_ospiti_ovest_nord',
-                  label: 'Parete Ovest (tratto nord porta)',
-                  shortLabel: 'Tratto Nord',
-                  lengthM: r3(Math.min(ospitiDoorStartZ, ospitiEndZ) - ospitiStartZ),
+                  label: `Parete Ovest tratto nord → cornice (${formatMappaMeasurement(ospitiWestBareNorthLenM)} · ${formatMappaMeasurement(r3(ospitiDoorStartZ - ospitiStartZ))} con cornice)`,
+                  shortLabel: 'Muro N',
+                  lengthM: ospitiWestBareNorthLenM,
                   kind: 'wall' as const,
                   targetKind: 'face' as const,
                   targetId: 'face_ospiti_ovest_nord',
-                  isBuiltinExact: false,
+                },
+              ]
+            : []),
+          ...(ospitiWestNorthCorniceLenM > 0.002
+            ? [
+                {
+                  id: 'seg_ospiti_ovest_cornice_n',
+                  label: `Cornice nord porta Bagno Ospiti (${formatMappaMeasurement(ospitiWestNorthCorniceLenM)})`,
+                  shortLabel: 'Cornice N',
+                  lengthM: ospitiWestNorthCorniceLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_ospiti',
                 },
               ]
             : []),
@@ -5207,260 +6508,51 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             kind: 'opening',
             targetKind: 'opening',
             targetId: 'op_porta_ospiti',
-            isBuiltinExact: false,
           },
-          ...(ospitiEndZ > ospitiDoorEndZ + 0.01
+          ...(ospitiWestSouthCorniceLenM > 0.002
+            ? [
+                {
+                  id: 'seg_ospiti_ovest_cornice_s',
+                  label: `Cornice sud porta Bagno Ospiti (${formatMappaMeasurement(ospitiWestSouthCorniceLenM)})`,
+                  shortLabel: 'Cornice S',
+                  lengthM: ospitiWestSouthCorniceLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_ospiti',
+                },
+              ]
+            : []),
+          ...(ospitiWestBareSouthLenM > 0.002
             ? [
                 {
                   id: 'seg_ospiti_ovest_sud',
-                  label: 'Parete Ovest (tratto sud porta)',
-                  shortLabel: 'Tratto Sud',
-                  lengthM: r3(ospitiEndZ - Math.max(ospitiDoorEndZ, ospitiStartZ)),
+                  label: `Parete Ovest cornice → lavanderia (${formatMappaMeasurement(ospitiWestBareSouthLenM)} · ${formatMappaMeasurement(r3(ospitiColonnaStartZ - ospitiDoorEndZ))} con cornice)`,
+                  shortLabel: 'Muro S',
+                  lengthM: ospitiWestBareSouthLenM,
                   kind: 'wall' as const,
                   targetKind: 'face' as const,
                   targetId: 'face_ospiti_ovest_sud',
-                  isBuiltinExact: false,
                 },
               ]
             : []),
-        ],
-      },
-      {
-        id: 'composite_ospiti_nord',
-        title: 'Parete Nord Bagno Ospiti (27 + 86 + 21 + 37 + 21 + 37 + 21cm)',
-        roomId: 'bagno_ospiti',
-        totalLengthM: ospitiNorthTotalM,
-        x1: bagnoWestXAt(ospitiStartZ),
-        z1: ospitiStartZ,
-        x2: ospitiEastNorthX,
-        z2: ospitiStartZ,
-        nx: 0,
-        nz: 1,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_ospiti_nord_muro_o',
-            label: 'Muro ovest → lavabo (27cm)',
-            shortLabel: 'Muro O',
-            lengthM: 0.27,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_ospiti_nord',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_nord_lavabo',
-            label: 'Lavabo 86 × 38cm',
-            shortLabel: 'Lavabo',
-            lengthM: 0.86,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_mobile',
-            isBuiltinExact: true,
-          },
-          {
-            id: 'seg_ospiti_nord_spazio_1',
-            label: 'Spazio lavabo → bidet (21cm)',
-            shortLabel: 'Spazio',
-            lengthM: 0.21,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_ospiti_nord',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_nord_bidet',
-            label: 'Bidet (37cm)',
-            shortLabel: 'Bidet',
-            lengthM: 0.37,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_bidet',
-            isBuiltinExact: true,
-          },
-          {
-            id: 'seg_ospiti_nord_spazio_2',
-            label: 'Spazio bidet → WC (21cm)',
-            shortLabel: 'Spazio',
-            lengthM: 0.21,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_ospiti_nord',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_nord_wc',
-            label: 'WC (37cm)',
-            shortLabel: 'WC',
-            lengthM: 0.37,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_wc',
-            isBuiltinExact: true,
-          },
-          {
-            id: 'seg_ospiti_nord_muro_e',
-            label: 'Spazio WC → muro est (21cm)',
-            shortLabel: 'Muro E',
-            lengthM: 0.21,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_ospiti_nord',
-            isBuiltinExact: false,
-          },
-        ],
-      },
-      {
-        id: 'composite_ospiti_est',
-        title: `Parete Est Bagno Ospiti (${formatMappaMeasurement(ospitiNorthWallToWinM)} + ${formatMappaMeasurement(ospitiWinWidthM)}${ospitiEstMidWallLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiEstMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerEastLenM)})`,
-        roomId: 'bagno_ospiti',
-        totalLengthM: ospitiEstWallLenM,
-        x1: ospitiEastNorthX,
-        z1: ospitiStartZ,
-        x2: ospitiEastSouthX,
-        z2: ospitiEndZ,
-        nx: ospitiEastNx,
-        nz: ospitiEastNz,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_ospiti_est_muro_n',
-            label: 'Muro nord → finestra (0.5cm)',
-            shortLabel: 'Muro N',
-            lengthM: ospitiNorthWallToWinM,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_ospiti_est',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_est_cornice_est_n',
-            label: `Cornice esterna nord finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
-            shortLabel: 'Corn. est. N',
-            lengthM: ospitiWinOuterFrameM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_finestra_bagno_ospiti',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_est_cornice_int_n',
-            label: `Cornice interna nord finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
-            shortLabel: 'Corn. int. N',
-            lengthM: ospitiWinInnerFrameM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_finestra_bagno_ospiti',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_est_finestra',
-            label: `Finestra Bagno Ospiti (vetro · ${formatMappaMeasurement(ospitiWinGlassW)})`,
-            shortLabel: 'Finestra',
-            lengthM: ospitiWinGlassW,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_finestra_bagno_ospiti',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_est_cornice_int_s',
-            label: `Cornice interna sud finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
-            shortLabel: 'Corn. int. S',
-            lengthM: ospitiWinInnerFrameM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_finestra_bagno_ospiti',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_ospiti_est_cornice_est_s',
-            label: `Cornice esterna sud finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
-            shortLabel: 'Corn. est. S',
-            lengthM: ospitiWinOuterFrameM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_finestra_bagno_ospiti',
-            isBuiltinExact: false,
-          },
-          ...(ospitiEstMidWallLenM > 0.002
+          ...(ospitiWestColonnaLenM > 0.002
             ? [
                 {
-                  id: 'seg_ospiti_est_muro_s',
-                  label: `Muro finestra → doccia (${formatMappaMeasurement(ospitiEstMidWallLenM)})`,
-                  shortLabel: 'Muro',
-                  lengthM: ospitiEstMidWallLenM,
-                  kind: 'wall' as const,
-                  targetKind: 'face' as const,
-                  targetId: 'face_ospiti_est',
-                  isBuiltinExact: false,
+                  id: 'seg_ospiti_ovest_colonna',
+                  label: `Armadio Lavanderia Nicchia (lato Ovest · ${formatMappaMeasurement(ospitiWestColonnaLenM)})`,
+                  shortLabel: 'Lavanderia',
+                  lengthM: ospitiWestColonnaLenM,
+                  kind: 'furniture' as const,
+                  targetKind: 'furniture' as const,
+                  targetId: 'furn_ospiti_colonna',
                 },
               ]
             : []),
-          {
-            id: 'seg_ospiti_est_doccia',
-            label: 'Box Doccia (lato Est · 65cm)',
-            shortLabel: 'Doccia',
-            lengthM: ospitiShowerEastLenM,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_box_doccia',
-            isBuiltinExact: false,
-          },
-        ],
-      },
-      {
-        id: 'composite_ospiti_sud',
-        title: `Parete Sud Bagno Ospiti (${formatMappaMeasurement(ospitiColonnaW)}${ospitiSouthMidWallLenM > 0.002 ? ` + ${formatMappaMeasurement(ospitiSouthMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerSouthLenM)})`,
-        roomId: 'bagno_ospiti',
-        totalLengthM: ospitiSouthTotalM,
-        x1: bagnoWestXAt(ospitiEndZ),
-        z1: ospitiEndZ,
-        x2: ospitiEastSouthX,
-        z2: ospitiEndZ,
-        nx: 0,
-        nz: -1,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_ospiti_sud_colonna',
-            label: 'Armadio Lavanderia Nicchia (75 + 36.5cm)',
-            shortLabel: 'Lavanderia',
-            lengthM: ospitiColonnaW,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_colonna',
-            isBuiltinExact: false,
-          },
-          ...(ospitiSouthMidWallLenM > 0.002
-            ? [
-                {
-                  id: 'seg_ospiti_sud_muro',
-                  label: `Parete libera lavanderia → doccia (${formatMappaMeasurement(ospitiSouthMidWallLenM)})`,
-                  shortLabel: 'Muro',
-                  lengthM: ospitiSouthMidWallLenM,
-                  kind: 'wall' as const,
-                  targetKind: 'face' as const,
-                  targetId: 'face_ospiti_sud',
-                  isBuiltinExact: false,
-                },
-              ]
-            : []),
-          {
-            id: 'seg_ospiti_sud_doccia',
-            label: `Box Doccia (lato Sud · ${formatMappaMeasurement(ospitiShowerSouthLenM)})`,
-            shortLabel: 'Doccia',
-            lengthM: ospitiShowerSouthLenM,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_ospiti_box_doccia',
-            isBuiltinExact: false,
-          },
         ],
       },
       {
         id: 'composite_corr_ovest',
-        title: 'Parete Ovest Corridoio (5 segmenti)',
+        title: `Parete Ovest Corridoio (${formatMappaMeasurement(corrOvestBareNorthLenM)} + ${formatMappaMeasurement(corrOvestMatCorniceNLenM)} + ${formatMappaMeasurement(matDoorWidth)} + ${formatMappaMeasurement(corrOvestMatCorniceSLenM)} + ${formatMappaMeasurement(corrOvestBareCenterLenM)} + ${formatMappaMeasurement(corrOvestRobCorniceNLenM)} + ${formatMappaMeasurement(robDoorWidth)} + ${formatMappaMeasurement(corrOvestRobCorniceSLenM)} + ${formatMappaMeasurement(corrOvestBareSouthLenM)})`,
         roomId: 'corridoio',
         totalLengthM: corrExactLenM,
         x1: 0,
@@ -5471,16 +6563,32 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         nz: 0,
         heightM: H,
         segments: [
-          {
-            id: 'seg_corr_ovest_nord',
-            label: 'Spalla Nord porta Matrimoniale (cornice inclusa)',
-            shortLabel: '18cm',
-            lengthM: corrMatNorthWallLen,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_ovest_nord',
-            isBuiltinExact: false,
-          },
+          ...(corrOvestBareNorthLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_nord',
+                  label: `Spalla Nord → cornice Matrimoniale (${formatMappaMeasurement(corrOvestBareNorthLenM)} · ${formatMappaMeasurement(corrMatNorthWallLen)} con cornice)`,
+                  shortLabel: 'Muro N',
+                  lengthM: corrOvestBareNorthLenM,
+                  kind: 'wall' as const,
+                  targetKind: 'face' as const,
+                  targetId: 'face_corr_ovest_nord',
+                },
+              ]
+            : []),
+          ...(corrOvestMatCorniceNLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_mat_cornice_n',
+                  label: `Cornice nord porta Matrimoniale (${formatMappaMeasurement(corrOvestMatCorniceNLenM)})`,
+                  shortLabel: 'Cornice N',
+                  lengthM: corrOvestMatCorniceNLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_matrimoniale_corr',
+                },
+              ]
+            : []),
           {
             id: 'seg_corr_ovest_porta_mat',
             label: 'Porta Matrimoniale',
@@ -5489,18 +6597,46 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             kind: 'opening',
             targetKind: 'opening',
             targetId: 'op_porta_matrimoniale_corr',
-            isBuiltinExact: false,
           },
-          {
-            id: 'seg_corr_ovest_centro',
-            label: 'Tra Matrimoniale e Roberta (cornici incluse)',
-            shortLabel: '93cm',
-            lengthM: corrMatRobInterWallLen,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_ovest_centro',
-            isBuiltinExact: false,
-          },
+          ...(corrOvestMatCorniceSLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_mat_cornice_s',
+                  label: `Cornice sud porta Matrimoniale (${formatMappaMeasurement(corrOvestMatCorniceSLenM)})`,
+                  shortLabel: 'Cornice S',
+                  lengthM: corrOvestMatCorniceSLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_matrimoniale_corr',
+                },
+              ]
+            : []),
+          ...(corrOvestBareCenterLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_centro',
+                  label: `Tra cornici Matrimoniale e Roberta (${formatMappaMeasurement(corrOvestBareCenterLenM)} · ${formatMappaMeasurement(corrMatRobInterWallLen)} con cornici)`,
+                  shortLabel: 'Centro',
+                  lengthM: corrOvestBareCenterLenM,
+                  kind: 'wall' as const,
+                  targetKind: 'face' as const,
+                  targetId: 'face_corr_ovest_centro',
+                },
+              ]
+            : []),
+          ...(corrOvestRobCorniceNLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_rob_cornice_n',
+                  label: `Cornice nord porta Roberta (${formatMappaMeasurement(corrOvestRobCorniceNLenM)})`,
+                  shortLabel: 'Cornice N',
+                  lengthM: corrOvestRobCorniceNLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_roberta_corr',
+                },
+              ]
+            : []),
           {
             id: 'seg_corr_ovest_porta_rob',
             label: 'Porta Camera Roberta',
@@ -5509,155 +6645,770 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             kind: 'opening',
             targetKind: 'opening',
             targetId: 'op_porta_roberta_corr',
-            isBuiltinExact: false,
           },
-          {
-            id: 'seg_corr_ovest_sud',
-            label: 'Parete Ovest Corridoio (sud porta Roberta)',
-            shortLabel: 'Tratto Sud',
-            lengthM: r3(corrEndZ - robDoorEndZ),
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_corr_ovest_sud',
-            isBuiltinExact: false,
-          },
-        ],
-      },
-      {
-        id: 'composite_mat_est',
-        title:
-          matEndZ > matDoorEndZ + 0.005
-            ? 'Parete Est Matrimoniale (105 + 109 Comò + 50 + 9 Cornice + 81 Porta + sud)'
-            : 'Parete Est Matrimoniale (105 + 109 Comò + 50 + 9 Cornice + 81 Porta)',
-        roomId: 'camera_matrimoniale',
-        totalLengthM: matEndZ,
-        x1: matEastX,
-        z1: 0,
-        x2: matEastX,
-        z2: matEndZ,
-        nx: -1,
-        nz: 0,
-        heightM: H,
-        segments: [
-          {
-            id: 'seg_mat_est_muro_n',
-            label: 'Muro nord → Comò (105cm)',
-            shortLabel: 'Muro N',
-            lengthM: 1.05,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_mat_est_nord',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_mat_est_como',
-            label: 'Comò 3 cassetti tortora (109cm)',
-            shortLabel: 'Comò',
-            lengthM: 1.09,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_como',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_mat_est_spazio',
-            label: 'Spazio Comò → cornice porta (50cm)',
-            shortLabel: 'Spazio',
-            lengthM: 0.5,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_mat_est_nord',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_mat_est_cornice_n',
-            label: 'Cornice nord porta Matrimoniale (9cm)',
-            shortLabel: 'Cornice N',
-            lengthM: matDoorCornice,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_matrimoniale',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_mat_est_porta',
-            label: 'Porta Camera Matrimoniale',
-            shortLabel: 'Porta',
-            lengthM: matDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_matrimoniale',
-            isBuiltinExact: false,
-          },
-          ...(matEndZ > matDoorEndZ + 0.005
+          ...(corrOvestRobCorniceSLenM > 0.002
             ? [
                 {
-                  id: 'seg_mat_est_sud',
-                  label: 'Parete Est (tratto sud porta)',
-                  shortLabel: 'Tratto Sud',
-                  lengthM: r3(matEndZ - matDoorEndZ),
+                  id: 'seg_corr_ovest_rob_cornice_s',
+                  label: `Cornice sud porta Roberta (${formatMappaMeasurement(corrOvestRobCorniceSLenM)})`,
+                  shortLabel: 'Cornice S',
+                  lengthM: corrOvestRobCorniceSLenM,
+                  kind: 'opening' as const,
+                  targetKind: 'opening' as const,
+                  targetId: 'op_porta_roberta_corr',
+                },
+              ]
+            : []),
+          ...(corrOvestBareSouthLenM > 0.002
+            ? [
+                {
+                  id: 'seg_corr_ovest_sud',
+                  label: `Parete Ovest oltre cornice Roberta (${formatMappaMeasurement(corrOvestBareSouthLenM)} · ${formatMappaMeasurement(r3(corrEndZ - robDoorEndZ))} con cornice)`,
+                  shortLabel: 'Muro S',
+                  lengthM: corrOvestBareSouthLenM,
                   kind: 'wall' as const,
                   targetKind: 'face' as const,
-                  targetId: 'face_mat_est_sud',
-                  isBuiltinExact: false,
+                  targetId: 'face_corr_ovest_sud',
                 },
               ]
             : []),
         ],
       },
-      {
-        id: 'composite_rob_est',
-        title: 'Parete Est Camera Roberta',
-        roomId: 'camera_roberta',
-        totalLengthM: cfg.robertaLenM,
-        x1: matEastX,
-        z1: robStartZ,
-        x2: matEastX,
-        z2: robEndZ,
-        nx: -1,
-        nz: 0,
-        heightM: H,
-        segments: [
-          ...(robStartZ < robDoorStartZ - 0.01
+      ...(() => {
+        const matBedW = 1.82;
+        const matNsW = 0.55;
+        const matDesiredOff = matBedW / 2 + 0.14 + matNsW / 2;
+        const matMaxOff = Math.max(
+          matBedW / 2 + matNsW / 2 + 0.03,
+          cfg.matrimonialeWidthM / 2 - matNsW / 2 - 0.08
+        );
+        const matNsOff = r3(Math.min(matDesiredOff, matMaxOff));
+        const matMidXLocal = r3((matWestX + matEastX) / 2);
+        const matNsSxX0 = r3(matMidXLocal - matNsOff - matNsW / 2);
+        const matNsSxX1 = r3(matNsSxX0 + matNsW);
+        const matBedX0 = r3(matMidXLocal - matBedW / 2);
+        const matBedX1 = r3(matBedX0 + matBedW);
+        const matNsDxX0 = r3(matMidXLocal + matNsOff - matNsW / 2);
+        const matNsDxX1 = r3(matNsDxX0 + matNsW);
+        const matNordMuroOM = r3(Math.max(0, matNsSxX0 - matWestX));
+        const matNordSpazioSxM = r3(Math.max(0, matBedX0 - matNsSxX1));
+        const matNordSpazioDxM = r3(Math.max(0, matNsDxX0 - matBedX1));
+        const matNordMuroEM = r3(Math.max(0, matEastX - matNsDxX1));
+
+        const armadioWestGapM = 0.22;
+        const armadioEastGapM = 0.02;
+        const armadioWidthM = r3(
+          Math.max(1.8, cfg.matrimonialeWidthM - armadioWestGapM - armadioEastGapM)
+        );
+
+        const isBedOnNorth = cfg.bedWall !== 'est';
+
+        return [
+          ...(isBedOnNorth
             ? [
                 {
-                  id: 'seg_rob_est_nord',
-                  label: 'Parete Est (tratto nord porta)',
-                  shortLabel: 'Tratto Nord',
-                  lengthM: r3(Math.min(robDoorStartZ, robEndZ) - robStartZ),
-                  kind: 'wall' as const,
-                  targetKind: 'face' as const,
-                  targetId: 'face_rob_est_nord',
-                  isBuiltinExact: false,
+                  id: 'composite_mat_nord' as const,
+                  title: `Parete Nord Matrimoniale (${matNordMuroOM > 0.002 ? `${formatMappaMeasurement(matNordMuroOM)} + ` : ''}${formatMappaMeasurement(matNsW)}${matNordSpazioSxM > 0.002 ? ` + ${formatMappaMeasurement(matNordSpazioSxM)}` : ''} + ${formatMappaMeasurement(matBedW)}${matNordSpazioDxM > 0.002 ? ` + ${formatMappaMeasurement(matNordSpazioDxM)}` : ''} + ${formatMappaMeasurement(matNsW)}${matNordMuroEM > 0.002 ? ` + ${formatMappaMeasurement(matNordMuroEM)}` : ''})`,
+                  roomId: 'camera_matrimoniale' as const,
+                  totalLengthM: cfg.matrimonialeWidthM,
+                  x1: matWestX,
+                  z1: 0,
+                  x2: matEastX,
+                  z2: 0,
+                  nx: 0,
+                  nz: 1,
+                  heightM: H,
+                  segments: [
+                    ...(matNordMuroOM > 0.002
+                      ? [
+                          {
+                            id: 'seg_mat_nord_muro_o',
+                            label: `Muro ovest → comodino sx (${formatMappaMeasurement(matNordMuroOM)})`,
+                            shortLabel: 'Muro O',
+                            lengthM: matNordMuroOM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_mat_nord',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_mat_nord_comodino_sx',
+                      label: `Comodino Sinistro (${formatMappaMeasurement(matNsW)})`,
+                      shortLabel: 'Comod. sx',
+                      lengthM: matNsW,
+                      kind: 'furniture' as const,
+                      targetKind: 'furniture' as const,
+                      targetId: 'furn_mat_comodino_sx',
+                    },
+                    ...(matNordSpazioSxM > 0.002
+                      ? [
+                          {
+                            id: 'seg_mat_nord_spazio_sx',
+                            label: `Spazio comodino sx → letto (${formatMappaMeasurement(matNordSpazioSxM)})`,
+                            shortLabel: 'Spazio',
+                            lengthM: matNordSpazioSxM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_mat_nord',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_mat_nord_letto',
+                      label: `Letto Matrimoniale (${formatMappaMeasurement(matBedW)})`,
+                      shortLabel: 'Letto',
+                      lengthM: matBedW,
+                      kind: 'furniture' as const,
+                      targetKind: 'furniture' as const,
+                      targetId: 'furn_mat_letto',
+                    },
+                    ...(matNordSpazioDxM > 0.002
+                      ? [
+                          {
+                            id: 'seg_mat_nord_spazio_dx',
+                            label: `Spazio letto → comodino dx (${formatMappaMeasurement(matNordSpazioDxM)})`,
+                            shortLabel: 'Spazio',
+                            lengthM: matNordSpazioDxM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_mat_nord',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_mat_nord_comodino_dx',
+                      label: `Comodino Destro (${formatMappaMeasurement(matNsW)})`,
+                      shortLabel: 'Comod. dx',
+                      lengthM: matNsW,
+                      kind: 'furniture' as const,
+                      targetKind: 'furniture' as const,
+                      targetId: 'furn_mat_comodino_dx',
+                    },
+                    ...(matNordMuroEM > 0.002
+                      ? [
+                          {
+                            id: 'seg_mat_nord_muro_e',
+                            label: `Spazio comodino dx → muro est (${formatMappaMeasurement(matNordMuroEM)})`,
+                            shortLabel: 'Muro E',
+                            lengthM: matNordMuroEM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_mat_nord',
+                          },
+                        ]
+                      : []),
+                  ],
                 },
               ]
             : []),
           {
-            id: 'seg_rob_est_porta',
-            label: 'Porta Camera Roberta',
-            shortLabel: 'Porta',
-            lengthM: robDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_roberta',
-            isBuiltinExact: false,
+            id: 'composite_mat_est' as const,
+            title: `Parete Est Matrimoniale (${formatMappaMeasurement(matComoFromNorthM)} + ${formatMappaMeasurement(matComoWidthM)}${matEstSpazioDopoComoM > 0.002 ? ` + ${formatMappaMeasurement(matEstSpazioDopoComoM)}` : ''}${matEstNorthCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(matEstNorthCorniceLenM)}` : ''} + ${formatMappaMeasurement(matDoorWidth)}${matEstSouthCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(matEstSouthCorniceLenM)}` : ''}${matEstBareSouthLenM > 0.002 ? ` + ${formatMappaMeasurement(matEstBareSouthLenM)}` : ''})`,
+            roomId: 'camera_matrimoniale' as const,
+            totalLengthM: matEndZ,
+            x1: matEastX,
+            z1: 0,
+            x2: matEastX,
+            z2: matEndZ,
+            nx: -1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_mat_est_muro_n',
+                label: `Muro nord → Comò (${formatMappaMeasurement(matComoFromNorthM)})`,
+                shortLabel: 'Muro N',
+                lengthM: matComoFromNorthM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_mat_est_nord',
+              },
+              {
+                id: 'seg_mat_est_como',
+                label: `Comò 3 cassetti tortora (${formatMappaMeasurement(matComoWidthM)})`,
+                shortLabel: 'Comò',
+                lengthM: matComoWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_mat_como',
+              },
+              ...(matEstSpazioDopoComoM > 0.002
+                ? [
+                    {
+                      id: 'seg_mat_est_spazio',
+                      label: `Spazio Comò → cornice porta (${formatMappaMeasurement(matEstSpazioDopoComoM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: matEstSpazioDopoComoM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_mat_est_nord',
+                    },
+                  ]
+                : []),
+              ...(matEstNorthCorniceLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_mat_est_cornice_n',
+                      label: `Cornice nord porta Matrimoniale (${formatMappaMeasurement(matEstNorthCorniceLenM)})`,
+                      shortLabel: 'Cornice N',
+                      lengthM: matEstNorthCorniceLenM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_porta_matrimoniale',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_mat_est_porta',
+                label: 'Porta Camera Matrimoniale',
+                shortLabel: 'Porta',
+                lengthM: matDoorWidth,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_matrimoniale',
+              },
+              ...(matEstSouthCorniceLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_mat_est_cornice_s',
+                      label: `Cornice sud porta Matrimoniale (${formatMappaMeasurement(matEstSouthCorniceLenM)})`,
+                      shortLabel: 'Cornice S',
+                      lengthM: matEstSouthCorniceLenM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_porta_matrimoniale',
+                    },
+                  ]
+                : []),
+              ...(matEndZ > matEstSouthCorniceEdgeZ + 0.005
+                ? [
+                    {
+                      id: 'seg_mat_est_sud',
+                      label: `Parete Est oltre cornice (${formatMappaMeasurement(matEstBareSouthLenM)} · ${formatMappaMeasurement(r3(matEndZ - matDoorEndZ))} con cornice)`,
+                      shortLabel: 'Muro S',
+                      lengthM: matEstBareSouthLenM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_mat_est_sud',
+                    },
+                  ]
+                : []),
+            ],
           },
-          ...(robEndZ > robDoorEndZ + 0.01
-            ? [
-                {
-                  id: 'seg_rob_est_sud',
-                  label: 'Parete Est (tratto sud porta)',
-                  shortLabel: 'Tratto Sud',
-                  lengthM: r3(robEndZ - Math.max(robDoorEndZ, robStartZ)),
-                  kind: 'wall' as const,
-                  targetKind: 'face' as const,
-                  targetId: 'face_rob_est_sud',
-                  isBuiltinExact: false,
-                },
-              ]
-            : []),
-        ],
-      },
+          {
+            id: 'composite_mat_sud' as const,
+            title: `Parete Sud Matrimoniale (${armadioWestGapM > 0.002 ? `${formatMappaMeasurement(armadioWestGapM)} + ` : ''}${formatMappaMeasurement(armadioWidthM)}${armadioEastGapM > 0.002 ? ` + ${formatMappaMeasurement(armadioEastGapM)}` : ''})`,
+            roomId: 'camera_matrimoniale' as const,
+            totalLengthM: cfg.matrimonialeWidthM,
+            x1: matWestX,
+            z1: matEndZ,
+            x2: matEastX,
+            z2: matEndZ,
+            nx: 0,
+            nz: -1,
+            heightM: H,
+            segments: [
+              ...(armadioWestGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_mat_sud_muro_o',
+                      label: `Muro ovest → armadio (${formatMappaMeasurement(armadioWestGapM)})`,
+                      shortLabel: 'Muro O',
+                      lengthM: armadioWestGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_mat_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_mat_sud_armadio',
+                label: `Armadio 7 ante tortora (${formatMappaMeasurement(armadioWidthM)})`,
+                shortLabel: 'Armadio',
+                lengthM: armadioWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_mat_armadio',
+              },
+              ...(armadioEastGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_mat_sud_muro_e',
+                      label: `Armadio → muro est (${formatMappaMeasurement(armadioEastGapM)})`,
+                      shortLabel: 'Muro E',
+                      lengthM: armadioEastGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_mat_sud',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_mat_ovest' as const,
+            title: `Parete Ovest Matrimoniale (${formatMappaMeasurement(matVetrataNorthWallM)} + 6cm + 5cm + ${formatMappaMeasurement(matVetGlassW)} + 5cm + 6cm + ${formatMappaMeasurement(matVetrataSouthWallM)})`,
+            roomId: 'camera_matrimoniale' as const,
+            totalLengthM: matEndZ,
+            x1: matWestX,
+            z1: 0,
+            x2: matWestX,
+            z2: matEndZ,
+            nx: 1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_mat_ovest_nord',
+                label: `Parete Ovest (tratto nord · ${formatMappaMeasurement(matVetrataNorthWallM)})`,
+                shortLabel: 'Muro N',
+                lengthM: matVetrataNorthWallM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_mat_ovest_nord',
+              },
+              {
+                id: 'seg_mat_ovest_cornice_est_n',
+                label: 'Cornice esterna nord vetrata (6 cm)',
+                shortLabel: 'Corn. est. N',
+                lengthM: 0.06,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_matrimoniale',
+              },
+              {
+                id: 'seg_mat_ovest_cornice_int_n',
+                label: 'Cornice interna nord vetrata (5 cm)',
+                shortLabel: 'Corn. int. N',
+                lengthM: 0.05,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_matrimoniale',
+              },
+              {
+                id: 'seg_mat_ovest_vetrata',
+                label: `Vetrata Camera Matrimoniale (apertura interna · ${formatMappaMeasurement(matVetGlassW)})`,
+                shortLabel: 'Vetrata',
+                lengthM: matVetGlassW,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_matrimoniale',
+              },
+              {
+                id: 'seg_mat_ovest_cornice_int_s',
+                label: 'Cornice interna sud vetrata (5 cm)',
+                shortLabel: 'Corn. int. S',
+                lengthM: 0.05,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_matrimoniale',
+              },
+              {
+                id: 'seg_mat_ovest_cornice_est_s',
+                label: 'Cornice esterna sud vetrata (6 cm)',
+                shortLabel: 'Corn. est. S',
+                lengthM: 0.06,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_matrimoniale',
+              },
+              {
+                id: 'seg_mat_ovest_sud',
+                label: `Parete Ovest (tratto sud · ${formatMappaMeasurement(matVetrataSouthWallM)})`,
+                shortLabel: 'Muro S',
+                lengthM: matVetrataSouthWallM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_mat_ovest_sud',
+              },
+            ],
+          },
+        ];
+      })(),
+      ...(() => {
+        // Parete Nord (Ovest -> Est): 20cm muro + Mobiletto 56cm + spazio + Scrivania 122cm + 104cm muro
+        const robMobW = 0.56;
+        const robMobX0 = r3(robWestX + 0.2);
+        const robMobX1 = r3(robMobX0 + robMobW);
+        const robDeskW = 1.22;
+        const robDeskX1 = r3(matEastX - 1.04);
+        const robDeskX0 = r3(robDeskX1 - robDeskW);
+        const robNordMuroOM = r3(Math.max(0, robMobX0 - robWestX));
+        const robNordSpazioM = r3(Math.max(0, robDeskX0 - robMobX1));
+        const robNordMuroEM = r3(Math.max(0, matEastX - robDeskX1));
+
+        // Parete Est (Nord -> Sud): muro N + cornice N + Porta 81cm + cornice S + spazio + Tavolino 48cm + muro S
+        const robSideTableW = 0.48;
+        const robSideTableStartZ = r3(robDoorEndZ + 0.16);
+        const robSideTableEndZ = r3(robSideTableStartZ + robSideTableW);
+        const robEstCentroM = r3(Math.max(0, robSideTableStartZ - robDoorSouthCorniceEdgeZ));
+        const robEstMuroSM = r3(Math.max(0, robEndZ - robSideTableEndZ));
+
+        // Parete Sud (Ovest -> Est): muro O + Piantana 34cm + spazio + Mobile Stampante 62cm + 6cm + Divano 172cm + 44cm muro E
+        const robLampW = 0.34;
+        const robLampX0 = r3(robWestX + 0.42 - robLampW / 2);
+        const robLampX1 = r3(robLampX0 + robLampW);
+        const robSofaW = 1.72;
+        const robSofaX1 = r3(matEastX - 0.44);
+        const robSofaX0 = r3(robSofaX1 - robSofaW);
+        const robPrinterW = 0.62;
+        const robPrinterX1 = r3(robSofaX0 - 0.06);
+        const robPrinterX0 = r3(robPrinterX1 - robPrinterW);
+        const robSudMuroOM = r3(Math.max(0, robLampX0 - robWestX));
+        const robSudSpazio1M = r3(Math.max(0, robPrinterX0 - robLampX1));
+        const robSudSpazio2M = r3(Math.max(0, robSofaX0 - robPrinterX1));
+        const robSudMuroEM = r3(Math.max(0, matEastX - robSofaX1));
+
+        // Parete Ovest (Nord -> Sud): 4cm + Tenda Bianca + 4cm
+        const robCurtainGapM = 0.04;
+        const robCurtainW = r3(Math.max(0, cfg.robertaLenM - robCurtainGapM * 2));
+
+        return [
+          {
+            id: 'composite_rob_nord' as const,
+            title: `Parete Nord Camera Roberta (${robNordMuroOM > 0.002 ? `${formatMappaMeasurement(robNordMuroOM)} + ` : ''}${formatMappaMeasurement(robMobW)}${robNordSpazioM > 0.002 ? ` + ${formatMappaMeasurement(robNordSpazioM)}` : ''} + ${formatMappaMeasurement(robDeskW)}${robNordMuroEM > 0.002 ? ` + ${formatMappaMeasurement(robNordMuroEM)}` : ''})`,
+            roomId: 'camera_roberta' as const,
+            totalLengthM: cfg.robertaWidthM,
+            x1: robWestX,
+            z1: robStartZ,
+            x2: matEastX,
+            z2: robStartZ,
+            nx: 0,
+            nz: 1,
+            heightM: H,
+            segments: [
+              ...(robNordMuroOM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_nord_muro_o',
+                      label: `Muro ovest → mobiletto (${formatMappaMeasurement(robNordMuroOM)})`,
+                      shortLabel: 'Muro O',
+                      lengthM: robNordMuroOM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_nord',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_nord_mobiletto',
+                label: `Mobiletto Alto Tortora (${formatMappaMeasurement(robMobW)})`,
+                shortLabel: 'Mobiletto',
+                lengthM: robMobW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_mobiletto',
+              },
+              ...(robNordSpazioM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_nord_spazio',
+                      label: `Spazio mobiletto → scrivania (${formatMappaMeasurement(robNordSpazioM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: robNordSpazioM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_nord',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_nord_scrivania',
+                label: `Scrivania Tortora (${formatMappaMeasurement(robDeskW)})`,
+                shortLabel: 'Scrivania',
+                lengthM: robDeskW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_scrivania',
+              },
+              ...(robNordMuroEM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_nord_muro_e',
+                      label: `Spazio scrivania → muro est (${formatMappaMeasurement(robNordMuroEM)})`,
+                      shortLabel: 'Muro E',
+                      lengthM: robNordMuroEM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_nord',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_rob_est' as const,
+            title: `Parete Est Camera Roberta (${robEstBareNorthLenM > 0.002 ? `${formatMappaMeasurement(robEstBareNorthLenM)} + ` : ''}${robEstNorthCorniceLenM > 0.002 ? `${formatMappaMeasurement(robEstNorthCorniceLenM)} + ` : ''}${formatMappaMeasurement(robDoorWidth)}${robEstSouthCorniceLenM > 0.002 ? ` + ${formatMappaMeasurement(robEstSouthCorniceLenM)}` : ''}${robEstCentroM > 0.002 ? ` + ${formatMappaMeasurement(robEstCentroM)}` : ''} + ${formatMappaMeasurement(robSideTableW)}${robEstMuroSM > 0.002 ? ` + ${formatMappaMeasurement(robEstMuroSM)}` : ''})`,
+            roomId: 'camera_roberta' as const,
+            totalLengthM: cfg.robertaLenM,
+            x1: matEastX,
+            z1: robStartZ,
+            x2: matEastX,
+            z2: robEndZ,
+            nx: -1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              ...(robEstBareNorthLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_est_nord',
+                      label: `Parete Est tratto nord → cornice (${formatMappaMeasurement(robEstBareNorthLenM)} · ${formatMappaMeasurement(r3(robDoorStartZ - robStartZ))} con cornice)`,
+                      shortLabel: 'Muro N',
+                      lengthM: robEstBareNorthLenM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_est_nord',
+                    },
+                  ]
+                : []),
+              ...(robEstNorthCorniceLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_est_cornice_n',
+                      label: `Cornice nord porta Camera Roberta (${formatMappaMeasurement(robEstNorthCorniceLenM)})`,
+                      shortLabel: 'Cornice N',
+                      lengthM: robEstNorthCorniceLenM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_porta_roberta',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_est_porta',
+                label: 'Porta Camera Roberta',
+                shortLabel: 'Porta',
+                lengthM: robDoorWidth,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_porta_roberta',
+              },
+              ...(robEstSouthCorniceLenM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_est_cornice_s',
+                      label: `Cornice sud porta Camera Roberta (${formatMappaMeasurement(robEstSouthCorniceLenM)})`,
+                      shortLabel: 'Cornice S',
+                      lengthM: robEstSouthCorniceLenM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_porta_roberta',
+                    },
+                  ]
+                : []),
+              ...(robEstCentroM > 0.002 && robEndZ > robDoorSouthCorniceEdgeZ + 0.005
+                ? [
+                    {
+                      id: 'seg_rob_est_centro',
+                      label: `Parete Est cornice → tavolino (${formatMappaMeasurement(robEstCentroM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: robEstCentroM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_est_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_est_tavolino',
+                label: `Tavolino Tortora (${formatMappaMeasurement(robSideTableW)})`,
+                shortLabel: 'Tavolino',
+                lengthM: robSideTableW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_tavolino',
+              },
+              ...(robEstMuroSM > 0.002 && robEndZ > robDoorSouthCorniceEdgeZ + 0.005
+                ? [
+                    {
+                      id: 'seg_rob_est_sud',
+                      label: `Parete Est tavolino → muro sud (${formatMappaMeasurement(robEstMuroSM)})`,
+                      shortLabel: 'Muro S',
+                      lengthM: robEstMuroSM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_est_sud',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_rob_sud' as const,
+            title: `Parete Sud Camera Roberta (${robSudMuroOM > 0.002 ? `${formatMappaMeasurement(robSudMuroOM)} + ` : ''}${formatMappaMeasurement(robLampW)}${robSudSpazio1M > 0.002 ? ` + ${formatMappaMeasurement(robSudSpazio1M)}` : ''} + ${formatMappaMeasurement(robPrinterW)}${robSudSpazio2M > 0.002 ? ` + ${formatMappaMeasurement(robSudSpazio2M)}` : ''} + ${formatMappaMeasurement(robSofaW)}${robSudMuroEM > 0.002 ? ` + ${formatMappaMeasurement(robSudMuroEM)}` : ''})`,
+            roomId: 'camera_roberta' as const,
+            totalLengthM: cfg.robertaWidthM,
+            x1: robWestX,
+            z1: robEndZ,
+            x2: matEastX,
+            z2: robEndZ,
+            nx: 0,
+            nz: -1,
+            heightM: H,
+            segments: [
+              ...(robSudMuroOM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_sud_muro_o',
+                      label: `Muro ovest → piantana (${formatMappaMeasurement(robSudMuroOM)})`,
+                      shortLabel: 'Muro O',
+                      lengthM: robSudMuroOM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_sud_piantana',
+                label: `Piantana Paralume Bianco (${formatMappaMeasurement(robLampW)})`,
+                shortLabel: 'Piantana',
+                lengthM: robLampW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_lampada_terra',
+              },
+              ...(robSudSpazio1M > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_sud_spazio_1',
+                      label: `Spazio piantana → stampante (${formatMappaMeasurement(robSudSpazio1M)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: robSudSpazio1M,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_sud_stampante',
+                label: `Mobiletto Bianco Stampante (${formatMappaMeasurement(robPrinterW)})`,
+                shortLabel: 'Stampante',
+                lengthM: robPrinterW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_mobile_stampante',
+              },
+              ...(robSudSpazio2M > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_sud_spazio_2',
+                      label: `Spazio stampante → divano (${formatMappaMeasurement(robSudSpazio2M)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: robSudSpazio2M,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_rob_sud_divano',
+                label: `Divano Rosso 2 Posti (${formatMappaMeasurement(robSofaW)})`,
+                shortLabel: 'Divano',
+                lengthM: robSofaW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_rob_divano',
+              },
+              ...(robSudMuroEM > 0.002
+                ? [
+                    {
+                      id: 'seg_rob_sud_muro_e',
+                      label: `Spazio divano → muro est (${formatMappaMeasurement(robSudMuroEM)})`,
+                      shortLabel: 'Muro E',
+                      lengthM: robSudMuroEM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_rob_sud',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_rob_ovest' as const,
+            title: `Parete Ovest Camera Roberta (${formatMappaMeasurement(robVetrataNorthWallM)} + 6cm + 5cm + ${formatMappaMeasurement(robVetGlassW)} + 5cm + 6cm + ${formatMappaMeasurement(robVetrataSouthWallM)})`,
+            roomId: 'camera_roberta' as const,
+            totalLengthM: cfg.robertaLenM,
+            x1: robWestX,
+            z1: robStartZ,
+            x2: robWestX,
+            z2: robEndZ,
+            nx: 1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_rob_ovest_nord',
+                label: `Parete Ovest (tratto nord · ${formatMappaMeasurement(robVetrataNorthWallM)})`,
+                shortLabel: 'Muro N',
+                lengthM: robVetrataNorthWallM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_rob_ovest_nord',
+              },
+              {
+                id: 'seg_rob_ovest_cornice_est_n',
+                label: 'Cornice esterna nord vetrata (6 cm)',
+                shortLabel: 'Corn. est. N',
+                lengthM: 0.06,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_roberta',
+              },
+              {
+                id: 'seg_rob_ovest_cornice_int_n',
+                label: 'Cornice interna nord vetrata (5 cm)',
+                shortLabel: 'Corn. int. N',
+                lengthM: 0.05,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_roberta',
+              },
+              {
+                id: 'seg_rob_ovest_vetrata',
+                label: `Vetrata Camera Roberta (scorrevole verso nord · ${formatMappaMeasurement(robVetGlassW)})`,
+                shortLabel: 'Vetrata',
+                lengthM: robVetGlassW,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_roberta',
+              },
+              {
+                id: 'seg_rob_ovest_cornice_int_s',
+                label: 'Cornice interna sud vetrata (5 cm)',
+                shortLabel: 'Corn. int. S',
+                lengthM: 0.05,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_roberta',
+              },
+              {
+                id: 'seg_rob_ovest_cornice_est_s',
+                label: 'Cornice esterna sud vetrata (6 cm)',
+                shortLabel: 'Corn. est. S',
+                lengthM: 0.06,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_vetrata_roberta',
+              },
+              {
+                id: 'seg_rob_ovest_sud',
+                label: `Parete Ovest (tratto sud · ${formatMappaMeasurement(robVetrataSouthWallM)})`,
+                shortLabel: 'Muro S',
+                lengthM: robVetrataSouthWallM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_rob_ovest_sud',
+              },
+            ],
+          },
+        ];
+      })(),
       {
         id: 'composite_salone_nord',
         title: 'Parete Nord Salone color mattone (27.5 + 240.5 + 24.5 + 80 + 48.5 + 94 + 40cm)',
@@ -5951,6 +7702,164 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             },
           ]
         : []),
+      ...(() => {
+        const ripNordTotalM = r3(ripWidth + tInt);
+        const ripNordEastGapM = 0.385;
+        const ripNordPianoW = 1.5;
+        const ripNordWestGapM = r3(
+          Math.max(0, ripNordTotalM - ripNordEastGapM - ripNordPianoW)
+        );
+        const saloneOvestTotalM = r3(ripNorthZ - tInt - saloneStartZ);
+        const saloneOvestNorthWallM = r3(
+          Math.max(0, saloneOvestVetrataStartZ - saloneStartZ)
+        );
+        const saloneOvestVetrataGlassW = r3(
+          saloneOvestVetrataGlass1M +
+            saloneOvestVetrataCenterMullionM +
+            saloneOvestVetrataGlass2M
+        );
+        const saloneOvestSouthWallM = r3(
+          Math.max(0, ripNorthZ - tInt - saloneOvestVetrataEndZ)
+        );
+        return [
+          {
+            id: 'composite_salone_rip_nord' as const,
+            title: `Parete Ripostiglio Nord Salone (${formatMappaMeasurement(ripNordEastGapM)} + ${formatMappaMeasurement(ripNordPianoW)} + ${formatMappaMeasurement(ripNordWestGapM)})`,
+            roomId: 'salone' as const,
+            totalLengthM: ripNordTotalM,
+            x1: ripEastX + tInt,
+            z1: ripNorthZ - tInt,
+            x2: saloneWestX,
+            z2: ripNorthZ - tInt,
+            nx: 0,
+            nz: -1,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_salone_rip_nord_est',
+                label: `Muro est → pianoforte (${formatMappaMeasurement(ripNordEastGapM)})`,
+                shortLabel: 'Muro E',
+                lengthM: ripNordEastGapM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_salone_rip_nord',
+              },
+              {
+                id: 'seg_salone_rip_nord_pianoforte',
+                label: `Pianoforte Verticale (${formatMappaMeasurement(ripNordPianoW)})`,
+                shortLabel: 'Pianoforte',
+                lengthM: ripNordPianoW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_salone_pianoforte',
+              },
+              ...(ripNordWestGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_salone_rip_nord_ovest',
+                      label: `Pianoforte → parete ovest (${formatMappaMeasurement(ripNordWestGapM)})`,
+                      shortLabel: 'Muro O',
+                      lengthM: ripNordWestGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_salone_rip_nord',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          ...(hasSaloneOvestVetrata
+            ? [
+                {
+                  id: 'composite_salone_ovest' as const,
+                  title: `Parete Ovest Salone · Vetrata (${formatMappaMeasurement(saloneOvestNorthWallM)} + 8cm + 12cm + ${formatMappaMeasurement(saloneOvestVetrataGlassW)} + 12cm + 8cm + ${formatMappaMeasurement(saloneOvestSouthWallM)})`,
+                  roomId: 'salone' as const,
+                  totalLengthM: saloneOvestTotalM,
+                  x1: saloneWestX,
+                  z1: saloneStartZ,
+                  x2: saloneWestX,
+                  z2: ripNorthZ - tInt,
+                  nx: 1,
+                  nz: 0,
+                  heightM: H,
+                  segments: [
+                    ...(saloneOvestNorthWallM > 0.002
+                      ? [
+                          {
+                            id: 'seg_salone_ovest_nord',
+                            label: `Parete Ovest Nord (${formatMappaMeasurement(saloneOvestNorthWallM)})`,
+                            shortLabel: 'Muro N',
+                            lengthM: saloneOvestNorthWallM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_salone_ovest',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_salone_ovest_cornice_est_n',
+                      label: 'Cornice esterna nord vetrata (8 cm)',
+                      shortLabel: 'Corn. est. N',
+                      lengthM: saloneOvestVetrataOuterNorthM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_vetrata_salone_ovest',
+                    },
+                    {
+                      id: 'seg_salone_ovest_cornice_int_n',
+                      label: 'Cornice interna nord vetrata (12 cm)',
+                      shortLabel: 'Corn. int. N',
+                      lengthM: saloneOvestVetrataStileNorthM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_vetrata_salone_ovest',
+                    },
+                    {
+                      id: 'seg_salone_ovest_vetrata',
+                      label: `Vetrata Ovest Salone (101 / 11 / 101 cm)`,
+                      shortLabel: 'Vetrata',
+                      lengthM: saloneOvestVetrataGlassW,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_vetrata_salone_ovest',
+                    },
+                    {
+                      id: 'seg_salone_ovest_cornice_int_s',
+                      label: 'Cornice interna sud vetrata (12 cm)',
+                      shortLabel: 'Corn. int. S',
+                      lengthM: saloneOvestVetrataStileSouthM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_vetrata_salone_ovest',
+                    },
+                    {
+                      id: 'seg_salone_ovest_cornice_est_s',
+                      label: 'Cornice esterna sud vetrata (8 cm)',
+                      shortLabel: 'Corn. est. S',
+                      lengthM: saloneOvestVetrataOuterSouthM,
+                      kind: 'opening' as const,
+                      targetKind: 'opening' as const,
+                      targetId: 'op_vetrata_salone_ovest',
+                    },
+                    ...(saloneOvestSouthWallM > 0.002
+                      ? [
+                          {
+                            id: 'seg_salone_ovest_sud',
+                            label: `Parete Ovest Sud fino a ripostiglio (${formatMappaMeasurement(saloneOvestSouthWallM)})`,
+                            shortLabel: 'Muro S',
+                            lengthM: saloneOvestSouthWallM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_salone_ovest_sud',
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ]
+            : []),
+        ];
+      })(),
       {
         id: 'composite_cuc_nord',
         title: 'Parete Nord Cucina (73 + 15cm)',
@@ -5984,6 +7893,532 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           },
         ],
       },
+      ...(() => {
+        const cucEstHoodStartRel = 0.725;
+        const cucEstHoodGapM = r3(
+          Math.max(0, cucEstHoodStartRel - (cucParetinaNorthGapM + cucParetinaWidthM))
+        );
+        const cucEstHoodW = r3(Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25)));
+        const cucEstRightPensileW = r3(Math.min(0.72, Math.max(0.55, cucRunLenM * 0.2)));
+        const cucEstSouthGapM = 0.03;
+        const cucEstWinGapM = 0.04;
+        const cucEstWinStartRel = r3(cucEstHoodStartRel + cucEstHoodW + cucEstWinGapM);
+        const cucEstWinEndRel = r3(
+          cucRunLenM - cucEstSouthGapM - cucEstRightPensileW - cucEstWinGapM
+        );
+        const cucEstWinW = r3(Math.max(0.86, cucEstWinEndRel - cucEstWinStartRel));
+        const cucEstWinPostGapM = r3(
+          Math.max(0, cucRunLenM - cucEstSouthGapM - cucEstRightPensileW - (cucEstWinStartRel + cucEstWinW))
+        );
+
+        const cucSudBordinoM = 0.02;
+        const cucSudTopM = r3(Math.max(0, cucBaseDepthM - cucSudBordinoM));
+        const cucSudFrigoDepthM = cucColDepthM;
+        const cucSudFreeWallM = r3(
+          Math.max(0, cucWidth - cucSudBordinoM - cucSudTopM - cucSudFrigoDepthM)
+        );
+
+        return [
+          {
+            id: 'composite_cuc_est' as const,
+            title: `Parete Est Cucina (${formatMappaMeasurement(cucParetinaWidthM)} + ${formatMappaMeasurement(cucEstHoodW)} + ${formatMappaMeasurement(cucEstWinW)} + ${formatMappaMeasurement(cucEstRightPensileW)})`,
+            roomId: 'cucina' as const,
+            totalLengthM: cucRunLenM,
+            x1: cucEastX,
+            z1: saloneEndZ,
+            x2: cucEastX,
+            z2: cucEndZ,
+            nx: -1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              ...(cucParetinaNorthGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_est_muro_n',
+                      label: `Muro nord → paretina (${formatMappaMeasurement(cucParetinaNorthGapM)})`,
+                      shortLabel: 'Muro N',
+                      lengthM: cucParetinaNorthGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_cuc_est_paretina',
+                label: `Paretina attrezzata (${formatMappaMeasurement(cucParetinaWidthM)})`,
+                shortLabel: 'Paretina',
+                lengthM: cucParetinaWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_paretina',
+              },
+              ...(cucEstHoodGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_est_spazio_cappa',
+                      label: `Spazio paretina → pensile cappa (${formatMappaMeasurement(cucEstHoodGapM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: cucEstHoodGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_cuc_est_cappa',
+                label: `Pensile cappa e induzione (${formatMappaMeasurement(cucEstHoodW)})`,
+                shortLabel: 'Cappa',
+                lengthM: cucEstHoodW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_veneta',
+              },
+              ...(cucEstWinGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_est_spazio_fin_n',
+                      label: `Spazio cappa → finestra (${formatMappaMeasurement(cucEstWinGapM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: cucEstWinGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_cuc_est_finestra',
+                label: `Finestra cucina sopra lavello (${formatMappaMeasurement(cucEstWinW)})`,
+                shortLabel: 'Finestra',
+                lengthM: cucEstWinW,
+                kind: 'opening' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_cuc_est',
+              },
+              ...(cucEstWinPostGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_est_spazio_fin_s',
+                      label: `Spazio finestra → pensile sud (${formatMappaMeasurement(cucEstWinPostGapM)})`,
+                      shortLabel: 'Spazio',
+                      lengthM: cucEstWinPostGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_cuc_est_pensile_sud',
+                label: `Pensile sud (${formatMappaMeasurement(cucEstRightPensileW)})`,
+                shortLabel: 'Pensile S',
+                lengthM: cucEstRightPensileW,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_veneta',
+              },
+              ...(cucEstSouthGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_est_muro_s',
+                      label: `Spazio pensile sud → parete sud (${formatMappaMeasurement(cucEstSouthGapM)})`,
+                      shortLabel: 'Muro S',
+                      lengthM: cucEstSouthGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_est',
+                    },
+                  ]
+                : []),
+            ],
+          },
+          {
+            id: 'composite_cuc_sud' as const,
+            title: `Parete Sud Cucina (${formatMappaMeasurement(cucSudBordinoM)} + ${formatMappaMeasurement(cucSudTopM)} + ${formatMappaMeasurement(cucSudFreeWallM)} + ${formatMappaMeasurement(cucSudFrigoDepthM)})`,
+            roomId: 'cucina' as const,
+            totalLengthM: cucWidth,
+            x1: cucEastX,
+            z1: cucEndZ,
+            x2: cucWestX,
+            z2: cucEndZ,
+            nx: 0,
+            nz: -1,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_cuc_sud_bordino',
+                label: `Bordino est cucina (${formatMappaMeasurement(cucSudBordinoM)})`,
+                shortLabel: 'Bordino',
+                lengthM: cucSudBordinoM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_cuc_sud',
+              },
+              {
+                id: 'seg_cuc_sud_top',
+                label: `Top cucina porcellanato (${formatMappaMeasurement(cucSudTopM)})`,
+                shortLabel: 'Top cucina',
+                lengthM: cucSudTopM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_veneta',
+              },
+              ...(cucSudFreeWallM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_sud_parete',
+                      label: `Parete libera (${formatMappaMeasurement(cucSudFreeWallM)})`,
+                      shortLabel: 'Parete',
+                      lengthM: cucSudFreeWallM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_sud',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_cuc_sud_frigo',
+                label: `Profondità colonna frigo (${formatMappaMeasurement(cucSudFrigoDepthM)})`,
+                shortLabel: 'Frigo',
+                lengthM: cucSudFrigoDepthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_frigo',
+              },
+            ],
+          },
+          {
+            id: 'composite_cuc_ovest' as const,
+            title: `Parete Ovest Cucina (${formatMappaMeasurement(cucColFrigoWidthM)} + ${formatMappaMeasurement(cucColFornoWidthM)} + ${formatMappaMeasurement(cucColDispensaWidthM)} + ${formatMappaMeasurement(cucColNorthGapM)})`,
+            roomId: 'cucina' as const,
+            totalLengthM: cucWestLenM,
+            x1: cucWestX,
+            z1: cucEndZ,
+            x2: cucWestX,
+            z2: saloneSouthWallZ,
+            nx: 1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              {
+                id: 'seg_cuc_ovest_frigo',
+                label: `Colonna Frigo (${formatMappaMeasurement(cucColFrigoWidthM)})`,
+                shortLabel: 'Frigo',
+                lengthM: cucColFrigoWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_frigo',
+              },
+              {
+                id: 'seg_cuc_ovest_forno',
+                label: `Colonna Forno e Microonde (${formatMappaMeasurement(cucColFornoWidthM)})`,
+                shortLabel: 'Forno',
+                lengthM: cucColFornoWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_forno',
+              },
+              {
+                id: 'seg_cuc_ovest_dispensa',
+                label: `Colonna Dispensa (${formatMappaMeasurement(cucColDispensaWidthM)})`,
+                shortLabel: 'Dispensa',
+                lengthM: cucColDispensaWidthM,
+                kind: 'furniture' as const,
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_dispensa',
+              },
+              ...(cucColNorthGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_cuc_ovest_bordino_n',
+                      label: `Bordino muro nord → salone (${formatMappaMeasurement(cucColNorthGapM)})`,
+                      shortLabel: 'Bordino N',
+                      lengthM: cucColNorthGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_cuc_ovest',
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ];
+      })(),
+      ...(() => {
+        const tEstPillarNeD = 0.28;
+        const tEstPillarBmD = 0.28;
+        const tEstPillarMidBagniD = 0.32;
+        const tEstPillarSalD = 0.36;
+        const tEstSouthWallT = 0.16;
+        const tEstLoggiaMidZ = (mSouthZ + saloneStartZ) / 2;
+        const tEstPillarBmCenterZ = mSouthZ + 0.06;
+
+        const tEstLoggiaMauM = r3(
+          Math.max(0.05, tEstPillarBmCenterZ - tEstPillarBmD / 2 - (terraceNorthZ + tEstPillarNeD))
+        );
+        const tEstLoggiaBagnoM = r3(
+          Math.max(
+            0.05,
+            tEstLoggiaMidZ - tEstPillarMidBagniD / 2 - (tEstPillarBmCenterZ + tEstPillarBmD / 2)
+          )
+        );
+        const tEstLoggiaOspitiM = r3(
+          Math.max(0.05, saloneStartZ - tEstPillarSalD / 2 - (tEstLoggiaMidZ + tEstPillarMidBagniD / 2))
+        );
+        const tEstOspitiGapM = tEstLoggiaOspitiM > 0.6 ? 0.03 : 0;
+        const tEstOspitiFrangisoleM =
+          tEstLoggiaOspitiM > 0.6 ? r3(tEstLoggiaOspitiM * 0.54) : 0;
+        const tEstOspitiOpenM = r3(
+          Math.max(0, tEstLoggiaOspitiM - tEstOspitiGapM - tEstOspitiFrangisoleM)
+        );
+
+        const tEstVetroSaloneM = r3(
+          Math.max(0.05, terraceSouthOuterZ - tEstSouthWallT - (saloneStartZ + tEstPillarSalD / 2))
+        );
+        const salPaneCount = Math.max(1, Math.round(tEstVetroSaloneM / 1.05));
+        const salPaneBaseW = r3(tEstVetroSaloneM / salPaneCount);
+        const salPaneSegments = Array.from({ length: salPaneCount }, (_, idx) => {
+          const isLast = idx === salPaneCount - 1;
+          const paneW = isLast
+            ? r3(Math.max(0.05, tEstVetroSaloneM - salPaneBaseW * (salPaneCount - 1)))
+            : salPaneBaseW;
+          return {
+            id: `seg_terr_est_vetro_${idx + 1}`,
+            label: `Vetro ${idx + 1} balaustra Salone (${formatMappaMeasurement(paneW)})`,
+            shortLabel: `Vetro ${idx + 1}`,
+            lengthM: paneW,
+            kind: 'opening' as const,
+            targetKind: 'face' as const,
+            targetId: 'face_terrazza_est',
+          };
+        });
+        const tEstTotalM = r3(terraceSouthOuterZ - terraceNorthZ);
+
+        const tNordPillarNwW = 0.26;
+        const tNordPillarNeW = 0.24;
+        const tNordTotalM = r3(terraceEastX - terraceNorthArmWestX);
+        const tNordGlassM = r3(Math.max(0.05, tNordTotalM - tNordPillarNwW - tNordPillarNeW));
+        const nordPaneCount = Math.max(1, Math.round(tNordGlassM / 1.05));
+        const nordPaneBaseW = r3(tNordGlassM / nordPaneCount);
+        const nordPaneSegments = Array.from({ length: nordPaneCount }, (_, idx) => {
+          const isLast = idx === nordPaneCount - 1;
+          const paneW = isLast
+            ? r3(Math.max(0.05, tNordGlassM - nordPaneBaseW * (nordPaneCount - 1)))
+            : nordPaneBaseW;
+          return {
+            id: `seg_terr_nord_vetro_${idx + 1}`,
+            label: `Vetro ${idx + 1} parapetto Nord (${formatMappaMeasurement(paneW)})`,
+            shortLabel: `Vetro N${idx + 1}`,
+            lengthM: paneW,
+            kind: 'opening' as const,
+            targetKind: 'face' as const,
+            targetId: 'face_terrazza_nord',
+          };
+        });
+
+        const tOvestNordPillarNwD = 0.24;
+        const tOvestNordTotalM = r3(-tExt - terraceNorthZ);
+        const tOvestNordScreenM = r3(Math.max(0.05, tOvestNordTotalM - tOvestNordPillarNwD));
+        const ovestPaneCount = Math.max(1, Math.round(tOvestNordScreenM / 1.05));
+        const ovestPaneBaseW = r3(tOvestNordScreenM / ovestPaneCount);
+        const ovestPaneSegments = Array.from({ length: ovestPaneCount }, (_, idx) => {
+          const isLast = idx === ovestPaneCount - 1;
+          const paneW = isLast
+            ? r3(Math.max(0.05, tOvestNordScreenM - ovestPaneBaseW * (ovestPaneCount - 1)))
+            : ovestPaneBaseW;
+          return {
+            id: ovestPaneCount === 1 ? 'seg_terr_ovest_schermo' : `seg_terr_ovest_vetro_${idx + 1}`,
+            label:
+              ovestPaneCount === 1
+                ? `Schermo privacy vetro + frangisole (${formatMappaMeasurement(paneW)})`
+                : `Vetro + frangisole ${idx + 1} (${formatMappaMeasurement(paneW)})`,
+            shortLabel: ovestPaneCount === 1 ? 'Frangisole' : `Vetro O${idx + 1}`,
+            lengthM: paneW,
+            kind: 'opening' as const,
+            targetKind: 'face' as const,
+            targetId: 'face_terrazza_ovest_nord',
+          };
+        });
+
+        return [
+          {
+            id: 'composite_terrazza_est' as const,
+            title: `Fronte Est Terrazza (4 colonne rosse · logge · ${salPaneCount} vetri Salone)`,
+            roomId: 'terrazza_est' as const,
+            totalLengthM: tEstTotalM,
+            x1: terraceEastX,
+            z1: terraceNorthZ,
+            x2: terraceEastX,
+            z2: terraceSouthOuterZ,
+            nx: -1,
+            nz: 0,
+            heightM: 1.08,
+            segments: [
+              {
+                id: 'seg_terr_est_pilastro_ne',
+                label: `Colonna rossa angolo Nord-Est (${formatMappaMeasurement(tEstPillarNeD)})`,
+                shortLabel: 'Colonna NE',
+                lengthM: tEstPillarNeD,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              {
+                id: 'seg_terr_est_loggia_mau',
+                label: `Muretto loggia Camera Maurizio (${formatMappaMeasurement(tEstLoggiaMauM)})`,
+                shortLabel: 'Loggia Mau.',
+                lengthM: tEstLoggiaMauM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              {
+                id: 'seg_terr_est_pilastro_bm',
+                label: `Colonna rossa Bagno / Maurizio (${formatMappaMeasurement(tEstPillarBmD)})`,
+                shortLabel: 'Colonna',
+                lengthM: tEstPillarBmD,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              {
+                id: 'seg_terr_est_loggia_bagno',
+                label: `Muretto loggia Bagno Principale (${formatMappaMeasurement(tEstLoggiaBagnoM)})`,
+                shortLabel: 'Loggia BP',
+                lengthM: tEstLoggiaBagnoM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              {
+                id: 'seg_terr_est_pilastro_bagni',
+                label: `Colonna rossa centrale Bagni (${formatMappaMeasurement(tEstPillarMidBagniD)})`,
+                shortLabel: 'Colonna',
+                lengthM: tEstPillarMidBagniD,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              ...(tEstOspitiGapM > 0.002
+                ? [
+                    {
+                      id: 'seg_terr_est_ospiti_gap',
+                      label: `Stacco colonna → frangisole (${formatMappaMeasurement(tEstOspitiGapM)})`,
+                      shortLabel: 'Stacco',
+                      lengthM: tEstOspitiGapM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_terrazza_est',
+                    },
+                  ]
+                : []),
+              ...(tEstOspitiFrangisoleM > 0.05
+                ? [
+                    {
+                      id: 'seg_terr_est_frangisole',
+                      label: `Frangisole verticale nero Bagno Ospiti (${formatMappaMeasurement(tEstOspitiFrangisoleM)})`,
+                      shortLabel: 'Frangisole',
+                      lengthM: tEstOspitiFrangisoleM,
+                      kind: 'opening' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_terrazza_est',
+                    },
+                  ]
+                : []),
+              {
+                id: 'seg_terr_est_loggia_ospiti',
+                label: `Muretto aperto loggia Bagno Ospiti (${formatMappaMeasurement(tEstOspitiOpenM)})`,
+                shortLabel: 'Loggia BO',
+                lengthM: tEstOspitiOpenM,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              {
+                id: 'seg_terr_est_pilastro_sal',
+                label: `Colonna rossa passaggio Salone / loggia (${formatMappaMeasurement(tEstPillarSalD)})`,
+                shortLabel: 'Colonna',
+                lengthM: tEstPillarSalD,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+              ...salPaneSegments,
+              {
+                id: 'seg_terr_est_muro_sud',
+                label: `Spessore muretto parapetto sud (${formatMappaMeasurement(tEstSouthWallT)})`,
+                shortLabel: 'Muro S',
+                lengthM: tEstSouthWallT,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_est',
+              },
+            ],
+          },
+          {
+            id: 'composite_terrazza_nord' as const,
+            title: `Parapetto Nord Terrazza (2 colonne rosse · ${nordPaneCount} vetri)`,
+            roomId: 'terrazza_est' as const,
+            totalLengthM: tNordTotalM,
+            x1: terraceNorthArmWestX,
+            z1: terraceNorthZ,
+            x2: terraceEastX,
+            z2: terraceNorthZ,
+            nx: 0,
+            nz: 1,
+            heightM: 1.06,
+            segments: [
+              {
+                id: 'seg_terr_nord_pilastro_no',
+                label: `Colonna rossa angolo Nord-Ovest (${formatMappaMeasurement(tNordPillarNwW)})`,
+                shortLabel: 'Colonna NO',
+                lengthM: tNordPillarNwW,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_nord',
+              },
+              ...nordPaneSegments,
+              {
+                id: 'seg_terr_nord_pilastro_ne',
+                label: `Colonna rossa angolo Nord-Est (${formatMappaMeasurement(tNordPillarNeW)})`,
+                shortLabel: 'Colonna NE',
+                lengthM: tNordPillarNeW,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_nord',
+              },
+            ],
+          },
+          {
+            id: 'composite_terrazza_ovest_nord' as const,
+            title: `Chiusura Ovest Terrazza Nord (vetro + frangisole · colonna NO)`,
+            roomId: 'terrazza_est' as const,
+            totalLengthM: tOvestNordTotalM,
+            x1: terraceNorthArmWestX,
+            z1: -tExt,
+            x2: terraceNorthArmWestX,
+            z2: terraceNorthZ,
+            nx: 1,
+            nz: 0,
+            heightM: H,
+            segments: [
+              ...ovestPaneSegments,
+              {
+                id: 'seg_terr_ovest_pilastro_no',
+                label: `Colonna rossa angolo Nord-Ovest (${formatMappaMeasurement(tOvestNordPillarNwD)})`,
+                shortLabel: 'Colonna NO',
+                lengthM: tOvestNordPillarNwD,
+                kind: 'wall' as const,
+                targetKind: 'face' as const,
+                targetId: 'face_terrazza_ovest_nord',
+              },
+            ],
+          },
+        ];
+      })(),
     ];
 
   const targetFaceSegCount = new Map<string, number>();
@@ -6183,6 +8618,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: deskOrientation,
       colorHex: '#171717',
       linkedProductId: links.furn_mau_scrivania ?? cfg.deskLinkedProductId,
+      compositeGroupId: deskOrientation === 'nord' ? 'composite_mau_nord' : 'composite_mau_ovest',
     },
     (() => {
       const pos = deskLocalToWorld(0.04, 0.44);
@@ -6268,6 +8704,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: deskOrientation,
       colorHex: '#18181b',
       linkedProductId: links.furn_mau_pc_tower,
+      compositeGroupId: deskOrientation === 'nord' ? 'composite_mau_nord' : 'composite_mau_ovest',
     },
     {
       id: 'furn_mau_scaffale',
@@ -6287,6 +8724,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#27272a',
       linkedProductId: links.furn_mau_scaffale,
+      compositeGroupId: 'composite_mau_est',
     },
     {
       id: 'furn_mau_chitarra_acustica',
@@ -6306,6 +8744,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#b45309',
       linkedProductId: links.furn_mau_chitarra_acustica,
+      compositeGroupId: 'composite_mau_est',
     },
     {
       id: 'furn_mau_ukulele',
@@ -6325,6 +8764,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#78350f',
       linkedProductId: links.furn_mau_ukulele,
+      compositeGroupId: 'composite_mau_est',
     },
     {
       id: 'furn_mau_chitarra_elettrica',
@@ -6344,6 +8784,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#1e3a8a',
       linkedProductId: links.furn_mau_chitarra_elettrica,
+      compositeGroupId: 'composite_mau_est',
     },
     {
       id: 'furn_mau_ampli',
@@ -6363,6 +8804,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#18181b',
       linkedProductId: links.furn_mau_ampli,
+      compositeGroupId: 'composite_mau_est',
     },
     {
       id: 'furn_mau_mensole_est',
@@ -6420,6 +8862,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#f8fafc',
       linkedProductId: links.furn_mau_sedie_pieghevoli,
+      compositeGroupId: 'composite_mau_sud',
     },
     {
       id: 'furn_mau_cyclette',
@@ -6477,6 +8920,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#dcd4c8',
       linkedProductId: links.furn_rob_scrivania,
+      compositeGroupId: 'composite_rob_nord',
     },
     {
       id: 'furn_rob_sedia',
@@ -6515,6 +8959,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#dcd4c8',
       linkedProductId: links.furn_rob_mobiletto,
+      compositeGroupId: 'composite_rob_nord',
     },
     {
       id: 'furn_rob_tv',
@@ -6553,6 +8998,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#dcd4c8',
       linkedProductId: links.furn_rob_tavolino,
+      compositeGroupId: 'composite_rob_est',
     },
     {
       id: 'furn_rob_telecamera',
@@ -6595,6 +9041,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'sud',
       colorHex: '#b91c1c',
       linkedProductId: links.furn_rob_divano,
+      compositeGroupId: 'composite_rob_sud',
     },
     {
       id: 'furn_rob_mobile_stampante',
@@ -6614,6 +9061,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'sud',
       colorHex: '#f8fafc',
       linkedProductId: links.furn_rob_mobile_stampante,
+      compositeGroupId: 'composite_rob_sud',
     },
     {
       id: 'furn_rob_lampada_terra',
@@ -6633,6 +9081,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#f8fafc',
       linkedProductId: links.furn_rob_lampada_terra,
+      compositeGroupId: 'composite_rob_sud',
     },
     {
       id: 'furn_rob_lampadario',
@@ -6698,6 +9147,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Febal Casa',
       groupPrimaryId: 'furn_salone_madia',
       groupRoleLabel: 'Struttura Letto',
+      compositeGroupId: bedWall === 'nord' ? 'composite_mat_nord' : undefined,
     },
     {
       id: 'furn_mat_comodino_sx',
@@ -6716,6 +9166,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: bedFacing,
       colorHex: '#c2bfb8',
       linkedProductId: links.furn_mat_comodino_sx,
+      compositeGroupId: bedWall === 'nord' ? 'composite_mat_nord' : undefined,
     },
     {
       id: 'furn_mat_comodino_dx',
@@ -6734,6 +9185,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: bedFacing,
       colorHex: '#c2bfb8',
       linkedProductId: links.furn_mat_comodino_dx,
+      compositeGroupId: bedWall === 'nord' ? 'composite_mat_nord' : undefined,
     },
     (() => {
       const armadioWestGapM = 0.22; // 22 cm lato ovest per tenda/finestra
@@ -6770,6 +9222,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         groupLabel: 'Febal Casa',
         groupPrimaryId: 'furn_salone_madia' as const,
         groupRoleLabel: 'Armadio 7 ante',
+        compositeGroupId: 'composite_mat_sud' as const,
       };
     })(),
     (() => {
@@ -7119,6 +9572,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'sud',
       colorHex: '#4a2816',
       linkedProductId: links.furn_salone_pianoforte,
+      compositeGroupId: 'composite_salone_rip_nord',
     },
     {
       id: 'furn_salone_medaglione',
@@ -7333,6 +9787,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Cucina Veneta Cucine',
       groupPrimaryId: 'furn_cuc_veneta',
       groupRoleLabel: 'Paretina attrezzata',
+      compositeGroupId: 'composite_cuc_est',
     },
     {
       id: 'furn_cuc_dispensa',
@@ -7357,6 +9812,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Cucina Veneta Cucine',
       groupPrimaryId: 'furn_cuc_veneta',
       groupRoleLabel: 'Dispensa',
+      compositeGroupId: 'composite_cuc_ovest',
     },
     {
       id: 'furn_cuc_forno',
@@ -7377,6 +9833,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#18181b',
       linkedProductId: links.furn_cuc_forno,
+      compositeGroupId: 'composite_cuc_ovest',
     },
     {
       id: 'furn_cuc_microonde',
@@ -7420,6 +9877,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Cucina Veneta Cucine',
       groupPrimaryId: 'furn_cuc_veneta',
       groupRoleLabel: 'Frigo',
+      compositeGroupId: 'composite_cuc_ovest',
     },
     // --- Bagno Ospiti (da foto IMG_7459 e IMG_7460) ---
     ...(() => {
@@ -7438,7 +9896,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       const ospBidetCx = r3(ospVanityRightX + (ospMidSpan - ospBidetW) / 2 + ospBidetW / 2); // ~21 cm da lavandino e ~21 cm da water
       const ospColonnaOpenW = ospitiColonnaOpenW; // 75 cm vano aperto con lavatrice e asciugatrice
       const ospColonnaW = ospitiColonnaW; // 111,5 cm totali
-      const ospColonnaD = 0.65; // 65 cm profondità nicchia
+      const ospColonnaD = ospitiColonnaD; // 65 cm profondità nicchia
       const ospColonnaCx = r3(bagnoWestXAt(ospitiEndZ - ospColonnaD / 2) + ospColonnaW / 2);
       const ospColonnaCz = r3(ospitiEndZ - ospColonnaD / 2);
       const ospLaundryCx = r3(bagnoWestXAt(ospitiEndZ - 0.32) + ospColonnaOpenW / 2);
@@ -8191,6 +10649,46 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const maxX = Math.max(eastWingOuterX, saloneEastX + tExt, cucEastX + tExt, terraceEastX);
   const minZ = Math.min(-tExt, terraceNorthZ);
   const maxZ = cucEndZ + tExt;
+
+  // Apply user-editable opening dimension overrides & confirmations (synced across paired physical sides)
+  const confirmedOpeningAxisSet = new Set(cfg.confirmedOpeningMeasureIds || []);
+  const openingOverrides = cfg.openingMeasureOverrides || {};
+  for (const op of openings) {
+    const physKey = getMappaPhysicalOpeningKey(op);
+    const ov = openingOverrides[physKey];
+    const origCor = op.corniceSideM;
+    if (ov) {
+      if (ov.widthM !== undefined && ov.widthM > 0) op.widthM = ov.widthM;
+      if (ov.heightM !== undefined && ov.heightM > 0) op.heightM = ov.heightM;
+      if (ov.wallThicknessM !== undefined && ov.wallThicknessM > 0) {
+        op.wallThicknessM = ov.wallThicknessM;
+      }
+      if (ov.leafThicknessM !== undefined && ov.leafThicknessM > 0) {
+        op.leafThicknessM = ov.leafThicknessM;
+      }
+      if (ov.corniceSideM !== undefined && ov.corniceSideM >= 0) {
+        const sameTopSide = Math.abs(origCor - op.corniceTopM) < 0.002;
+        op.corniceSideM = ov.corniceSideM;
+        if (sameTopSide) op.corniceTopM = ov.corniceSideM;
+      }
+    }
+    const builtinOpConfirmed: MappaOpeningConfirmedAxes = {
+      w: op.isExact,
+      h: op.isExact,
+      wall: op.isExact,
+      leaf: op.isExact,
+      cornice: op.isExact,
+    };
+    op.builtinConfirmedAxes = builtinOpConfirmed;
+    op.confirmedAxes = {
+      w: Boolean(builtinOpConfirmed.w) || confirmedOpeningAxisSet.has(`${physKey}:w`),
+      h: Boolean(builtinOpConfirmed.h) || confirmedOpeningAxisSet.has(`${physKey}:h`),
+      wall: Boolean(builtinOpConfirmed.wall) || confirmedOpeningAxisSet.has(`${physKey}:wall`),
+      leaf: Boolean(builtinOpConfirmed.leaf) || confirmedOpeningAxisSet.has(`${physKey}:leaf`),
+      cornice:
+        Boolean(builtinOpConfirmed.cornice) || confirmedOpeningAxisSet.has(`${physKey}:cornice`),
+    };
+  }
 
   return {
     config: cfg,

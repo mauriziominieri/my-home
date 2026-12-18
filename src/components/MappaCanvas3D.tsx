@@ -1492,7 +1492,7 @@ export function MappaCanvas3D({
             else curCabRatio = targetCab;
             currentOpenRatios.set('bagno_ospiti_lavanderia', curCabRatio);
           }
-          laundryCabinetDoorPivot.rotation.y = curCabRatio * (Math.PI * 0.53);
+          laundryCabinetDoorPivot.rotation.y = -curCabRatio * (Math.PI * 0.53);
         }
 
         curtainVisuals.forEach((cv, curtainId) => {
@@ -3442,6 +3442,7 @@ export function MappaCanvas3D({
           face.compositeGroupId === 'composite_salone_est' ||
           face.compositeGroupId === 'composite_salone_sud' ||
           face.compositeGroupId === 'composite_salone_rip_est' ||
+          face.compositeGroupId === 'composite_salone_ovest' ||
           face.compositeGroupId === 'composite_mau_porta' ||
           face.compositeGroupId === 'composite_corr_porta' ||
           face.compositeGroupId === 'composite_corr_est' ||
@@ -3451,7 +3452,23 @@ export function MappaCanvas3D({
           face.compositeGroupId === 'composite_rob_est' ||
           face.compositeGroupId === 'composite_bagno_ovest' ||
           face.compositeGroupId === 'composite_ospiti_ovest';
-        const faceOffset = isDoorShoulder ? 0.019 : 0.005;
+        const isTerraceOuterFace =
+          face.id === 'face_terrazza_est' ||
+          face.id === 'face_terrazza_nord' ||
+          face.id === 'face_terrazza_ovest_nord' ||
+          face.id === 'face_terrazza_sud';
+        const faceOffset =
+          face.id === 'face_terrazza_est'
+            ? 0.22
+            : face.id === 'face_terrazza_nord'
+              ? 0.14
+              : face.id === 'face_terrazza_ovest_nord'
+                ? 0.14
+                : face.id === 'face_terrazza_sud'
+                  ? 0.175
+                  : isDoorShoulder
+                    ? 0.019
+                    : 0.005;
         const baseMidX = (face.x1 + face.x2) / 2;
         const baseMidZ = (face.z1 + face.z2) / 2;
         const midX = baseMidX + face.nx * faceOffset;
@@ -3502,10 +3519,11 @@ export function MappaCanvas3D({
           new THREE.PlaneGeometry(len, topCapDepth),
           topCapMat
         );
+        const topCapDir = isTerraceOuterFace ? 1 : -1;
         topCap.position.set(
-          baseMidX - face.nx * (topCapDepth / 2),
+          baseMidX + topCapDir * face.nx * (topCapDepth / 2),
           face.heightM + 0.005,
-          baseMidZ - face.nz * (topCapDepth / 2)
+          baseMidZ + topCapDir * face.nz * (topCapDepth / 2)
         );
         topCap.rotation.order = 'YXZ';
         topCap.rotation.y = yaw;
@@ -3545,8 +3563,13 @@ export function MappaCanvas3D({
       for (const cg of cur.compositeWalls) {
         const root = new THREE.Group();
         root.visible = false;
-        const offX = cg.nx * 0.06;
-        const offZ = cg.nz * 0.06;
+        const isTerraceCg =
+          cg.id === 'composite_terrazza_est' ||
+          cg.id === 'composite_terrazza_nord' ||
+          cg.id === 'composite_terrazza_ovest_nord';
+        const bracketOff = isTerraceCg ? 0.26 : 0.06;
+        const offX = cg.nx * bracketOff;
+        const offZ = cg.nz * bracketOff;
         const ax = cg.x1 + offX;
         const az = cg.z1 + offZ;
         const bx = cg.x2 + offX;
@@ -3601,10 +3624,41 @@ export function MappaCanvas3D({
           cg.id === 'composite_ospiti_nord' ||
           cg.id === 'composite_ospiti_est' ||
           cg.id === 'composite_ospiti_sud' ||
+          cg.id === 'composite_ospiti_ovest' ||
           cg.id === 'composite_bagno_nord' ||
           cg.id === 'composite_bagno_est' ||
           cg.id === 'composite_bagno_sud' ||
-          cg.id === 'composite_bagno_ovest';
+          cg.id === 'composite_bagno_ovest' ||
+          cg.id === 'composite_rob_nord' ||
+          cg.id === 'composite_rob_est' ||
+          cg.id === 'composite_rob_sud' ||
+          cg.id === 'composite_rob_ovest' ||
+          cg.id === 'composite_corr_porta' ||
+          cg.id === 'composite_corr_est' ||
+          cg.id === 'composite_corr_sud' ||
+          cg.id === 'composite_corr_ovest' ||
+          cg.id === 'composite_mat_nord' ||
+          cg.id === 'composite_mat_est' ||
+          cg.id === 'composite_mat_sud' ||
+          cg.id === 'composite_mat_ovest' ||
+          cg.id === 'composite_mau_nord' ||
+          cg.id === 'composite_mau_est' ||
+          cg.id === 'composite_mau_sud' ||
+          cg.id === 'composite_mau_ovest' ||
+          cg.id === 'composite_mau_porta' ||
+          cg.id === 'composite_salone_nord' ||
+          cg.id === 'composite_salone_est' ||
+          cg.id === 'composite_salone_sud' ||
+          cg.id === 'composite_salone_rip_est' ||
+          cg.id === 'composite_salone_rip_nord' ||
+          cg.id === 'composite_salone_ovest' ||
+          cg.id === 'composite_cuc_nord' ||
+          cg.id === 'composite_cuc_est' ||
+          cg.id === 'composite_cuc_sud' ||
+          cg.id === 'composite_cuc_ovest' ||
+          cg.id === 'composite_terrazza_est' ||
+          cg.id === 'composite_terrazza_nord' ||
+          cg.id === 'composite_terrazza_ovest_nord';
         const segTotalLen = cg.segments.reduce((sum, s) => sum + s.lengthM, 0) || totalD;
         const segScale = totalD / segTotalLen;
         const segmentMarkers: Array<{
@@ -3636,40 +3690,142 @@ export function MappaCanvas3D({
           const isOpening = seg.kind === 'opening';
           const markerY = isWallPillBreakdown
             ? isOpening
-              ? cg.id === 'composite_bagno_ovest'
+              ? cg.id === 'composite_bagno_ovest' ||
+                cg.id === 'composite_ospiti_ovest' ||
+                cg.id === 'composite_rob_est' ||
+                cg.id === 'composite_corr_porta' ||
+                cg.id === 'composite_corr_est' ||
+                cg.id === 'composite_corr_sud' ||
+                cg.id === 'composite_corr_ovest' ||
+                cg.id === 'composite_mat_est' ||
+                cg.id === 'composite_mau_porta' ||
+                cg.id === 'composite_salone_sud' ||
+                cg.id === 'composite_salone_rip_est'
                 ? seg.id.includes('cornice')
                   ? 1.48
                   : 0.98
-                : cg.id === 'composite_bagno_est' || cg.id === 'composite_ospiti_est'
+                : cg.id === 'composite_bagno_est' ||
+                    cg.id === 'composite_ospiti_est' ||
+                    cg.id === 'composite_mau_nord' ||
+                    cg.id === 'composite_mat_ovest' ||
+                    cg.id === 'composite_rob_ovest' ||
+                    cg.id === 'composite_salone_est' ||
+                    cg.id === 'composite_salone_ovest'
                   ? seg.id.includes('cornice_est')
                     ? 2.18
                     : seg.id.includes('cornice_int')
                       ? 1.22
                       : 1.68
-                  : 1.9
+                  : cg.id === 'composite_cuc_est'
+                    ? 1.58
+                    : cg.id === 'composite_salone_nord'
+                      ? 1.25
+                      : cg.id === 'composite_terrazza_est' ||
+                          cg.id === 'composite_terrazza_nord'
+                        ? seg.id.includes('frangisole')
+                          ? 1.32
+                          : i % 2 === 0
+                            ? 0.68
+                            : 1.08
+                        : cg.id === 'composite_terrazza_ovest_nord'
+                          ? 1.18
+                          : 1.9
               : isFurn
                 ? cg.id === 'composite_bagno_est'
                   ? 1.72
-                  : 0.98
-                : 0.42
+                  : cg.id === 'composite_cuc_est'
+                    ? 1.86
+                    : cg.id === 'composite_cuc_sud'
+                      ? 2.28
+                      : cg.id === 'composite_cuc_ovest'
+                        ? 1.18
+                        : cg.id === 'composite_salone_nord' ||
+                            cg.id === 'composite_salone_rip_nord'
+                          ? 1.02
+                          : 0.98
+                : cg.id === 'composite_cuc_est'
+                  ? 2.34
+                  : cg.id === 'composite_cuc_sud'
+                    ? seg.id === 'seg_cuc_sud_bordino'
+                      ? 2.34
+                      : 0.95
+                    : cg.id === 'composite_cuc_nord'
+                      ? 1.85
+                      : cg.id === 'composite_cuc_ovest'
+                        ? 0.55
+                        : cg.id === 'composite_salone_nord'
+                          ? 0.65
+                          : cg.id === 'composite_terrazza_est' ||
+                              cg.id === 'composite_terrazza_nord'
+                            ? seg.id.includes('pilastro')
+                              ? 1.62
+                              : seg.id.includes('gap')
+                                ? 2.02
+                                : 0.68
+                            : cg.id === 'composite_terrazza_ovest_nord'
+                              ? 1.72
+                              : 0.42
             : cg.heightM + 0.24;
           const markerForward = isWallPillBreakdown
             ? isOpening
-              ? cg.id === 'composite_bagno_est' || cg.id === 'composite_ospiti_est'
+              ? cg.id === 'composite_bagno_est' ||
+                cg.id === 'composite_ospiti_est' ||
+                cg.id === 'composite_mau_nord' ||
+                cg.id === 'composite_mat_ovest' ||
+                cg.id === 'composite_rob_ovest' ||
+                cg.id === 'composite_salone_est' ||
+                cg.id === 'composite_salone_ovest'
                 ? seg.id.includes('cornice_est')
                   ? 0.24
                   : seg.id.includes('cornice_int')
                     ? 0.14
                     : 0.2
-                : 0.18
+                : cg.id === 'composite_cuc_est'
+                  ? 0.22
+                  : cg.id === 'composite_terrazza_est' ||
+                      cg.id === 'composite_terrazza_nord' ||
+                      cg.id === 'composite_terrazza_ovest_nord'
+                    ? 0.22
+                    : 0.18
               : isFurn
-                ? cg.id === 'composite_ospiti_sud' ||
-                  cg.id === 'composite_bagno_ovest' ||
-                  cg.id === 'composite_bagno_nord' ||
-                  cg.id === 'composite_bagno_sud'
-                  ? 0.34
-                  : 0.26
-                : 0.08
+                ? cg.id === 'composite_cuc_est'
+                  ? 0.42
+                  : cg.id === 'composite_cuc_ovest'
+                    ? 0.7
+                    : cg.id === 'composite_cuc_sud'
+                      ? 0.14
+                      : cg.id === 'composite_salone_nord'
+                        ? 0.56
+                        : cg.id === 'composite_salone_rip_nord'
+                          ? 0.66
+                          : cg.id === 'composite_ospiti_sud' ||
+                              cg.id === 'composite_ospiti_ovest' ||
+                              cg.id === 'composite_ospiti_nord' ||
+                              cg.id === 'composite_bagno_ovest' ||
+                              cg.id === 'composite_bagno_nord' ||
+                              cg.id === 'composite_bagno_sud' ||
+                              cg.id === 'composite_rob_nord' ||
+                              cg.id === 'composite_rob_est' ||
+                              cg.id === 'composite_rob_sud' ||
+                              cg.id === 'composite_rob_ovest' ||
+                              cg.id === 'composite_mat_nord' ||
+                              cg.id === 'composite_mat_est' ||
+                              cg.id === 'composite_mat_sud' ||
+                              cg.id === 'composite_mau_nord' ||
+                              cg.id === 'composite_mau_est' ||
+                              cg.id === 'composite_mau_sud' ||
+                              cg.id === 'composite_mau_ovest'
+                            ? 0.34
+                            : 0.26
+                : cg.id === 'composite_cuc_est' || cg.id === 'composite_cuc_ovest'
+                  ? 0.14
+                  : cg.id === 'composite_cuc_nord'
+                    ? 0.22
+                    : cg.id === 'composite_terrazza_est' ||
+                        cg.id === 'composite_terrazza_nord' ||
+                        cg.id === 'composite_terrazza_ovest_nord'
+                      ? 0.32
+                      : 0.08
             : 0;
           segmentMarkers.push({
             id: seg.id,
@@ -3679,19 +3835,78 @@ export function MappaCanvas3D({
             isFurn,
             isExact: Boolean(seg.isExact),
             worldPos: new THREE.Vector3(
-              ax + ux * midDist + cg.nx * markerForward,
+              ax + ux * midDist + cg.nx * (isTerraceCg ? Math.max(0, markerForward - bracketOff) : markerForward),
               markerY,
-              az + uz * midDist + cg.nz * markerForward
+              az + uz * midDist + cg.nz * (isTerraceCg ? Math.max(0, markerForward - bracketOff) : markerForward)
             ),
           });
 
-          if (seg.kind === 'wall' || seg.id.includes('cornice')) {
+          if (seg.kind === 'wall' || seg.id.includes('cornice') || (isTerraceCg && seg.targetKind === 'face')) {
             const segRawLen = Math.max(0.01, seg.lengthM * cgSegScale);
             const segRawMid = (accum / segScale + seg.lengthM / 2) * cgSegScale;
             const baseMidX = cg.x1 + cgUx * segRawMid;
             const baseMidZ = cg.z1 + cgUz * segRawMid;
-            const segOffset = seg.id.includes('cornice') || cg.id.includes('porta') || cg.id.includes('ovest') || cg.id.includes('nord') || cg.id.includes('sud') || cg.id.includes('est') ? 0.022 : 0.014;
-            const segH = cg.heightM;
+            let segOffset = seg.id.includes('cornice') || cg.id.includes('porta') || cg.id.includes('ovest') || cg.id.includes('nord') || cg.id.includes('sud') || cg.id.includes('est') ? 0.022 : 0.014;
+            let segH = cg.heightM;
+            let segTopCapDepth = 0.095;
+            if (isTerraceCg) {
+              const ceilH = cur.config.ceilingHeightM;
+              if (cg.id === 'composite_terrazza_est') {
+                if (seg.id === 'seg_terr_est_pilastro_ne') {
+                  segOffset = 0.245;
+                  segH = ceilH;
+                  segTopCapDepth = 0.24;
+                } else if (seg.id === 'seg_terr_est_pilastro_bm' || seg.id === 'seg_terr_est_pilastro_bagni') {
+                  segOffset = 0.215;
+                  segH = ceilH;
+                  segTopCapDepth = 0.22;
+                } else if (seg.id === 'seg_terr_est_pilastro_sal') {
+                  segOffset = 0.265;
+                  segH = ceilH;
+                  segTopCapDepth = 0.26;
+                } else if (seg.id.includes('vetro')) {
+                  segOffset = 0.135;
+                  segH = 1.06;
+                  segTopCapDepth = 0.12;
+                } else if (seg.id.includes('frangisole')) {
+                  segOffset = 0.215;
+                  segH = ceilH;
+                  segTopCapDepth = 0.2;
+                } else if (seg.id === 'seg_terr_est_muro_sud') {
+                  segOffset = 0.13;
+                  segH = 1.09;
+                  segTopCapDepth = 0.12;
+                } else {
+                  segOffset = 0.215;
+                  segH = 1.01;
+                  segTopCapDepth = 0.2;
+                }
+              } else if (cg.id === 'composite_terrazza_nord') {
+                if (seg.id === 'seg_terr_nord_pilastro_no') {
+                  segOffset = 0.245;
+                  segH = ceilH;
+                  segTopCapDepth = 0.24;
+                } else if (seg.id === 'seg_terr_nord_pilastro_ne') {
+                  segOffset = 0.285;
+                  segH = ceilH;
+                  segTopCapDepth = 0.28;
+                } else {
+                  segOffset = 0.135;
+                  segH = 1.06;
+                  segTopCapDepth = 0.12;
+                }
+              } else if (cg.id === 'composite_terrazza_ovest_nord') {
+                if (seg.id.includes('pilastro')) {
+                  segOffset = 0.265;
+                  segH = ceilH;
+                  segTopCapDepth = 0.26;
+                } else {
+                  segOffset = 0.135;
+                  segH = ceilH;
+                  segTopCapDepth = 0.12;
+                }
+              }
+            }
             const segExact = Boolean(seg.isExact);
             const segPlaneMat = new THREE.MeshStandardMaterial({
               color: segExact ? 0x4f46e5 : 0x0284c7,
@@ -3765,7 +3980,6 @@ export function MappaCanvas3D({
             segOutline.renderOrder = 6;
             modelRoot.add(segOutline);
 
-            const segTopCapDepth = 0.095;
             const segTopCapMat = new THREE.MeshStandardMaterial({
               color: segExact ? 0x4f46e5 : 0x0ea5e9,
               emissive: segExact ? 0x4338ca : 0x0284c7,
@@ -3779,10 +3993,11 @@ export function MappaCanvas3D({
               new THREE.PlaneGeometry(segRawLen, segTopCapDepth),
               segTopCapMat
             );
+            const segCapDir = isTerraceCg ? 1 : -1;
             segTopCap.position.set(
-              baseMidX - cg.nx * (segTopCapDepth / 2),
+              baseMidX + segCapDir * cg.nx * (segTopCapDepth / 2),
               segH + 0.006,
-              baseMidZ - cg.nz * (segTopCapDepth / 2)
+              baseMidZ + segCapDir * cg.nz * (segTopCapDepth / 2)
             );
             segTopCap.rotation.order = 'YXZ';
             segTopCap.rotation.y = cgYaw;
@@ -10775,12 +10990,12 @@ export function MappaCanvas3D({
             furnGroup.add(ed);
           }
 
-          // 2. Full-height hinged front door (anta) ONLY on the 35 cm East compartment (hinged at divider divX)
+          // 2. Full-height hinged front door (anta) ONLY on the 36.5 cm East compartment (hinged at East outer panel)
           const doorW = closedInnerW + divPanelT * 0.35;
           const doorH = H - topHeaderH - 0.018;
           const doorThick = 0.022;
           const doorPivot = new THREE.Group();
-          doorPivot.position.set(divX, 0, D / 2 - doorThick / 2);
+          doorPivot.position.set(-W / 2 + outerPanelT, 0, D / 2 - doorThick / 2);
           furnGroup.add(doorPivot);
           laundryCabinetDoorPivot = doorPivot;
 
@@ -10788,7 +11003,7 @@ export function MappaCanvas3D({
             new THREE.BoxGeometry(doorW, doorH, doorThick),
             beigeMat
           );
-          doorLeaf.position.set(-doorW / 2 - 0.004, 0.014 + doorH / 2, 0);
+          doorLeaf.position.set(doorW / 2 + 0.002, 0.014 + doorH / 2, 0);
           doorLeaf.castShadow = !isSoftwareGl;
           doorLeaf.receiveShadow = true;
           doorPivot.add(doorLeaf);
@@ -10800,22 +11015,22 @@ export function MappaCanvas3D({
           doorLeafEdges.position.copy(doorLeaf.position);
           doorPivot.add(doorLeafEdges);
 
-          // Brushed steel vertical handle near East opening edge of the 35 cm anta
+          // Brushed steel vertical handle near center divider opening edge of the 36.5 cm anta
           const doorHandle = new THREE.Mesh(
             new THREE.BoxGeometry(0.012, 0.24, 0.018),
             handleMat
           );
-          doorHandle.position.set(-doorW + 0.028, 1.08, doorThick / 2 + 0.01);
+          doorHandle.position.set(doorW - 0.028, 1.08, doorThick / 2 + 0.01);
           doorPivot.add(doorHandle);
 
-          // Raycast proxies ONLY on structural panels + 35 cm door (75 cm open bay leaves washer/dryer directly clickable)
+          // Raycast proxies ONLY on structural panels + 36.5 cm door (75 cm open bay leaves washer/dryer directly clickable)
           const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
           for (const [px, py, pz, pw, ph, pd, parentGrp] of [
             [-W / 2 + outerPanelT / 2, H / 2, 0, outerPanelT + 0.01, H, D + 0.01, furnGroup],
             [divX, (H - topHeaderH) / 2, 0, divPanelT + 0.01, H - topHeaderH, D + 0.01, furnGroup],
             [0, H - topHeaderH / 2, 0, W, topHeaderH + 0.01, D + 0.01, furnGroup],
             [W / 2 - outerPanelT / 2, H / 2, 0, outerPanelT + 0.01, H, D + 0.01, furnGroup],
-            [-doorW / 2 - 0.004, 0.014 + doorH / 2, 0, doorW, doorH, doorThick + 0.02, doorPivot],
+            [doorW / 2 + 0.002, 0.014 + doorH / 2, 0, doorW, doorH, doorThick + 0.02, doorPivot],
           ] as const) {
             const p = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), proxyMat);
             p.position.set(px, py, pz);
@@ -12676,7 +12891,7 @@ export function MappaCanvas3D({
         const isCabOpen = doorOpenByKeyRef.current['bagno_ospiti_lavanderia'] ?? false;
         const cabRatio = currentOpenRatios.get('bagno_ospiti_lavanderia') ?? (isCabOpen ? 1 : 0);
         currentOpenRatios.set('bagno_ospiti_lavanderia', cabRatio);
-        laundryCabinetDoorPivot.rotation.y = cabRatio * (Math.PI * 0.53);
+        laundryCabinetDoorPivot.rotation.y = -cabRatio * (Math.PI * 0.53);
       }
 
       curtainVisuals.forEach((cv, curtainId) => {
