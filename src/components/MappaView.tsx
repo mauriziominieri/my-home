@@ -705,11 +705,13 @@ export function MappaView({
   }, [focusFurnitureRequest, model.furniture, onConsumeFocusFurniture]);
 
   const activeComposite: MappaCompositeWallGroup | null = useMemo(() => {
-    if (!activeSelection || activeSelection.kind === 'furniture') return null;
+    if (!activeSelection) return null;
     const compId =
       activeSelection.kind === 'face'
         ? activeSelection.face.compositeGroupId
-        : activeSelection.opening.compositeGroupId;
+        : activeSelection.kind === 'opening'
+          ? activeSelection.opening.compositeGroupId
+          : activeSelection.furniture.compositeGroupId;
     if (!compId) return null;
     return model.compositeWalls.find((c) => c.id === compId) || null;
   }, [activeSelection, model.compositeWalls]);
@@ -718,6 +720,9 @@ export function MappaView({
     if (seg.targetKind === 'face') {
       const f = model.faces.find((x) => x.id === seg.targetId);
       if (f) setSelection({ kind: 'face', face: f });
+    } else if (seg.targetKind === 'furniture') {
+      const furn = model.furniture.find((x) => x.id === seg.targetId);
+      if (furn) setSelection({ kind: 'furniture', furniture: furn });
     } else {
       const o = model.openings.find((x) => x.id === seg.targetId);
       if (o) setSelection({ kind: 'opening', opening: o, focusPart: 'upper' });
@@ -730,7 +735,9 @@ export function MappaView({
         ? activeSelection.face.id
         : activeSelection?.kind === 'opening'
           ? activeSelection.opening.id
-          : null;
+          : activeSelection?.kind === 'furniture'
+            ? activeSelection.furniture.id
+            : null;
 
     return (
       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
@@ -744,7 +751,7 @@ export function MappaView({
         <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
           {group.segments.map((seg) => {
             const isActive = seg.targetId === activeTargetId;
-            const pct = Math.max(16, Math.round((seg.lengthM / group.totalLengthM) * 100));
+            const pct = Math.max(12, Math.round((seg.lengthM / group.totalLengthM) * 100));
             return (
               <button
                 key={seg.id}
@@ -755,8 +762,12 @@ export function MappaView({
                   isActive
                     ? seg.kind === 'opening'
                       ? 'bg-sky-600 border-sky-500 text-white'
-                      : 'bg-indigo-600 border-indigo-500 text-white'
-                    : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                      : seg.kind === 'furniture'
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-indigo-600 border-indigo-500 text-white'
+                    : seg.kind === 'furniture'
+                      ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
+                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
                 }`}
               >
                 <span className="text-[10px] truncate opacity-85">{seg.shortLabel}</span>
@@ -1382,7 +1393,7 @@ export function MappaView({
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
-                            {op.roomName} · {op.openingNote}
+                            {op.roomName} · {op.isExact ? 'Confermata' : 'Da confermare'} · {op.openingNote}
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                             {op.label}
@@ -1631,7 +1642,7 @@ export function MappaView({
                                                                   ? 'Parete Sud · Camera Roberta'
                                                                   : 'Salone Ovest · davanti Vetrata Ovest'
                                                                 : furn.kind === 'rug'
-                                                                  ? 'Sotto il divano ad angolo'
+                                                                  ? 'Salone Ovest · a 30 cm dai cassettoni TV'
                                                                   : furn.kind === 'piano'
                                                                     ? 'Parete Ripostiglio · zona ingresso'
                                                                     : furn.kind === 'wall_medallion'
@@ -1663,7 +1674,7 @@ export function MappaView({
                                                                                     : furn.kind === 'dryer'
                                                                                       ? 'Sopra lavatrice · Nicchia Sud-Ovest'
                                                                                       : furn.kind === 'laundry_cabinet'
-                                                                                        ? 'Parete Sud · Struttura lavanderia beige'
+                                                                                        ? 'Parete Sud · 75 cm aperto + 35 cm con anta (P 65 cm)'
                                                                                         : furn.kind === 'ceiling_light'
                                                                                         ? furn.roomId === 'bagno_principale'
                                                                                           ? 'Soffitto Bagno Principale · centro'
@@ -1691,9 +1702,7 @@ export function MappaView({
                                                                                                             : furn.kind === 'floor_lamp'
                                                                                                               ? 'Angolo Sud-Ovest · accanto tenda'
                                                                                                               : furn.kind === 'curtain'
-                                                                                                                ? furn.roomId === 'camera_roberta'
-                                                                                                                  ? 'Parete Ovest · binario a soffitto'
-                                                                                                                  : 'Parete Nord · davanti Vetrata Nord'
+                                                                                                                ? furn.subtitle
                                                                                                                 : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
 
                   return (
@@ -1784,7 +1793,7 @@ export function MappaView({
                               onClick={() =>
                                 setCurtainOpenByKey((prev) => ({
                                   ...prev,
-                                  [furn.id]: !(prev[furn.id] ?? false),
+                                  [furn.id]: !(prev[furn.id] ?? true),
                                 }))
                               }
                               title="Apri o chiudi la tenda lungo il binario"
@@ -1792,7 +1801,7 @@ export function MappaView({
                             >
                               <DoorOpen className="w-3.5 h-3.5" />
                               <span>
-                                {curtainOpenByKey[furn.id] ? 'Chiudi tenda' : 'Apri tenda'}
+                                {(curtainOpenByKey[furn.id] ?? true) ? 'Chiudi tenda' : 'Apri tenda'}
                               </span>
                             </button>
                           )}
@@ -1845,6 +1854,8 @@ export function MappaView({
                           </div>
                         </div>
                       )}
+
+                      {activeComposite && renderCompositeBreakdown(activeComposite)}
 
                       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2447,7 +2458,7 @@ export function MappaView({
                                   </div>
                                   <div className="text-[10px] text-slate-500 dark:text-stone-400 truncate">
                                     {item.kind === 'opening'
-                                      ? `Confermata · Spessore ${formatMappaMeasurement(item.opening.wallThicknessM)}${
+                                      ? `${item.isExact ? 'Confermata' : 'Da confermare'} · Spessore ${formatMappaMeasurement(item.opening.wallThicknessM)}${
                                           item.opening.corniceDepthM
                                             ? ` (con cornici ${formatMappaMeasurement(item.opening.corniceDepthM)})`
                                             : ''
@@ -2509,7 +2520,7 @@ export function MappaView({
                         (f) => f.roomId === rm.id && f.kind === 'curtain'
                       );
                       const anyCurtainOpen = roomCurtains.some(
-                        (c) => curtainOpenByKey[c.id] ?? false
+                        (c) => curtainOpenByKey[c.id] ?? true
                       );
                       if (
                         roomDoorKeys.length === 0 &&
@@ -2639,7 +2650,13 @@ export function MappaView({
                             >
                               <DoorOpen className="w-3.5 h-3.5 shrink-0" />
                               <span>
-                                {anyCurtainOpen ? 'Chiudi tenda' : 'Apri tenda'}
+                                {anyCurtainOpen
+                                  ? roomCurtains.length > 1
+                                    ? 'Chiudi tende'
+                                    : 'Chiudi tenda'
+                                  : roomCurtains.length > 1
+                                    ? 'Apri tende'
+                                    : 'Apri tenda'}
                               </span>
                             </button>
                           )}
