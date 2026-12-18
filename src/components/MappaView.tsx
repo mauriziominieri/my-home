@@ -177,7 +177,12 @@ export function MappaView({
   const focusedFieldRef = useRef<string | null>(null);
   const consumedFocusNonceRef = useRef<number | null>(null);
   const accordionScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingScrollRef = useRef<{ roomId: MappaRoomId; itemId: string } | null>(null);
+  const pendingScrollRef = useRef<{
+    roomId: MappaRoomId;
+    itemId: string;
+    segmentId?: string;
+    compositeHeaderId?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -239,30 +244,41 @@ export function MappaView({
     [config.confirmedFaceIds]
   );
 
-  // Per-room perimeter checklist & confirmation progress
+  // Per-room perimeter checklist & confirmation progress (deduplicated against composite walls)
   const roomSummaries = useMemo(() => {
+    const coveredWallTargets = new Set<string>();
+    for (const cg of model.compositeWalls) {
+      for (const seg of cg.segments) {
+        if (seg.targetKind === 'face' || seg.targetKind === 'opening') {
+          coveredWallTargets.add(`${seg.targetKind}:${seg.targetId}`);
+        }
+      }
+    }
+
     const map: Record<
       MappaRoomId,
       {
         items: RoomPerimeterMeasureItem[];
+        itemsConfirmedCount: number;
         confirmedCount: number;
         totalCount: number;
         unconfirmedCount: number;
       }
     > = {
-      camera_maurizio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      camera_matrimoniale: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      corridoio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      bagno_principale: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      bagno_ospiti: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      camera_roberta: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      salone: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      ripostiglio: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      cucina: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
-      terrazza_est: { items: [], confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      camera_maurizio: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      camera_matrimoniale: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      corridoio: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      bagno_principale: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      bagno_ospiti: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      camera_roberta: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      salone: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      ripostiglio: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      cucina: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      terrazza_est: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
     };
 
     for (const face of model.faces) {
+      if (coveredWallTargets.has(`face:${face.id}`)) continue;
       map[face.roomId].items.push({
         kind: 'face',
         id: face.id,
@@ -274,6 +290,7 @@ export function MappaView({
       });
     }
     for (const op of model.openings) {
+      if (coveredWallTargets.has(`opening:${op.id}`)) continue;
       map[op.roomId].items.push({
         kind: 'opening',
         id: op.id,
@@ -284,17 +301,29 @@ export function MappaView({
       });
     }
 
+    const compositesByRoom = new Map<MappaRoomId, MappaCompositeWallGroup[]>();
+    for (const cg of model.compositeWalls) {
+      const list = compositesByRoom.get(cg.roomId) ?? [];
+      list.push(cg);
+      compositesByRoom.set(cg.roomId, list);
+    }
+
     for (const roomId of Object.keys(map) as MappaRoomId[]) {
       const entry = map[roomId];
       // Show unconfirmed ("da confermare") items first, then confirmed items
       entry.items.sort((a, b) => Number(a.isExact) - Number(b.isExact));
-      entry.totalCount = entry.items.length;
-      entry.confirmedCount = entry.items.filter((i) => i.isExact).length;
+      entry.itemsConfirmedCount = entry.items.filter((i) => i.isExact).length;
+      const roomComps = compositesByRoom.get(roomId) ?? [];
+      const compsConfirmed = roomComps.filter(
+        (cg) => cg.segments.length > 0 && cg.segments.every((s) => s.isExact)
+      ).length;
+      entry.totalCount = entry.items.length + roomComps.length;
+      entry.confirmedCount = entry.itemsConfirmedCount + compsConfirmed;
       entry.unconfirmedCount = entry.totalCount - entry.confirmedCount;
     }
 
     return map;
-  }, [model.faces, model.openings]);
+  }, [model.compositeWalls, model.faces, model.openings]);
 
   const houseTotals = useMemo(() => {
     let confirmed = 0;
@@ -654,19 +683,68 @@ export function MappaView({
     });
   }, [activeFurnGroupId, activeFurnKind, activeFurnLinkedId, linkedMapProductIds, productSearch, researches]);
 
+  const uniqueSegmentByTargetKey = useMemo(() => {
+    const counts = new Map<string, { segmentId: string; groupId: MappaCompositeWallGroupId } | 'multi'>();
+    for (const cg of model.compositeWalls) {
+      for (const seg of cg.segments) {
+        const key = `${seg.targetKind}:${seg.targetId}`;
+        if (!counts.has(key)) {
+          counts.set(key, { segmentId: seg.id, groupId: cg.id });
+        } else {
+          counts.set(key, 'multi');
+        }
+      }
+    }
+    const unique = new Map<string, { segmentId: string; groupId: MappaCompositeWallGroupId }>();
+    counts.forEach((val, key) => {
+      if (val !== 'multi') unique.set(key, val);
+    });
+    return unique;
+  }, [model.compositeWalls]);
+
   const activeSelection = useMemo<MappaSelection | null>(() => {
     if (!selection) return null;
     if (selection.kind === 'face') {
       const updated = model.faces.find((f) => f.id === selection.face.id);
-      return updated ? { kind: 'face', face: updated } : null;
+      return updated
+        ? {
+            kind: 'face',
+            face: updated,
+            compositeGroupId: selection.compositeGroupId ?? updated.compositeGroupId,
+            compositeSegmentId: selection.compositeSegmentId,
+          }
+        : null;
     }
     if (selection.kind === 'furniture') {
       const updatedFurn = model.furniture.find((f) => f.id === selection.furniture.id);
-      return updatedFurn ? { kind: 'furniture', furniture: updatedFurn } : null;
+      return updatedFurn
+        ? {
+            kind: 'furniture',
+            furniture: updatedFurn,
+            compositeGroupId: selection.compositeGroupId ?? updatedFurn.compositeGroupId,
+            compositeSegmentId: selection.compositeSegmentId,
+          }
+        : null;
+    }
+    if (selection.kind === 'composite_wall') {
+      const updatedWall = model.compositeWalls.find((c) => c.id === selection.compositeWall.id);
+      return updatedWall
+        ? {
+            kind: 'composite_wall',
+            compositeWall: updatedWall,
+            compositeGroupId: updatedWall.id,
+          }
+        : null;
     }
     const updatedOp = model.openings.find((o) => o.id === selection.opening.id);
     return updatedOp
-      ? { kind: 'opening', opening: updatedOp, focusPart: selection.focusPart }
+      ? {
+          kind: 'opening',
+          opening: updatedOp,
+          focusPart: selection.focusPart,
+          compositeGroupId: selection.compositeGroupId ?? updatedOp.compositeGroupId,
+          compositeSegmentId: selection.compositeSegmentId,
+        }
       : null;
   }, [model, selection]);
 
@@ -674,8 +752,11 @@ export function MappaView({
     if (!activeSelection) return null;
     if (activeSelection.kind === 'face') return activeSelection.face.id;
     if (activeSelection.kind === 'opening') return activeSelection.opening.id;
+    if (activeSelection.kind === 'composite_wall') return activeSelection.compositeWall.id;
     return activeSelection.furniture.id;
   }, [activeSelection]);
+
+  const activeSegmentId = activeSelection?.compositeSegmentId ?? null;
 
   // Open ONLY the corresponding room accordion when selecting an item in the 3D scene or list
   useEffect(() => {
@@ -688,15 +769,25 @@ export function MappaView({
         ? selection.face.roomId
         : selection.kind === 'opening'
           ? selection.opening.roomId
-          : selection.furniture.roomId;
+          : selection.kind === 'composite_wall'
+            ? selection.compositeWall.roomId
+            : selection.furniture.roomId;
     const targetItemId =
       selection.kind === 'face'
         ? selection.face.id
         : selection.kind === 'opening'
           ? selection.opening.id
-          : selection.furniture.id;
+          : selection.kind === 'composite_wall'
+            ? selection.compositeWall.id
+            : selection.furniture.id;
 
-    pendingScrollRef.current = { roomId: targetRoomId, itemId: targetItemId };
+    pendingScrollRef.current = {
+      roomId: targetRoomId,
+      itemId: targetItemId,
+      segmentId: selection.compositeSegmentId,
+      compositeHeaderId:
+        selection.kind === 'composite_wall' ? selection.compositeWall.id : undefined,
+    };
     setSidebarOpen(true);
     setGlobalExpanded(false);
     setExpandedRooms({ [targetRoomId]: true });
@@ -717,9 +808,16 @@ export function MappaView({
         const sectionEl = container.querySelector<HTMLElement>(
           `[data-room-section="${target.roomId}"]`
         );
-        const rowEl = container.querySelector<HTMLElement>(
-          `[data-measure-row="${target.itemId}"]`
-        );
+        const rowEl =
+          (target.compositeHeaderId
+            ? container.querySelector<HTMLElement>(
+                `[data-composite-header="${target.compositeHeaderId}"]`
+              )
+            : null) ||
+          (target.segmentId
+            ? container.querySelector<HTMLElement>(`[data-segment-row="${target.segmentId}"]`)
+            : null) ||
+          container.querySelector<HTMLElement>(`[data-measure-row="${target.itemId}"]`);
         const focusEl = rowEl || sectionEl;
         if (!focusEl) return;
 
@@ -784,9 +882,15 @@ export function MappaView({
 
   const activeComposite: MappaCompositeWallGroup | null = useMemo(() => {
     if (!activeSelection) return null;
+    if (activeSelection.kind === 'composite_wall') {
+      return (
+        model.compositeWalls.find((c) => c.id === activeSelection.compositeWall.id) ??
+        activeSelection.compositeWall
+      );
+    }
     const compId =
       activeSelection.kind === 'face'
-        ? activeSelection.face.compositeGroupId
+        ? (activeSelection.compositeGroupId ?? activeSelection.face.compositeGroupId)
         : activeSelection.kind === 'opening'
           ? (activeSelection.compositeGroupId ?? activeSelection.opening.compositeGroupId)
           : (activeSelection.compositeGroupId ?? activeSelection.furniture.compositeGroupId);
@@ -794,17 +898,67 @@ export function MappaView({
     return model.compositeWalls.find((c) => c.id === compId) || null;
   }, [activeSelection, model.compositeWalls]);
 
+  const activeCompositeSegment: MappaCompositeSegment | null = useMemo(() => {
+    if (!activeSegmentId || !activeComposite) return null;
+    return activeComposite.segments.find((s) => s.id === activeSegmentId) || null;
+  }, [activeComposite, activeSegmentId]);
+
+  const handleCanvasSelect = (nextSel: MappaSelection | null) => {
+    if (!nextSel) {
+      setSelection(null);
+      return;
+    }
+    if (!nextSel.compositeSegmentId) {
+      if (nextSel.kind === 'face') {
+        const match = uniqueSegmentByTargetKey.get(`face:${nextSel.face.id}`);
+        if (match) {
+          setSelection({
+            ...nextSel,
+            compositeGroupId: match.groupId,
+            compositeSegmentId: match.segmentId,
+          });
+          return;
+        }
+      } else if (nextSel.kind === 'opening' && nextSel.focusPart === 'upper') {
+        const match = uniqueSegmentByTargetKey.get(`opening:${nextSel.opening.id}`);
+        if (match) {
+          setSelection({
+            ...nextSel,
+            compositeGroupId: match.groupId,
+            compositeSegmentId: match.segmentId,
+          });
+          return;
+        }
+      }
+    }
+    setSelection(nextSel);
+  };
+
   const handleSelectCompositeSegment = (
     seg: MappaCompositeSegment,
     groupId: MappaCompositeWallGroupId
   ) => {
     if (seg.targetKind === 'face') {
       const f = model.faces.find((x) => x.id === seg.targetId);
-      if (f) setSelection({ kind: 'face', face: f });
+      if (f) {
+        setSelection({
+          kind: 'face',
+          face: f,
+          compositeGroupId: groupId,
+          compositeSegmentId: seg.id,
+        });
+      }
     } else if (seg.targetKind === 'furniture') {
       setShowFurniture(true);
       const furn = model.furniture.find((x) => x.id === seg.targetId);
-      if (furn) setSelection({ kind: 'furniture', furniture: furn, compositeGroupId: groupId });
+      if (furn) {
+        setSelection({
+          kind: 'furniture',
+          furniture: furn,
+          compositeGroupId: groupId,
+          compositeSegmentId: seg.id,
+        });
+      }
     } else {
       const o = model.openings.find((x) => x.id === seg.targetId);
       if (o)
@@ -813,6 +967,7 @@ export function MappaView({
           opening: o,
           focusPart: 'upper',
           compositeGroupId: groupId,
+          compositeSegmentId: seg.id,
         });
     }
   };
@@ -829,9 +984,11 @@ export function MappaView({
     const confirmedSegCount = group.segments.filter((s) => s.isExact).length;
     const totalSegCount = group.segments.length;
     const allSegsConfirmed = confirmedSegCount === totalSegCount;
-    const activeUnconfirmedSeg = group.segments.find(
-      (s) => s.targetId === activeTargetId && !s.isExact
-    );
+    const activeUnconfirmedSeg =
+      (activeSegmentId
+        ? group.segments.find((s) => s.id === activeSegmentId && !s.isExact)
+        : undefined) ??
+      group.segments.find((s) => s.targetId === activeTargetId && !s.isExact);
 
     return (
       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
@@ -855,7 +1012,9 @@ export function MappaView({
 
         <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
           {group.segments.map((seg) => {
-            const isActive = seg.targetId === activeTargetId;
+            const isActive = activeSegmentId
+              ? seg.id === activeSegmentId
+              : seg.targetId === activeTargetId;
             const isConfirmedSeg = Boolean(seg.isExact);
             const pct = Math.max(12, Math.round((seg.lengthM / group.totalLengthM) * 100));
             return (
@@ -1115,11 +1274,19 @@ export function MappaView({
     const baseCfg = configRef.current;
     const prevSegIds = baseCfg.confirmedSegmentIds || [];
     const prevFaceIds = baseCfg.confirmedFaceIds || [];
-    const isUniqueFaceTarget =
-      seg.targetKind === 'face' &&
+    const isSyncableUniqueOpening =
+      seg.targetKind === 'opening' && !seg.id.includes('cornice');
+    const isUniqueTarget =
+      (seg.targetKind === 'face' || isSyncableUniqueOpening) &&
       model.compositeWalls.reduce(
         (cnt, cg) =>
-          cnt + cg.segments.filter((s) => s.targetKind === 'face' && s.targetId === seg.targetId).length,
+          cnt +
+          cg.segments.filter(
+            (s) =>
+              s.targetKind === seg.targetKind &&
+              s.targetId === seg.targetId &&
+              (seg.targetKind === 'face' || !s.id.includes('cornice'))
+          ).length,
         0
       ) === 1;
     const isCurrentlyConfirmed = Boolean(seg.isExact);
@@ -1129,12 +1296,12 @@ export function MappaView({
 
     if (isCurrentlyConfirmed) {
       nextSegIds = prevSegIds.filter((id) => id !== seg.id);
-      if (isUniqueFaceTarget) {
+      if (isUniqueTarget) {
         nextFaceIds = prevFaceIds.filter((id) => id !== seg.targetId);
       }
     } else {
       nextSegIds = prevSegIds.includes(seg.id) ? prevSegIds : [...prevSegIds, seg.id];
-      if (isUniqueFaceTarget && !prevFaceIds.includes(seg.targetId)) {
+      if (isUniqueTarget && !prevFaceIds.includes(seg.targetId)) {
         nextFaceIds = [...prevFaceIds, seg.targetId];
       }
     }
@@ -1152,9 +1319,6 @@ export function MappaView({
   const getFurnAxisLabel = (axis: MappaFurnitureAxis): string =>
     axis === 'w' ? 'Larghezza' : axis === 'd' ? 'Profondità' : 'Altezza';
 
-  const getFurnAxisShort = (axis: MappaFurnitureAxis): string =>
-    axis === 'w' ? 'L' : axis === 'd' ? 'P' : 'H';
-
   const getFurnConfirmedAxesCount = (furn: MappaFurnitureItem): number =>
     (furn.confirmedAxes?.w ? 1 : 0) +
     (furn.confirmedAxes?.d ? 1 : 0) +
@@ -1162,6 +1326,20 @@ export function MappaView({
 
   const openFurnAxisEditor = (furn: MappaFurnitureItem, axis: MappaFurnitureAxis) => {
     if (readOnly) return;
+    setShowFurniture(true);
+    if (furn.kind === 'washing_machine' || furn.kind === 'dryer') {
+      setDoorOpenByKey((prev) => ({
+        ...prev,
+        bagno_ospiti_lavanderia: true,
+      }));
+    }
+    setSelection((prev) =>
+      prev?.kind === 'furniture' &&
+      prev.furniture.id === furn.id &&
+      !prev.compositeSegmentId
+        ? prev
+        : { kind: 'furniture', furniture: furn }
+    );
     if (editingFurnAxis?.furnId === furn.id && editingFurnAxis.axis === axis) {
       setEditingFurnAxis(null);
       return;
@@ -1369,7 +1547,7 @@ export function MappaView({
         <MappaCanvas3D
           model={model}
           selection={activeSelection}
-          onSelect={setSelection}
+          onSelect={handleCanvasSelect}
           doorOpenByKey={doorOpenByKey}
           vetrataOpenByKey={vetrataOpenByKey}
           curtainOpenByKey={curtainOpenByKey}
@@ -1519,50 +1697,70 @@ export function MappaView({
               }`}
             >
               {activeSelection.kind === 'face' ? (
-                <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
-                        {activeSelection.face.roomName} ·{' '}
-                        {activeSelection.face.isExact
-                          ? 'Misura confermata'
-                          : activeSelection.face.isDeduced
-                            ? 'Da confermare · dedotta ortogonalmente'
-                            : 'Da confermare · misura stimata'}
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                        {activeSelection.face.label}
-                      </h3>
-                    </div>
+                (() => {
+                  const isSubSegment =
+                    Boolean(activeCompositeSegment) &&
+                    activeCompositeSegment!.targetKind === 'face' &&
+                    activeCompositeSegment!.lengthM < activeSelection.face.lengthM - 0.015;
+                  const displayTitle = activeCompositeSegment
+                    ? activeCompositeSegment.label
+                    : activeSelection.face.label;
+                  const displayLengthM = activeCompositeSegment
+                    ? activeCompositeSegment.lengthM
+                    : activeSelection.face.lengthM;
+                  const isDisplayExact = activeCompositeSegment
+                    ? Boolean(activeCompositeSegment.isExact)
+                    : activeSelection.face.isExact;
+                  const canToggleConfirm = isSubSegment
+                    ? !activeCompositeSegment!.isBuiltinExact
+                    : !activeSelection.face.isExact ||
+                      userConfirmedSet.has(activeSelection.face.id);
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {!readOnly &&
-                        (!activeSelection.face.isExact ||
-                          userConfirmedSet.has(activeSelection.face.id)) && (
-                          <button
-                            type="button"
-                            onClick={() => toggleFaceConfirmed(activeSelection.face.id)}
-                            className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors ${
-                              activeSelection.face.isExact
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
-                                : 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700'
-                            }`}
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>
-                              {activeSelection.face.isExact ? 'Confermata' : 'Conferma'}
-                            </span>
-                          </button>
-                        )}
-                      <div className="text-right">
-                        <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
-                          {formatMappaMeasurement(activeSelection.face.lengthM)}
+                  return (
+                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                            {activeSelection.face.roomName} ·{' '}
+                            {isDisplayExact
+                              ? 'Misura confermata'
+                              : activeSelection.face.isDeduced
+                                ? 'Da confermare · dedotta ortogonalmente'
+                                : 'Da confermare · misura stimata'}
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                            {displayTitle}
+                          </h3>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
-                          H {formatMappaMeasurement(activeSelection.face.heightM)} · Sp.{' '}
-                          {formatMappaMeasurement(activeSelection.face.thicknessM)}
-                        </div>
-                      </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!readOnly && canToggleConfirm && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isSubSegment && activeCompositeSegment
+                                  ? toggleSegmentConfirmed(activeCompositeSegment)
+                                  : toggleFaceConfirmed(activeSelection.face.id)
+                              }
+                              className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors ${
+                                isDisplayExact
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                  : 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isDisplayExact ? 'Confermata' : 'Conferma'}</span>
+                            </button>
+                          )}
+                          <div className="text-right">
+                            <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
+                              {formatMappaMeasurement(displayLengthM)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
+                              H {formatMappaMeasurement(activeSelection.face.heightM)} · Sp.{' '}
+                              {formatMappaMeasurement(activeSelection.face.thicknessM)}
+                            </div>
+                          </div>
                       <button
                         type="button"
                         onClick={() => setSelection(null)}
@@ -1648,10 +1846,25 @@ export function MappaView({
                       </div>
                     );
                   })()}
-                </div>
+                    </div>
+                  );
+                })()
               ) : activeSelection.kind === 'opening' ? (
                 (() => {
                   const op = activeSelection.opening;
+                  const isCorniceSeg = Boolean(
+                    activeCompositeSegment && activeCompositeSegment.id.includes('cornice')
+                  );
+                  const displayOpTitle =
+                    isCorniceSeg && activeCompositeSegment ? activeCompositeSegment.label : op.label;
+                  const isOpConfirmed =
+                    isCorniceSeg && activeCompositeSegment
+                      ? Boolean(activeCompositeSegment.isExact)
+                      : op.isExact;
+                  const canToggleOpConfirm =
+                    isCorniceSeg && activeCompositeSegment
+                      ? !activeCompositeSegment.isBuiltinExact
+                      : !op.isExact || userConfirmedSet.has(op.id);
                   const sameCorniceSideTop =
                     Math.abs(op.corniceSideM - op.corniceTopM) < 0.002;
                   const corniceDimText = op.vetrataSpec
@@ -1665,14 +1878,33 @@ export function MappaView({
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
-                            {op.roomName} · {op.isExact ? 'Confermata' : 'Da confermare'} · {op.openingNote}
+                            {op.roomName} · {isOpConfirmed ? 'Confermata' : 'Da confermare'} ·{' '}
+                            {isCorniceSeg ? op.label : op.openingNote}
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                            {op.label}
+                            {displayOpTitle}
                           </h3>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {!readOnly && canToggleOpConfirm && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isCorniceSeg && activeCompositeSegment
+                                  ? toggleSegmentConfirmed(activeCompositeSegment)
+                                  : toggleFaceConfirmed(op.id)
+                              }
+                              className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border transition-colors ${
+                                isOpConfirmed
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                  : 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isOpConfirmed ? 'Confermata' : 'Conferma'}</span>
+                            </button>
+                          )}
                           {op.kind === 'door' ? (
                             (() => {
                               const physKey = getMappaPhysicalOpeningKey(op);
@@ -1813,6 +2045,49 @@ export function MappaView({
                     </div>
                   );
                 })()
+              ) : activeSelection.kind === 'composite_wall' ? (
+                (() => {
+                  const cg = activeSelection.compositeWall;
+                  const cgRoomName =
+                    model.rooms.find((r) => r.id === cg.roomId)?.name ?? cg.roomId;
+                  const cgConfirmed = cg.segments.filter((s) => s.isExact).length;
+                  const cgTotal = cg.segments.length;
+                  return (
+                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                            {cgRoomName} · Intera parete ({cgConfirmed}/{cgTotal} tratti confermati)
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                            {cg.title}
+                          </h3>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
+                              {formatMappaMeasurement(cg.totalLengthM)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums mt-0.5">
+                              H {formatMappaMeasurement(cg.heightM)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelection(null)}
+                            aria-label="Chiudi selezione parete"
+                            className="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {renderCompositeBreakdown(cg)}
+                    </div>
+                  );
+                })()
               ) : (
                 (() => {
                   const furn = activeSelection.furniture;
@@ -1914,7 +2189,7 @@ export function MappaView({
                                                                   ? 'Parete Sud · Camera Roberta'
                                                                   : 'Salone Ovest · davanti Vetrata Ovest'
                                                                 : furn.kind === 'rug'
-                                                                  ? 'Salone Ovest · a 30 cm dai cassettoni TV'
+                                                                  ? 'Salone Ovest · a 30cm dai cassettoni TV'
                                                                   : furn.kind === 'piano'
                                                                     ? 'Parete Ripostiglio · zona ingresso'
                                                                     : furn.kind === 'wall_medallion'
@@ -1946,7 +2221,7 @@ export function MappaView({
                                                                                     : furn.kind === 'dryer'
                                                                                       ? 'Sopra lavatrice · Nicchia Sud-Ovest'
                                                                                       : furn.kind === 'laundry_cabinet'
-                                                                                        ? 'Parete Sud · 75 cm aperto + 36,5 cm con anta (P 65 cm)'
+                                                                                        ? 'Parete Sud · 75cm aperto + 36.5cm con anta (P 65cm)'
                                                                                         : furn.kind === 'ceiling_light'
                                                                                         ? furn.roomId === 'bagno_principale'
                                                                                           ? 'Soffitto Bagno Principale · centro'
@@ -2092,61 +2367,94 @@ export function MappaView({
                         const confirmedCount = getFurnConfirmedAxesCount(furn);
                         const isEditorHere = editingFurnAxis?.furnId === furn.id;
                         return (
-                          <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {(['w', 'd', 'h'] as const).map((axis) => {
-                                const isConfirmed = Boolean(furn.confirmedAxes?.[axis]);
-                                const isEditingThis =
-                                  isEditorHere && editingFurnAxis?.axis === axis;
-                                return (
-                                  <button
-                                    key={axis}
-                                    type="button"
-                                    disabled={readOnly}
-                                    onClick={() => openFurnAxisEditor(furn, axis)}
-                                    title={
-                                      isConfirmed
-                                        ? `${getFurnAxisLabel(axis)} confermata · clicca per modificare`
-                                        : `${getFurnAxisLabel(axis)} da misurare/confermare · clicca per inserire`
-                                    }
-                                    className={`px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums inline-flex items-center gap-1 transition-colors ${
-                                      isEditingThis
-                                        ? 'border-indigo-500 bg-indigo-600 text-white'
-                                        : isConfirmed
-                                          ? 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
-                                          : 'border-amber-300/90 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/35 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/45'
-                                    }`}
-                                  >
-                                    {isConfirmed ? (
-                                      <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                    ) : (
-                                      <Ruler className="w-3 h-3 shrink-0" />
-                                    )}
-                                    <span>
-                                      {getFurnAxisShort(axis)}{' '}
-                                      {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
-                                    </span>
-                                    {!isConfirmed && (
-                                      <span className="font-sans text-[10px] opacity-85">
-                                        · da confermare
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
+                          <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="grid grid-cols-3 gap-2 flex-1">
+                                {(['w', 'd', 'h'] as const).map((axis) => {
+                                  const isConfirmed = Boolean(furn.confirmedAxes?.[axis]);
+                                  const isEditingThis =
+                                    isEditorHere && editingFurnAxis?.axis === axis;
+                                  return (
+                                    <button
+                                      key={axis}
+                                      type="button"
+                                      disabled={readOnly}
+                                      onClick={() => openFurnAxisEditor(furn, axis)}
+                                      title={
+                                        isConfirmed
+                                          ? `${getFurnAxisLabel(axis)} confermata · clicca per modificare`
+                                          : `${getFurnAxisLabel(axis)} da misurare/confermare · clicca per inserire`
+                                      }
+                                      className={`group min-w-0 px-2.5 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
+                                        isEditingThis
+                                          ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-500/25'
+                                          : isConfirmed
+                                            ? 'border-emerald-200 dark:border-emerald-500/35 bg-gradient-to-b from-emerald-50/90 to-emerald-50/35 dark:from-emerald-950/40 dark:to-emerald-950/15 text-emerald-950 dark:text-emerald-100 hover:border-emerald-400 dark:hover:border-emerald-400/60'
+                                            : 'border-amber-200/90 dark:border-amber-500/30 bg-gradient-to-b from-amber-50/80 to-white dark:from-amber-950/30 dark:to-stone-900/70 text-slate-900 dark:text-stone-100 hover:border-amber-400 dark:hover:border-amber-400/60'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span
+                                          className={`text-[10px] font-semibold uppercase tracking-wide truncate ${
+                                            isEditingThis
+                                              ? 'text-indigo-100'
+                                              : isConfirmed
+                                                ? 'text-emerald-700 dark:text-emerald-300'
+                                                : 'text-amber-700 dark:text-amber-300'
+                                          }`}
+                                        >
+                                          {getFurnAxisLabel(axis)}
+                                        </span>
+                                        {isConfirmed ? (
+                                          <CheckCircle2
+                                            className={`w-3 h-3 shrink-0 ${
+                                              isEditingThis
+                                                ? 'text-white'
+                                                : 'text-emerald-600 dark:text-emerald-400'
+                                            }`}
+                                          />
+                                        ) : (
+                                          <span
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                              isEditingThis ? 'bg-white' : 'bg-amber-500'
+                                            }`}
+                                          />
+                                        )}
+                                      </div>
 
-                            <span
-                              className={`text-[11px] font-mono font-semibold tabular-nums whitespace-nowrap ${
-                                confirmedCount === 3
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-amber-600 dark:text-amber-400'
-                              }`}
-                            >
-                              {confirmedCount === 3
-                                ? 'Arredo confermato (3/3)'
-                                : `${confirmedCount}/3 misure confermate`}
-                            </span>
+                                      <div className="flex items-baseline justify-between gap-1.5">
+                                        <span className="text-[13px] font-mono font-bold tabular-nums leading-tight truncate">
+                                          {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
+                                        </span>
+                                        <span
+                                          className={`text-[9.5px] font-medium whitespace-nowrap shrink-0 ${
+                                            isEditingThis
+                                              ? 'text-indigo-100'
+                                              : isConfirmed
+                                                ? 'text-emerald-700/80 dark:text-emerald-300/80'
+                                                : 'text-amber-700/85 dark:text-amber-300/85'
+                                          }`}
+                                        >
+                                          {isConfirmed ? 'OK' : 'Da conf.'}
+                                        </span>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <span
+                                className={`text-[11px] font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 self-end sm:self-center ${
+                                  confirmedCount === 3
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {confirmedCount === 3
+                                  ? 'Arredo confermato (3/3)'
+                                  : `${confirmedCount}/3 confermate`}
+                              </span>
+                            </div>
 
                             {!readOnly && isEditorHere && editingFurnAxis && (
                               <form
@@ -2216,12 +2524,9 @@ export function MappaView({
                                 <button
                                   key={member.id}
                                   type="button"
-                                  onClick={() => {
-                                    setSelection({ kind: 'furniture', furniture: member });
-                                    if (member.roomId !== furn.roomId) {
-                                      focusRoom(member.roomId);
-                                    }
-                                  }}
+                                  onClick={() =>
+                                    setSelection({ kind: 'furniture', furniture: member })
+                                  }
                                   className={`px-2 py-1 rounded-md border text-left transition-colors inline-flex items-baseline gap-1.5 ${
                                     isMemberSel
                                       ? 'bg-indigo-600 border-indigo-500 text-white'
@@ -2660,17 +2965,6 @@ export function MappaView({
                 {/* Expanded Room Content: Arredi + Measures List + Section Door Controls */}
                 {isExpanded && (
                   <div className="bg-slate-50/70 dark:bg-stone-950/50 py-2.5 space-y-2.5 border-t border-slate-200/70 dark:border-white/10">
-                    {rm.id === 'camera_maurizio' && (
-                      <div className="mx-2.5 px-2.5 py-2 rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-950/25 text-[11px] text-slate-700 dark:text-stone-300 flex items-start gap-1.5">
-                        <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                        <span>
-                          Le 8 misure rilevate col metro sono bloccate.
-                          {summary.unconfirmedCount > 0
-                            ? ` Restano ${summary.unconfirmedCount} lati dedotti da confermare.`
-                            : ' Tutte le misure sono confermate.'}
-                        </span>
-                      </div>
-                    )}
 
                     {/* Room Furniture Measures & Product Link Checklist */}
                     {roomFurn.length > 0 && (() => {
@@ -2696,11 +2990,6 @@ export function MappaView({
                           }));
                         }
                         setSelection({ kind: 'furniture', furniture: target });
-                        if (target.roomId === 'camera_maurizio') {
-                          triggerPreset({ type: 'maurizio' });
-                        } else {
-                          focusRoom(target.roomId);
-                        }
                       };
 
                       const renderSidebarFurnitureRow = (
@@ -2768,7 +3057,7 @@ export function MappaView({
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1">
+                            <div className="grid grid-cols-3 gap-1.5">
                               {(['w', 'd', 'h'] as const).map((axis) => {
                                 const isAxisOk = Boolean(furn.confirmedAxes?.[axis]);
                                 const isEditingAxis =
@@ -2784,21 +3073,43 @@ export function MappaView({
                                         ? `${getFurnAxisLabel(axis)} confermata · clicca per modificare`
                                         : `${getFurnAxisLabel(axis)} mai misurata / da confermare · clicca per inserire`
                                     }
-                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums inline-flex items-center gap-1 transition-colors ${
+                                    className={`min-w-0 px-2 py-1 rounded-md border text-left transition-all flex flex-col gap-0.5 ${
                                       isEditingAxis
-                                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                                        ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-500/25'
                                         : isAxisOk
-                                          ? 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/45'
-                                          : 'border-dashed border-amber-400/90 dark:border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/45'
+                                          ? 'border-emerald-200 dark:border-emerald-500/35 bg-gradient-to-b from-emerald-50/85 to-emerald-50/30 dark:from-emerald-950/35 dark:to-emerald-950/15 text-emerald-950 dark:text-emerald-100 hover:border-emerald-400 dark:hover:border-emerald-400/55'
+                                          : 'border-amber-200/90 dark:border-amber-500/30 bg-gradient-to-b from-amber-50/75 to-white dark:from-amber-950/25 dark:to-stone-900/65 text-slate-900 dark:text-stone-100 hover:border-amber-400 dark:hover:border-amber-400/55'
                                     }`}
                                   >
-                                    {isAxisOk ? (
-                                      <Check className="w-2.5 h-2.5 shrink-0" />
-                                    ) : (
-                                      <span className="font-sans font-bold leading-none">?</span>
-                                    )}
-                                    <span>
-                                      {getFurnAxisShort(axis)}{' '}
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        className={`text-[9.5px] font-semibold tracking-tight truncate ${
+                                          isEditingAxis
+                                            ? 'text-indigo-100'
+                                            : isAxisOk
+                                              ? 'text-emerald-700 dark:text-emerald-300'
+                                              : 'text-amber-700 dark:text-amber-300'
+                                        }`}
+                                      >
+                                        {getFurnAxisLabel(axis)}
+                                      </span>
+                                      {isAxisOk ? (
+                                        <Check
+                                          className={`w-2.5 h-2.5 shrink-0 ${
+                                            isEditingAxis
+                                              ? 'text-white'
+                                              : 'text-emerald-600 dark:text-emerald-400'
+                                          }`}
+                                        />
+                                      ) : (
+                                        <span
+                                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                            isEditingAxis ? 'bg-white' : 'bg-amber-500'
+                                          }`}
+                                        />
+                                      )}
+                                    </div>
+                                    <span className="text-[11px] font-mono font-bold tabular-nums leading-tight truncate">
                                       {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
                                     </span>
                                   </button>
@@ -2957,31 +3268,36 @@ export function MappaView({
                           const cgTotal = cg.segments.length;
                           const cgAllOk = cgConfirmed === cgTotal;
                           const isCgActive = activeComposite?.id === cg.id;
+                          const isFullWallSelected =
+                            activeSelection?.kind === 'composite_wall' &&
+                            activeSelection.compositeWall.id === cg.id;
 
                           return (
                             <div
                               key={cg.id}
-                              className={`mx-2.5 rounded-lg border overflow-hidden transition-colors ${
-                                isCgActive
-                                  ? 'border-indigo-400 bg-indigo-50/40 dark:border-indigo-500/45 dark:bg-indigo-950/25'
-                                  : 'border-slate-200 dark:border-white/12 bg-white dark:bg-stone-900'
+                              className={`mx-2.5 rounded-lg border overflow-hidden transition-colors bg-white dark:bg-stone-900 ${
+                                isFullWallSelected
+                                  ? 'border-indigo-500 ring-1 ring-indigo-500/40 dark:border-indigo-400'
+                                  : isCgActive
+                                    ? 'border-indigo-300 dark:border-indigo-500/45'
+                                    : 'border-slate-200 dark:border-white/12'
                               }`}
                             >
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const firstToSelect =
-                                    cg.segments.find((s) => !s.isExact) ?? cg.segments[0];
-                                  if (firstToSelect) {
-                                    handleSelectCompositeSegment(firstToSelect, cg.id);
-                                  }
-                                  if (cg.roomId === 'camera_maurizio') {
-                                    triggerPreset({ type: 'maurizio' });
-                                  } else {
-                                    focusRoom(cg.roomId);
-                                  }
-                                }}
-                                className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/75 dark:bg-white/[0.025] hover:bg-slate-100/70 dark:hover:bg-white/[0.05] transition-colors"
+                                data-composite-header={cg.id}
+                                onClick={() =>
+                                  setSelection({
+                                    kind: 'composite_wall',
+                                    compositeWall: cg,
+                                    compositeGroupId: cg.id,
+                                  })
+                                }
+                                className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] transition-colors ${
+                                  isFullWallSelected
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
+                                    : 'bg-slate-50/75 dark:bg-white/[0.025] hover:bg-slate-100/70 dark:hover:bg-white/[0.05]'
+                                }`}
                               >
                                 <span className="text-[11px] font-bold text-slate-800 dark:text-stone-100 truncate">
                                   {cg.title}
@@ -3005,7 +3321,11 @@ export function MappaView({
                               <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                                 {cg.segments.map((seg) => {
                                   const isSegConfirmed = Boolean(seg.isExact);
-                                  const isSegTargetSelected = activeSelectionId === seg.targetId;
+                                  const isSegTargetSelected =
+                                    !isFullWallSelected &&
+                                    (activeSegmentId
+                                      ? activeSegmentId === seg.id
+                                      : activeSelectionId === seg.targetId);
                                   const kindLabel =
                                     seg.kind === 'furniture'
                                       ? 'Arredo'
@@ -3018,22 +3338,16 @@ export function MappaView({
                                   return (
                                     <div
                                       key={seg.id}
+                                      data-segment-row={seg.id}
                                       className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
                                         isSegTargetSelected
-                                          ? 'bg-indigo-50/70 dark:bg-indigo-950/35'
+                                          ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/60'
                                           : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.025]'
                                       }`}
                                     >
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          handleSelectCompositeSegment(seg, cg.id);
-                                          if (cg.roomId === 'camera_maurizio') {
-                                            triggerPreset({ type: 'maurizio' });
-                                          } else {
-                                            focusRoom(cg.roomId);
-                                          }
-                                        }}
+                                        onClick={() => handleSelectCompositeSegment(seg, cg.id)}
                                         className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
                                       >
                                         {isSegConfirmed ? (
@@ -3105,21 +3419,28 @@ export function MappaView({
                       </div>
                     )}
 
-                    {/* Perimeter Measures List (Edge-to-edge, Unconfirmed first, Confirmed below) */}
+                    {/* Remaining Unstructured Perimeter Measures List (hidden when all walls/openings are covered by composite walls) */}
+                    {summary.items.length > 0 && (
                     <div>
                       <div className="px-3 pb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                        <span>Pareti e aperture</span>
+                        <span>
+                          {roomComposites.length > 0
+                            ? 'Altre pareti e aperture'
+                            : 'Pareti e aperture'}
+                        </span>
                         <span className="font-mono tabular-nums normal-case">
-                          {summary.confirmedCount}/{summary.totalCount} confermate
+                          {summary.itemsConfirmedCount}/{summary.items.length} confermate
                         </span>
                       </div>
 
                       <div className="bg-white dark:bg-stone-900/90 border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
                         {summary.items.map((item) => {
-                          const isSelected = activeSelectionId === item.id;
+                          const isSelected =
+                            activeSelection?.kind !== 'composite_wall' &&
+                            !activeSegmentId &&
+                            activeSelectionId === item.id;
                           const isBuiltInLocked =
-                            item.kind === 'opening' ||
-                            (item.isExact && !userConfirmedSet.has(item.id));
+                            item.isExact && !userConfirmedSet.has(item.id);
 
                           return (
                             <div
@@ -3182,7 +3503,7 @@ export function MappaView({
                                   {formatMappaMeasurement(item.lengthM)}
                                 </span>
 
-                                {!readOnly && item.kind === 'face' && !item.isExact && (
+                                {!readOnly && !item.isExact && (
                                   <button
                                     type="button"
                                     onClick={() => toggleFaceConfirmed(item.id)}
@@ -3198,6 +3519,7 @@ export function MappaView({
                         })}
                       </div>
                     </div>
+                    )}
 
                     {/* Section Door / Vetrata Controls at bottom of section */}
                     {(() => {
