@@ -38,8 +38,11 @@ import {
   MappaClickableFace,
   MappaCompositeSegment,
   MappaCompositeWallGroup,
+  MappaCompositeWallGroupId,
   MappaDimensionsConfig,
   MappaEditableParamKey,
+  MappaFurnitureAxis,
+  MappaFurnitureId,
   MappaFurnitureItem,
   MappaOpening,
   MappaRoomId,
@@ -159,6 +162,11 @@ export function MappaView({
 
   const [inlineCmDraft, setInlineCmDraft] = useState('');
   const [allDrafts, setAllDrafts] = useState<Record<string, string>>({});
+  const [editingFurnAxis, setEditingFurnAxis] = useState<{
+    furnId: MappaFurnitureId;
+    axis: MappaFurnitureAxis;
+  } | null>(null);
+  const [furnAxisDraft, setFurnAxisDraft] = useState('');
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -335,65 +343,135 @@ export function MappaView({
     return ids;
   }, [model.furniture, model.wallpapers]);
 
-  const { roomProductStats, furnitureTotals } = useMemo(() => {
-    const perRoom: Record<MappaRoomId, { linked: number; total: number }> = {
-      camera_maurizio: { linked: 0, total: 0 },
-      camera_matrimoniale: { linked: 0, total: 0 },
-      corridoio: { linked: 0, total: 0 },
-      bagno_principale: { linked: 0, total: 0 },
-      bagno_ospiti: { linked: 0, total: 0 },
-      camera_roberta: { linked: 0, total: 0 },
-      salone: { linked: 0, total: 0 },
-      ripostiglio: { linked: 0, total: 0 },
-      cucina: { linked: 0, total: 0 },
-      terrazza_est: { linked: 0, total: 0 },
+  const { roomProductStats, furnitureTotals, roomFurnMeasureStats, furnitureMeasureTotals } =
+    useMemo(() => {
+      const perRoom: Record<MappaRoomId, { linked: number; total: number }> = {
+        camera_maurizio: { linked: 0, total: 0 },
+        camera_matrimoniale: { linked: 0, total: 0 },
+        corridoio: { linked: 0, total: 0 },
+        bagno_principale: { linked: 0, total: 0 },
+        bagno_ospiti: { linked: 0, total: 0 },
+        camera_roberta: { linked: 0, total: 0 },
+        salone: { linked: 0, total: 0 },
+        ripostiglio: { linked: 0, total: 0 },
+        cucina: { linked: 0, total: 0 },
+        terrazza_est: { linked: 0, total: 0 },
+      };
+
+      const perRoomMeasures: Record<
+        MappaRoomId,
+        { confirmedItems: number; totalItems: number; confirmedAxes: number; totalAxes: number }
+      > = {
+        camera_maurizio: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        camera_matrimoniale: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        corridoio: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        bagno_principale: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        bagno_ospiti: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        camera_roberta: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        salone: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        ripostiglio: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        cucina: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        terrazza_est: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+      };
+
+      const roomSeenKeys = new Map<MappaRoomId, Set<string>>();
+      const globalSeen = new Map<string, boolean>();
+      for (const rm of model.rooms) {
+        roomSeenKeys.set(rm.id, new Set<string>());
+      }
+
+      let globalConfirmedItems = 0;
+      let globalTotalItems = 0;
+
+      for (const furn of model.furniture) {
+        const isLinked = Boolean(
+          resolveFurnitureEffectiveLinkedProductId(furn, model.furniture).productId
+        );
+        const roomGroup = furn.groupId
+          ? model.furnitureGroups.find(
+              (g) =>
+                g.id === furn.groupId &&
+                g.memberIds.filter((id) =>
+                  model.furniture.some((m) => m.id === id && m.roomId === furn.roomId)
+                ).length > 1
+            )
+          : undefined;
+        const roomKey = roomGroup ? roomGroup.id : furn.id;
+        const rSet = roomSeenKeys.get(furn.roomId);
+        if (rSet && !rSet.has(roomKey)) {
+          rSet.add(roomKey);
+          perRoom[furn.roomId].total += 1;
+          if (isLinked) perRoom[furn.roomId].linked += 1;
+        }
+
+        const globalKey = furn.groupId ?? furn.id;
+        if (!globalSeen.has(globalKey)) {
+          globalSeen.set(globalKey, isLinked);
+        } else if (isLinked && !globalSeen.get(globalKey)) {
+          globalSeen.set(globalKey, true);
+        }
+
+        const axesCount =
+          (furn.confirmedAxes?.w ? 1 : 0) +
+          (furn.confirmedAxes?.d ? 1 : 0) +
+          (furn.confirmedAxes?.h ? 1 : 0);
+        const fullyConfirmed = axesCount === 3;
+        perRoomMeasures[furn.roomId].totalItems += 1;
+        perRoomMeasures[furn.roomId].totalAxes += 3;
+        perRoomMeasures[furn.roomId].confirmedAxes += axesCount;
+        if (fullyConfirmed) {
+          perRoomMeasures[furn.roomId].confirmedItems += 1;
+          globalConfirmedItems += 1;
+        }
+        globalTotalItems += 1;
+      }
+
+      let globalLinked = 0;
+      globalSeen.forEach((v) => {
+        if (v) globalLinked += 1;
+      });
+
+      return {
+        roomProductStats: perRoom,
+        furnitureTotals: { linked: globalLinked, total: globalSeen.size },
+        roomFurnMeasureStats: perRoomMeasures,
+        furnitureMeasureTotals: {
+          confirmedItems: globalConfirmedItems,
+          totalItems: globalTotalItems,
+        },
+      };
+    }, [model.furniture, model.furnitureGroups, model.rooms]);
+
+  const { roomSegmentStats, segmentTotals } = useMemo(() => {
+    const perRoom: Record<MappaRoomId, { confirmed: number; total: number }> = {
+      camera_maurizio: { confirmed: 0, total: 0 },
+      camera_matrimoniale: { confirmed: 0, total: 0 },
+      corridoio: { confirmed: 0, total: 0 },
+      bagno_principale: { confirmed: 0, total: 0 },
+      bagno_ospiti: { confirmed: 0, total: 0 },
+      camera_roberta: { confirmed: 0, total: 0 },
+      salone: { confirmed: 0, total: 0 },
+      ripostiglio: { confirmed: 0, total: 0 },
+      cucina: { confirmed: 0, total: 0 },
+      terrazza_est: { confirmed: 0, total: 0 },
     };
-
-    const roomSeenKeys = new Map<MappaRoomId, Set<string>>();
-    const globalSeen = new Map<string, boolean>();
-    for (const rm of model.rooms) {
-      roomSeenKeys.set(rm.id, new Set<string>());
-    }
-
-    for (const furn of model.furniture) {
-      const isLinked = Boolean(
-        resolveFurnitureEffectiveLinkedProductId(furn, model.furniture).productId
-      );
-      const roomGroup = furn.groupId
-        ? model.furnitureGroups.find(
-            (g) =>
-              g.id === furn.groupId &&
-              g.memberIds.filter((id) =>
-                model.furniture.some((m) => m.id === id && m.roomId === furn.roomId)
-              ).length > 1
-          )
-        : undefined;
-      const roomKey = roomGroup ? roomGroup.id : furn.id;
-      const rSet = roomSeenKeys.get(furn.roomId);
-      if (rSet && !rSet.has(roomKey)) {
-        rSet.add(roomKey);
-        perRoom[furn.roomId].total += 1;
-        if (isLinked) perRoom[furn.roomId].linked += 1;
-      }
-
-      const globalKey = furn.groupId ?? furn.id;
-      if (!globalSeen.has(globalKey)) {
-        globalSeen.set(globalKey, isLinked);
-      } else if (isLinked && !globalSeen.get(globalKey)) {
-        globalSeen.set(globalKey, true);
+    let globalConfirmed = 0;
+    let globalTotal = 0;
+    for (const cg of model.compositeWalls) {
+      for (const seg of cg.segments) {
+        perRoom[cg.roomId].total += 1;
+        globalTotal += 1;
+        if (seg.isExact) {
+          perRoom[cg.roomId].confirmed += 1;
+          globalConfirmed += 1;
+        }
       }
     }
-
-    let globalLinked = 0;
-    globalSeen.forEach((v) => {
-      if (v) globalLinked += 1;
-    });
-
     return {
-      roomProductStats: perRoom,
-      furnitureTotals: { linked: globalLinked, total: globalSeen.size },
+      roomSegmentStats: perRoom,
+      segmentTotals: { confirmed: globalConfirmed, total: globalTotal },
     };
-  }, [model.furniture, model.furnitureGroups, model.rooms]);
+  }, [model.compositeWalls]);
 
   const purchasedResearchesCount = useMemo(
     () => researches.filter((r) => r.status === 'acquistato').length,
@@ -710,22 +788,32 @@ export function MappaView({
       activeSelection.kind === 'face'
         ? activeSelection.face.compositeGroupId
         : activeSelection.kind === 'opening'
-          ? activeSelection.opening.compositeGroupId
-          : activeSelection.furniture.compositeGroupId;
+          ? (activeSelection.compositeGroupId ?? activeSelection.opening.compositeGroupId)
+          : (activeSelection.compositeGroupId ?? activeSelection.furniture.compositeGroupId);
     if (!compId) return null;
     return model.compositeWalls.find((c) => c.id === compId) || null;
   }, [activeSelection, model.compositeWalls]);
 
-  const handleSelectCompositeSegment = (seg: MappaCompositeSegment) => {
+  const handleSelectCompositeSegment = (
+    seg: MappaCompositeSegment,
+    groupId: MappaCompositeWallGroupId
+  ) => {
     if (seg.targetKind === 'face') {
       const f = model.faces.find((x) => x.id === seg.targetId);
       if (f) setSelection({ kind: 'face', face: f });
     } else if (seg.targetKind === 'furniture') {
+      setShowFurniture(true);
       const furn = model.furniture.find((x) => x.id === seg.targetId);
-      if (furn) setSelection({ kind: 'furniture', furniture: furn });
+      if (furn) setSelection({ kind: 'furniture', furniture: furn, compositeGroupId: groupId });
     } else {
       const o = model.openings.find((x) => x.id === seg.targetId);
-      if (o) setSelection({ kind: 'opening', opening: o, focusPart: 'upper' });
+      if (o)
+        setSelection({
+          kind: 'opening',
+          opening: o,
+          focusPart: 'upper',
+          compositeGroupId: groupId,
+        });
     }
   };
 
@@ -738,39 +826,67 @@ export function MappaView({
           : activeSelection?.kind === 'furniture'
             ? activeSelection.furniture.id
             : null;
+    const confirmedSegCount = group.segments.filter((s) => s.isExact).length;
+    const totalSegCount = group.segments.length;
+    const allSegsConfirmed = confirmedSegCount === totalSegCount;
+    const activeUnconfirmedSeg = group.segments.find(
+      (s) => s.targetId === activeTargetId && !s.isExact
+    );
 
     return (
       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
-        <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap shrink-0">
-          Totale parete{' '}
-          <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
-            {formatMappaMeasurement(group.totalLengthM)}
+        <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+          <span>
+            Totale parete{' '}
+            <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+              {formatMappaMeasurement(group.totalLengthM)}
+            </span>
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
+              allSegsConfirmed
+                ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+            }`}
+          >
+            {confirmedSegCount}/{totalSegCount}
           </span>
         </div>
 
         <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
           {group.segments.map((seg) => {
             const isActive = seg.targetId === activeTargetId;
+            const isConfirmedSeg = Boolean(seg.isExact);
             const pct = Math.max(12, Math.round((seg.lengthM / group.totalLengthM) * 100));
             return (
               <button
                 key={seg.id}
                 type="button"
-                onClick={() => handleSelectCompositeSegment(seg)}
+                onClick={() => handleSelectCompositeSegment(seg, group.id)}
+                title={`${seg.label} · ${isConfirmedSeg ? 'Confermato' : 'Da confermare'}`}
                 style={{ flexGrow: pct, flexBasis: 0 }}
-                className={`min-w-[68px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
+                className={`min-w-[74px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
                   isActive
                     ? seg.kind === 'opening'
                       ? 'bg-sky-600 border-sky-500 text-white'
                       : seg.kind === 'furniture'
                         ? 'bg-emerald-600 border-emerald-500 text-white'
                         : 'bg-indigo-600 border-indigo-500 text-white'
-                    : seg.kind === 'furniture'
-                      ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
-                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                    : !isConfirmedSeg
+                      ? 'border-dashed border-amber-400/90 dark:border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/45'
+                      : seg.kind === 'furniture'
+                        ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
+                        : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
                 }`}
               >
-                <span className="text-[10px] truncate opacity-85">{seg.shortLabel}</span>
+                <span className="text-[10px] truncate opacity-90 inline-flex items-center gap-0.5 min-w-0">
+                  {isConfirmedSeg ? (
+                    <Check className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                  ) : (
+                    <span className="font-sans font-bold shrink-0">?</span>
+                  )}
+                  <span className="truncate">{seg.shortLabel}</span>
+                </span>
                 <span className="text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0">
                   {formatMappaMeasurement(seg.lengthM)}
                 </span>
@@ -778,6 +894,17 @@ export function MappaView({
             );
           })}
         </div>
+
+        {!readOnly && activeUnconfirmedSeg && (
+          <button
+            type="button"
+            onClick={() => toggleSegmentConfirmed(activeUnconfirmedSeg)}
+            className="h-6 px-2 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Check className="w-3 h-3" />
+            <span>Conferma {activeUnconfirmedSeg.shortLabel}</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -981,6 +1108,151 @@ export function MappaView({
       ...configRef.current,
       confirmedFaceIds: nextList,
     });
+  };
+
+  const toggleSegmentConfirmed = (seg: MappaCompositeSegment) => {
+    if (readOnly || seg.isBuiltinExact) return;
+    const baseCfg = configRef.current;
+    const prevSegIds = baseCfg.confirmedSegmentIds || [];
+    const prevFaceIds = baseCfg.confirmedFaceIds || [];
+    const isUniqueFaceTarget =
+      seg.targetKind === 'face' &&
+      model.compositeWalls.reduce(
+        (cnt, cg) =>
+          cnt + cg.segments.filter((s) => s.targetKind === 'face' && s.targetId === seg.targetId).length,
+        0
+      ) === 1;
+    const isCurrentlyConfirmed = Boolean(seg.isExact);
+
+    let nextSegIds = prevSegIds;
+    let nextFaceIds = prevFaceIds;
+
+    if (isCurrentlyConfirmed) {
+      nextSegIds = prevSegIds.filter((id) => id !== seg.id);
+      if (isUniqueFaceTarget) {
+        nextFaceIds = prevFaceIds.filter((id) => id !== seg.targetId);
+      }
+    } else {
+      nextSegIds = prevSegIds.includes(seg.id) ? prevSegIds : [...prevSegIds, seg.id];
+      if (isUniqueFaceTarget && !prevFaceIds.includes(seg.targetId)) {
+        nextFaceIds = [...prevFaceIds, seg.targetId];
+      }
+    }
+
+    commitConfig({
+      ...baseCfg,
+      confirmedSegmentIds: nextSegIds,
+      confirmedFaceIds: nextFaceIds,
+    });
+  };
+
+  const getFurnAxisValueM = (furn: MappaFurnitureItem, axis: MappaFurnitureAxis): number =>
+    axis === 'w' ? furn.widthM : axis === 'd' ? furn.depthM : furn.heightM;
+
+  const getFurnAxisLabel = (axis: MappaFurnitureAxis): string =>
+    axis === 'w' ? 'Larghezza' : axis === 'd' ? 'Profondità' : 'Altezza';
+
+  const getFurnAxisShort = (axis: MappaFurnitureAxis): string =>
+    axis === 'w' ? 'L' : axis === 'd' ? 'P' : 'H';
+
+  const getFurnConfirmedAxesCount = (furn: MappaFurnitureItem): number =>
+    (furn.confirmedAxes?.w ? 1 : 0) +
+    (furn.confirmedAxes?.d ? 1 : 0) +
+    (furn.confirmedAxes?.h ? 1 : 0);
+
+  const openFurnAxisEditor = (furn: MappaFurnitureItem, axis: MappaFurnitureAxis) => {
+    if (readOnly) return;
+    if (editingFurnAxis?.furnId === furn.id && editingFurnAxis.axis === axis) {
+      setEditingFurnAxis(null);
+      return;
+    }
+    setEditingFurnAxis({ furnId: furn.id, axis });
+    setFurnAxisDraft(metersToCmString(getFurnAxisValueM(furn, axis)));
+  };
+
+  const saveAndConfirmFurnAxis = (
+    furn: MappaFurnitureItem,
+    axis: MappaFurnitureAxis,
+    rawCm: string
+  ) => {
+    if (readOnly) return;
+    const normalized = rawCm.trim().replace(',', '.');
+    if (!normalized) return;
+    const parsedCm = Number(normalized);
+    if (!Number.isFinite(parsedCm) || parsedCm < 1 || parsedCm > 1000) return;
+    const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
+    const baseCfg = configRef.current;
+    const measureKey = `${furn.id}:${axis}`;
+    const prevConfirmed = baseCfg.confirmedFurnitureMeasureIds || [];
+    const nextConfirmed = prevConfirmed.includes(measureKey)
+      ? prevConfirmed
+      : [...prevConfirmed, measureKey];
+
+    const prevOverrides = baseCfg.furnitureMeasureOverrides || {};
+    const existingItemOv = { ...(prevOverrides[furn.id] || {}) };
+    const currentMeters = getFurnAxisValueM(furn, axis);
+    const dimProp = axis === 'w' ? 'widthM' : axis === 'd' ? 'depthM' : 'heightM';
+    if (Math.abs(nextMeters - currentMeters) >= 0.0005 || existingItemOv[dimProp] !== undefined) {
+      existingItemOv[dimProp] = nextMeters;
+    }
+    const nextOverrides = { ...prevOverrides };
+    if (
+      existingItemOv.widthM !== undefined ||
+      existingItemOv.depthM !== undefined ||
+      existingItemOv.heightM !== undefined
+    ) {
+      nextOverrides[furn.id] = existingItemOv;
+    }
+
+    commitConfig({
+      ...baseCfg,
+      confirmedFurnitureMeasureIds: nextConfirmed,
+      furnitureMeasureOverrides: nextOverrides,
+    });
+    setEditingFurnAxis(null);
+  };
+
+  const unconfirmFurnAxis = (furn: MappaFurnitureItem, axis: MappaFurnitureAxis) => {
+    if (readOnly) return;
+    const baseCfg = configRef.current;
+    const measureKey = `${furn.id}:${axis}`;
+    const nextConfirmed = (baseCfg.confirmedFurnitureMeasureIds || []).filter(
+      (k) => k !== measureKey
+    );
+    const prevOverrides = baseCfg.furnitureMeasureOverrides || {};
+    const nextOverrides = { ...prevOverrides };
+    const dimProp = axis === 'w' ? 'widthM' : axis === 'd' ? 'depthM' : 'heightM';
+    if (nextOverrides[furn.id]) {
+      const updated = { ...nextOverrides[furn.id] };
+      delete updated[dimProp];
+      if (
+        updated.widthM === undefined &&
+        updated.depthM === undefined &&
+        updated.heightM === undefined
+      ) {
+        delete nextOverrides[furn.id];
+      } else {
+        nextOverrides[furn.id] = updated;
+      }
+    }
+    commitConfig({
+      ...baseCfg,
+      confirmedFurnitureMeasureIds: nextConfirmed,
+      furnitureMeasureOverrides: nextOverrides,
+    });
+    setEditingFurnAxis(null);
+  };
+
+  const canUnconfirmOrResetFurnAxis = (
+    furn: MappaFurnitureItem,
+    axis: MappaFurnitureAxis
+  ): boolean => {
+    const dimProp = axis === 'w' ? 'widthM' : axis === 'd' ? 'depthM' : 'heightM';
+    const hasOverride = config.furnitureMeasureOverrides?.[furn.id]?.[dimProp] !== undefined;
+    const hasUserConfirm = (config.confirmedFurnitureMeasureIds || []).includes(
+      `${furn.id}:${axis}`
+    );
+    return Boolean(hasOverride || (hasUserConfirm && !furn.builtinConfirmedAxes?.[axis]));
   };
 
   const applyParamCmLive = (
@@ -1674,7 +1946,7 @@ export function MappaView({
                                                                                     : furn.kind === 'dryer'
                                                                                       ? 'Sopra lavatrice · Nicchia Sud-Ovest'
                                                                                       : furn.kind === 'laundry_cabinet'
-                                                                                        ? 'Parete Sud · 75 cm aperto + 35 cm con anta (P 65 cm)'
+                                                                                        ? 'Parete Sud · 75 cm aperto + 36,5 cm con anta (P 65 cm)'
                                                                                         : furn.kind === 'ceiling_light'
                                                                                         ? furn.roomId === 'bagno_principale'
                                                                                           ? 'Soffitto Bagno Principale · centro'
@@ -1815,6 +2087,121 @@ export function MappaView({
                           </button>
                         </div>
                       </div>
+
+                      {(() => {
+                        const confirmedCount = getFurnConfirmedAxesCount(furn);
+                        const isEditorHere = editingFurnAxis?.furnId === furn.id;
+                        return (
+                          <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {(['w', 'd', 'h'] as const).map((axis) => {
+                                const isConfirmed = Boolean(furn.confirmedAxes?.[axis]);
+                                const isEditingThis =
+                                  isEditorHere && editingFurnAxis?.axis === axis;
+                                return (
+                                  <button
+                                    key={axis}
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() => openFurnAxisEditor(furn, axis)}
+                                    title={
+                                      isConfirmed
+                                        ? `${getFurnAxisLabel(axis)} confermata · clicca per modificare`
+                                        : `${getFurnAxisLabel(axis)} da misurare/confermare · clicca per inserire`
+                                    }
+                                    className={`px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums inline-flex items-center gap-1 transition-colors ${
+                                      isEditingThis
+                                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                                        : isConfirmed
+                                          ? 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
+                                          : 'border-amber-300/90 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/35 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/45'
+                                    }`}
+                                  >
+                                    {isConfirmed ? (
+                                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <Ruler className="w-3 h-3 shrink-0" />
+                                    )}
+                                    <span>
+                                      {getFurnAxisShort(axis)}{' '}
+                                      {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
+                                    </span>
+                                    {!isConfirmed && (
+                                      <span className="font-sans text-[10px] opacity-85">
+                                        · da confermare
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <span
+                              className={`text-[11px] font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                confirmedCount === 3
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {confirmedCount === 3
+                                ? 'Arredo confermato (3/3)'
+                                : `${confirmedCount}/3 misure confermate`}
+                            </span>
+
+                            {!readOnly && isEditorHere && editingFurnAxis && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  saveAndConfirmFurnAxis(
+                                    furn,
+                                    editingFurnAxis.axis,
+                                    furnAxisDraft
+                                  );
+                                }}
+                                className="w-full flex flex-wrap items-center gap-1.5 pt-1"
+                              >
+                                <span className="text-[11px] font-semibold text-slate-600 dark:text-stone-300">
+                                  {getFurnAxisLabel(editingFurnAxis.axis)} (cm):
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={furnAxisDraft}
+                                  data-allow-native-undo="true"
+                                  onChange={(e) => setFurnAxisDraft(e.target.value)}
+                                  autoFocus
+                                  className="w-20 h-7 px-2 rounded-md border border-indigo-400 dark:border-indigo-500/60 bg-white dark:bg-stone-950 text-xs font-mono text-slate-900 dark:text-white focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  <span>Conferma</span>
+                                </button>
+                                {canUnconfirmOrResetFurnAxis(furn, editingFurnAxis.axis) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      unconfirmFurnAxis(furn, editingFurnAxis.axis)
+                                    }
+                                    className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/15 text-[11px] text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/10"
+                                  >
+                                    Ripristina
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingFurnAxis(null)}
+                                  className="h-7 px-2 rounded-md text-[11px] text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-white"
+                                >
+                                  Chiudi
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {furnGroup && groupMembers.length > 0 && (
                         <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
@@ -2028,7 +2415,19 @@ export function MappaView({
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0 text-right">
+            <div className="flex items-center gap-2 shrink-0 text-right">
+              <div>
+                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
+                  {segmentTotals.confirmed}/{segmentTotals.total}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-stone-400">tratti</div>
+              </div>
+              <div>
+                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
+                  {furnitureMeasureTotals.confirmedItems}/{furnitureMeasureTotals.totalItems}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-stone-400">arredi</div>
+              </div>
               <div>
                 <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
                   {furnitureTotals.linked}/{furnitureTotals.total}
@@ -2143,6 +2542,15 @@ export function MappaView({
                 : 0;
             const roomFurn = model.furniture.filter((f) => f.roomId === rm.id);
             const roomProd = roomProductStats[rm.id];
+            const roomFurnMeasures = roomFurnMeasureStats[rm.id];
+            const roomSegs = roomSegmentStats[rm.id];
+            const roomComposites = model.compositeWalls
+              .filter((c) => c.roomId === rm.id)
+              .sort((a, b) => {
+                const aPend = a.segments.some((s) => !s.isExact) ? 0 : 1;
+                const bPend = b.segments.some((s) => !s.isExact) ? 0 : 1;
+                return aPend - bPend;
+              });
             const isAllProdLinked = roomProd.total > 0 && roomProd.linked === roomProd.total;
             const isPartialProdLinked = roomProd.linked > 0 && roomProd.linked < roomProd.total;
 
@@ -2177,8 +2585,11 @@ export function MappaView({
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums truncate">
                             {rm.areaSqm.toFixed(1).replace('.', ',')} m² ·{' '}
                             {isAllConfirmed
-                              ? 'Tutte confermate'
-                              : `${summary.confirmedCount} confermate · ${summary.unconfirmedCount} da confermare`}
+                              ? 'Pareti OK'
+                              : `${summary.confirmedCount}/${summary.totalCount} pareti`}
+                            {roomFurnMeasures.totalItems > 0 &&
+                              ` · ${roomFurnMeasures.confirmedItems}/${roomFurnMeasures.totalItems} arredi`}
+                            {roomSegs.total > 0 && ` · ${roomSegs.confirmed}/${roomSegs.total} tratti`}
                           </div>
                         </div>
                       </div>
@@ -2261,14 +2672,21 @@ export function MappaView({
                       </div>
                     )}
 
-                    {/* Room Furniture Quick Select */}
+                    {/* Room Furniture Measures & Product Link Checklist */}
                     {roomFurn.length > 0 && (() => {
                       const roomGroups = model.furnitureGroups.filter(
                         (g) =>
                           g.memberIds.filter((id) => roomFurn.some((f) => f.id === id)).length > 1
                       );
                       const groupedMemberIds = new Set(roomGroups.flatMap((g) => g.memberIds));
-                      const standaloneFurn = roomFurn.filter((f) => !groupedMemberIds.has(f.id));
+                      const standaloneFurn = [...roomFurn.filter((f) => !groupedMemberIds.has(f.id))].sort(
+                        (a, b) => {
+                          const aFull = getFurnConfirmedAxesCount(a) === 3 ? 1 : 0;
+                          const bFull = getFurnConfirmedAxesCount(b) === 3 ? 1 : 0;
+                          if (aFull !== bFull) return aFull - bFull;
+                          return getFurnConfirmedAxesCount(b) - getFurnConfirmedAxesCount(a);
+                        }
+                      );
                       const selectFurnitureInRoom = (target: MappaFurnitureItem) => {
                         setShowFurniture(true);
                         if (target.kind === 'washing_machine' || target.kind === 'dryer') {
@@ -2285,14 +2703,176 @@ export function MappaView({
                         }
                       };
 
+                      const renderSidebarFurnitureRow = (
+                        furn: MappaFurnitureItem,
+                        displayLabel?: string,
+                        compactPadding = false
+                      ) => {
+                        const confirmedCount = getFurnConfirmedAxesCount(furn);
+                        const isFullyConfirmed = confirmedCount === 3;
+                        const isFurnLinked = Boolean(
+                          resolveFurnitureEffectiveLinkedProductId(furn, model.furniture).productId
+                        );
+                        const isSelected = activeSelectionId === furn.id;
+                        const isEditingThisItem = editingFurnAxis?.furnId === furn.id;
+                        const rowTitle =
+                          displayLabel ??
+                          (furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label);
+
+                        return (
+                          <div
+                            key={furn.id}
+                            data-measure-row={furn.id}
+                            className={`${compactPadding ? 'px-2 py-1.5' : 'px-3 py-2'} space-y-1.5 transition-colors ${
+                              isSelected
+                                ? 'bg-indigo-50/90 dark:bg-indigo-950/50 ring-1 ring-inset ring-indigo-500/45'
+                                : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.025]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => selectFurnitureInRoom(furn)}
+                                className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
+                              >
+                                {isFullyConfirmed ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                )}
+                                <span className="text-xs font-semibold text-slate-800 dark:text-stone-100 truncate">
+                                  {rowTitle}
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isFurnLinked && (
+                                  <span
+                                    title="Prodotto collegato"
+                                    className="inline-flex items-center justify-center w-4 h-4 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300"
+                                  >
+                                    <Link2 className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
+                                    isFullyConfirmed
+                                      ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : confirmedCount > 0
+                                        ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                        : 'bg-slate-100 text-slate-600 dark:bg-white/[0.08] dark:text-stone-400'
+                                  }`}
+                                >
+                                  {confirmedCount}/3
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(['w', 'd', 'h'] as const).map((axis) => {
+                                const isAxisOk = Boolean(furn.confirmedAxes?.[axis]);
+                                const isEditingAxis =
+                                  isEditingThisItem && editingFurnAxis?.axis === axis;
+                                return (
+                                  <button
+                                    key={axis}
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() => openFurnAxisEditor(furn, axis)}
+                                    title={
+                                      isAxisOk
+                                        ? `${getFurnAxisLabel(axis)} confermata · clicca per modificare`
+                                        : `${getFurnAxisLabel(axis)} mai misurata / da confermare · clicca per inserire`
+                                    }
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums inline-flex items-center gap-1 transition-colors ${
+                                      isEditingAxis
+                                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                                        : isAxisOk
+                                          ? 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/45'
+                                          : 'border-dashed border-amber-400/90 dark:border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/45'
+                                    }`}
+                                  >
+                                    {isAxisOk ? (
+                                      <Check className="w-2.5 h-2.5 shrink-0" />
+                                    ) : (
+                                      <span className="font-sans font-bold leading-none">?</span>
+                                    )}
+                                    <span>
+                                      {getFurnAxisShort(axis)}{' '}
+                                      {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {!readOnly && isEditingThisItem && editingFurnAxis && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  saveAndConfirmFurnAxis(
+                                    furn,
+                                    editingFurnAxis.axis,
+                                    furnAxisDraft
+                                  );
+                                }}
+                                className="pt-1 flex flex-wrap items-center gap-1.5"
+                              >
+                                <label className="text-[10px] font-semibold text-slate-600 dark:text-stone-300 whitespace-nowrap">
+                                  {getFurnAxisLabel(editingFurnAxis.axis)} (cm)
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={furnAxisDraft}
+                                  data-allow-native-undo="true"
+                                  onChange={(e) => setFurnAxisDraft(e.target.value)}
+                                  autoFocus
+                                  className="w-16 h-6 px-1.5 rounded border border-indigo-400 dark:border-indigo-500/60 bg-white dark:bg-stone-950 text-[11px] font-mono text-slate-900 dark:text-white focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  className="h-6 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Check className="w-2.5 h-2.5" />
+                                  <span>Conferma</span>
+                                </button>
+                                {canUnconfirmOrResetFurnAxis(furn, editingFurnAxis.axis) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      unconfirmFurnAxis(furn, editingFurnAxis.axis)
+                                    }
+                                    title="Ripristina misura o rimuovi conferma"
+                                    className="h-6 px-1.5 rounded border border-slate-300 dark:border-white/15 text-[10px] text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/10"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingFurnAxis(null)}
+                                  aria-label="Chiudi modifica misura"
+                                  className="h-6 px-1.5 rounded text-[10px] text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-white"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        );
+                      };
+
                       return (
-                        <div className="px-2.5 space-y-1.5">
-                          <div className="px-0.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                            <span>Arredi e prodotti</span>
+                        <div className="space-y-1.5">
+                          <div className="px-3 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                            <span>Arredi e misure</span>
                             <span className="font-mono tabular-nums normal-case">
-                              {roomProd.linked}/{roomProd.total} collegati
+                              {roomFurnMeasures.confirmedItems}/{roomFurnMeasures.totalItems}{' '}
+                              confermati
                             </span>
                           </div>
+
                           {roomGroups.map((grp) => {
                             const members = grp.memberIds
                               .map((id) => roomFurn.find((f) => f.id === id))
@@ -2309,98 +2889,221 @@ export function MappaView({
                                 model.furniture
                               ).productId
                             );
+                            const grpConfirmedMembers = members.filter(
+                              (m) => getFurnConfirmedAxesCount(m) === 3
+                            ).length;
 
                             return (
                               <div
                                 key={grp.id}
-                                className={`rounded-lg border p-2 space-y-1.5 transition-colors ${
+                                className={`mx-2.5 rounded-lg border overflow-hidden transition-colors ${
                                   isGroupSelected
-                                    ? 'border-indigo-400 bg-indigo-50/70 dark:border-indigo-500/45 dark:bg-indigo-950/30'
+                                    ? 'border-indigo-400 bg-indigo-50/40 dark:border-indigo-500/45 dark:bg-indigo-950/25'
                                     : 'border-slate-200 dark:border-white/12 bg-white dark:bg-stone-900'
                                 }`}
                               >
                                 <button
                                   type="button"
                                   onClick={() => selectFurnitureInRoom(primaryMember)}
-                                  className="w-full flex items-center justify-between gap-2 text-left"
+                                  className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/60 dark:bg-white/[0.02]"
                                 >
                                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-stone-100 truncate">
                                     {isGroupLinked ? (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                      <Link2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                                     ) : (
                                       <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                                     )}
                                     <span className="truncate">{grp.label}</span>
                                   </span>
                                   <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-stone-400 shrink-0">
-                                    {grp.memberIds.length > members.length
-                                      ? `${members.length}/${grp.memberIds.length} moduli`
-                                      : `${members.length} moduli`}
+                                    {grpConfirmedMembers}/{members.length} OK
                                   </span>
                                 </button>
 
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {members.map((member) => (
-                                    <button
-                                      key={member.id}
-                                      data-measure-row={member.id}
-                                      type="button"
-                                      onClick={() => selectFurnitureInRoom(member)}
-                                      className={`h-6 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                                        activeSelectionId === member.id
-                                          ? 'border-indigo-500 bg-indigo-600 text-white'
-                                          : 'border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-stone-950 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                                      }`}
-                                    >
-                                      <span>{member.groupRoleLabel ?? member.label}</span>
-                                    </button>
-                                  ))}
+                                <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                                  {members.map((member) =>
+                                    renderSidebarFurnitureRow(
+                                      member,
+                                      member.groupRoleLabel ?? member.label,
+                                      true
+                                    )
+                                  )}
                                 </div>
                               </div>
                             );
                           })}
 
                           {standaloneFurn.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {standaloneFurn.map((furn) => {
-                                const isFurnLinked = Boolean(
-                                  resolveFurnitureEffectiveLinkedProductId(furn, model.furniture)
-                                    .productId
-                                );
-                                return (
-                                  <button
-                                    key={furn.id}
-                                    data-measure-row={furn.id}
-                                    type="button"
-                                    onClick={() => selectFurnitureInRoom(furn)}
-                                    className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                                      activeSelectionId === furn.id
-                                        ? 'border-indigo-500 bg-indigo-600 text-white'
-                                        : isFurnLinked
-                                          ? 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/25 text-slate-800 dark:text-stone-100 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/40'
-                                          : 'border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                                    }`}
-                                  >
-                                    {isFurnLinked && (
-                                      <CheckCircle2
-                                        className={`w-3 h-3 shrink-0 ${
-                                          activeSelectionId === furn.id
-                                            ? 'text-white'
-                                            : 'text-emerald-600 dark:text-emerald-400'
-                                        }`}
-                                      />
-                                    )}
-                                    <span>
-                                      {furn.kind === 'desk' ? `${furn.label} 120×60` : furn.label}
-                                    </span>
-                                  </button>
-                                );
-                              })}
+                            <div className="bg-white dark:bg-stone-900/90 border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
+                              {standaloneFurn.map((furn) => renderSidebarFurnitureRow(furn))}
                             </div>
                           )}
                         </div>
                       );
                     })()}
+
+                    {/* Composite Wall Segments & Gaps Between Furniture */}
+                    {roomComposites.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="px-3 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+                          <span>Tratti e spazi tra arredi</span>
+                          <span className="font-mono tabular-nums normal-case">
+                            {roomSegs.confirmed}/{roomSegs.total} confermati
+                          </span>
+                        </div>
+
+                        {roomComposites.map((cg) => {
+                          const cgConfirmed = cg.segments.filter((s) => s.isExact).length;
+                          const cgTotal = cg.segments.length;
+                          const cgAllOk = cgConfirmed === cgTotal;
+                          const isCgActive = activeComposite?.id === cg.id;
+
+                          return (
+                            <div
+                              key={cg.id}
+                              className={`mx-2.5 rounded-lg border overflow-hidden transition-colors ${
+                                isCgActive
+                                  ? 'border-indigo-400 bg-indigo-50/40 dark:border-indigo-500/45 dark:bg-indigo-950/25'
+                                  : 'border-slate-200 dark:border-white/12 bg-white dark:bg-stone-900'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const firstToSelect =
+                                    cg.segments.find((s) => !s.isExact) ?? cg.segments[0];
+                                  if (firstToSelect) {
+                                    handleSelectCompositeSegment(firstToSelect, cg.id);
+                                  }
+                                  if (cg.roomId === 'camera_maurizio') {
+                                    triggerPreset({ type: 'maurizio' });
+                                  } else {
+                                    focusRoom(cg.roomId);
+                                  }
+                                }}
+                                className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/75 dark:bg-white/[0.025] hover:bg-slate-100/70 dark:hover:bg-white/[0.05] transition-colors"
+                              >
+                                <span className="text-[11px] font-bold text-slate-800 dark:text-stone-100 truncate">
+                                  {cg.title}
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-stone-200">
+                                    {formatMappaMeasurement(cg.totalLengthM)}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
+                                      cgAllOk
+                                        ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {cgAllOk ? `${cgConfirmed}/${cgTotal} OK` : `${cgConfirmed}/${cgTotal}`}
+                                  </span>
+                                </span>
+                              </button>
+
+                              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                                {cg.segments.map((seg) => {
+                                  const isSegConfirmed = Boolean(seg.isExact);
+                                  const isSegTargetSelected = activeSelectionId === seg.targetId;
+                                  const kindLabel =
+                                    seg.kind === 'furniture'
+                                      ? 'Arredo'
+                                      : seg.kind === 'opening'
+                                        ? seg.id.includes('cornice')
+                                          ? 'Cornice'
+                                          : 'Apertura'
+                                        : 'Tratto muro';
+
+                                  return (
+                                    <div
+                                      key={seg.id}
+                                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
+                                        isSegTargetSelected
+                                          ? 'bg-indigo-50/70 dark:bg-indigo-950/35'
+                                          : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.025]'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleSelectCompositeSegment(seg, cg.id);
+                                          if (cg.roomId === 'camera_maurizio') {
+                                            triggerPreset({ type: 'maurizio' });
+                                          } else {
+                                            focusRoom(cg.roomId);
+                                          }
+                                        }}
+                                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
+                                      >
+                                        {isSegConfirmed ? (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                        ) : (
+                                          <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                        )}
+                                        <div className="min-w-0">
+                                          <div className="text-[11px] font-medium text-slate-800 dark:text-stone-100 truncate">
+                                            {seg.label}
+                                          </div>
+                                          <div
+                                            className={`text-[10px] truncate ${
+                                              isSegConfirmed
+                                                ? 'text-slate-500 dark:text-stone-400'
+                                                : 'text-amber-700 dark:text-amber-300 font-medium'
+                                            }`}
+                                          >
+                                            {kindLabel} ·{' '}
+                                            {isSegConfirmed
+                                              ? seg.isBuiltinExact
+                                                ? 'Confermato'
+                                                : 'Confermato da te'
+                                              : 'Da confermare'}
+                                          </div>
+                                        </div>
+                                      </button>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span
+                                          className={`text-[11px] font-mono font-bold tabular-nums whitespace-nowrap ${
+                                            isSegConfirmed
+                                              ? 'text-slate-900 dark:text-white'
+                                              : 'text-amber-700 dark:text-amber-300'
+                                          }`}
+                                        >
+                                          {formatMappaMeasurement(seg.lengthM)}
+                                        </span>
+
+                                        {!readOnly && !isSegConfirmed && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleSegmentConfirmed(seg)}
+                                            title="Conferma questo tratto"
+                                            className="h-5 px-1.5 rounded text-[10px] font-semibold whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-800 hover:bg-emerald-600 hover:border-emerald-600 hover:text-white dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-emerald-600 dark:hover:text-white transition-colors"
+                                          >
+                                            Conferma
+                                          </button>
+                                        )}
+
+                                        {!readOnly && isSegConfirmed && !seg.isBuiltinExact && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleSegmentConfirmed(seg)}
+                                            title="Rimuovi conferma manuale"
+                                            className="h-5 px-1.5 rounded text-[10px] font-medium whitespace-nowrap border border-slate-300 dark:border-white/15 text-slate-500 dark:text-stone-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                                          >
+                                            Reset
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Perimeter Measures List (Edge-to-edge, Unconfirmed first, Confirmed below) */}
                     <div>

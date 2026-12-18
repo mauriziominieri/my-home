@@ -46,6 +46,7 @@ interface ProjectedOverlayItem {
   kind: 'room' | 'measure' | 'total_span' | 'segment';
   isExact?: boolean;
   isFurnSegment?: boolean;
+  segmentKind?: 'wall' | 'opening' | 'furniture';
 }
 
 const _vec3 = new THREE.Vector3();
@@ -1101,7 +1102,9 @@ export function MappaCanvas3D({
           id: string;
           shortLabel: string;
           lengthM: number;
+          kind: 'wall' | 'opening' | 'furniture';
           isFurn: boolean;
+          isExact: boolean;
           worldPos: THREE.Vector3;
         }>;
       }
@@ -1192,7 +1195,9 @@ export function MappaCanvas3D({
         }
       } else if (curSel?.kind === 'opening') {
         const isUpperFocus = curSel.focusPart === 'upper';
-        activeCompositeId = isUpperFocus ? curSel.opening.compositeGroupId : undefined;
+        activeCompositeId = isUpperFocus
+          ? (curSel.compositeGroupId ?? curSel.opening.compositeGroupId)
+          : undefined;
         const entry = openingVisuals.get(curSel.opening.id);
         if (entry) {
           const anchor = isUpperFocus
@@ -1233,7 +1238,7 @@ export function MappaCanvas3D({
           }
         }
       } else if (curSel?.kind === 'furniture') {
-        activeCompositeId = curSel.furniture.compositeGroupId;
+        activeCompositeId = curSel.compositeGroupId ?? curSel.furniture.compositeGroupId;
         const entry = furnitureVisuals.get(curSel.furniture.id);
         if (entry) {
           _vec3.copy(entry.labelWorldPos).project(camera);
@@ -1272,13 +1277,19 @@ export function MappaCanvas3D({
       if (activeCompositeId) {
         const compEntry = compositeVisuals.get(activeCompositeId);
         if (compEntry) {
-          if (compEntry.group.id === 'composite_ospiti_nord') {
+          if (
+            compEntry.group.id === 'composite_ospiti_nord' ||
+            compEntry.group.id === 'composite_ospiti_est' ||
+            compEntry.group.id === 'composite_ospiti_sud' ||
+            compEntry.group.id === 'composite_bagno_ovest'
+          ) {
             for (const marker of compEntry.segmentMarkers) {
               _vec3.copy(marker.worldPos).project(camera);
               if (_vec3.z >= -1 && _vec3.z <= 1) {
-                const segTxt = marker.isFurn
-                  ? `${marker.shortLabel} ${formatMappaMeasurement(marker.lengthM)}`
-                  : formatMappaMeasurement(marker.lengthM);
+                const segTxt =
+                  marker.kind === 'furniture' || marker.kind === 'opening'
+                    ? `${marker.shortLabel} ${formatMappaMeasurement(marker.lengthM)}`
+                    : formatMappaMeasurement(marker.lengthM);
                 items.push({
                   id: `compseg:${marker.id}`,
                   label: segTxt,
@@ -1286,7 +1297,9 @@ export function MappaCanvas3D({
                   y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 36, h - 56),
                   visible: true,
                   kind: 'segment',
+                  isExact: marker.isExact,
                   isFurnSegment: marker.isFurn,
+                  segmentKind: marker.kind,
                 });
               }
             }
@@ -3202,14 +3215,20 @@ export function MappaCanvas3D({
           );
         }
         // Intermediate segment divider ticks & markers
-        const isOspitiNorthBreakdown = cg.id === 'composite_ospiti_nord';
+        const isWallPillBreakdown =
+          cg.id === 'composite_ospiti_nord' ||
+          cg.id === 'composite_ospiti_est' ||
+          cg.id === 'composite_ospiti_sud' ||
+          cg.id === 'composite_bagno_ovest';
         const segTotalLen = cg.segments.reduce((sum, s) => sum + s.lengthM, 0) || totalD;
         const segScale = totalD / segTotalLen;
         const segmentMarkers: Array<{
           id: string;
           shortLabel: string;
           lengthM: number;
+          kind: 'wall' | 'opening' | 'furniture';
           isFurn: boolean;
+          isExact: boolean;
           worldPos: THREE.Vector3;
         }> = [];
 
@@ -3219,17 +3238,34 @@ export function MappaCanvas3D({
           const segWorldLen = seg.lengthM * segScale;
           const midDist = accum + segWorldLen / 2;
           const isFurn = seg.kind === 'furniture';
-          const markerY = isOspitiNorthBreakdown
-            ? isFurn
-              ? 0.98
-              : 0.42
+          const isOpening = seg.kind === 'opening';
+          const markerY = isWallPillBreakdown
+            ? isOpening
+              ? cg.id === 'composite_bagno_ovest'
+                ? seg.id.includes('cornice')
+                  ? 1.48
+                  : 0.98
+                : 1.9
+              : isFurn
+                ? 0.98
+                : 0.42
             : cg.heightM + 0.24;
-          const markerForward = isOspitiNorthBreakdown ? (isFurn ? 0.26 : 0.08) : 0;
+          const markerForward = isWallPillBreakdown
+            ? isOpening
+              ? 0.18
+              : isFurn
+                ? cg.id === 'composite_ospiti_sud' || cg.id === 'composite_bagno_ovest'
+                  ? 0.34
+                  : 0.26
+                : 0.08
+            : 0;
           segmentMarkers.push({
             id: seg.id,
             shortLabel: seg.shortLabel,
             lengthM: seg.lengthM,
+            kind: seg.kind,
             isFurn,
+            isExact: Boolean(seg.isExact),
             worldPos: new THREE.Vector3(
               ax + ux * midDist + cg.nx * markerForward,
               markerY,
@@ -3246,7 +3282,7 @@ export function MappaCanvas3D({
                 new THREE.BufferGeometry().setFromPoints([
                   new THREE.Vector3(
                     px,
-                    isOspitiNorthBreakdown ? 0.04 : cg.heightM + 0.14,
+                    isWallPillBreakdown ? 0.04 : cg.heightM + 0.14,
                     pz
                   ),
                   new THREE.Vector3(px, cg.heightM + 0.28, pz),
@@ -3263,7 +3299,7 @@ export function MappaCanvas3D({
           group: cg,
           labelWorldPos: new THREE.Vector3(
             (ax + bx) / 2,
-            isOspitiNorthBreakdown ? cg.heightM + 0.44 : cg.heightM + 0.36,
+            isWallPillBreakdown ? cg.heightM + 0.44 : cg.heightM + 0.36,
             (az + bz) / 2
           ),
           segmentMarkers,
@@ -9891,14 +9927,14 @@ export function MappaCanvas3D({
           useCustomSelectionParts = true;
           // Oriented 'sud' (rotation.y = Math.PI):
           // local +Z = North (front face), local -Z = South wall
-          // local +X = West (75 cm OPEN bay with stacked washer/dryer), local -X = East (35 cm CLOSED bay with hinged anta)
+          // local +X = West (75 cm OPEN bay with stacked washer/dryer), local -X = East (36.5 cm CLOSED bay with hinged anta)
           if (furn.orientation === 'sud') furnGroup.rotation.y = Math.PI;
-          const W = furn.widthM; // 1.10 m (0.75 open + 0.35 anta)
+          const W = furn.widthM; // 1.115 m (0.75 open + 0.365 anta)
           const H = furn.heightM;
           const D = furn.depthM; // 0.65 m
-          const openBayW = Math.min(0.75, Math.max(0.64, W - 0.35));
+          const openBayW = Math.min(0.75, Math.max(0.64, W - 0.365));
           const closedBayW = Math.max(0.28, W - openBayW);
-          const divX = -W / 2 + closedBayW; // divider seam between East 35 cm bay and West 75 cm bay
+          const divX = -W / 2 + closedBayW; // divider seam between East 36.5 cm bay and West 75 cm bay
 
           // Warm beige finish matching Bagno Ospiti walls
           const beigeMat = new THREE.MeshStandardMaterial({
@@ -11928,9 +11964,9 @@ export function MappaCanvas3D({
         sel?.kind === 'face'
           ? sel.face.compositeGroupId
           : sel?.kind === 'opening' && sel.focusPart === 'upper'
-            ? sel.opening.compositeGroupId
+            ? (sel.compositeGroupId ?? sel.opening.compositeGroupId)
             : sel?.kind === 'furniture'
-              ? sel.furniture.compositeGroupId
+              ? (sel.compositeGroupId ?? sel.furniture.compositeGroupId)
               : undefined;
 
       faceVisuals.forEach((entry, id) => {
@@ -12193,27 +12229,7 @@ export function MappaCanvas3D({
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
         {overlays.map((item) => {
           if (item.kind === 'room') {
-            if (item.kind === 'segment') {
             return (
-              <div
-                key={item.id}
-                style={{
-                  transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -50%)`,
-                }}
-                className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border shadow-sm text-center whitespace-nowrap ${
-                  item.isFurnSegment
-                    ? 'bg-emerald-600/95 border-emerald-300 text-white'
-                    : 'bg-slate-900/90 border-amber-400/80 text-amber-100'
-                }`}
-              >
-                <div className="text-[10px] font-mono font-bold tabular-nums leading-tight">
-                  {item.label}
-                </div>
-              </div>
-            );
-          }
-
-          return (
               <div
                 key={item.id}
                 style={{
@@ -12235,6 +12251,30 @@ export function MappaCanvas3D({
                     {item.sublabel}
                   </div>
                 )}
+              </div>
+            );
+          }
+
+          if (item.kind === 'segment') {
+            const isConfirmedSeg = item.isExact !== false;
+            const segStyle = !isConfirmedSeg
+              ? 'bg-amber-950/90 border-dashed border-amber-400 text-amber-100'
+              : item.segmentKind === 'opening'
+                ? 'bg-sky-600/95 border-sky-300 text-white'
+                : item.segmentKind === 'furniture' || item.isFurnSegment
+                  ? 'bg-emerald-600/95 border-emerald-300 text-white'
+                  : 'bg-slate-900/90 border-amber-400/80 text-amber-100';
+            return (
+              <div
+                key={item.id}
+                style={{
+                  transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -50%)`,
+                }}
+                className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border shadow-sm text-center whitespace-nowrap ${segStyle}`}
+              >
+                <div className="text-[10px] font-mono font-bold tabular-nums leading-tight">
+                  {!isConfirmedSeg ? `? ${item.label}` : item.label}
+                </div>
               </div>
             );
           }
