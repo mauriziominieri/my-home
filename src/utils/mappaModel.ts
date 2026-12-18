@@ -61,8 +61,10 @@ export interface MappaDimensionsConfig {
   furnitureLinks?: Record<string, string>;
   confirmedFaceIds?: string[];
   confirmedSegmentIds?: string[];
+  segmentMeasureOverrides?: Record<string, number>;
   confirmedFurnitureMeasureIds?: string[];
   furnitureMeasureOverrides?: Record<string, MappaFurnitureCustomDims>;
+  unlockedOverrideKeys?: string[];
   updatedAt?: string;
 }
 
@@ -90,8 +92,10 @@ export const DEFAULT_MAPPA_CONFIG: MappaDimensionsConfig = {
   furnitureLinks: {},
   confirmedFaceIds: [],
   confirmedSegmentIds: [],
+  segmentMeasureOverrides: {},
   confirmedFurnitureMeasureIds: [],
   furnitureMeasureOverrides: {},
+  unlockedOverrideKeys: [],
 };
 
 export interface MappaParamMeta {
@@ -580,6 +584,8 @@ export const BUILTIN_CONFIRMED_FURNITURE_AXES: Partial<
   furn_ospiti_bidet: { w: true },
   furn_ospiti_wc: { w: true },
   furn_bagno_box_doccia: { w: true, d: true, h: true },
+  furn_bagno_mobile: { w: true },
+  furn_bagno_specchio: { w: true, h: true },
 };
 
 export interface MappaFurnitureItem {
@@ -837,6 +843,39 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     }
   }
 
+  const cleanSegOverrides: Record<string, number> = {};
+  if (
+    obj.segmentMeasureOverrides &&
+    typeof obj.segmentMeasureOverrides === 'object' &&
+    !Array.isArray(obj.segmentMeasureOverrides)
+  ) {
+    let segCount = 0;
+    for (const [k, rawLen] of Object.entries(
+      obj.segmentMeasureOverrides as Record<string, unknown>
+    )) {
+      if (segCount >= 300) break;
+      if (typeof k !== 'string' || !/^seg_[a-z0-9_]+$/.test(k)) continue;
+      const val = Number(rawLen);
+      if (Number.isFinite(val) && val > 0) {
+        cleanSegOverrides[k.slice(0, 80)] = r3(clamp(val, 0.01, 20));
+        segCount += 1;
+      }
+    }
+  }
+
+  const rawUnlockedOverrideKeys = Array.isArray(obj.unlockedOverrideKeys)
+    ? obj.unlockedOverrideKeys
+    : [];
+  const cleanUnlockedOverrideKeys = Array.from(
+    new Set(
+      rawUnlockedOverrideKeys
+        .filter((k): k is string => typeof k === 'string' && /^(seg|furn):[a-z0-9_:]+$/.test(k))
+        .map((k) => k.slice(0, 80))
+    )
+  )
+    .sort()
+    .slice(0, 300);
+
   const migratedCorridoioLenM = num('corridoioLenM', 1.5, 12.0);
   const isLegacyDefaultCorr =
     Math.abs(migratedCorridoioLenM - 5.0) < 0.005;
@@ -947,8 +986,10 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     furnitureLinks: cleanLinks,
     confirmedFaceIds: cleanConfirmed,
     confirmedSegmentIds: cleanConfirmedSegments,
+    segmentMeasureOverrides: cleanSegOverrides,
     confirmedFurnitureMeasureIds: cleanConfirmedFurnMeasures,
     furnitureMeasureOverrides: cleanFurnOverrides,
+    unlockedOverrideKeys: cleanUnlockedOverrideKeys,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
   };
 }
@@ -1043,6 +1084,20 @@ export function areMappaConfigsEqual(
     ) {
       return false;
     }
+  }
+  const segOvA = a.segmentMeasureOverrides || {};
+  const segOvB = b.segmentMeasureOverrides || {};
+  const segOvKeysA = Object.keys(segOvA);
+  const segOvKeysB = Object.keys(segOvB);
+  if (segOvKeysA.length !== segOvKeysB.length) return false;
+  for (const k of segOvKeysA) {
+    if (segOvA[k] !== segOvB[k]) return false;
+  }
+  const unlA = a.unlockedOverrideKeys || [];
+  const unlB = b.unlockedOverrideKeys || [];
+  if (unlA.length !== unlB.length) return false;
+  for (let i = 0; i < unlA.length; i += 1) {
+    if (unlA[i] !== unlB[i]) return false;
   }
   return true;
 }
@@ -1234,6 +1289,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     Math.hypot(bagnoWestXAt(bagnoEndZ) - bagnoWestXAt(bagnoStartZ), cfg.bagnoPrincipaleLenM)
   );
   const bagnoWinWidthM = r3(Math.min(0.76, Math.max(0.45, cfg.bagnoPrincipaleLenM - 1.1)));
+  const bagnoWinOuterFrameM = 0.055; // 5,5 cm cornice esterna (telaio fisso)
+  const bagnoWinInnerFrameM = 0.064; // 6,4 cm cornice interna (anta vetro)
+  const bagnoWinGlassW = r3(
+    Math.max(0.12, bagnoWinWidthM - bagnoWinOuterFrameM * 2 - bagnoWinInnerFrameM * 2)
+  );
   const bagnoWinEndZ = r3(bagnoEndZ - 0.14);
   const bagnoWinStartZ = r3(bagnoWinEndZ - bagnoWinWidthM);
   const bagnoWinSillM = 1.04;
@@ -1292,6 +1352,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     )
   );
   const ospitiWinWidthM = r3(ospitiWinEndZ - ospitiWinStartZ);
+  const ospitiWinInnerFrameM = 0.064; // 6,4 cm cornice interna (anta vetro)
+  const ospitiWinOuterFrameM = r3(Math.max(0.02, 0.14 - ospitiWinInnerFrameM)); // 7,6 cm cornice esterna (telaio fisso)
+  const ospitiWinGlassW = r3(
+    Math.max(0.12, ospitiWinWidthM - ospitiWinOuterFrameM * 2 - ospitiWinInnerFrameM * 2)
+  );
   const ospitiWinSillM = 1.04;
   const ospitiWinHeightM = Math.min(1.28, Math.max(0.6, H - ospitiWinSillM - 0.34));
   const ospitiWinTopM = r3(ospitiWinSillM + ospitiWinHeightM);
@@ -2468,8 +2533,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     sillM: bagnoWinSillM,
     leafThicknessM: 0.055,
     wallThicknessM: r3(eastWingOuterX - bagnoWinInnerX),
-    corniceSideM: 0.055,
-    corniceTopM: 0.055,
+    corniceSideM: bagnoWinOuterFrameM,
+    corniceTopM: bagnoWinOuterFrameM,
     inwardNormalX: -1,
     inwardNormalZ: 0,
     hingeAtStart: false,
@@ -4456,7 +4521,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const compositeWalls: MappaCompositeWallGroup[] = [
     {
       id: 'composite_mau_nord',
-      title: 'Parete Nord Vetrata (3 segmenti)',
+      title: 'Parete Nord Vetrata (con cornici esterne e interne)',
       roomId: 'camera_maurizio',
       totalLengthM: mNorthTotal,
       x1: 0,
@@ -4477,10 +4542,46 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           targetId: 'face_mau_nord_ovest',
         },
         {
+          id: 'seg_nord_vetrata_cornice_est_o',
+          label: 'Cornice esterna ovest vetrata (6 cm)',
+          shortLabel: 'Corn. est. O',
+          lengthM: 0.06,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_vetrata_maurizio',
+        },
+        {
+          id: 'seg_nord_vetrata_cornice_int_o',
+          label: 'Cornice interna ovest vetrata (5 cm)',
+          shortLabel: 'Corn. int. O',
+          lengthM: 0.05,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_vetrata_maurizio',
+        },
+        {
           id: 'seg_nord_vetrata',
-          label: 'Vetrata',
+          label: 'Vetrata Camera Maurizio (vetri + montante centrale)',
           shortLabel: 'Vetrata',
-          lengthM: mVetrataWidth,
+          lengthM: r3(Math.max(0.2, mVetrataWidth - 0.06 * 2 - 0.05 * 2)),
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_vetrata_maurizio',
+        },
+        {
+          id: 'seg_nord_vetrata_cornice_int_e',
+          label: 'Cornice interna est vetrata (5 cm)',
+          shortLabel: 'Corn. int. E',
+          lengthM: 0.05,
+          kind: 'opening',
+          targetKind: 'opening',
+          targetId: 'op_vetrata_maurizio',
+        },
+        {
+          id: 'seg_nord_vetrata_cornice_est_e',
+          label: 'Cornice esterna est vetrata (6 cm)',
+          shortLabel: 'Corn. est. E',
+          lengthM: 0.06,
           kind: 'opening',
           targetKind: 'opening',
           targetId: 'op_vetrata_maurizio',
@@ -4694,7 +4795,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         const bpFixturesCx = r3(eastWingBagniXAt(bpCenterZ) - 0.46);
         const bpWcW = 0.36;
         const bpBidetW = 0.36;
-        const bpVanityW = 1.2;
+        const bpVanityW = 1.05;
         const bpPensileW = 0.62;
         const bpShowerX0 = r3(
           Math.max(bagnoWestXAt(bagnoStartZ), bagnoWestXAt(bagnoStartZ + bpShowerD))
@@ -4804,7 +4905,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           },
           {
             id: 'composite_bagno_est' as const,
-            title: `Parete Est Bagno Principale (${bagnoEstNorthToPensileM > 0.002 ? `${formatMappaMeasurement(bagnoEstNorthToPensileM)} + ` : ''}${formatMappaMeasurement(bpPensileW)}${bagnoEstPensileToWinM > 0.002 ? ` + ${formatMappaMeasurement(bagnoEstPensileToWinM)}` : ''} + ${formatMappaMeasurement(bagnoWinWidthM)}${bagnoEstWinToSouthM > 0.002 ? ` + ${formatMappaMeasurement(bagnoEstWinToSouthM)}` : ''})`,
+            title: `Parete Est Bagno Principale (${bagnoEstNorthToPensileM > 0.002 ? `${formatMappaMeasurement(bagnoEstNorthToPensileM)} + ` : ''}${formatMappaMeasurement(bpPensileW)}${bagnoEstPensileToWinM > 0.002 ? ` + ${formatMappaMeasurement(bagnoEstPensileToWinM)}` : ''} + ${formatMappaMeasurement(bagnoWinOuterFrameM)} + ${formatMappaMeasurement(bagnoWinInnerFrameM)} + ${formatMappaMeasurement(bagnoWinGlassW)} + ${formatMappaMeasurement(bagnoWinInnerFrameM)} + ${formatMappaMeasurement(bagnoWinOuterFrameM)}${bagnoEstWinToSouthM > 0.002 ? ` + ${formatMappaMeasurement(bagnoEstWinToSouthM)}` : ''})`,
             roomId: 'bagno_principale' as const,
             totalLengthM: bagnoEstWallLenM,
             x1: bagnoEastNorthX,
@@ -4841,7 +4942,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 ? [
                     {
                       id: 'seg_bagno_est_spazio',
-                      label: `Spazio pensile → finestra (${formatMappaMeasurement(bagnoEstPensileToWinM)})`,
+                      label: `Spazio pensile → cornice esterna (${formatMappaMeasurement(bagnoEstPensileToWinM)})`,
                       shortLabel: 'Spazio',
                       lengthM: bagnoEstPensileToWinM,
                       kind: 'wall' as const,
@@ -4851,10 +4952,46 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                   ]
                 : []),
               {
+                id: 'seg_bagno_est_cornice_est_n',
+                label: `Cornice esterna nord finestra (${formatMappaMeasurement(bagnoWinOuterFrameM)})`,
+                shortLabel: 'Corn. est. N',
+                lengthM: bagnoWinOuterFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_principale',
+              },
+              {
+                id: 'seg_bagno_est_cornice_int_n',
+                label: `Cornice interna nord finestra (${formatMappaMeasurement(bagnoWinInnerFrameM)})`,
+                shortLabel: 'Corn. int. N',
+                lengthM: bagnoWinInnerFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_principale',
+              },
+              {
                 id: 'seg_bagno_est_finestra',
-                label: `Finestra Bagno Principale (${formatMappaMeasurement(bagnoWinWidthM)})`,
+                label: `Finestra Bagno Principale (vetro · ${formatMappaMeasurement(bagnoWinGlassW)})`,
                 shortLabel: 'Finestra',
-                lengthM: bagnoWinWidthM,
+                lengthM: bagnoWinGlassW,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_principale',
+              },
+              {
+                id: 'seg_bagno_est_cornice_int_s',
+                label: `Cornice interna sud finestra (${formatMappaMeasurement(bagnoWinInnerFrameM)})`,
+                shortLabel: 'Corn. int. S',
+                lengthM: bagnoWinInnerFrameM,
+                kind: 'opening' as const,
+                targetKind: 'opening' as const,
+                targetId: 'op_finestra_bagno_principale',
+              },
+              {
+                id: 'seg_bagno_est_cornice_est_s',
+                label: `Cornice esterna sud finestra (${formatMappaMeasurement(bagnoWinOuterFrameM)})`,
+                shortLabel: 'Corn. est. S',
+                lengthM: bagnoWinOuterFrameM,
                 kind: 'opening' as const,
                 targetKind: 'opening' as const,
                 targetId: 'op_finestra_bagno_principale',
@@ -4902,12 +5039,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 : []),
               {
                 id: 'seg_bagno_sud_mobile',
-                label: `Mobile Bagno Rovere + Specchio (${formatMappaMeasurement(bpVanityW)})`,
+                label: `Mobile Bagno Rovere (${formatMappaMeasurement(bpVanityW)})`,
                 shortLabel: 'Mobile',
                 lengthM: bpVanityW,
                 kind: 'furniture' as const,
                 targetKind: 'furniture' as const,
                 targetId: 'furn_bagno_mobile',
+                isBuiltinExact: true,
               },
               ...(bagnoSudVanityToBidetM > 0.002
                 ? [
@@ -5196,10 +5334,50 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             isBuiltinExact: false,
           },
           {
+            id: 'seg_ospiti_est_cornice_est_n',
+            label: `Cornice esterna nord finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
+            shortLabel: 'Corn. est. N',
+            lengthM: ospitiWinOuterFrameM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_finestra_bagno_ospiti',
+            isBuiltinExact: false,
+          },
+          {
+            id: 'seg_ospiti_est_cornice_int_n',
+            label: `Cornice interna nord finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
+            shortLabel: 'Corn. int. N',
+            lengthM: ospitiWinInnerFrameM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_finestra_bagno_ospiti',
+            isBuiltinExact: false,
+          },
+          {
             id: 'seg_ospiti_est_finestra',
-            label: 'Finestra Bagno Ospiti',
+            label: `Finestra Bagno Ospiti (vetro · ${formatMappaMeasurement(ospitiWinGlassW)})`,
             shortLabel: 'Finestra',
-            lengthM: ospitiWinWidthM,
+            lengthM: ospitiWinGlassW,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_finestra_bagno_ospiti',
+            isBuiltinExact: false,
+          },
+          {
+            id: 'seg_ospiti_est_cornice_int_s',
+            label: `Cornice interna sud finestra (${formatMappaMeasurement(ospitiWinInnerFrameM)})`,
+            shortLabel: 'Corn. int. S',
+            lengthM: ospitiWinInnerFrameM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_finestra_bagno_ospiti',
+            isBuiltinExact: false,
+          },
+          {
+            id: 'seg_ospiti_est_cornice_est_s',
+            label: `Cornice esterna sud finestra (${formatMappaMeasurement(ospitiWinOuterFrameM)})`,
+            shortLabel: 'Corn. est. S',
+            lengthM: ospitiWinOuterFrameM,
             kind: 'opening',
             targetKind: 'opening',
             targetId: 'op_finestra_bagno_ospiti',
@@ -5567,7 +5745,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       },
       {
         id: 'composite_salone_est',
-        title: 'Parete Est Salone · Vetrata (3 segmenti)',
+        title: 'Parete Est Salone · Vetrata (con cornici esterne e interne)',
         roomId: 'salone',
         totalLengthM: saloneExactLenM,
         x1: saloneEastX,
@@ -5588,10 +5766,48 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             targetId: 'face_salone_est_nord',
           },
           {
+            id: 'seg_salone_est_cornice_est_n',
+            label: 'Cornice esterna nord vetrata (5 cm)',
+            shortLabel: 'Corn. est. N',
+            lengthM: saloneVetrataOuterNorthM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_salone',
+          },
+          {
+            id: 'seg_salone_est_cornice_int_n',
+            label: 'Cornice interna nord vetrata (5 + 10,5 cm)',
+            shortLabel: 'Corn. int. N',
+            lengthM: r3(saloneVetrataInnerNorthM + saloneVetrataStileNorthM),
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_salone',
+          },
+          {
             id: 'seg_salone_est_vetrata',
-            label: 'Vetrata Est Salone (5+5+10.5 / 80.5 / 11 / 81.5 / 12+8cm)',
+            label: 'Vetrata Est Salone (80,5 / 11 / 81,5 cm)',
             shortLabel: 'Vetrata',
-            lengthM: saloneVetrataWidthM,
+            lengthM: r3(
+              saloneVetrataGlass1M + saloneVetrataCenterMullionM + saloneVetrataGlass2M
+            ),
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_salone',
+          },
+          {
+            id: 'seg_salone_est_cornice_int_s',
+            label: 'Cornice interna sud vetrata (12 cm)',
+            shortLabel: 'Corn. int. S',
+            lengthM: saloneVetrataStileSouthM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_salone',
+          },
+          {
+            id: 'seg_salone_est_cornice_est_s',
+            label: 'Cornice esterna sud vetrata (8 cm)',
+            shortLabel: 'Corn. est. S',
+            lengthM: saloneVetrataOuterSouthM,
             kind: 'opening',
             targetKind: 'opening',
             targetId: 'op_vetrata_salone',
@@ -5785,9 +6001,20 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     }
   }
   const confirmedSegIdSet = new Set(cfg.confirmedSegmentIds || []);
+  const segOverrides = cfg.segmentMeasureOverrides || {};
+  const unlockedOverrideSet = new Set(cfg.unlockedOverrideKeys || []);
   for (const cg of compositeWalls) {
+    let anySegLenOverridden = false;
     for (const seg of cg.segments) {
       const builtin = seg.isBuiltinExact ?? false;
+      const customLen =
+        !builtin || unlockedOverrideSet.has(`seg:${seg.id}`) ? segOverrides[seg.id] : undefined;
+      if (typeof customLen === 'number' && Number.isFinite(customLen) && customLen > 0) {
+        if (Math.abs(seg.lengthM - customLen) >= 0.0005) {
+          seg.lengthM = customLen;
+          anySegLenOverridden = true;
+        }
+      }
       const uniqueFaceConfirmed =
         seg.targetKind === 'face' &&
         targetFaceSegCount.get(seg.targetId) === 1 &&
@@ -5799,7 +6026,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         confirmedIdSet.has(seg.targetId);
       seg.isBuiltinExact = builtin;
       seg.isExact = Boolean(
-        builtin || confirmedSegIdSet.has(seg.id) || uniqueFaceConfirmed || uniqueOpeningConfirmed
+        builtin ||
+          confirmedSegIdSet.has(seg.id) ||
+          typeof customLen === 'number' ||
+          uniqueFaceConfirmed ||
+          uniqueOpeningConfirmed
       );
       if (
         seg.isExact &&
@@ -5810,6 +6041,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         const opMatch = openings.find((o) => o.id === seg.targetId);
         if (opMatch) opMatch.isExact = true;
       }
+    }
+    if (anySegLenOverridden) {
+      cg.totalLengthM = r3(cg.segments.reduce((acc, s) => acc + s.lengthM, 0));
     }
   }
 
@@ -7402,7 +7636,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       );
       const bpShowerCx = r3(bpShowerX0 + bpShowerW / 2);
       const bpShowerCz = r3(bagnoStartZ + bpShowerD / 2);
-      const bpVanityW = 1.2;
+      const bpVanityW = 1.05;
+      const bpMirrorW = 1.04;
+      const bpMirrorH = 0.91;
       const bpVanityD = 0.5;
       const bpVanityCx = r3(bagnoWestXAt(bagnoEndZ) + 0.36 + bpVanityW / 2);
       const bpVanityCz = r3(bagnoEndZ - bpVanityD / 2 - 0.005);
@@ -7459,12 +7695,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'bagno_principale' as const,
           roomName: 'Bagno Principale',
           label: 'Specchio Rettangolare con 2 Faretti LED',
-          subtitle: 'Specchio 120 × 90cm sopra lavabo con 2 applique cromate e specchietto tondo',
-          widthM: bpVanityW,
+          subtitle: 'Specchio 104 × 91cm sopra lavabo con 2 applique cromate e specchietto tondo',
+          widthM: bpMirrorW,
           depthM: 0.03,
-          heightM: 0.9,
+          heightM: bpMirrorH,
           baseY: 0.96,
-          spanX: bpVanityW,
+          spanX: bpMirrorW,
           spanZ: 0.03,
           cx: bpVanityCx,
           cz: r3(bagnoEndZ - 0.018),
@@ -7563,9 +7799,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     const builtin = BUILTIN_CONFIRMED_FURNITURE_AXES[item.id];
     const origW = item.widthM;
     const origD = item.depthM;
-    const nextW = ov?.widthM && ov.widthM > 0 ? ov.widthM : origW;
-    const nextD = ov?.depthM && ov.depthM > 0 ? ov.depthM : origD;
-    const nextH = ov?.heightM && ov.heightM > 0 ? ov.heightM : item.heightM;
+    const nextW =
+      (!builtin?.w || unlockedOverrideSet.has(`furn:${item.id}:w`)) && ov?.widthM && ov.widthM > 0
+        ? ov.widthM
+        : origW;
+    const nextD =
+      (!builtin?.d || unlockedOverrideSet.has(`furn:${item.id}:d`)) && ov?.depthM && ov.depthM > 0
+        ? ov.depthM
+        : origD;
+    const nextH =
+      (!builtin?.h || unlockedOverrideSet.has(`furn:${item.id}:h`)) && ov?.heightM && ov.heightM > 0
+        ? ov.heightM
+        : item.heightM;
     if (nextW !== origW || nextD !== origD || nextH !== item.heightM) {
       const isRotatedEW = item.orientation === 'est' || item.orientation === 'ovest';
       const oldSpanX = item.spanX;
