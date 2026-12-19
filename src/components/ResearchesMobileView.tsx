@@ -1622,10 +1622,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       triggerHaptic('selection');
                       onOpenFurnitureOnMap?.(furn.id);
                     }}
-                    className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/90 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35 text-[11px] font-semibold active:scale-[0.98] transition-all"
+                    title={`Mostra "${furn.label}" nella mappa della casa`}
+                    className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/90 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35 text-[11px] font-semibold active:scale-[0.98] transition-all"
                   >
                     <MapPin className="w-3 h-3 shrink-0" />
-                    <span className="truncate max-w-[175px]">In Mappa · {furn.label}</span>
+                    <span>Mappa</span>
                   </button>
                 ))}
               </div>
@@ -2047,10 +2048,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         setDetailItemId(null);
                         onOpenFurnitureOnMap?.(furn.id);
                       }}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-500/35 text-xs font-semibold transition-colors"
+                      title={`Mostra "${furn.label}" nella mappa della casa`}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:text-indigo-200 dark:border-indigo-500/35 text-xs font-semibold transition-colors"
                     >
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Vedi in Mappa · {furn.label}</span>
+                      <span>Mappa</span>
                     </button>
                   ))}
                 </div>

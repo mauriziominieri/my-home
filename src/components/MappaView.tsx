@@ -88,6 +88,12 @@ const ALL_PARAM_KEYS: MappaEditableParamKey[] = [
   ...GLOBAL_SETTING_KEYS,
 ];
 
+const formatSimpleWallTitle = (title: string): string =>
+  title
+    .replace(/\s*\([^)]*\d[^)]*\)\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
 type RoomPerimeterMeasureItem =
   | {
       kind: 'face';
@@ -156,6 +162,8 @@ export function MappaView({
   const [showFurniture, setShowFurniture] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedRooms, setExpandedRooms] = useState<Record<string, boolean>>({});
+  const [expandedFurnSections, setExpandedFurnSections] = useState<Record<string, boolean>>({});
+  const [expandedSegSections, setExpandedSegSections] = useState<Record<string, boolean>>({});
   const [globalExpanded, setGlobalExpanded] = useState(false);
   const [cameraRequest, setCameraRequest] = useState<MappaCameraPreset | null>(null);
   const [productSearch, setProductSearch] = useState('');
@@ -918,6 +926,16 @@ export function MappaView({
     setSidebarOpen(true);
     setGlobalExpanded(false);
     setExpandedRooms({ [targetRoomId]: true });
+    if (selection.kind === 'furniture') {
+      setExpandedFurnSections((prev) =>
+        prev[targetRoomId] === false ? { ...prev, [targetRoomId]: true } : prev
+      );
+    }
+    if (selection.kind === 'composite_wall' || Boolean(selection.compositeSegmentId)) {
+      setExpandedSegSections((prev) =>
+        prev[targetRoomId] === false ? { ...prev, [targetRoomId]: true } : prev
+      );
+    }
   }, [selection]);
 
   // Smoothly scroll the right-hand sidebar to the opened section and selected row after DOM layout settles
@@ -1000,6 +1018,8 @@ export function MappaView({
       setSelection({ kind: 'furniture', furniture: match });
       if (match.roomId === 'camera_maurizio') {
         setCameraRequest({ type: 'maurizio', nonce: Date.now() });
+      } else if (match.orientation === 'sud') {
+        setCameraRequest({ type: 'furniture', furnitureId: match.id, nonce: Date.now() });
       } else {
         setCameraRequest({ type: 'room', roomId: match.roomId, nonce: Date.now() });
       }
@@ -3096,7 +3116,7 @@ export function MappaView({
                             {cgRoomName} · Intera parete ({cgConfirmed}/{cgTotal} tratti confermati)
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                            {cg.title}
+                            {formatSimpleWallTitle(cg.title)}
                           </h3>
                         </div>
 
@@ -3880,6 +3900,9 @@ export function MappaView({
             const isPartialFurnMeasured =
               roomFurnMeasures.confirmedItems > 0 &&
               roomFurnMeasures.confirmedItems < roomFurnMeasures.totalItems;
+            const isAllSegsConfirmed = roomSegs.total > 0 && roomSegs.confirmed === roomSegs.total;
+            const isPartialSegsConfirmed =
+              roomSegs.confirmed > 0 && roomSegs.confirmed < roomSegs.total;
 
             return (
               <section key={rm.id} data-room-section={rm.id} aria-labelledby={`room-acc-${rm.id}`}>
@@ -3918,7 +3941,7 @@ export function MappaView({
                       {roomProd.total > 0 && (
                         <span
                           title={`${roomProd.linked} prodotti collegati su ${roomProd.total}`}
-                          className={`inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold tabular-nums ${
+                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
                             isAllProdLinked
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : isPartialProdLinked
@@ -3926,7 +3949,7 @@ export function MappaView({
                                 : 'text-slate-400 dark:text-stone-500'
                           }`}
                         >
-                          <Sofa className="w-3 h-3 shrink-0" />
+                          <Link2 className="w-3 h-3 shrink-0" />
                           <span>
                             {roomProd.linked}/{roomProd.total}
                           </span>
@@ -3935,7 +3958,7 @@ export function MappaView({
                       {roomFurnMeasures.totalItems > 0 && (
                         <span
                           title={`${roomFurnMeasures.confirmedItems} prodotti con misure confermate su ${roomFurnMeasures.totalItems}`}
-                          className={`inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold tabular-nums ${
+                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
                             isAllFurnMeasured
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : isPartialFurnMeasured
@@ -3943,9 +3966,26 @@ export function MappaView({
                                 : 'text-slate-400 dark:text-stone-500'
                           }`}
                         >
-                          <Ruler className="w-3 h-3 shrink-0" />
+                          <Sofa className="w-3 h-3 shrink-0" />
                           <span>
                             {roomFurnMeasures.confirmedItems}/{roomFurnMeasures.totalItems}
+                          </span>
+                        </span>
+                      )}
+                      {roomSegs.total > 0 && (
+                        <span
+                          title={`${roomSegs.confirmed} segmenti confermati su ${roomSegs.total}`}
+                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
+                            isAllSegsConfirmed
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : isPartialSegsConfirmed
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-slate-400 dark:text-stone-500'
+                          }`}
+                        >
+                          <Layers className="w-3 h-3 shrink-0" />
+                          <span>
+                            {roomSegs.confirmed}/{roomSegs.total}
                           </span>
                         </span>
                       )}
@@ -3958,15 +3998,18 @@ export function MappaView({
                         }
                         title={`${summary.confirmedCount} pareti confermate su ${summary.totalCount} · Clicca per inquadrare ${rm.name} nel 3D`}
                         aria-label={`Inquadra ${rm.name} nel 3D (${summary.confirmedCount} pareti confermate su ${summary.totalCount})`}
-                        className={`px-1.5 py-1 rounded-md text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer hover:bg-white hover:text-indigo-600 dark:hover:bg-white/10 dark:hover:text-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                        className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md text-[11px] leading-none font-mono font-semibold tabular-nums transition-colors cursor-pointer hover:bg-white hover:text-indigo-600 dark:hover:bg-white/10 dark:hover:text-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           isAllConfirmed
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : isPartialConfirmed
                               ? 'text-indigo-600 dark:text-indigo-400'
-                              : 'text-slate-500 dark:text-stone-400'
+                              : 'text-slate-400 dark:text-stone-500'
                         }`}
                       >
-                        {summary.confirmedCount}/{summary.totalCount}
+                        <Ruler className="w-3 h-3 shrink-0" />
+                        <span>
+                          {summary.confirmedCount}/{summary.totalCount}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -4208,16 +4251,39 @@ export function MappaView({
                         );
                       };
 
+                      const isFurnSectionOpen = expandedFurnSections[rm.id] ?? true;
+
                       return (
-                        <div className="space-y-1.5">
-                          <div className="px-3 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                            <span>Arredi e misure</span>
-                            <span className="font-mono tabular-nums normal-case">
+                        <div>
+                          <button
+                            type="button"
+                            aria-expanded={isFurnSectionOpen}
+                            onClick={() =>
+                              setExpandedFurnSections((prev) => ({
+                                ...prev,
+                                [rm.id]: !(prev[rm.id] ?? true),
+                              }))
+                            }
+                            className={`w-full px-3 py-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
+                              isFurnSectionOpen ? 'mb-1' : ''
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              {isFurnSectionOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span className="truncate">Arredi e misure</span>
+                            </span>
+                            <span className="font-mono tabular-nums normal-case shrink-0">
                               {roomFurnMeasures.confirmedItems}/{roomFurnMeasures.totalItems}{' '}
                               confermati
                             </span>
-                          </div>
+                          </button>
 
+                          {isFurnSectionOpen && (
+                          <div className="space-y-1.5">
                           {roomGroups.map((grp) => {
                             const members = grp.memberIds
                               .map((id) => roomFurn.find((f) => f.id === id))
@@ -4283,20 +4349,45 @@ export function MappaView({
                               {standaloneFurn.map((furn) => renderSidebarFurnitureRow(furn))}
                             </div>
                           )}
+                          </div>
+                          )}
                         </div>
                       );
                     })()}
 
                     {/* Composite Wall Segments & Gaps Between Furniture */}
-                    {roomComposites.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="px-3 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                          <span>Tratti e spazi tra arredi</span>
-                          <span className="font-mono tabular-nums normal-case">
+                    {roomComposites.length > 0 && (() => {
+                      const isSegsSectionOpen = expandedSegSections[rm.id] ?? true;
+                      return (
+                      <div>
+                        <button
+                          type="button"
+                          aria-expanded={isSegsSectionOpen}
+                          onClick={() =>
+                            setExpandedSegSections((prev) => ({
+                              ...prev,
+                              [rm.id]: !(prev[rm.id] ?? true),
+                            }))
+                          }
+                          className={`w-full px-3 py-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
+                            isSegsSectionOpen ? 'mb-1' : ''
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 min-w-0">
+                            {isSegsSectionOpen ? (
+                              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span className="truncate">Tratti e spazi tra arredi</span>
+                          </span>
+                          <span className="font-mono tabular-nums normal-case shrink-0">
                             {roomSegs.confirmed}/{roomSegs.total} confermati
                           </span>
-                        </div>
+                        </button>
 
+                        {isSegsSectionOpen && (
+                        <div className="border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 bg-white dark:bg-stone-900/90">
                         {roomComposites.map((cg) => {
                           const cgConfirmed = cg.segments.filter((s) => s.isExact).length;
                           const cgTotal = cg.segments.length;
@@ -4309,12 +4400,12 @@ export function MappaView({
                           return (
                             <div
                               key={cg.id}
-                              className={`mx-2.5 rounded-lg border overflow-hidden transition-colors bg-white dark:bg-stone-900 ${
+                              className={`transition-colors ${
                                 isFullWallSelected
-                                  ? 'border-indigo-500 ring-1 ring-indigo-500/40 dark:border-indigo-400'
+                                  ? 'ring-1 ring-inset ring-indigo-500/50 dark:ring-indigo-400/50'
                                   : isCgActive
-                                    ? 'border-indigo-300 dark:border-indigo-500/45'
-                                    : 'border-slate-200 dark:border-white/12'
+                                    ? 'ring-1 ring-inset ring-indigo-300/60 dark:ring-indigo-500/35'
+                                    : ''
                               }`}
                             >
                               <button
@@ -4327,14 +4418,14 @@ export function MappaView({
                                     compositeGroupId: cg.id,
                                   })
                                 }
-                                className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] transition-colors ${
+                                className={`w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] transition-colors ${
                                   isFullWallSelected
                                     ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
                                     : 'bg-slate-50/75 dark:bg-white/[0.025] hover:bg-slate-100/70 dark:hover:bg-white/[0.05]'
                                 }`}
                               >
                                 <span className="text-[11px] font-bold text-slate-800 dark:text-stone-100 truncate">
-                                  {cg.title}
+                                  {formatSimpleWallTitle(cg.title)}
                                 </span>
                                 <span className="flex items-center gap-1.5 shrink-0">
                                   <span className="text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-stone-200">
@@ -4378,7 +4469,7 @@ export function MappaView({
                                     <div
                                       key={seg.id}
                                       data-segment-row={seg.id}
-                                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
+                                      className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors ${
                                         isSegTargetSelected
                                           ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/60'
                                           : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.025]'
@@ -4512,8 +4603,11 @@ export function MappaView({
                             </div>
                           );
                         })}
+                        </div>
+                        )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Remaining Unstructured Perimeter Measures List (hidden when all walls/openings are covered by composite walls) */}
                     {summary.items.length > 0 && (
@@ -4627,7 +4721,9 @@ export function MappaView({
                       );
                       const roomGlazingOpenings = model.openings.filter(
                         (o) =>
-                          o.roomId === rm.id && (o.kind === 'vetrata' || o.kind === 'window')
+                          (o.roomId === rm.id && (o.kind === 'vetrata' || o.kind === 'window')) ||
+                          (rm.id === 'terrazza_est' && o.id === 'op_vetrata_salone') ||
+                          (rm.id === 'terrazza_ovest' && o.id === 'op_vetrata_salone_ovest')
                       );
                       const roomVetrataKeys = Array.from(
                         new Set(roomGlazingOpenings.map((o) => getMappaPhysicalOpeningKey(o)))
@@ -4756,7 +4852,7 @@ export function MappaView({
                               type="button"
                               onClick={() => {
                                 const nextOpen = !anyCurtainOpen;
-                                if (nextOpen) setShowFurniture(true);
+                                if (nextOpen && rm.id !== 'terrazza_ovest') setShowFurniture(true);
                                 setCurtainOpenByKey((prev) => {
                                   const next = { ...prev };
                                   for (const c of roomCurtains) {
@@ -4773,13 +4869,55 @@ export function MappaView({
                               <span>
                                 {anyCurtainOpen
                                   ? roomCurtains.length > 1
-                                    ? 'Chiudi tende'
+                                    ? rm.id === 'terrazza_ovest'
+                                      ? 'Chiudi tutte le tende'
+                                      : 'Chiudi tende'
                                     : 'Chiudi tenda'
                                   : roomCurtains.length > 1
-                                    ? 'Apri tende'
+                                    ? rm.id === 'terrazza_ovest'
+                                      ? 'Apri tutte le tende'
+                                      : 'Apri tende'
                                     : 'Apri tenda'}
                               </span>
                             </button>
+                          )}
+
+                          {rm.id === 'terrazza_ovest' && roomCurtains.length > 1 && (
+                            <div className="col-span-full grid grid-cols-2 gap-1.5 pt-0.5">
+                              {roomCurtains.map((c, idx) => {
+                                const isOpen = curtainOpenByKey[c.id] ?? true;
+                                const shortLabel =
+                                  idx === 0
+                                    ? 'Tenda 1 · Nord'
+                                    : idx === 1
+                                      ? 'Tenda 2 · Roberta'
+                                      : idx === 2
+                                        ? 'Tenda 3 · Salone'
+                                        : 'Tenda 4 · Sud-Ovest';
+                                return (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setCurtainOpenByKey((prev) => ({
+                                        ...prev,
+                                        [c.id]: !(prev[c.id] ?? true),
+                                      }))
+                                    }
+                                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-between gap-1.5 whitespace-nowrap transition-colors ${
+                                      !isOpen
+                                        ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-500/60 dark:bg-indigo-950/50 dark:text-indigo-200'
+                                        : 'border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10'
+                                    }`}
+                                  >
+                                    <span className="truncate">{shortLabel}</span>
+                                    <span className="text-[10px] font-medium opacity-75">
+                                      {isOpen ? 'Su' : 'Giù'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
                         </div>
                       );

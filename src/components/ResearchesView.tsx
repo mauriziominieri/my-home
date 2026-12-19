@@ -1509,6 +1509,21 @@ export function ResearchesView({
   const collapsedRoomsRef = useRef(collapsedRooms);
   collapsedRoomsRef.current = collapsedRooms;
   const [highlightedResearchId, setHighlightedResearchId] = useState<string | null>(null);
+  const focusScrollTimerRef = useRef<number | null>(null);
+  const focusClearTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
+      if (focusClearTimerRef.current !== null) {
+        window.clearTimeout(focusClearTimerRef.current);
+        focusClearTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!focusResearchRequest?.researchId) return;
@@ -1528,20 +1543,38 @@ export function ResearchesView({
     }
     onConsumeFocusResearch?.();
     if (!target || typeof window === 'undefined') return;
-    const scrollTimer = window.setTimeout(() => {
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current);
+      focusScrollTimerRef.current = null;
+    }
+    if (focusClearTimerRef.current !== null) {
+      window.clearTimeout(focusClearTimerRef.current);
+      focusClearTimerRef.current = null;
+    }
+    let attempts = 0;
+    const maxAttempts = 12;
+    const tryScroll = () => {
       const mobileViewport = window.matchMedia('(max-width: 767px)').matches;
       const el = document.getElementById(
         mobileViewport ? `research-mobile-card-${target.id}` : `research-card-${target.id}`
       );
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 90);
-    const clearTimer = window.setTimeout(() => {
-      setHighlightedResearchId((curr) => (curr === target.id ? null : curr));
-    }, 2800);
-    return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        focusScrollTimerRef.current = null;
+        return;
+      }
+      attempts += 1;
+      if (attempts < maxAttempts) {
+        focusScrollTimerRef.current = window.setTimeout(tryScroll, 80);
+      } else {
+        focusScrollTimerRef.current = null;
+      }
     };
+    focusScrollTimerRef.current = window.setTimeout(tryScroll, 80);
+    focusClearTimerRef.current = window.setTimeout(() => {
+      setHighlightedResearchId((curr) => (curr === target.id ? null : curr));
+      focusClearTimerRef.current = null;
+    }, 3200);
   }, [focusResearchRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -8762,10 +8795,10 @@ export function ResearchesView({
                       type="button"
                       onClick={() => onOpenFurnitureOnMap?.(furn.id)}
                       title={`Mostra "${furn.label}" nella mappa della casa`}
-                      className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 dark:text-emerald-300 dark:hover:text-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:border-emerald-500/35 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:hover:text-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-500/35 rounded-lg transition-colors whitespace-nowrap"
                     >
                       <MapPin className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
-                      <span className="truncate max-w-[140px]">Mappa · {furn.label}</span>
+                      <span>Mappa</span>
                     </button>
                   ))}
 

@@ -364,7 +364,12 @@ export type MappaCompositeWallGroupId =
   | 'composite_terrazza_sud'
   | 'composite_terrazza_ovest_salone'
   | 'composite_terrazza_casa_est'
-  | 'composite_terrazza_casa_nord';
+  | 'composite_terrazza_casa_nord'
+  | 'composite_tovest_ovest'
+  | 'composite_tovest_nord'
+  | 'composite_tovest_sud'
+  | 'composite_tovest_casa_nord'
+  | 'composite_tovest_casa_salone';
 
 export interface MappaCompositeSegment {
   id: string;
@@ -565,10 +570,15 @@ export type MappaFurnitureId =
   | 'furn_rip_termostato'
   | 'furn_rip_cassetta_alta'
   | 'furn_rip_ripetitore_wifi'
+  | 'furn_rip_plafoniera'
   | 'furn_tovest_scaffale_piante'
   | 'furn_tovest_sdraio_blu'
   | 'furn_tovest_rubinetto'
   | 'furn_tovest_cassetta_muro'
+  | 'furn_tovest_tenda_1'
+  | 'furn_tovest_tenda_2'
+  | 'furn_tovest_tenda_3'
+  | 'furn_tovest_tenda_4'
   | 'furn_ospiti_colonna'
   | 'furn_ospiti_plafoniera'
   | 'furn_bagno_mobile'
@@ -4881,6 +4891,130 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
   });
 
+  // --- Terrazza Ovest perimeter faces (matching Terrazza Est convention) ---
+  {
+    const tovMatOuterWestX = r3(matWestX - tExt);
+    const tovSalOuterWestX = r3(saloneWestX - tExt);
+    const tovOuterX = r3(tovMatOuterWestX - 1.15);
+    const tovNorthZ = -tExt;
+    const tovStepZ = saloneStartZ;
+    const tovSouthZ = r3(saloneSouthWallZ + tExt);
+
+    pushFace({
+      id: 'face_tovest_ovest',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Fronte Ovest Terrazza Ovest (5 colonne + vetri)',
+      wallKind: 'exterior',
+      x1: tovOuterX,
+      z1: tovNorthZ,
+      x2: tovOuterX,
+      z2: tovSouthZ,
+      nx: 1,
+      nz: 0,
+      heightM: r3(0.29 + terraceGlassHeightM),
+      thicknessM: 0.18,
+      isExact: false,
+      parentWallTotalM: r3(tovSouthZ - tovNorthZ),
+      parentWallDescription: '5 colonne strutturali e 4 campate in vetro satinato (angolo SO stretto)',
+      compositeGroupId: 'composite_tovest_ovest',
+    });
+    pushFace({
+      id: 'face_tovest_nord',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Parapetto Nord Terrazza Ovest',
+      wallKind: 'exterior',
+      x1: tovOuterX,
+      z1: tovNorthZ,
+      x2: tovMatOuterWestX,
+      z2: tovNorthZ,
+      nx: 0,
+      nz: 1,
+      heightM: r3(0.29 + terraceGlassHeightM),
+      thicknessM: 0.12,
+      isExact: false,
+      parentWallTotalM: r3(tovMatOuterWestX - tovOuterX),
+      parentWallDescription: 'Colonna NO (18 cm) + balaustra in vetro satinato',
+      compositeGroupId: 'composite_tovest_nord',
+    });
+    pushFace({
+      id: 'face_tovest_sud',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Parapetto Sud Terrazza Ovest',
+      wallKind: 'exterior',
+      x1: tovOuterX,
+      z1: tovSouthZ,
+      x2: tovSalOuterWestX,
+      z2: tovSouthZ,
+      nx: 0,
+      nz: -1,
+      heightM: r3(0.29 + terraceGlassHeightM),
+      thicknessM: 0.12,
+      isExact: false,
+      parentWallTotalM: r3(tovSalOuterWestX - tovOuterX),
+      parentWallDescription: 'Colonna SO (18 cm) + balaustra in vetro satinato',
+      compositeGroupId: 'composite_tovest_sud',
+    });
+    pushFace({
+      id: 'face_tovest_casa_nord',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Parete Ovest Matrimoniale e Roberta (lato Terrazza Ovest)',
+      wallKind: 'exterior',
+      x1: tovMatOuterWestX,
+      z1: tovNorthZ,
+      x2: tovMatOuterWestX,
+      z2: tovStepZ,
+      nx: -1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+      parentWallTotalM: r3(tovStepZ - tovNorthZ),
+      parentWallDescription: 'Tratti muro + vetrata Matrimoniale + tratto centrale + vetrata Roberta',
+      editableThicknessKey: 'exteriorWallThicknessM',
+      compositeGroupId: 'composite_tovest_casa_nord',
+    });
+    pushFace({
+      id: 'face_tovest_rientro',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Rientro Sud Camera Roberta (lato alcova Terrazza Ovest)',
+      wallKind: 'exterior',
+      x1: tovMatOuterWestX,
+      z1: tovStepZ,
+      x2: tovSalOuterWestX,
+      z2: tovStepZ,
+      nx: 0,
+      nz: 1,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+    });
+    pushFace({
+      id: 'face_tovest_casa_salone',
+      roomId: 'terrazza_ovest',
+      roomName: 'Terrazza Ovest',
+      label: 'Parete Ovest Salone e Ripostiglio (lato Terrazza Ovest)',
+      wallKind: 'exterior',
+      x1: tovSalOuterWestX,
+      z1: tovStepZ,
+      x2: tovSalOuterWestX,
+      z2: tovSouthZ,
+      nx: -1,
+      nz: 0,
+      heightM: H,
+      thicknessM: tExt,
+      isExact: false,
+      parentWallTotalM: r3(tovSouthZ - tovStepZ),
+      parentWallDescription: 'Tratto nord Salone + vetrata ovest Salone + tratto sud Ripostiglio',
+      editableThicknessKey: 'exteriorWallThicknessM',
+      compositeGroupId: 'composite_tovest_casa_salone',
+    });
+  }
+
   // =========================================================================
   // 4. ROOM VOLUMES (FLOOR RECTANGLES + CAMERA FOCUS METADATA)
   // =========================================================================
@@ -8833,8 +8967,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     shortLabel: 'Corn. est. N',
                     lengthM: saloneVetrataOuterNorthM,
                     kind: 'opening' as const,
-                    targetKind: 'face' as const,
-                    targetId: 'face_terrazza_ovest_salone',
+                    targetKind: 'opening' as const,
+                    targetId: 'op_vetrata_salone',
                   },
                   {
                     id: 'seg_terr_ovest_sal_cornice_int_n',
@@ -8842,8 +8976,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     shortLabel: 'Corn. int. N',
                     lengthM: r3(saloneVetrataInnerNorthM + saloneVetrataStileNorthM),
                     kind: 'opening' as const,
-                    targetKind: 'face' as const,
-                    targetId: 'face_terrazza_ovest_salone',
+                    targetKind: 'opening' as const,
+                    targetId: 'op_vetrata_salone',
                   },
                   {
                     id: 'seg_terr_ovest_sal_vetrata',
@@ -8853,8 +8987,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                       saloneVetrataGlass1M + saloneVetrataCenterMullionM + saloneVetrataGlass2M
                     ),
                     kind: 'opening' as const,
-                    targetKind: 'face' as const,
-                    targetId: 'face_terrazza_ovest_salone',
+                    targetKind: 'opening' as const,
+                    targetId: 'op_vetrata_salone',
                   },
                   {
                     id: 'seg_terr_ovest_sal_cornice_int_s',
@@ -8862,8 +8996,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     shortLabel: 'Corn. int. S',
                     lengthM: saloneVetrataStileSouthM,
                     kind: 'opening' as const,
-                    targetKind: 'face' as const,
-                    targetId: 'face_terrazza_ovest_salone',
+                    targetKind: 'opening' as const,
+                    targetId: 'op_vetrata_salone',
                   },
                   {
                     id: 'seg_terr_ovest_sal_cornice_est_s',
@@ -8871,8 +9005,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     shortLabel: 'Corn. est. S',
                     lengthM: saloneVetrataOuterSouthM,
                     kind: 'opening' as const,
-                    targetKind: 'face' as const,
-                    targetId: 'face_terrazza_ovest_salone',
+                    targetKind: 'opening' as const,
+                    targetId: 'op_vetrata_salone',
                   },
                   {
                     id: 'seg_terr_ovest_sal_sud',
@@ -9288,6 +9422,306 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               })(),
             ];
           })(),
+        ];
+      })(),
+      ...(() => {
+        const tovMatOuterWestX = r3(matWestX - tExt);
+        const tovSalOuterWestX = r3(saloneWestX - tExt);
+        const tovOuterX = r3(tovMatOuterWestX - 1.15);
+        const tovNorthZ = -tExt;
+        const tovStepZ = saloneStartZ;
+        const tovSouthZ = r3(saloneSouthWallZ + tExt);
+        const tovPillarW = 0.18;
+        const tovSmallSwBayW = 0.95;
+        const tovGlassH = r3(0.29 + terraceGlassHeightM);
+        const tovPillarZList = [
+          tovNorthZ + 0.09,
+          (tovNorthZ + tovStepZ) / 2,
+          tovStepZ,
+          Math.max(tovStepZ + 1.0, tovSouthZ - 0.09 - tovPillarW - tovSmallSwBayW),
+          tovSouthZ - 0.09,
+        ];
+
+        const makeGlassPaneSegs = (
+          prefix: string,
+          totalLen: number,
+          faceId: string,
+          labelCtx: string
+        ): MappaCompositeSegment[] => {
+          const cleanLen = r3(Math.max(0.05, totalLen));
+          const count = Math.max(1, Math.round(cleanLen / 1.1));
+          const baseW = r3(cleanLen / count);
+          return Array.from({ length: count }, (_, idx) => {
+            const w =
+              idx === count - 1
+                ? r3(Math.max(0.05, cleanLen - baseW * (count - 1)))
+                : baseW;
+            return {
+              id: `${prefix}_${idx + 1}`,
+              label:
+                count === 1
+                  ? `Vetro ${labelCtx} (${formatMappaMeasurement(w)})`
+                  : `Vetro ${idx + 1} ${labelCtx} (${formatMappaMeasurement(w)})`,
+              shortLabel: count === 1 ? 'Vetro' : `Vetro ${idx + 1}`,
+              lengthM: w,
+              kind: 'opening' as const,
+              targetKind: 'face' as const,
+              targetId: faceId,
+            };
+          });
+        };
+
+        // 1) Fronte Ovest: 5 columns + 4 frosted glass balustrade bays
+        const ovestSegs: MappaCompositeSegment[] = [];
+        const pillarLabels = ['Colonna NO', 'Colonna 2', 'Colonna 3', 'Colonna 4', 'Colonna SO'];
+        for (let pi = 0; pi < tovPillarZList.length; pi++) {
+          ovestSegs.push({
+            id: `seg_tovest_ovest_pilastro_${pi + 1}`,
+            label: `${pillarLabels[pi]} fronte ovest (${formatMappaMeasurement(tovPillarW)})`,
+            shortLabel: pillarLabels[pi],
+            lengthM: tovPillarW,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_tovest_ovest',
+          });
+          if (pi < tovPillarZList.length - 1) {
+            const bayLen = r3(
+              tovPillarZList[pi + 1] - tovPillarW / 2 - (tovPillarZList[pi] + tovPillarW / 2)
+            );
+            const bayDesc =
+              pi === 3 ? 'angolo piccolo SO' : `campata ${pi + 1}`;
+            ovestSegs.push(
+              ...makeGlassPaneSegs(
+                `seg_tovest_ovest_vetro_${pi + 1}`,
+                bayLen,
+                'face_tovest_ovest',
+                bayDesc
+              )
+            );
+          }
+        }
+
+        // 2) North return balustrade
+        const nordTotalM = r3(Math.max(0.25, tovMatOuterWestX - tovOuterX));
+        const nordGlassM = r3(Math.max(0.05, nordTotalM - tovPillarW));
+        const nordSegs: MappaCompositeSegment[] = [
+          {
+            id: 'seg_tovest_nord_pilastro_no',
+            label: `Colonna NO (${formatMappaMeasurement(tovPillarW)})`,
+            shortLabel: 'Colonna NO',
+            lengthM: tovPillarW,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_tovest_nord',
+          },
+          ...makeGlassPaneSegs('seg_tovest_nord_vetro', nordGlassM, 'face_tovest_nord', 'parapetto Nord'),
+        ];
+
+        // 3) South return balustrade
+        const sudTotalM = r3(Math.max(0.25, tovSalOuterWestX - tovOuterX));
+        const sudGlassM = r3(Math.max(0.05, sudTotalM - tovPillarW));
+        const sudSegs: MappaCompositeSegment[] = [
+          {
+            id: 'seg_tovest_sud_pilastro_so',
+            label: `Colonna SO (${formatMappaMeasurement(tovPillarW)})`,
+            shortLabel: 'Colonna SO',
+            lengthM: tovPillarW,
+            kind: 'wall',
+            targetKind: 'face',
+            targetId: 'face_tovest_sud',
+          },
+          ...makeGlassPaneSegs('seg_tovest_sud_vetro', sudGlassM, 'face_tovest_sud', 'parapetto Sud'),
+        ];
+
+        // 4) House West wall along North corridor (Matrimoniale + Roberta)
+        const cnSegs: MappaCompositeSegment[] = [];
+        const opVMat = openings.find((o) => o.id === 'op_vetrata_matrimoniale');
+        const opVRob = openings.find((o) => o.id === 'op_vetrata_roberta');
+        const pushWallSpan = (
+          arr: MappaCompositeSegment[],
+          id: string,
+          label: string,
+          shortLabel: string,
+          len: number,
+          faceId: string
+        ) => {
+          if (len > 0.01) {
+            arr.push({
+              id,
+              label: `${label} (${formatMappaMeasurement(r3(len))})`,
+              shortLabel,
+              lengthM: r3(len),
+              kind: 'wall',
+              targetKind: 'face',
+              targetId: faceId,
+            });
+          }
+        };
+        let cnCursor = tovNorthZ;
+        if (opVMat) {
+          const s = r3(opVMat.cz - opVMat.widthM / 2);
+          const e = r3(opVMat.cz + opVMat.widthM / 2);
+          pushWallSpan(cnSegs, 'seg_tovest_cn_mat_n', 'Parete nord Matrimoniale', 'Muro N', s - cnCursor, 'face_tovest_casa_nord');
+          cnSegs.push({
+            id: 'seg_tovest_cn_vet_mat',
+            label: `Vetrata Matrimoniale (${formatMappaMeasurement(opVMat.widthM)})`,
+            shortLabel: 'Vetrata Mat.',
+            lengthM: opVMat.widthM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_matrimoniale',
+          });
+          cnCursor = e;
+        }
+        if (opVRob) {
+          const s = r3(opVRob.cz - opVRob.widthM / 2);
+          const e = r3(opVRob.cz + opVRob.widthM / 2);
+          pushWallSpan(cnSegs, 'seg_tovest_cn_centro', 'Parete tra le vetrate', 'Muro centro', s - cnCursor, 'face_tovest_casa_nord');
+          cnSegs.push({
+            id: 'seg_tovest_cn_vet_rob',
+            label: `Vetrata Roberta (${formatMappaMeasurement(opVRob.widthM)})`,
+            shortLabel: 'Vetrata Rob.',
+            lengthM: opVRob.widthM,
+            kind: 'opening',
+            targetKind: 'opening',
+            targetId: 'op_vetrata_roberta',
+          });
+          cnCursor = e;
+        }
+        pushWallSpan(cnSegs, 'seg_tovest_cn_rob_s', 'Parete sud Roberta', 'Muro S', tovStepZ - cnCursor, 'face_tovest_casa_nord');
+
+        // 5) House West wall along wide South patio (Salone + Ripostiglio) — split vetrata into cornici + glass matching Salone
+        const csSegs: MappaCompositeSegment[] = [];
+        let csCursor = tovStepZ;
+        if (hasSaloneOvestVetrata) {
+          const salOvestGlassW = r3(
+            saloneOvestVetrataGlass1M +
+              saloneOvestVetrataCenterMullionM +
+              saloneOvestVetrataGlass2M
+          );
+          pushWallSpan(csSegs, 'seg_tovest_cs_sal_n', 'Parete nord Salone lato terrazza', 'Muro N', saloneOvestVetrataStartZ - csCursor, 'face_tovest_casa_salone');
+          csSegs.push(
+            {
+              id: 'seg_tovest_cs_cornice_est_n',
+              label: 'Cornice esterna nord vetrata lato terrazza (8 cm)',
+              shortLabel: 'Corn. est. N',
+              lengthM: saloneOvestVetrataOuterNorthM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_salone_ovest',
+            },
+            {
+              id: 'seg_tovest_cs_cornice_int_n',
+              label: 'Cornice interna nord vetrata lato terrazza (12 cm)',
+              shortLabel: 'Corn. int. N',
+              lengthM: saloneOvestVetrataStileNorthM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_salone_ovest',
+            },
+            {
+              id: 'seg_tovest_cs_vetrata',
+              label: 'Vetrata Ovest Salone lato terrazza (101 / 11 / 101 cm)',
+              shortLabel: 'Vetrata',
+              lengthM: salOvestGlassW,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_salone_ovest',
+            },
+            {
+              id: 'seg_tovest_cs_cornice_int_s',
+              label: 'Cornice interna sud vetrata lato terrazza (12 cm)',
+              shortLabel: 'Corn. int. S',
+              lengthM: saloneOvestVetrataStileSouthM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_salone_ovest',
+            },
+            {
+              id: 'seg_tovest_cs_cornice_est_s',
+              label: 'Cornice esterna sud vetrata lato terrazza (8 cm)',
+              shortLabel: 'Corn. est. S',
+              lengthM: saloneOvestVetrataOuterSouthM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_salone_ovest',
+            }
+          );
+          csCursor = saloneOvestVetrataEndZ;
+        }
+        pushWallSpan(csSegs, 'seg_tovest_cs_sal_s', 'Parete sud Salone / Ripostiglio', 'Muro S', tovSouthZ - csCursor, 'face_tovest_casa_salone');
+
+        return [
+          {
+            id: 'composite_tovest_ovest' as const,
+            title: 'Fronte Ovest Terrazza Ovest (5 colonne · 4 campate vetrate)',
+            roomId: 'terrazza_ovest' as const,
+            totalLengthM: r3(tovSouthZ - tovNorthZ),
+            x1: tovOuterX,
+            z1: tovNorthZ,
+            x2: tovOuterX,
+            z2: tovSouthZ,
+            nx: 1,
+            nz: 0,
+            heightM: tovGlassH,
+            segments: ovestSegs,
+          },
+          {
+            id: 'composite_tovest_nord' as const,
+            title: 'Parapetto Nord Terrazza Ovest (colonna NO · vetri)',
+            roomId: 'terrazza_ovest' as const,
+            totalLengthM: nordTotalM,
+            x1: tovOuterX,
+            z1: tovNorthZ,
+            x2: tovMatOuterWestX,
+            z2: tovNorthZ,
+            nx: 0,
+            nz: 1,
+            heightM: tovGlassH,
+            segments: nordSegs,
+          },
+          {
+            id: 'composite_tovest_sud' as const,
+            title: 'Parapetto Sud Terrazza Ovest (colonna SO · vetri)',
+            roomId: 'terrazza_ovest' as const,
+            totalLengthM: sudTotalM,
+            x1: tovOuterX,
+            z1: tovSouthZ,
+            x2: tovSalOuterWestX,
+            z2: tovSouthZ,
+            nx: 0,
+            nz: -1,
+            heightM: tovGlassH,
+            segments: sudSegs,
+          },
+          {
+            id: 'composite_tovest_casa_nord' as const,
+            title: 'Parete Ovest Matrimoniale e Roberta (lato Terrazza Ovest)',
+            roomId: 'terrazza_ovest' as const,
+            totalLengthM: r3(tovStepZ - tovNorthZ),
+            x1: tovMatOuterWestX,
+            z1: tovNorthZ,
+            x2: tovMatOuterWestX,
+            z2: tovStepZ,
+            nx: -1,
+            nz: 0,
+            heightM: H,
+            segments: cnSegs,
+          },
+          {
+            id: 'composite_tovest_casa_salone' as const,
+            title: 'Parete Ovest Salone e Ripostiglio (lato Terrazza Ovest)',
+            roomId: 'terrazza_ovest' as const,
+            totalLengthM: r3(tovSouthZ - tovStepZ),
+            x1: tovSalOuterWestX,
+            z1: tovStepZ,
+            x2: tovSalOuterWestX,
+            z2: tovSouthZ,
+            nx: -1,
+            nz: 0,
+            heightM: H,
+            segments: csSegs,
+          },
         ];
       })(),
     ];
@@ -11642,6 +12076,70 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               colorHex: '#f1f5f9',
               linkedProductId: links.furn_tovest_cassetta_muro,
             },
+            ...(() => {
+              const tovPillarW = 0.18;
+              const tovSmallSwBayW = 0.95;
+              const tovPillarZList = [
+                tOvestNorthZ + 0.09,
+                (tOvestNorthZ + tOvestStepZ) / 2,
+                tOvestStepZ,
+                Math.max(tOvestStepZ + 1.0, tOvestSouthZ - 0.09 - tovPillarW - tovSmallSwBayW),
+                tOvestSouthZ - 0.09,
+              ];
+              const tovAwningTopY = H - 0.14;
+              const tovAwningDropH = r3(Math.max(1.2, tovAwningTopY - 0.11));
+              const tovAwningRollerX = r3(tOvestOuterX + tovPillarW + 0.025);
+              const meta: Array<{
+                id: 'furn_tovest_tenda_1' | 'furn_tovest_tenda_2' | 'furn_tovest_tenda_3' | 'furn_tovest_tenda_4';
+                label: string;
+                subtitle: string;
+              }> = [
+                {
+                  id: 'furn_tovest_tenda_1',
+                  label: 'Tenda Sole Nord',
+                  subtitle: 'Tenda a caduta esterna bianca davanti a Camera Matrimoniale',
+                },
+                {
+                  id: 'furn_tovest_tenda_2',
+                  label: 'Tenda Sole Centro-Nord',
+                  subtitle: 'Tenda a caduta esterna bianca davanti a Camera Roberta',
+                },
+                {
+                  id: 'furn_tovest_tenda_3',
+                  label: 'Tenda Sole Salone',
+                  subtitle: 'Tenda a caduta esterna bianca campata ampia Salone',
+                },
+                {
+                  id: 'furn_tovest_tenda_4',
+                  label: 'Tenda Sole Sud-Ovest',
+                  subtitle: 'Tenda a caduta esterna bianca angolo piccolo sud-ovest tra le due colonne',
+                },
+              ];
+              return meta.map((m, idx) => {
+                const zA = tovPillarZList[idx] + tovPillarW / 2 + 0.02;
+                const zB = tovPillarZList[idx + 1] - tovPillarW / 2 - 0.02;
+                const aLen = r3(Math.max(0.4, zB - zA));
+                return {
+                  id: m.id,
+                  kind: 'curtain' as const,
+                  roomId: 'terrazza_ovest' as const,
+                  roomName: 'Terrazza Ovest',
+                  label: m.label,
+                  subtitle: m.subtitle,
+                  widthM: aLen,
+                  depthM: 0.11,
+                  heightM: tovAwningDropH,
+                  baseY: 0.11,
+                  spanX: 0.11,
+                  spanZ: aLen,
+                  cx: tovAwningRollerX,
+                  cz: r3((zA + zB) / 2),
+                  orientation: 'ovest' as const,
+                  colorHex: '#f4f1ea',
+                  linkedProductId: links[m.id],
+                };
+              });
+            })(),
           ];
         })(),
       ];
@@ -11867,6 +12365,25 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           orientation: 'sud' as const,
           colorHex: '#f8fafc',
           linkedProductId: links.furn_rip_ripetitore_wifi,
+        },
+        {
+          id: 'furn_rip_plafoniera' as const,
+          kind: 'ceiling_light' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Plafoniera LED Tonda',
+          subtitle: 'Plafoniera tonda bianca a soffitto Ø 32cm (misure stimate)',
+          widthM: 0.32,
+          depthM: 0.32,
+          heightM: 0.036,
+          baseY: r3(H - 0.036),
+          spanX: 0.32,
+          spanZ: 0.32,
+          cx: r3((ripWallLeftX + ripWallRightX) / 2 - 0.12),
+          cz: r3((ripZ1 + ripZ2) / 2),
+          orientation: 'nord' as const,
+          colorHex: '#e4e4e7',
+          linkedProductId: links.furn_rip_plafoniera,
         },
       ];
     })(),
