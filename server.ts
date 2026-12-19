@@ -1205,6 +1205,7 @@ interface CacheEntry<T> {
 const searchCache = new Map<string, CacheEntry<{ results: SearchResultDto[]; provider: string }>>();
 const manualCache = new Map<string, CacheEntry<ManualGuideDto>>();
 const inspectCache = new Map<string, CacheEntry<Record<string, unknown>>>();
+const nvidiaPriceListCache = new Map<string, CacheEntry<string>>();
 let geminiBlockedUntil = 0;
 
 interface SourceLinkDto {
@@ -2559,6 +2560,110 @@ async function startServer() {
     const num = Number.parseFloat(normalized);
     if (!Number.isFinite(num) || num <= 0 || num > 1000000) return undefined;
     return Math.round(num * 100) / 100;
+  }
+
+  function parseEuroPriceText(raw: string): number | undefined {
+    const cleaned = raw.replace(/\u00a0/g, ' ').trim();
+    const m =
+      cleaned.match(/(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|eur\b)/i) ||
+      cleaned.match(/(?:€|eur\b)\s*(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i);
+    if (!m?.[1]) return undefined;
+    const token = m[1].replace(/\s+/g, '');
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(token)) {
+      return parsePriceNumber(token.replace(/\./g, ''));
+    }
+    return parsePriceNumber(token);
+  }
+
+  async function extractNvidiaPriceFromHtml(
+    html: string,
+    pageUrl: string
+  ): Promise<number | undefined> {
+    let parsed: URL;
+    try {
+      parsed = new URL(pageUrl);
+    } catch {
+      return undefined;
+    }
+    if (!/(^|\.)nvidia\.com$/i.test(parsed.hostname)) return undefined;
+    const pathLower = parsed.pathname.toLowerCase();
+    const slugMatch = pathLower.match(/\/rtx-(\d{4}(?:-ti(?:-super)?|-super)?(?:-\d+gb)?)(?:\/|$)/i);
+    if (!slugMatch?.[1]) return undefined;
+    const modelKey = slugMatch[1].replace(/-/g, '');
+    const candidateKeys = [
+      `startingprice${modelKey}`,
+      ...(modelKey.includes('gb') ? [] : [`startingprice${modelKey}gb16`, `startingprice${modelKey}16gb`]),
+    ];
+
+    const scriptMatch = html.match(
+      /(?:https:\/\/www\.nvidia\.com)?(\/content\/dam\/[a-zA-Z0-9/_-]*pricejsmodule\/pricelist\.js)/i
+    );
+    if (!scriptMatch?.[1]) return undefined;
+    const pricelistUrl = `https://www.nvidia.com${scriptMatch[1]}`;
+
+    let jsText = '';
+    const cached = nvidiaPriceListCache.get(pricelistUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      jsText = cached.data;
+    } else {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+          const resp = await fetch(pricelistUrl, {
+            signal: controller.signal,
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'application/javascript,text/javascript,*/*;q=0.1',
+            },
+          });
+          if (!resp.ok) return undefined;
+          jsText = await resp.text();
+          if (jsText && jsText.length < 500_000) {
+            nvidiaPriceListCache.set(pricelistUrl, {
+              expiresAt: Date.now() + 30 * 60 * 1000,
+              data: jsText,
+            });
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    if (!jsText) return undefined;
+
+    const urlLocaleMatch = pathLower.match(/^\/([a-z]{2}-[a-z]{2})\//i);
+    const localesToTry = Array.from(
+      new Set([
+        ...(urlLocaleMatch?.[1] ? [urlLocaleMatch[1].toLowerCase()] : []),
+        'it-it',
+        'de-de',
+        'fr-fr',
+        'es-es',
+        'de-at',
+        'fr-be',
+        'nl-nl',
+        'fi-fi',
+      ])
+    );
+
+    for (const key of candidateKeys) {
+      const blockMatch = jsText.match(new RegExp(`${key}\\s*:\\s*\\{([\\s\\S]*?)\\}`, 'i'));
+      if (!blockMatch?.[1]) continue;
+      const block = blockMatch[1];
+      for (const locale of localesToTry) {
+        const locMatch = block.match(new RegExp(`['"]${locale}['"]\\s*:\\s*(['"])((?:\\\\.|[^\\\\])*?)\\1`, 'i'));
+        if (!locMatch?.[2]) continue;
+        const val = locMatch[2].replace(/\\'/g, "'").replace(/\\"/g, '"');
+        if (!/€|eur\b/i.test(val)) continue;
+        const price = parseEuroPriceText(val);
+        if (price !== undefined && price > 0) return price;
+      }
+    }
+    return undefined;
   }
 
   function stripHtmlTags(raw: string): string {
@@ -5570,6 +5675,10 @@ async function startServer() {
           parsePriceNumber(extractMetaContent(html, 'property', 'product:price:amount')) ??
           parsePriceNumber(extractMetaContent(html, 'property', 'og:price:amount')) ??
           parsePriceNumber(itemPropPriceM?.[1]);
+
+        if (priceEur === undefined) {
+          priceEur = await extractNvidiaPriceFromHtml(html, finalUrl);
+        }
 
         brand = (
           amazonDom?.brand ||

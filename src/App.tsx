@@ -7,6 +7,7 @@ import {
   DocumentData,
   query,
   serverTimestamp,
+  Timestamp,
   where,
 } from 'firebase/firestore';
 import {
@@ -405,6 +406,171 @@ function diffProductResearchFields(
   }
 
   return { changedFields, changedDetails };
+}
+
+const ALLOWED_RESEARCH_DOC_KEYS = new Set([
+  'ownerId', 'url', 'title', 'store', 'category', 'status', 'room',
+  'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
+  'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
+  'desiredComponents', 'peripherals', 'parentProductId', 'familyWarranty', 'createdAt',
+]);
+const REQUIRED_RESEARCH_DOC_KEYS = [
+  'ownerId', 'url', 'title', 'store', 'category', 'status', 'createdAt',
+];
+const ALLOWED_RESEARCH_ROOMS = new Set([
+  'salone', 'cucina', 'bagno1', 'bagno2', 'stanza_maurizio',
+  'stanza_roberta', 'stanza_matrimoniale', 'terrazza_ovest', 'terrazza_est',
+]);
+const ALLOWED_RESEARCH_CATEGORIES = new Set([
+  'elettrodomestici', 'elettronica', 'casa_arredo', 'fai_da_te', 'auto', 'abbigliamento', 'altro',
+]);
+const ALLOWED_RESEARCH_STATUSES = new Set(['da_valutare', 'da_acquistare', 'acquistato']);
+const ALLOWED_COMPONENT_ROLES = new Set([
+  'cpu', 'gpu', 'motherboard', 'ram', 'storage', 'psu', 'cooler', 'case', 'fan', 'other',
+]);
+const ALLOWED_COMPONENT_KEYS = new Set([
+  'id', 'role', 'name', 'priceEur', 'url', 'imageUrl', 'store', 'notes', 'purchased',
+]);
+const ALLOWED_PERIPHERAL_ROLES = new Set([
+  'monitor', 'controller', 'keyboard', 'mouse', 'audio', 'webcam', 'mic', 'dock', 'desk_mat', 'other',
+]);
+
+function checkResearchSubItemRule(
+  label: string,
+  entry: unknown,
+  allowedRoles: Set<string>
+): string[] {
+  const issues: string[] = [];
+  if (!entry || typeof entry !== 'object') {
+    issues.push(`${label}: non è un oggetto`);
+    return issues;
+  }
+  const c = entry as Record<string, unknown>;
+  const keys = Object.keys(c);
+  for (const req of ['id', 'role', 'name']) {
+    if (!(req in c)) issues.push(`${label}.${req} mancante`);
+  }
+  const extra = keys.filter((k) => !ALLOWED_COMPONENT_KEYS.has(k));
+  if (extra.length > 0) issues.push(`${label}: chiavi non consentite (${extra.join(', ')})`);
+  if (typeof c.id !== 'string' || c.id.length < 1 || c.id.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(c.id)) {
+    issues.push(`${label}.id non valido`);
+  }
+  if (typeof c.role !== 'string' || !allowedRoles.has(c.role)) {
+    issues.push(`${label}.role non valido (${String(c.role)})`);
+  }
+  if (typeof c.name !== 'string' || c.name.length < 1 || c.name.length > 120) {
+    issues.push(`${label}.name lunghezza non valida (${typeof c.name === 'string' ? c.name.length : typeof c.name})`);
+  }
+  if ('priceEur' in c && (typeof c.priceEur !== 'number' || c.priceEur < 0 || c.priceEur > 1000000)) {
+    issues.push(`${label}.priceEur non valido`);
+  }
+  if ('url' in c && (typeof c.url !== 'string' || c.url.length < 8 || c.url.length > 1000 || !/^https?:\/\/.+/.test(c.url))) {
+    issues.push(`${label}.url non valido (len ${typeof c.url === 'string' ? c.url.length : typeof c.url})`);
+  }
+  if ('imageUrl' in c && (typeof c.imageUrl !== 'string' || c.imageUrl.length < 8 || c.imageUrl.length > 1000 || !/^https?:\/\/.+/.test(c.imageUrl))) {
+    issues.push(`${label}.imageUrl non valido (len ${typeof c.imageUrl === 'string' ? c.imageUrl.length : typeof c.imageUrl})`);
+  }
+  if ('store' in c && (typeof c.store !== 'string' || c.store.length > 60)) {
+    issues.push(`${label}.store non valido (len ${typeof c.store === 'string' ? c.store.length : typeof c.store})`);
+  }
+  if ('notes' in c && (typeof c.notes !== 'string' || c.notes.length > 200)) {
+    issues.push(`${label}.notes non valido (len ${typeof c.notes === 'string' ? c.notes.length : typeof c.notes})`);
+  }
+  if ('purchased' in c && typeof c.purchased !== 'boolean') {
+    issues.push(`${label}.purchased non valido`);
+  }
+  return issues;
+}
+
+function diagnoseProductResearchRuleIssues(
+  rawExisting: DocumentData | undefined,
+  writePayload: Record<string, unknown>,
+  expectedOwnerId: string
+): string[] {
+  const issues: string[] = [];
+  if (!rawExisting) {
+    issues.push('documento originale non trovato in cache');
+    return issues;
+  }
+  const merged: Record<string, unknown> = { ...rawExisting };
+  for (const [k, v] of Object.entries(writePayload)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Timestamp) && !(v instanceof Date)) {
+      // FieldValue.delete() sentinel cannot be inspected directly without instanceof, skip deletion markers
+      if (v.constructor?.name !== 'Object') {
+        delete merged[k];
+        continue;
+      }
+    }
+    merged[k] = v;
+  }
+  for (const req of REQUIRED_RESEARCH_DOC_KEYS) {
+    if (!(req in merged)) issues.push(`campo obbligatorio mancante: ${req}`);
+  }
+  const extraKeys = Object.keys(merged).filter((k) => !ALLOWED_RESEARCH_DOC_KEYS.has(k));
+  if (extraKeys.length > 0) issues.push(`chiavi extra non consentite: ${extraKeys.join(', ')}`);
+  if (merged.ownerId !== expectedOwnerId) {
+    issues.push(`ownerId mismatch (${String(merged.ownerId)} vs ${expectedOwnerId})`);
+  }
+  if (typeof merged.url !== 'string' || merged.url.length < 8 || merged.url.length > 1000 || !/^https?:\/\/.+/.test(merged.url)) {
+    issues.push(`url non valido (len ${typeof merged.url === 'string' ? merged.url.length : typeof merged.url})`);
+  }
+  if (typeof merged.title !== 'string' || merged.title.length < 1 || merged.title.length > 160) {
+    issues.push(`title non valido (len ${typeof merged.title === 'string' ? merged.title.length : typeof merged.title})`);
+  }
+  if (typeof merged.store !== 'string' || merged.store.length < 1 || merged.store.length > 60) {
+    issues.push(`store non valido (len ${typeof merged.store === 'string' ? merged.store.length : typeof merged.store})`);
+  }
+  if (typeof merged.category !== 'string' || !ALLOWED_RESEARCH_CATEGORIES.has(merged.category)) {
+    issues.push(`category non valida (${String(merged.category)})`);
+  }
+  if (typeof merged.status !== 'string' || !ALLOWED_RESEARCH_STATUSES.has(merged.status)) {
+    issues.push(`status non valido (${String(merged.status)})`);
+  }
+  if ('room' in merged && (typeof merged.room !== 'string' || !ALLOWED_RESEARCH_ROOMS.has(merged.room))) {
+    issues.push(`room non valida (${String(merged.room)})`);
+  }
+  if ('imageUrl' in merged && (typeof merged.imageUrl !== 'string' || merged.imageUrl.length > 1000 || !/^https?:\/\/.+/.test(merged.imageUrl))) {
+    issues.push(`imageUrl non valido (len ${typeof merged.imageUrl === 'string' ? merged.imageUrl.length : typeof merged.imageUrl})`);
+  }
+  if ('specs' in merged && (typeof merged.specs !== 'string' || merged.specs.length > 2000)) {
+    issues.push(`specs troppo lunghe (${typeof merged.specs === 'string' ? merged.specs.length : typeof merged.specs})`);
+  }
+  if ('notes' in merged && (typeof merged.notes !== 'string' || merged.notes.length > 400)) {
+    issues.push(`notes troppo lunghe (${typeof merged.notes === 'string' ? merged.notes.length : typeof merged.notes})`);
+  }
+  if ('brand' in merged && (typeof merged.brand !== 'string' || merged.brand.length > 60)) {
+    issues.push(`brand non valido (len ${typeof merged.brand === 'string' ? merged.brand.length : typeof merged.brand})`);
+  }
+  if ('color' in merged && (typeof merged.color !== 'string' || merged.color.length > 60)) {
+    issues.push(`color non valido (len ${typeof merged.color === 'string' ? merged.color.length : typeof merged.color})`);
+  }
+  if ('size' in merged && (typeof merged.size !== 'string' || merged.size.length > 60)) {
+    issues.push(`size non valido (len ${typeof merged.size === 'string' ? merged.size.length : typeof merged.size})`);
+  }
+  if ('model' in merged && (typeof merged.model !== 'string' || merged.model.length > 80)) {
+    issues.push(`model non valido (len ${typeof merged.model === 'string' ? merged.model.length : typeof merged.model})`);
+  }
+  for (const field of ['components', 'desiredComponents', 'peripherals'] as const) {
+    if (field in merged) {
+      const list = merged[field];
+      if (!Array.isArray(list) || list.length < 1 || list.length > 24) {
+        issues.push(`${field}: lista non valida (len ${Array.isArray(list) ? list.length : typeof list})`);
+      } else {
+        const roles = field === 'peripherals' ? ALLOWED_PERIPHERAL_ROLES : ALLOWED_COMPONENT_ROLES;
+        issues.push(...checkResearchSubItemRule(`${field}[0]`, list[0], roles));
+        if (list.length >= 2) {
+          issues.push(...checkResearchSubItemRule(`${field}[${list.length - 1}]`, list[list.length - 1], roles));
+        }
+      }
+    }
+  }
+  if ('parentProductId' in merged && (typeof merged.parentProductId !== 'string' || merged.parentProductId.length < 1 || merged.parentProductId.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(merged.parentProductId))) {
+    issues.push(`parentProductId non valido`);
+  }
+  if ('createdAt' in merged && !(merged.createdAt instanceof Timestamp) && !(merged.createdAt instanceof Date)) {
+    issues.push(`createdAt non è un timestamp`);
+  }
+  return issues;
 }
 
 function diffHomeArticleFields(
@@ -6054,6 +6220,24 @@ export default function App() {
           handleFirestoreError(fallbackErr, OperationType.UPDATE, path);
           throw fallbackErr;
         }
+      }
+      if (isFirestorePermissionDenied(error)) {
+        const rawDoc = rawSnapshotsRef.current.productResearches?.find((r) => r.id === id)?.data;
+        const ruleIssues = diagnoseProductResearchRuleIssues(rawDoc, writePayload, dataOwnerUid);
+        const errPayload = {
+          error: error instanceof Error ? error.message : String(error),
+          authInfo: {
+            userId: auth.currentUser?.uid,
+            email: auth.currentUser?.email,
+            emailVerified: auth.currentUser?.emailVerified,
+          },
+          operationType: OperationType.UPDATE,
+          path,
+          writeKeys: Object.keys(writePayload),
+          ruleIssues,
+        };
+        console.error('Firestore ProductResearch permission-denied diagnostic:', JSON.stringify(errPayload));
+        throw new Error(JSON.stringify(errPayload));
       }
       handleFirestoreError(error, OperationType.UPDATE, path);
       throw error;

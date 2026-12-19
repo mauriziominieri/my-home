@@ -85,16 +85,45 @@ function formatComponentSaveError(err: unknown): string {
   const lower = raw.toLowerCase();
   if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
     let email = '';
+    let emailVerified: boolean | undefined;
+    let path = '';
+    let ruleIssues: string[] = [];
     try {
-      const parsed = JSON.parse(raw) as { authInfo?: { email?: string } };
+      const parsed = JSON.parse(raw) as {
+        authInfo?: { email?: string; emailVerified?: boolean };
+        path?: string;
+        ruleIssues?: string[];
+      };
       email = String(parsed?.authInfo?.email || '').trim().toLowerCase();
+      emailVerified =
+        typeof parsed?.authInfo?.emailVerified === 'boolean'
+          ? parsed.authInfo.emailVerified
+          : undefined;
+      path = typeof parsed?.path === 'string' ? parsed.path : '';
+      ruleIssues = Array.isArray(parsed?.ruleIssues)
+        ? parsed.ruleIssues.filter((x) => typeof x === 'string')
+        : [];
     } catch {
       email = '';
     }
     if (email && email !== 'mauminieri@gmail.com' && email !== 'dellangeloroberta@gmail.com') {
       return `Permessi insufficienti per salvare con l'account ${email}. Accedi con un account autorizzato della casa oppure attiva la modalità Test.`;
     }
-    return 'Permessi Firestore insufficienti per salvare la foto o i componenti desiderati: le nuove regole Firestore devono essere pubblicate sul database attivo.';
+    if (emailVerified === false) {
+      return `Email Google non verificata (${email || 'account corrente'}). Verifica l'account oppure attiva la modalità Test.`;
+    }
+    if (ruleIssues.length > 0) {
+      return `Scrittura bloccata dalle regole Firestore (${ruleIssues.slice(0, 3).join('; ')}).`;
+    }
+    const details = [
+      email ? `account: ${email}` : '',
+      path ? `doc: ${path}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    return details
+      ? `Permessi Firestore insufficienti (${details}). Verifica le regole pubblicate sul database attivo e la console del browser.`
+      : 'Permessi Firestore insufficienti per salvare: verifica account autorizzato e regole sul database attivo.';
   }
   return raw;
 }
@@ -933,6 +962,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   const editFetchTimerRef = useRef<number | null>(null);
   const editFetchSeqRef = useRef(0);
   const lastAutoFetchedEditUrlRef = useRef('');
+  const editFetchInFlightRef = useRef<{
+    url: string;
+    promise: Promise<InspectedComponentInfo | null>;
+  } | null>(null);
 
   // Quick-add form state (shared between desired components and peripherals)
   const [addingTarget, setAddingTarget] = useState<'desired' | 'peripheral' | null>(null);
@@ -950,6 +983,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   const addFetchTimerRef = useRef<number | null>(null);
   const addFetchSeqRef = useRef(0);
   const lastAutoFetchedAddUrlRef = useRef('');
+  const addFetchInFlightRef = useRef<{
+    url: string;
+    promise: Promise<InspectedComponentInfo | null>;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -1054,16 +1091,19 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     setEditPhotoStatus(null);
     setPendingDelete(null);
     lastAutoFetchedEditUrlRef.current = '';
+    editFetchInFlightRef.current = null;
   };
 
   const openAddForm = (target: 'desired' | 'peripheral') => {
     if (target === 'desired' ? !canAddDesired : !canAddPeripheral) return;
     closeEditor();
+    setLinkingOpen(false);
     if (addFetchTimerRef.current !== null) {
       window.clearTimeout(addFetchTimerRef.current);
       addFetchTimerRef.current = null;
     }
     addFetchSeqRef.current += 1;
+    addFetchInFlightRef.current = null;
     setFetchingAddPhoto(false);
     setAddRole(target === 'peripheral' ? 'monitor' : 'gpu');
     setAddName('');
@@ -1084,6 +1124,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       addFetchTimerRef.current = null;
     }
     addFetchSeqRef.current += 1;
+    addFetchInFlightRef.current = null;
     setFetchingAddPhoto(false);
     setAddName('');
     setAddUrl('');
@@ -1109,54 +1150,74 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       }
       return null;
     }
-    if (!options?.force && lastAutoFetchedEditUrlRef.current === urlRes.valid) {
+    const validUrl = urlRes.valid;
+    if (!options?.force && lastAutoFetchedEditUrlRef.current === validUrl) {
+      if (editFetchInFlightRef.current?.url === validUrl) {
+        return editFetchInFlightRef.current.promise;
+      }
       return null;
     }
-    lastAutoFetchedEditUrlRef.current = urlRes.valid;
+    lastAutoFetchedEditUrlRef.current = validUrl;
     const seq = ++editFetchSeqRef.current;
     setFetchingPhoto(true);
     setEditError(null);
     setEditPhotoStatus('Recupero automatico foto...');
-    try {
-      const info = await onInspectComponentUrl(urlRes.valid);
-      if (editFetchSeqRef.current !== seq) return null;
-      setEditUrl(urlRes.valid);
-      const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
-      if (cleanTitle) {
-        setEditName((prev) => prev.trim() || cleanTitle);
+    const promise = (async (): Promise<InspectedComponentInfo | null> => {
+      try {
+        const info = await onInspectComponentUrl(validUrl);
+        if (editFetchSeqRef.current !== seq) return null;
+        setEditUrl(validUrl);
+        const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
+        if (cleanTitle) {
+          setEditName((prev) => prev.trim() || cleanTitle);
+        }
+        const hasPrice = typeof info.priceEur === 'number' && info.priceEur > 0;
+        const foundParts = [
+          cleanTitle ? 'titolo' : '',
+          hasPrice ? 'prezzo' : '',
+          info.imageUrl ? 'foto' : '',
+        ].filter(Boolean);
+        if (info.imageUrl) {
+          setEditImageUrl(info.imageUrl);
+        }
+        if (foundParts.length > 0) {
+          const summary =
+            foundParts.length === 1
+              ? foundParts[0]
+              : `${foundParts.slice(0, -1).join(', ')} e ${foundParts[foundParts.length - 1]}`;
+          const cap = summary.charAt(0).toUpperCase() + summary.slice(1);
+          setEditPhotoStatus(
+            info.imageUrl
+              ? `${cap} recuperat${foundParts.length === 1 && foundParts[0] === 'foto' ? 'a' : foundParts.length === 1 ? 'o' : 'i'} automaticamente.`
+              : `${cap} recuperat${foundParts.length === 1 ? 'o' : 'i'} automaticamente (nessuna foto trovata).`
+          );
+        } else {
+          setEditPhotoStatus(null);
+          setEditError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
+        }
+        if (info.store) {
+          setEditStore((prev) => prev.trim() || info.store!.slice(0, 60));
+        }
+        if (typeof info.priceEur === 'number' && info.priceEur > 0) {
+          setEditPrice((prev) => prev.trim() || String(info.priceEur));
+        }
+        return info;
+      } catch {
+        if (editFetchSeqRef.current === seq) {
+          lastAutoFetchedEditUrlRef.current = '';
+          setEditPhotoStatus(null);
+          setEditError('Impossibile recuperare la foto automaticamente dal link.');
+        }
+        return null;
+      } finally {
+        if (editFetchSeqRef.current === seq) {
+          editFetchInFlightRef.current = null;
+          setFetchingPhoto(false);
+        }
       }
-      if (info.imageUrl) {
-        setEditImageUrl(info.imageUrl);
-        setEditPhotoStatus(
-          cleanTitle
-            ? 'Titolo e foto recuperati automaticamente.'
-            : 'Foto recuperata automaticamente.'
-        );
-      } else if (cleanTitle) {
-        setEditPhotoStatus('Titolo recuperato automaticamente (nessuna foto trovata).');
-      } else {
-        setEditPhotoStatus(null);
-        setEditError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
-      }
-      if (info.store) {
-        setEditStore((prev) => prev.trim() || info.store!.slice(0, 60));
-      }
-      if (typeof info.priceEur === 'number' && info.priceEur > 0) {
-        setEditPrice((prev) => prev.trim() || String(info.priceEur));
-      }
-      return info;
-    } catch {
-      if (editFetchSeqRef.current === seq) {
-        lastAutoFetchedEditUrlRef.current = '';
-        setEditPhotoStatus(null);
-        setEditError('Impossibile recuperare la foto automaticamente dal link.');
-      }
-      return null;
-    } finally {
-      if (editFetchSeqRef.current === seq) {
-        setFetchingPhoto(false);
-      }
-    }
+    })();
+    editFetchInFlightRef.current = { url: validUrl, promise };
+    return promise;
   };
 
   const scheduleAutoFetchForEdit = (rawUrl: string, immediate = false) => {
@@ -1189,54 +1250,74 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       }
       return null;
     }
-    if (!options?.force && lastAutoFetchedAddUrlRef.current === urlRes.valid) {
+    const validUrl = urlRes.valid;
+    if (!options?.force && lastAutoFetchedAddUrlRef.current === validUrl) {
+      if (addFetchInFlightRef.current?.url === validUrl) {
+        return addFetchInFlightRef.current.promise;
+      }
       return null;
     }
-    lastAutoFetchedAddUrlRef.current = urlRes.valid;
+    lastAutoFetchedAddUrlRef.current = validUrl;
     const seq = ++addFetchSeqRef.current;
     setFetchingAddPhoto(true);
     setAddError(null);
     setAddPhotoStatus('Recupero automatico foto...');
-    try {
-      const info = await onInspectComponentUrl(urlRes.valid);
-      if (addFetchSeqRef.current !== seq) return null;
-      setAddUrl(urlRes.valid);
-      const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
-      if (cleanTitle) {
-        setAddName((prev) => prev.trim() || cleanTitle);
+    const promise = (async (): Promise<InspectedComponentInfo | null> => {
+      try {
+        const info = await onInspectComponentUrl(validUrl);
+        if (addFetchSeqRef.current !== seq) return null;
+        setAddUrl(validUrl);
+        const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
+        if (cleanTitle) {
+          setAddName((prev) => prev.trim() || cleanTitle);
+        }
+        const hasPrice = typeof info.priceEur === 'number' && info.priceEur > 0;
+        const foundParts = [
+          cleanTitle ? 'titolo' : '',
+          hasPrice ? 'prezzo' : '',
+          info.imageUrl ? 'foto' : '',
+        ].filter(Boolean);
+        if (info.imageUrl) {
+          setAddImageUrl(info.imageUrl);
+        }
+        if (foundParts.length > 0) {
+          const summary =
+            foundParts.length === 1
+              ? foundParts[0]
+              : `${foundParts.slice(0, -1).join(', ')} e ${foundParts[foundParts.length - 1]}`;
+          const cap = summary.charAt(0).toUpperCase() + summary.slice(1);
+          setAddPhotoStatus(
+            info.imageUrl
+              ? `${cap} recuperat${foundParts.length === 1 && foundParts[0] === 'foto' ? 'a' : foundParts.length === 1 ? 'o' : 'i'} automaticamente.`
+              : `${cap} recuperat${foundParts.length === 1 ? 'o' : 'i'} automaticamente (nessuna foto trovata).`
+          );
+        } else {
+          setAddPhotoStatus(null);
+          setAddError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
+        }
+        if (info.store) {
+          setAddStore((prev) => prev.trim() || info.store!.slice(0, 60));
+        }
+        if (typeof info.priceEur === 'number' && info.priceEur > 0) {
+          setAddPrice((prev) => prev.trim() || String(info.priceEur));
+        }
+        return info;
+      } catch {
+        if (addFetchSeqRef.current === seq) {
+          lastAutoFetchedAddUrlRef.current = '';
+          setAddPhotoStatus(null);
+          setAddError('Impossibile recuperare la foto automaticamente dal link.');
+        }
+        return null;
+      } finally {
+        if (addFetchSeqRef.current === seq) {
+          addFetchInFlightRef.current = null;
+          setFetchingAddPhoto(false);
+        }
       }
-      if (info.imageUrl) {
-        setAddImageUrl(info.imageUrl);
-        setAddPhotoStatus(
-          cleanTitle
-            ? 'Titolo e foto recuperati automaticamente.'
-            : 'Foto recuperata automaticamente.'
-        );
-      } else if (cleanTitle) {
-        setAddPhotoStatus('Titolo recuperato automaticamente (nessuna foto trovata).');
-      } else {
-        setAddPhotoStatus(null);
-        setAddError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
-      }
-      if (info.store) {
-        setAddStore((prev) => prev.trim() || info.store!.slice(0, 60));
-      }
-      if (typeof info.priceEur === 'number' && info.priceEur > 0) {
-        setAddPrice((prev) => prev.trim() || String(info.priceEur));
-      }
-      return info;
-    } catch {
-      if (addFetchSeqRef.current === seq) {
-        lastAutoFetchedAddUrlRef.current = '';
-        setAddPhotoStatus(null);
-        setAddError('Impossibile recuperare la foto automaticamente dal link.');
-      }
-      return null;
-    } finally {
-      if (addFetchSeqRef.current === seq) {
-        setFetchingAddPhoto(false);
-      }
-    }
+    })();
+    addFetchInFlightRef.current = { url: validUrl, promise };
+    return promise;
   };
 
   const scheduleAutoFetchForAdd = (rawUrl: string, immediate = false) => {
@@ -1305,8 +1386,11 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       onInspectComponentUrl &&
       urlRes.valid &&
       !resolvedImageUrl &&
-      lastAutoFetchedEditUrlRef.current !== urlRes.valid
+      (lastAutoFetchedEditUrlRef.current !== urlRes.valid ||
+        editFetchInFlightRef.current?.url === urlRes.valid)
     ) {
+      setSavingEdit(true);
+      setEditError(null);
       const autoInfo = await runFetchPhotoForEdit(urlRes.valid, { silentIfMissing: true });
       if (autoInfo?.imageUrl) resolvedImageUrl = autoInfo.imageUrl;
       if (!resolvedStore && autoInfo?.store) resolvedStore = autoInfo.store.slice(0, 60);
@@ -1408,8 +1492,11 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       onInspectComponentUrl &&
       urlRes.valid &&
       (!cleanName || !resolvedImageUrl) &&
-      lastAutoFetchedAddUrlRef.current !== urlRes.valid
+      (lastAutoFetchedAddUrlRef.current !== urlRes.valid ||
+        addFetchInFlightRef.current?.url === urlRes.valid)
     ) {
+      setSavingAdd(true);
+      setAddError(null);
       const autoInfo = await runFetchPhotoForAdd(urlRes.valid, { silentIfMissing: true });
       if (!cleanName && autoInfo?.title) cleanName = autoInfo.title.trim().slice(0, 120);
       if (autoInfo?.imageUrl) resolvedImageUrl = autoInfo.imageUrl;
@@ -1419,6 +1506,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       }
     }
     if (!cleanName) {
+      setSavingAdd(false);
       setAddError(
         target === 'peripheral'
           ? 'Inserisci il nome della periferica.'
@@ -1935,6 +2023,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               onChange={(e) => {
                 const nextVal = e.target.value;
                 setAddUrl(nextVal);
+                if (!nextVal.trim()) {
+                  lastAutoFetchedAddUrlRef.current = '';
+                  addFetchInFlightRef.current = null;
+                }
                 if (addError) setAddError(null);
                 setAddPhotoStatus(null);
                 scheduleAutoFetchForAdd(nextVal, false);
@@ -1953,6 +2045,12 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                 const res = normalizeComponentUrl(e.target.value);
                 if (res.valid && !addImageUrl.trim()) {
                   scheduleAutoFetchForAdd(res.valid, true);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleCreateItem(target);
                 }
               }}
               placeholder="Link del prodotto (foto automatica)"
