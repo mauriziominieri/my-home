@@ -1,6 +1,8 @@
 import type {
   ArticleAttachmentType,
+  ProductComponentRole,
   ProductResearchCategory,
+  ProductResearchComponent,
   ProductResearchStatus,
 } from '../types/home';
 
@@ -1093,6 +1095,116 @@ export function joinResearchSpecsAndInfo(techSpecs: string, infoText: string): s
   const combined = [...techLines, ...infoLines].join('\n').trim();
   if (combined.length <= 2000) return combined;
   return combined.slice(0, 2000).trim();
+}
+
+export const PRODUCT_COMPONENT_ROLES: { id: ProductComponentRole; label: string; shortLabel: string }[] = [
+  { id: 'cpu', label: 'CPU / Processore', shortLabel: 'CPU' },
+  { id: 'motherboard', label: 'Scheda Madre', shortLabel: 'MOBO' },
+  { id: 'ram', label: 'Memoria RAM', shortLabel: 'RAM' },
+  { id: 'gpu', label: 'Scheda Video (GPU)', shortLabel: 'GPU' },
+  { id: 'storage', label: 'SSD / Hard Disk', shortLabel: 'SSD' },
+  { id: 'psu', label: 'Alimentatore (PSU)', shortLabel: 'PSU' },
+  { id: 'cooler', label: 'Dissipatore', shortLabel: 'Cooler' },
+  { id: 'case', label: 'Case / Cabinet', shortLabel: 'Case' },
+  { id: 'fan', label: 'Ventole', shortLabel: 'Ventole' },
+  { id: 'other', label: 'Altro componente', shortLabel: 'Altro' },
+];
+
+const VALID_COMPONENT_ROLE_SET = new Set<string>(PRODUCT_COMPONENT_ROLES.map((r) => r.id));
+
+export function getProductComponentRoleLabel(
+  role: ProductComponentRole,
+  short = false
+): string {
+  const entry = PRODUCT_COMPONENT_ROLES.find((r) => r.id === role);
+  if (!entry) return 'Altro';
+  return short ? entry.shortLabel : entry.label;
+}
+
+export function sanitizeProductComponents(raw: unknown): ProductResearchComponent[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ProductResearchComponent[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raw.length && out.length < 24; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 120) : '';
+    if (!name) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    let id = rawId.slice(0, 64) || `cmp_${i}_${Math.random().toString(36).slice(2, 6)}`;
+    while (seenIds.has(id)) {
+      id = `${id.slice(0, 58)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+    seenIds.add(id);
+    const rawRole = typeof obj.role === 'string' ? obj.role.trim().toLowerCase() : 'other';
+    const role: ProductComponentRole = VALID_COMPONENT_ROLE_SET.has(rawRole)
+      ? (rawRole as ProductComponentRole)
+      : 'other';
+    const item: ProductResearchComponent = { id, role, name };
+    if (
+      typeof obj.priceEur === 'number' &&
+      Number.isFinite(obj.priceEur) &&
+      obj.priceEur >= 0
+    ) {
+      item.priceEur = Math.min(1000000, Math.round(obj.priceEur * 100) / 100);
+    }
+    if (typeof obj.url === 'string') {
+      const trimmedUrl = obj.url.trim().slice(0, 1000);
+      if (/^https?:\/\/.+/.test(trimmedUrl)) {
+        item.url = trimmedUrl;
+      }
+    }
+    if (typeof obj.store === 'string') {
+      const trimmedStore = obj.store.trim().slice(0, 60);
+      if (trimmedStore) item.store = trimmedStore;
+    }
+    if (typeof obj.notes === 'string') {
+      const trimmedNotes = obj.notes.trim().slice(0, 200);
+      if (trimmedNotes) item.notes = trimmedNotes;
+    }
+    if (obj.purchased === true) {
+      item.purchased = true;
+    }
+    out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function computeProductComponentsTotal(
+  components?: ProductResearchComponent[]
+): number {
+  if (!components || components.length === 0) return 0;
+  const sum = components.reduce((acc, c) => {
+    return acc + (typeof c.priceEur === 'number' && Number.isFinite(c.priceEur) ? c.priceEur : 0);
+  }, 0);
+  return Math.round(sum * 100) / 100;
+}
+
+export function areProductComponentsEqual(
+  a?: ProductResearchComponent[],
+  b?: ProductResearchComponent[]
+): boolean {
+  const normA = sanitizeProductComponents(a) || [];
+  const normB = sanitizeProductComponents(b) || [];
+  if (normA.length !== normB.length) return false;
+  for (let i = 0; i < normA.length; i++) {
+    const x = normA[i];
+    const y = normB[i];
+    if (
+      x.id !== y.id ||
+      x.role !== y.role ||
+      x.name !== y.name ||
+      x.priceEur !== y.priceEur ||
+      x.url !== y.url ||
+      x.store !== y.store ||
+      x.notes !== y.notes ||
+      Boolean(x.purchased) !== Boolean(y.purchased)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 

@@ -5,10 +5,12 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Compass,
   DoorOpen,
   ExternalLink,
   Eye,
   EyeOff,
+  Home,
   Layers,
   Link2,
   Lock,
@@ -19,6 +21,7 @@ import {
   Ruler,
   Save,
   Search,
+  Settings,
   SlidersHorizontal,
   Sofa,
   Unlink,
@@ -54,6 +57,8 @@ import {
   writeLocalMappaConfig,
 } from '../utils/mappaModel';
 import { MappaCameraPreset, MappaCanvas3D } from './MappaCanvas3D';
+import { SwipeableSheet } from './SwipeableSheet';
+import { triggerHaptic } from '../utils/haptics';
 
 interface MappaViewProps {
   articles: HomeArticleRecord[];
@@ -161,6 +166,7 @@ export function MappaView({
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [expandedRooms, setExpandedRooms] = useState<Record<string, boolean>>({});
   const [expandedFurnSections, setExpandedFurnSections] = useState<Record<string, boolean>>({});
   const [expandedSegSections, setExpandedSegSections] = useState<Record<string, boolean>>({});
@@ -299,6 +305,8 @@ export function MappaView({
   const canUndo = undoStack.length > 0 || continuousBaseRef.current !== null;
 
   const model = useMemo(() => buildMappaModel(config), [config]);
+  const compositeWallsRef = useRef(model.compositeWalls);
+  compositeWallsRef.current = model.compositeWalls;
 
   const userConfirmedSet = useMemo(
     () => new Set(config.confirmedFaceIds || []),
@@ -899,14 +907,24 @@ export function MappaView({
       pendingScrollRef.current = null;
       return;
     }
+    const compGroupId =
+      selection.kind === 'composite_wall'
+        ? selection.compositeWall.id
+        : selection.compositeSegmentId
+          ? selection.compositeGroupId
+          : undefined;
+    const compGroupRoomId = compGroupId
+      ? compositeWallsRef.current.find((c) => c.id === compGroupId)?.roomId
+      : undefined;
     const targetRoomId =
-      selection.kind === 'face'
+      compGroupRoomId ??
+      (selection.kind === 'face'
         ? selection.face.roomId
         : selection.kind === 'opening'
           ? selection.opening.roomId
           : selection.kind === 'composite_wall'
             ? selection.compositeWall.roomId
-            : selection.furniture.roomId;
+            : selection.furniture.roomId);
     const targetItemId =
       selection.kind === 'face'
         ? selection.face.id
@@ -931,7 +949,12 @@ export function MappaView({
         prev[targetRoomId] === false ? { ...prev, [targetRoomId]: true } : prev
       );
     }
-    if (selection.kind === 'composite_wall' || Boolean(selection.compositeSegmentId)) {
+    if (
+      selection.kind === 'composite_wall' ||
+      selection.kind === 'face' ||
+      selection.kind === 'opening' ||
+      Boolean(selection.compositeSegmentId)
+    ) {
       setExpandedSegSections((prev) =>
         prev[targetRoomId] === false ? { ...prev, [targetRoomId]: true } : prev
       );
@@ -1086,7 +1109,6 @@ export function MappaView({
         });
       }
     } else if (seg.targetKind === 'furniture') {
-      setShowFurniture(true);
       const furn = model.furniture.find((x) => x.id === seg.targetId);
       if (furn) {
         setSelection({
@@ -1165,7 +1187,7 @@ export function MappaView({
                 key={seg.id}
                 type="button"
                 onClick={() => handleSelectCompositeSegment(seg, group.id)}
-                title={`${seg.label} · ${isConfirmedSeg ? 'Confermato' : 'Da confermare'}`}
+                title={`${formatSimpleWallTitle(seg.label)} · ${isConfirmedSeg ? 'Confermato' : 'Da confermare'}`}
                 style={{ flexGrow: pct, flexBasis: 0 }}
                 className={`min-w-[74px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
                   isActive
@@ -2118,10 +2140,138 @@ export function MappaView({
     );
   };
 
+  const renderStatusPillContent = () => (
+    <>
+      <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
+        Mappa · Piantina 3D
+      </div>
+      <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
+        Pareti confermate opache · Da confermare trasparenti
+      </span>
+      {readOnly && (
+        <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 inline-flex items-center gap-1 whitespace-nowrap">
+          <Lock className="w-3 h-3 shrink-0" />
+          <span>Solo lettura</span>
+        </span>
+      )}
+      {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+        <button
+          type="button"
+          onClick={() => void handleSaveToDb()}
+          disabled={isSavingDb}
+          className="h-6 px-2.5 rounded bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+        >
+          <Save className="w-3 h-3" />
+          <span>{isSavingDb ? 'Salvo su DB...' : 'Salva su DB'}</span>
+        </button>
+      )}
+      {!readOnly && !hasUnsavedChanges && justSavedDb && (
+        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap">
+          <Check className="w-3 h-3" />
+          <span>Salvata su DB</span>
+        </span>
+      )}
+      {!readOnly && saveError && (
+        <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
+          <AlertTriangle className="w-3 h-3 shrink-0" />
+          <span className="truncate max-w-[240px]">{saveError}</span>
+        </span>
+      )}
+    </>
+  );
+
+  const renderCameraPresetButtons = () => (
+    <>
+      <button
+        type="button"
+        onClick={() => triggerPreset({ type: 'maurizio' })}
+        className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+      >
+        Camera Maurizio
+      </button>
+      <button
+        type="button"
+        onClick={() => focusRoom('camera_matrimoniale')}
+        className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+      >
+        Matrimoniale
+      </button>
+      <button
+        type="button"
+        onClick={() => triggerPreset({ type: 'door' })}
+        className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+      >
+        Porta &amp; Corridoio
+      </button>
+      <button
+        type="button"
+        onClick={() => triggerPreset({ type: 'house' })}
+        className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+      >
+        Tutta la casa
+      </button>
+      <button
+        type="button"
+        onClick={() => triggerPreset({ type: 'top' })}
+        className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+      >
+        Dall&apos;alto
+      </button>
+    </>
+  );
+
+  const toggleRoomLabels = () => setShowRoomLabels((v) => !v);
+
+  const toggleFurniture = () => {
+    setShowFurniture((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelection((cur) => (cur?.kind === 'furniture' ? null : cur));
+      }
+      return next;
+    });
+  };
+
+  const activeMobileToggleCount = (showRoomLabels ? 1 : 0) + (showFurniture ? 1 : 0);
+
+  const renderQuickToggleButtons = () => (
+    <>
+      <button
+        type="button"
+        onClick={toggleRoomLabels}
+        title={showRoomLabels ? 'Nascondi etichette stanze' : 'Mostra etichette stanze'}
+        className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+          showRoomLabels
+            ? 'bg-indigo-600 text-white'
+            : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+        }`}
+      >
+        {showRoomLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+        <span className="hidden sm:inline">Nomi</span>
+      </button>
+      <button
+        type="button"
+        onClick={toggleFurniture}
+        title={showFurniture ? 'Nascondi arredi 3D' : 'Mostra arredi 3D'}
+        className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+          showFurniture
+            ? 'bg-indigo-600 text-white'
+            : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+        }`}
+      >
+        <Sofa className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Arredi</span>
+        <span className="text-[11px] font-mono tabular-nums opacity-85">
+          {furnitureTotals.linked}/{furnitureTotals.total}
+        </span>
+      </button>
+    </>
+  );
+
   return (
-    <div className="flex flex-col lg:flex-row gap-3 w-full lg:h-[calc(100dvh-96px)] lg:min-h-[540px]">
+    <div className="flex flex-col lg:flex-row gap-2.5 lg:gap-3 w-full lg:h-[calc(100dvh-96px)] lg:min-h-[540px]">
       {/* Left: Main 3D Interactive Canvas Viewport */}
-      <div className="relative flex-1 min-w-0 h-[52dvh] min-h-[340px] lg:h-full rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-stone-950">
+      <div className="relative flex-none lg:flex-1 min-w-0 h-[72dvh] min-h-[460px] max-h-[760px] lg:h-full lg:max-h-none rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-stone-950">
         <MappaCanvas3D
           model={model}
           selection={activeSelection}
@@ -2136,125 +2286,56 @@ export function MappaView({
           linkedProductTitles={linkedProductTitles}
         />
 
-        {/* Minimal Top Bar Overlay */}
-        <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2">
+        {/* Mobile-only compact top-right settings button (plus save pill only when unsaved) */}
+        <div className="pointer-events-none flex lg:hidden absolute top-2.5 right-2.5 z-20 items-center gap-2">
+          {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+            <button
+              type="button"
+              onClick={() => void handleSaveToDb()}
+              disabled={isSavingDb}
+              className="pointer-events-auto h-10 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-md active:scale-[0.97] transition-transform whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>{isSavingDb ? 'Salvo...' : 'Salva'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setMobileSettingsOpen(true);
+            }}
+            aria-label="Impostazioni Mappa"
+            className="pointer-events-auto relative w-11 h-11 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-stone-900/95 text-slate-800 dark:text-stone-100 shadow-md inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-700 dark:text-stone-200 shrink-0" />
+            {saveError ? (
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-stone-900" />
+            ) : hasUnsavedChanges ? (
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white dark:ring-stone-900" />
+            ) : activeMobileToggleCount > 0 ? (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none shadow-xs">
+                {activeMobileToggleCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        {/* Desktop-only floating Top Bar Overlay */}
+        <div className="pointer-events-none hidden lg:flex absolute top-3 inset-x-3 z-20 flex-wrap items-center justify-between gap-2">
           <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
-            <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-stone-100 whitespace-nowrap">
-              Mappa · Piantina 3D
-            </div>
-            <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
-              Pareti confermate opache · Da confermare trasparenti
-            </span>
-            {readOnly && (
-              <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400 inline-flex items-center gap-1 whitespace-nowrap">
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>Solo lettura</span>
-              </span>
-            )}
-            {!readOnly && (hasUnsavedChanges || isSavingDb) && (
-              <button
-                type="button"
-                onClick={() => void handleSaveToDb()}
-                disabled={isSavingDb}
-                className="h-6 px-2.5 rounded bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <Save className="w-3 h-3" />
-                <span>{isSavingDb ? 'Salvo su DB...' : 'Salva su DB'}</span>
-              </button>
-            )}
-            {!readOnly && !hasUnsavedChanges && justSavedDb && (
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap">
-                <Check className="w-3 h-3" />
-                <span>Salvata su DB</span>
-              </span>
-            )}
-            {!readOnly && saveError && (
-              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span className="truncate max-w-[240px]">{saveError}</span>
-              </span>
-            )}
+            {renderStatusPillContent()}
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs overflow-x-auto max-w-full">
-            <button
-              type="button"
-              onClick={() => triggerPreset({ type: 'maurizio' })}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-            >
-              Camera Maurizio
-            </button>
-            <button
-              type="button"
-              onClick={() => focusRoom('camera_matrimoniale')}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-            >
-              Matrimoniale
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPreset({ type: 'door' })}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-            >
-              Porta &amp; Corridoio
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPreset({ type: 'house' })}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-            >
-              Tutta la casa
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerPreset({ type: 'top' })}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-stone-200 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
-            >
-              Dall&apos;alto
-            </button>
+            {renderCameraPresetButtons()}
             <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
-            <button
-              type="button"
-              onClick={() => setShowRoomLabels((v) => !v)}
-              title={showRoomLabels ? 'Nascondi etichette stanze' : 'Mostra etichette stanze'}
-              className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                showRoomLabels
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
-              }`}
-            >
-              {showRoomLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">Nomi</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowFurniture((prev) => {
-                  const next = !prev;
-                  if (!next) {
-                    setSelection((cur) => (cur?.kind === 'furniture' ? null : cur));
-                  }
-                  return next;
-                });
-              }}
-              title={showFurniture ? 'Nascondi arredi 3D' : 'Mostra arredi 3D'}
-              className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                showFurniture
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
-              }`}
-            >
-              <Sofa className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Arredi</span>
-              <span className="text-[11px] font-mono tabular-nums opacity-85">
-                {furnitureTotals.linked}/{furnitureTotals.total}
-              </span>
-            </button>
+            {renderQuickToggleButtons()}
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
               title={sidebarOpen ? 'Nascondi scheda stanze' : 'Mostra scheda stanze'}
-              className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10 whitespace-nowrap shrink-0 transition-colors"
             >
               {sidebarOpen ? (
                 <PanelRightClose className="w-3.5 h-3.5" />
@@ -2334,7 +2415,7 @@ export function MappaView({
                       <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
-                          {seg.label}
+                          {formatSimpleWallTitle(seg.label)}
                         </h3>
                         <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400 truncate mt-0.5">
                           {secondaryMetric}
@@ -2511,7 +2592,7 @@ export function MappaView({
                                           setEditingSegmentMeasure(null);
                                         }
                                       }}
-                                      className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                      className="w-16 sm:w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
                                     />
                                     <span className="text-[11px] font-mono text-slate-400">cm</span>
                                   </div>
@@ -2573,7 +2654,7 @@ export function MappaView({
                                         setEditingGlassAxis(null);
                                       }
                                     }}
-                                    className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                    className="w-16 sm:w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
                                   />
                                   <span className="text-[11px] font-mono text-slate-400">cm</span>
                                 </div>
@@ -2639,7 +2720,7 @@ export function MappaView({
                                         setEditingGlassAxis(null);
                                       }
                                     }}
-                                    className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                    className="w-16 sm:w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
                                   />
                                   <span className="text-[11px] font-mono text-slate-400">cm</span>
                                 </div>
@@ -3494,7 +3575,7 @@ export function MappaView({
                                               setEditingFurnAxis(null);
                                             }
                                           }}
-                                          className="w-14 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums tracking-tight leading-none text-slate-900 dark:text-white focus:outline-none"
+                                          className="w-16 sm:w-14 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums tracking-tight leading-none text-slate-900 dark:text-white focus:outline-none"
                                         />
                                         <span className="text-[11px] font-mono text-slate-400 dark:text-stone-500 leading-none">
                                           cm
@@ -4355,9 +4436,11 @@ export function MappaView({
                       );
                     })()}
 
-                    {/* Composite Wall Segments & Gaps Between Furniture */}
-                    {roomComposites.length > 0 && (() => {
+                    {/* Composite Wall Segments & Remaining Perimeter Walls/Openings */}
+                    {(roomComposites.length > 0 || summary.items.length > 0) && (() => {
                       const isSegsSectionOpen = expandedSegSections[rm.id] ?? true;
+                      const sectionConfirmed = roomSegs.confirmed + summary.itemsConfirmedCount;
+                      const sectionTotal = roomSegs.total + summary.items.length;
                       return (
                       <div>
                         <button
@@ -4379,10 +4462,15 @@ export function MappaView({
                             ) : (
                               <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                             )}
-                            <span className="truncate">Tratti e spazi tra arredi</span>
+                            <span className="truncate">
+                              {roomComposites.length > 0
+                                ? 'Tratti e spazi tra arredi'
+                                : 'Pareti e aperture'}
+                            </span>
                           </span>
                           <span className="font-mono tabular-nums normal-case shrink-0">
-                            {roomSegs.confirmed}/{roomSegs.total} confermati
+                            {sectionConfirmed}/{sectionTotal}{' '}
+                            {roomComposites.length > 0 ? 'confermati' : 'confermate'}
                           </span>
                         </button>
 
@@ -4487,7 +4575,7 @@ export function MappaView({
                                         )}
                                         <div className="min-w-0">
                                           <div className="text-[11px] font-medium text-slate-800 dark:text-stone-100 truncate">
-                                            {seg.label}
+                                            {formatSimpleWallTitle(seg.label)}
                                           </div>
                                           <div
                                             className={`text-[10px] truncate ${
@@ -4548,7 +4636,7 @@ export function MappaView({
                                                     setEditingSegmentMeasure(null);
                                                   }
                                                 }}
-                                                className="w-12 bg-transparent text-right text-[11px] font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-white focus:outline-none"
+                                                className="w-16 sm:w-12 bg-transparent text-right text-[11px] font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-white focus:outline-none"
                                               />
                                               <span className="text-[9.5px] font-mono text-slate-400 dark:text-stone-500 leading-tight">
                                                 cm
@@ -4603,27 +4691,6 @@ export function MappaView({
                             </div>
                           );
                         })}
-                        </div>
-                        )}
-                      </div>
-                      );
-                    })()}
-
-                    {/* Remaining Unstructured Perimeter Measures List (hidden when all walls/openings are covered by composite walls) */}
-                    {summary.items.length > 0 && (
-                    <div>
-                      <div className="px-3 pb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                        <span>
-                          {roomComposites.length > 0
-                            ? 'Altre pareti e aperture'
-                            : 'Pareti e aperture'}
-                        </span>
-                        <span className="font-mono tabular-nums normal-case">
-                          {summary.itemsConfirmedCount}/{summary.items.length} confermate
-                        </span>
-                      </div>
-
-                      <div className="bg-white dark:bg-stone-900/90 border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
                         {summary.items.map((item) => {
                           const isSelected =
                             activeSelection?.kind !== 'composite_wall' &&
@@ -4631,85 +4698,136 @@ export function MappaView({
                             activeSelectionId === item.id;
                           const isBuiltInLocked =
                             item.isExact && !userConfirmedSet.has(item.id);
+                          const selectItem = () => {
+                            if (item.kind === 'face') {
+                              setSelection({ kind: 'face', face: item.face });
+                            } else {
+                              setSelection({
+                                kind: 'opening',
+                                opening: item.opening,
+                                focusPart:
+                                  item.opening.kind === 'vetrata' ||
+                                  item.opening.kind === 'window'
+                                    ? 'upper'
+                                    : 'leaf',
+                              });
+                            }
+                          };
 
                           return (
                             <div
                               key={item.id}
                               data-measure-row={item.id}
-                              className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors ${
+                              className={`transition-colors ${
                                 isSelected
-                                  ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
-                                  : 'hover:bg-slate-50 dark:hover:bg-white/[0.03]'
+                                  ? 'ring-1 ring-inset ring-indigo-500/50 dark:ring-indigo-400/50'
+                                  : ''
                               }`}
                             >
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (item.kind === 'face') {
-                                    setSelection({ kind: 'face', face: item.face });
-                                  } else {
-                                    setSelection({
-                                      kind: 'opening',
-                                      opening: item.opening,
-                                      focusPart:
-                                        item.opening.kind === 'vetrata' ||
-                                        item.opening.kind === 'window'
-                                          ? 'upper'
-                                          : 'leaf',
-                                    });
-                                  }
-                                }}
-                                className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                                onClick={selectItem}
+                                className={`w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left border-b border-slate-100 dark:border-white/[0.06] transition-colors ${
+                                  isSelected
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/55 ring-1 ring-inset ring-indigo-500/50'
+                                    : 'bg-slate-50/75 dark:bg-white/[0.025] hover:bg-slate-100/70 dark:hover:bg-white/[0.05]'
+                                }`}
                               >
-                                {item.isExact ? (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                ) : (
-                                  <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                )}
-                                <div className="min-w-0">
-                                  <div className="text-xs font-medium text-slate-800 dark:text-stone-100 truncate">
-                                    {item.label}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500 dark:text-stone-400 truncate">
-                                    {item.kind === 'opening'
-                                      ? `${item.isExact ? 'Confermata' : 'Da confermare'} · Spessore ${formatMappaMeasurement(item.opening.wallThicknessM)}${
-                                          item.opening.corniceDepthM
-                                            ? ` (con cornici ${formatMappaMeasurement(item.opening.corniceDepthM)})`
-                                            : ''
-                                        } · Anta ${formatMappaMeasurement(item.opening.leafThicknessM)}`
-                                      : item.isExact
-                                        ? isBuiltInLocked
-                                          ? `Confermata (fissa) · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
-                                          : `Confermata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
-                                        : item.isDeduced
-                                          ? `Da confermare · dedotta ortogonale · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
-                                          : `Da confermare · stimata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`}
-                                  </div>
-                                </div>
+                                <span className="text-[11px] font-bold text-slate-800 dark:text-stone-100 truncate">
+                                  {formatSimpleWallTitle(item.label)}
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-stone-200">
+                                    {formatMappaMeasurement(item.lengthM)}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
+                                      item.isExact
+                                        ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {item.isExact ? '1/1 OK' : '0/1'}
+                                  </span>
+                                </span>
                               </button>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                                  {formatMappaMeasurement(item.lengthM)}
-                                </span>
+                              <div
+                                className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors ${
+                                  isSelected
+                                    ? 'bg-indigo-50/70 dark:bg-indigo-950/35'
+                                    : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.025]'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={selectItem}
+                                  className="flex-1 min-w-0 flex items-center gap-1.5 text-left"
+                                >
+                                  {item.isExact ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-medium text-slate-800 dark:text-stone-100 truncate">
+                                      {item.label}
+                                    </div>
+                                    <div
+                                      className={`text-[10px] truncate ${
+                                        item.isExact
+                                          ? 'text-slate-500 dark:text-stone-400'
+                                          : 'text-amber-700 dark:text-amber-300 font-medium'
+                                      }`}
+                                    >
+                                      {item.kind === 'opening'
+                                        ? `${item.isExact ? 'Confermata' : 'Da confermare'} · Spessore ${formatMappaMeasurement(item.opening.wallThicknessM)}${
+                                            item.opening.corniceDepthM
+                                              ? ` (con cornici ${formatMappaMeasurement(item.opening.corniceDepthM)})`
+                                              : ''
+                                          } · Anta ${formatMappaMeasurement(item.opening.leafThicknessM)}`
+                                        : item.isExact
+                                          ? isBuiltInLocked
+                                            ? `Parete · Confermata (fissa) · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
+                                            : `Parete · Confermata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
+                                          : item.isDeduced
+                                            ? `Parete · Da confermare · dedotta ortogonale · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`
+                                            : `Parete · Da confermare · stimata · Sp. ${formatMappaMeasurement(item.face.thicknessM)}`}
+                                    </div>
+                                  </div>
+                                </button>
 
-                                {!readOnly && !item.isExact && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleFaceConfirmed(item.id)}
-                                    title="Conferma questa misura"
-                                    className="h-6 px-2 rounded text-[10px] font-semibold whitespace-nowrap border border-slate-300 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:text-indigo-700 dark:border-white/20 dark:bg-stone-800 dark:text-stone-200 dark:hover:border-indigo-400 transition-colors"
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span
+                                    className={`text-[11px] font-mono font-bold tabular-nums whitespace-nowrap ${
+                                      item.isExact
+                                        ? 'text-slate-900 dark:text-white'
+                                        : 'text-amber-700 dark:text-amber-300'
+                                    }`}
                                   >
-                                    Conferma
-                                  </button>
-                                )}
+                                    {formatMappaMeasurement(item.lengthM)}
+                                  </span>
+
+                                  {!readOnly && !item.isExact && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleFaceConfirmed(item.id)}
+                                      title="Conferma questa misura"
+                                      className="h-5 px-1.5 rounded text-[10px] font-semibold whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-800 hover:bg-emerald-600 hover:border-emerald-600 hover:text-white dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-emerald-600 dark:hover:text-white transition-colors"
+                                    >
+                                      Conferma
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
                         })}
+                        </div>
+                        )}
                       </div>
-                    </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Section Door / Vetrata Controls at bottom of section */}
                     {(() => {
@@ -5037,6 +5155,288 @@ export function MappaView({
             </div>
           </div>
         </div>
+      )}
+      {mobileSettingsOpen && (
+        <SwipeableSheet
+          onDismiss={() => setMobileSettingsOpen(false)}
+          mobileBreakpoint="always"
+          trackKeyboardViewport={false}
+          portal
+          backdropClassName="lg:hidden fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-stone-900 border-t border-slate-200 dark:border-white/12 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[85dvh] flex flex-col animate-sheet-slide-up"
+          ariaLabel="Impostazioni Mappa"
+        >
+          <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-white/20 mx-auto mb-2 shrink-0" />
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-white/10 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Settings className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+                Impostazioni Mappa
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileSettingsOpen(false)}
+              className="min-h-[44px] px-3.5 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white"
+            >
+              Chiudi
+            </button>
+          </div>
+
+          <div className="overflow-y-auto overscroll-contain py-3 space-y-5">
+            {/* Sezione 1: Visualizzazione */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Visualizzazione
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    toggleRoomLabels();
+                  }}
+                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showRoomLabels
+                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {showRoomLabels ? (
+                        <Eye className="w-[18px] h-[18px]" />
+                      ) : (
+                        <EyeOff className="w-[18px] h-[18px]" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Nomi stanze
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        {showRoomLabels
+                          ? 'Etichette visibili sulla mappa 3D'
+                          : 'Etichette nascoste sulla mappa 3D'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                      showRoomLabels ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    toggleFurniture();
+                  }}
+                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showFurniture
+                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <Sofa className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Arredi 3D
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+                        {furnitureTotals.linked}/{furnitureTotals.total} prodotti collegati
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                      showFurniture ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Sezione 2: Viste rapide */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Viste rapide
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  {
+                    label: 'Tutta la casa',
+                    icon: Home,
+                    onClick: () => triggerPreset({ type: 'house' }),
+                  },
+                  {
+                    label: "Dall'alto",
+                    icon: Layers,
+                    onClick: () => triggerPreset({ type: 'top' }),
+                  },
+                  {
+                    label: 'Porta & Corridoio',
+                    icon: DoorOpen,
+                    onClick: () => triggerPreset({ type: 'door' }),
+                  },
+                  {
+                    label: 'Camera Maurizio',
+                    icon: Compass,
+                    onClick: () => triggerPreset({ type: 'maurizio' }),
+                  },
+                ].map(({ label, icon: Icon, onClick }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onClick();
+                      setMobileSettingsOpen(false);
+                    }}
+                    className="min-h-[48px] px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 text-left flex items-center gap-2.5 text-sm font-semibold text-slate-800 dark:text-stone-100 active:scale-[0.98] transition-transform"
+                  >
+                    <Icon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sezione 3: Stanze */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Stanze ({model.rooms.length})
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden">
+                {model.rooms.map((rm) => {
+                  const summary = roomSummaries[rm.id];
+                  const isAllConfirmed =
+                    summary.totalCount > 0 && summary.confirmedCount === summary.totalCount;
+                  return (
+                    <button
+                      key={rm.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        if (rm.id === 'camera_maurizio') {
+                          triggerPreset({ type: 'maurizio' });
+                        } else {
+                          focusRoom(rm.id);
+                        }
+                        setMobileSettingsOpen(false);
+                      }}
+                      className="w-full min-h-[50px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                    >
+                      <span className="text-sm font-medium text-slate-900 dark:text-stone-100 truncate">
+                        {rm.name}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-xs font-mono font-semibold tabular-nums ${
+                            isAllConfirmed
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : summary.confirmedCount > 0
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-slate-400 dark:text-stone-500'
+                          }`}
+                        >
+                          {summary.confirmedCount}/{summary.totalCount}
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sezione 4: Stato e salvataggio */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Stato mappa
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600 dark:text-stone-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    {readOnly ? (
+                      <>
+                        <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400 shrink-0" />
+                        <span>Modalità sola lettura</span>
+                      </>
+                    ) : justSavedDb && !hasUnsavedChanges ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-emerald-700 dark:text-emerald-300">Salvata su DB</span>
+                      </>
+                    ) : hasUnsavedChanges ? (
+                      <>
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>Modifiche in bozza</span>
+                      </>
+                    ) : (
+                      <span>Allineata al DB</span>
+                    )}
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                    {houseTotals.areaSqm.toFixed(1).replace('.', ',')} m²
+                  </span>
+                </div>
+
+                {!readOnly && saveError && (
+                  <div className="text-xs font-medium text-rose-600 dark:text-rose-400 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{saveError}</span>
+                  </div>
+                )}
+
+                {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {hasUnsavedChanges && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          handleRestoreSavedDb();
+                          setMobileSettingsOpen(false);
+                        }}
+                        className="flex-1 min-h-[42px] px-3 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center justify-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Ripristina</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('success');
+                        void handleSaveToDb();
+                        setMobileSettingsOpen(false);
+                      }}
+                      disabled={isSavingDb}
+                      className="flex-1 min-h-[42px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{isSavingDb ? 'Salvo su DB...' : 'Salva su DB'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </SwipeableSheet>
       )}
     </div>
   );

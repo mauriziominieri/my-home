@@ -268,6 +268,28 @@
         "model": { "type": "string", "maxLength": 80 },
         "specs": { "type": "string", "maxLength": 2000 },
         "notes": { "type": "string", "maxLength": 400 },
+        "components": {
+          "type": "array",
+          "description": "Elenco componenti per prodotti composti (es. PC fisso assemblato: CPU, GPU, RAM, scheda madre, SSD, PSU, case)",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "role": {
+                "type": "string",
+                "enum": ["cpu", "gpu", "motherboard", "ram", "storage", "psu", "cooler", "case", "fan", "other"]
+              },
+              "name": { "type": "string", "maxLength": 120 },
+              "priceEur": { "type": "number" },
+              "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "store": { "type": "string", "maxLength": 60 },
+              "notes": { "type": "string", "maxLength": 200 },
+              "purchased": { "type": "boolean" }
+            },
+            "required": ["id", "role", "name"]
+          }
+        },
         "familyWarranty": { "type": "boolean", "description": "Copertura Assicurazione Extra Family attiva" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

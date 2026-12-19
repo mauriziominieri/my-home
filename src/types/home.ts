@@ -599,6 +599,29 @@ export type ProductResearchStatus =
   | 'da_acquistare'
   | 'acquistato';
 
+export type ProductComponentRole =
+  | 'cpu'
+  | 'gpu'
+  | 'motherboard'
+  | 'ram'
+  | 'storage'
+  | 'psu'
+  | 'cooler'
+  | 'case'
+  | 'fan'
+  | 'other';
+
+export interface ProductResearchComponent {
+  id: string;
+  role: ProductComponentRole;
+  name: string;
+  priceEur?: number;
+  url?: string;
+  store?: string;
+  notes?: string;
+  purchased?: boolean;
+}
+
 export interface ProductResearchRecord {
   id: string;
   ownerId: string;
@@ -621,6 +644,7 @@ export interface ProductResearchRecord {
   model?: string;
   specs?: string;
   notes?: string;
+  components?: ProductResearchComponent[];
   familyWarranty?: boolean;
   createdAtMs?: number;
 }

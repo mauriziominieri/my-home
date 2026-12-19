@@ -43,6 +43,7 @@ import {
   ArticleAttachmentType,
   HomeDocumentRecord,
   ProductResearchCategory,
+  ProductResearchComponent,
   ProductResearchRecord,
   ProductResearchStatus,
 } from '../types/home';
@@ -58,6 +59,7 @@ import {
   resolveProductOfficialDocAttachmentType,
 } from '../utils/documentVault';
 import {
+  areProductComponentsEqual,
   findColorImageUrl,
   findColorNameForHex,
   findSizePrice,
@@ -94,6 +96,10 @@ import {
   SortDirection,
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
+import {
+  ResearchComponentsEditor,
+  ResearchComponentsList,
+} from './ResearchComponentsEditor';
 import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
 import {
   getAppSettings,
@@ -361,6 +367,8 @@ export interface MobileResearchEditFormState {
   setInfoText: (v: string) => void;
   notes: string;
   setNotes: (v: string) => void;
+  components: ProductResearchComponent[];
+  setComponents: (v: ProductResearchComponent[]) => void;
   familyWarranty: boolean;
   setFamilyWarranty: (v: boolean) => void;
   savingEdit: boolean;
@@ -522,6 +530,11 @@ export interface ResearchesMobileViewProps {
     docItem: HomeDocumentRecord
   ) => Promise<void> | void;
   onToggleDocPinned?: (docItem: HomeDocumentRecord) => Promise<void> | void;
+  onToggleComponentPurchased?: (
+    item: ProductResearchRecord,
+    componentId: string,
+    nextPurchased: boolean
+  ) => void;
   onRequestEditDoc?: (
     docItem: HomeDocumentRecord,
     productItem: ProductResearchRecord
@@ -859,6 +872,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onDownloadDoc,
   onRetryLinkOnlyDocDownload,
   onToggleDocPinned,
+  onToggleComponentPurchased,
   onRequestEditDoc,
   onRequestDeleteDoc,
   onOpenTrimPdfModal,
@@ -2394,6 +2408,20 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Multi-component configuration list (e.g., PC builds) */}
+            {effective.components && effective.components.length > 0 && (
+              <ResearchComponentsList
+                components={effective.components}
+                readOnly={readOnly || !onToggleComponentPurchased}
+                onTogglePurchased={
+                  onToggleComponentPurchased
+                    ? (componentId, nextPurchased) =>
+                        onToggleComponentPurchased(baseItem, componentId, nextPurchased)
+                    : undefined
+                }
+              />
             )}
 
             {/* Editorial Hairline Tech Specs, Highlights & Notes */}
@@ -5115,6 +5143,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           editForm.techSpecs.trim() !== origSplit.techSpecs.trim() ||
           editForm.infoText.trim() !== origSplit.infoText.trim() ||
           editForm.notes.trim() !== (target.notes || '').trim() ||
+          !areProductComponentsEqual(editForm.components, target.components) ||
           editForm.familyWarranty !== resolveEffectiveFamilyWarranty(target);
 
         return (
@@ -5412,6 +5441,18 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
+
+              <ResearchComponentsEditor
+                components={editForm.components}
+                onChange={editForm.setComponents}
+                onApplyTotalToPrice={(totalEur) =>
+                  editForm.setPrice(String(totalEur).replace('.', ','))
+                }
+                onApplyTotalToPaid={(totalEur) =>
+                  editForm.setPaidPrice(String(totalEur).replace('.', ','))
+                }
+                showApplyToPaid={editForm.status === 'acquistato'}
+              />
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400">

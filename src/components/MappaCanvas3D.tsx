@@ -54,6 +54,12 @@ interface ProjectedOverlayItem {
 const _vec3 = new THREE.Vector3();
 const _targetVec = new THREE.Vector3();
 
+const formatSimpleLabel = (label: string): string =>
+  label
+    .replace(/\s*\([^)]*\d[^)]*\)\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
 function detectSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return false;
   try {
@@ -345,22 +351,24 @@ function applyTerraceTileUVs(
 }
 
 function createBathTileTexture(isDark: boolean): THREE.CanvasTexture {
-  const size = 512;
+  const width = 512;
+  const height = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = isDark ? '#706e6a' : '#cfccc6';
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, width, height);
 
-    const tile = size / 2; // 2x2 large-format 60x60cm rectified porcelain slabs (1.20m repeat)
+    const tileW = width / 2; // 2x2 tall portrait slabs (~60x117cm each: 1.20m x ~2.34m repeat)
+    const tileH = height / 2;
     for (let r = 0; r < 2; r++) {
       for (let c = 0; c < 2; c++) {
-        const tx = c * tile;
-        const ty = r * tile;
+        const tx = c * tileW;
+        const ty = r * tileH;
         const shade = ((r * 3 + c * 5) % 4) - 1.5;
-        const grad = ctx.createLinearGradient(tx, ty, tx + tile, ty + tile);
+        const grad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + tileH);
         if (isDark) {
           grad.addColorStop(0, `rgb(${112 + shade}, ${110 + shade}, ${106 + shade})`);
           grad.addColorStop(0.55, `rgb(${107 + shade}, ${105 + shade}, ${101 + shade})`);
@@ -371,13 +379,13 @@ function createBathTileTexture(isDark: boolean): THREE.CanvasTexture {
           grad.addColorStop(1, `rgb(${199 + shade}, ${196 + shade}, ${190 + shade})`);
         }
         ctx.fillStyle = grad;
-        ctx.fillRect(tx, ty, tile, tile);
+        ctx.fillRect(tx, ty, tileW, tileH);
 
         // Subtle stone/concrete mineral clouding inside each slab
-        for (let i = 0; i < 18; i++) {
-          const sx = tx + ((i * 79 + c * 43 + r * 29) % tile);
-          const sy = ty + ((i * 113 + r * 67 + c * 17) % tile);
-          const sr = 20 + ((i * 19 + c * 11) % 34);
+        for (let i = 0; i < 28; i++) {
+          const sx = tx + ((i * 79 + c * 43 + r * 29) % tileW);
+          const sy = ty + ((i * 113 + r * 67 + c * 17) % tileH);
+          const sr = 20 + ((i * 19 + c * 11) % 38);
           ctx.fillStyle =
             i % 2 === 0
               ? isDark
@@ -395,17 +403,18 @@ function createBathTileTexture(isDark: boolean): THREE.CanvasTexture {
 
     // Fine rectified grout joints
     ctx.strokeStyle = isDark ? '#54524e' : '#b2aea7';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 1.8;
     for (let k = 0; k <= 2; k++) {
-      const p = k === 0 ? 1 : k === 2 ? size - 1 : tile;
+      const px = k === 0 ? 1 : k === 2 ? width - 1 : tileW;
       ctx.beginPath();
-      ctx.moveTo(p, 0);
-      ctx.lineTo(p, size);
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, height);
       ctx.stroke();
 
+      const py = k === 0 ? 1 : k === 2 ? height - 1 : tileH;
       ctx.beginPath();
-      ctx.moveTo(0, p);
-      ctx.lineTo(size, p);
+      ctx.moveTo(0, py);
+      ctx.lineTo(width, py);
       ctx.stroke();
     }
   }
@@ -418,14 +427,15 @@ function createBathTileTexture(isDark: boolean): THREE.CanvasTexture {
 }
 
 function createMainBathMarbleTexture(isDark: boolean): THREE.CanvasTexture {
-  const size = 512;
+  const width = 512;
+  const height = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = isDark ? '#4a4f55' : '#71767d';
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, width, height);
 
     let seed = 3197;
     const rand = () => {
@@ -433,30 +443,31 @@ function createMainBathMarbleTexture(isDark: boolean): THREE.CanvasTexture {
       return (seed - 1) / 2147483646;
     };
 
-    const tile = size / 2; // 2x2 60x60cm veined grey marble slabs (1.20m repeat)
+    const tileW = width / 2; // 2x2 tall portrait slabs (~60x117cm each: 1.20m x ~2.34m repeat)
+    const tileH = height / 2;
     for (let r = 0; r < 2; r++) {
       for (let c = 0; c < 2; c++) {
-        const tx = c * tile;
-        const ty = r * tile;
+        const tx = c * tileW;
+        const ty = r * tileH;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(tx, ty, tile, tile);
+        ctx.rect(tx, ty, tileW, tileH);
         ctx.clip();
 
         const shade = ((r * 3 + c * 5) % 4) - 1.5;
         const baseL = isDark ? 72 + shade * 2 : 112 + shade * 2;
-        const grad = ctx.createLinearGradient(tx, ty, tx + tile, ty + tile);
+        const grad = ctx.createLinearGradient(tx, ty, tx + tileW, ty + tileH);
         grad.addColorStop(0, `rgb(${baseL + 5}, ${baseL + 7}, ${baseL + 10})`);
         grad.addColorStop(0.5, `rgb(${baseL}, ${baseL + 2}, ${baseL + 5})`);
         grad.addColorStop(1, `rgb(${baseL - 7}, ${baseL - 5}, ${baseL - 2})`);
         ctx.fillStyle = grad;
-        ctx.fillRect(tx, ty, tile, tile);
+        ctx.fillRect(tx, ty, tileW, tileH);
 
         // Mottled slate & quartz mineral clouds inside marble slab
-        for (let i = 0; i < 24; i++) {
-          const sx = tx + rand() * tile;
-          const sy = ty + rand() * tile;
-          const sr = 18 + rand() * 44;
+        for (let i = 0; i < 36; i++) {
+          const sx = tx + rand() * tileW;
+          const sy = ty + rand() * tileH;
+          const sr = 20 + rand() * 52;
           const cloud = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
           const bright = rand() > 0.45;
           cloud.addColorStop(
@@ -475,7 +486,7 @@ function createMainBathMarbleTexture(isDark: boolean): THREE.CanvasTexture {
         }
 
         // Crisp white & dark charcoal diagonal marble veins
-        for (let v = 0; v < 7; v++) {
+        for (let v = 0; v < 9; v++) {
           const isWhiteVein = v % 3 !== 0;
           ctx.strokeStyle = isWhiteVein
             ? isDark
@@ -486,13 +497,13 @@ function createMainBathMarbleTexture(isDark: boolean): THREE.CanvasTexture {
               : 'rgba(52, 58, 66, 0.18)';
           ctx.lineWidth = isWhiteVein ? 0.9 + rand() * 1.4 : 1.2 + rand() * 1.6;
           ctx.beginPath();
-          let vx = tx + (v % 2 === 0 ? -10 : rand() * tile * 0.6);
-          let vy = ty + rand() * tile;
+          let vx = tx + (v % 2 === 0 ? -10 : rand() * tileW * 0.6);
+          let vy = ty + rand() * tileH;
           ctx.moveTo(vx, vy);
-          const steps = 6;
+          const steps = 7;
           for (let s = 1; s <= steps; s++) {
-            vx += (tile / steps) * (0.75 + rand() * 0.5);
-            vy += (rand() - 0.42) * 52;
+            vx += (tileW / steps) * (0.75 + rand() * 0.5);
+            vy += (rand() - 0.44) * 78;
             ctx.lineTo(vx, vy);
           }
           ctx.stroke();
@@ -504,17 +515,18 @@ function createMainBathMarbleTexture(isDark: boolean): THREE.CanvasTexture {
 
     // Fine dark-grey rectified grout joints
     ctx.strokeStyle = isDark ? '#32363b' : '#52575e';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 1.8;
     for (let k = 0; k <= 2; k++) {
-      const p = k === 0 ? 1 : k === 2 ? size - 1 : tile;
+      const px = k === 0 ? 1 : k === 2 ? width - 1 : tileW;
       ctx.beginPath();
-      ctx.moveTo(p, 0);
-      ctx.lineTo(p, size);
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, height);
       ctx.stroke();
 
+      const py = k === 0 ? 1 : k === 2 ? height - 1 : tileH;
       ctx.beginPath();
-      ctx.moveTo(0, p);
-      ctx.lineTo(size, p);
+      ctx.moveTo(0, py);
+      ctx.lineTo(width, py);
       ctx.stroke();
     }
   }
@@ -532,13 +544,14 @@ function setPlanarTileUVs(
   vOffset: number,
   wM: number,
   hM: number,
-  tileRepeatM: number
+  tileRepeatUM: number,
+  tileRepeatVM: number = tileRepeatUM
 ): void {
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i);
     const v = uv.getY(i);
-    uv.setXY(i, (uOffset + u * wM) / tileRepeatM, (vOffset + v * hM) / tileRepeatM);
+    uv.setXY(i, (uOffset + u * wM) / tileRepeatUM, (vOffset + v * hM) / tileRepeatVM);
   }
   uv.needsUpdate = true;
 }
@@ -906,9 +919,12 @@ export function MappaCanvas3D({
   const linkedProductTitlesRef = useRef<Record<string, string>>(linkedProductTitles || {});
   linkedProductTitlesRef.current = linkedProductTitles || {};
 
+  const didInitialBuildRef = useRef(false);
+
   // Imperative handles exposed to reactive effects
   const sceneHandlesRef = useRef<{
     rebuildGeometry: () => void;
+    warmUpFurniture: () => void;
     syncSelectionVisuals: () => void;
     syncFurnitureVisibility: () => void;
     syncTheme: () => void;
@@ -922,6 +938,10 @@ export function MappaCanvas3D({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobileGpu =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const isLowCostGlass = isSoftwareGl || isMobileGpu;
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
@@ -932,6 +952,9 @@ export function MappaCanvas3D({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.inset = '0';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -944,8 +967,14 @@ export function MappaCanvas3D({
     scene.environment = envRT.texture;
     pmremGenerator.dispose();
 
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
+    const readViewportSize = () => {
+      const rect = container.getBoundingClientRect();
+      return {
+        w: Math.max(1, Math.round(rect.width || container.clientWidth)),
+        h: Math.max(1, Math.round(rect.height || container.clientHeight)),
+      };
+    };
+    const { w: width, h: height } = readViewportSize();
     renderer.setSize(width, height, false);
 
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 140);
@@ -968,7 +997,7 @@ export function MappaCanvas3D({
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.55);
     keyLight.position.set(7.5, 13.5, 6.5);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(isMobileGpu ? 1024 : 2048, isMobileGpu ? 1024 : 2048);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 36;
     const shadowBound = 13;
@@ -1204,6 +1233,9 @@ export function MappaCanvas3D({
       const activeSegEntry = curSel?.compositeSegmentId
         ? segmentHighlightVisuals.get(curSel.compositeSegmentId)
         : undefined;
+      const activeSegRoomName = activeSegEntry
+        ? curModel.rooms.find((r) => r.id === activeSegEntry.group.roomId)?.name
+        : undefined;
 
       if (curSel?.kind === 'face') {
         activeCompositeId = curSel.compositeGroupId ?? curSel.face.compositeGroupId;
@@ -1213,7 +1245,7 @@ export function MappaCanvas3D({
             items.push({
               id: `sel:${activeSegEntry.segment.id}`,
               label: formatMappaMeasurement(activeSegEntry.segment.lengthM),
-              sublabel: `${curSel.face.roomName} · ${activeSegEntry.segment.label}`,
+              sublabel: `${activeSegRoomName ?? curSel.face.roomName} · ${formatSimpleLabel(activeSegEntry.segment.label)}`,
               x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 84, w - 84),
               y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
               visible: true,
@@ -1251,7 +1283,7 @@ export function MappaCanvas3D({
             items.push({
               id: `sel:${activeSegEntry.segment.id}`,
               label: formatMappaMeasurement(activeSegEntry.segment.lengthM),
-              sublabel: `${curSel.opening.roomName} · ${activeSegEntry.segment.label}`,
+              sublabel: `${activeSegRoomName ?? curSel.opening.roomName} · ${formatSimpleLabel(activeSegEntry.segment.label)}`,
               x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 84, w - 84),
               y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
               visible: true,
@@ -1308,7 +1340,7 @@ export function MappaCanvas3D({
             items.push({
               id: `sel:${activeSegEntry.segment.id}`,
               label: formatMappaMeasurement(activeSegEntry.segment.lengthM),
-              sublabel: `${curSel.furniture.roomName} · ${activeSegEntry.segment.label}`,
+              sublabel: `${activeSegRoomName ?? curSel.furniture.roomName} · ${formatSimpleLabel(activeSegEntry.segment.label)}`,
               x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 84, w - 84),
               y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
               visible: true,
@@ -1837,9 +1869,9 @@ export function MappaCanvas3D({
         color: 0xdbeafe,
         metalness: 0,
         roughness: 0.08,
-        transmission: isSoftwareGl ? 0 : 0.72,
+        transmission: isLowCostGlass ? 0 : 0.72,
         transparent: true,
-        opacity: isSoftwareGl ? 0.36 : 1,
+        opacity: isLowCostGlass ? 0.36 : 1,
         ior: 1.5,
         thickness: 0.03,
         clearcoat: 1.0,
@@ -4665,6 +4697,8 @@ export function MappaCanvas3D({
         const bw = Math.max(0, wf.borderWidthM ?? 0);
         const isMainBathMarble = wf.style === 'tiles_bagno_principale';
         const isBathTile = wf.style === 'tiles_bagno_ospiti' || isMainBathMarble;
+        const tileRepeatU = 1.2;
+        const tileRepeatV = isBathTile ? Math.max(0.5, wf.yTop - wf.yBottom) : 1.2;
         const baseMat = isMainBathMarble
           ? mainBathMarbleMat
           : isBathTile
@@ -4698,7 +4732,7 @@ export function MappaCanvas3D({
             if (rw < 0.004 || rh < 0.004) return;
             const geo = new THREE.PlaneGeometry(rw, rh);
             if (isBathTile) {
-              setPlanarTileUVs(geo, rz1 - zMin, ry1 - wf.yBottom, rw, rh, 1.2);
+              setPlanarTileUVs(geo, rz1 - zMin, ry1 - wf.yBottom, rw, rh, tileRepeatU, tileRepeatV);
             }
             const mesh = new THREE.Mesh(geo, mat);
             mesh.position.set(
@@ -4751,7 +4785,7 @@ export function MappaCanvas3D({
           if (rw < 0.004 || rh < 0.004) return;
           const geo = new THREE.PlaneGeometry(rw, rh);
           if (isBathTile) {
-            setPlanarTileUVs(geo, rx1 - wf.x1, ry1 - wf.yBottom, rw, rh, 1.2);
+            setPlanarTileUVs(geo, rx1 - wf.x1, ry1 - wf.yBottom, rw, rh, tileRepeatU, tileRepeatV);
           }
           const mesh = new THREE.Mesh(geo, mat);
           mesh.position.set((rx1 + rx2) / 2, (ry1 + ry2) / 2, zFace);
@@ -5083,7 +5117,7 @@ export function MappaCanvas3D({
             emissiveIntensity: dark ? 0.14 : 0.1,
             roughness: 0.42,
             metalness: 0.02,
-            transmission: isSoftwareGl ? 0 : 0.22,
+            transmission: isLowCostGlass ? 0 : 0.22,
             transparent: true,
             opacity: 0.86,
             ior: 1.5,
@@ -5167,20 +5201,45 @@ export function MappaCanvas3D({
           modelRoot.add(cucFacade);
           addZoccolino(tWestX, tCucNorthZ, tCucEastX, tCucNorthZ, 0, -1);
 
-          const tapBack = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.024, 0.024, 0.012, 12),
-            aluChannelMat
+          // Outdoor steel wall faucet with red lever handle (matching Terrazza Ovest furn_tovest_rubinetto)
+          const cucTapX = tWestX + 0.24;
+          const cucTapY = 0.72;
+          const cucTapWallZ = tCucNorthZ - 0.01;
+          const cucTapSx = 0.14;
+          const cucTapH = 0.11;
+          const cucTapSteelMat = new THREE.MeshStandardMaterial({
+            color: 0x94a3b8,
+            roughness: 0.28,
+            metalness: 0.85,
+          });
+          const cucTapRedMat = new THREE.MeshStandardMaterial({
+            color: 0xdc2626,
+            roughness: 0.4,
+          });
+          const tapFlange = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.032, 0.032, 0.016, 12),
+            cucTapSteelMat
           );
-          tapBack.rotation.x = Math.PI / 2;
-          tapBack.position.set(tWestX + 0.24, 0.72, tCucNorthZ - 0.012);
-          modelRoot.add(tapBack);
-          const tapSpout = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.01, 0.01, 0.075, 10),
-            aluChannelMat
+          tapFlange.rotation.x = Math.PI / 2;
+          tapFlange.position.set(cucTapX, cucTapY, cucTapWallZ - 0.008);
+          modelRoot.add(tapFlange);
+          const tapPipe = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.013, 0.013, cucTapSx * 0.82, 10),
+            cucTapSteelMat
           );
-          tapSpout.rotation.x = Math.PI / 2;
-          tapSpout.position.set(tWestX + 0.24, 0.72, tCucNorthZ - 0.048);
-          modelRoot.add(tapSpout);
+          tapPipe.rotation.x = Math.PI / 2;
+          tapPipe.position.set(cucTapX, cucTapY, cucTapWallZ - (cucTapSx / 2 - 0.005));
+          modelRoot.add(tapPipe);
+          const tapHandle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.022, 0.016, 0.055),
+            cucTapRedMat
+          );
+          tapHandle.position.set(
+            cucTapX,
+            cucTapY + cucTapH * 0.32,
+            cucTapWallZ - (cucTapSx / 2 - 0.005)
+          );
+          modelRoot.add(tapHandle);
 
           // Corner return zoccolino at Salone/Bagno Ospiti step & along Bagni/Maurizio East wall
           if (tMaurEastX > tWestX + 0.02) {
@@ -5583,7 +5642,7 @@ export function MappaCanvas3D({
             emissiveIntensity: dark ? 0.14 : 0.1,
             roughness: 0.42,
             metalness: 0.02,
-            transmission: isSoftwareGl ? 0 : 0.22,
+            transmission: isLowCostGlass ? 0 : 0.22,
             transparent: true,
             opacity: 0.86,
             ior: 1.5,
@@ -5964,6 +6023,11 @@ export function MappaCanvas3D({
       baseClickableTargets = clickableTargets.slice();
       furnitureRoot = new THREE.Group();
       modelRoot.add(furnitureRoot);
+      const alwaysVisibleFurnIds = new Set([
+        'furn_tovest_rubinetto',
+        'furn_tovest_cassetta_muro',
+      ]);
+      const alwaysVisibleFurnClickables: THREE.Object3D[] = [];
       {
         const venetaPrimaryFurn = cur.furniture.find((f) => f.id === 'furn_cuc_veneta');
         for (const furn of cur.furniture) {
@@ -5971,7 +6035,7 @@ export function MappaCanvas3D({
           if (furn.id.startsWith('furn_tovest_tenda_')) continue;
           const furnGroup = new THREE.Group();
           furnGroup.position.set(furn.cx, furn.baseY ?? 0, furn.cz);
-          furnitureRoot.add(furnGroup);
+          (alwaysVisibleFurnIds.has(furn.id) ? modelRoot : furnitureRoot).add(furnGroup);
           const customHighlightMats: THREE.LineBasicMaterial[] = [];
           const customTopGlowMats: THREE.MeshStandardMaterial[] = [];
           let useCustomSelectionParts = false;
@@ -13664,7 +13728,11 @@ export function MappaCanvas3D({
           proxy.layers.enable(1);
           proxy.userData.selection = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
           furnGroup.add(proxy);
-          clickableTargets.push(proxy);
+          if (alwaysVisibleFurnIds.has(furn.id)) {
+            alwaysVisibleFurnClickables.push(proxy);
+          } else {
+            clickableTargets.push(proxy);
+          }
 
           const hlMat = new THREE.LineBasicMaterial({
             color: 0x6366f1,
@@ -14280,6 +14348,7 @@ export function MappaCanvas3D({
         }
       }
       furnitureClickableTargets = clickableTargets.slice(baseClickableTargets.length);
+      baseClickableTargets.push(...alwaysVisibleFurnClickables);
 
       openingVisuals.forEach((ov) => {
         const physKey = getMappaPhysicalOpeningKey(ov.opening);
@@ -14333,6 +14402,7 @@ export function MappaCanvas3D({
 
       syncFurnitureVisibility();
       syncSelectionVisuals();
+      renderer.shadowMap.needsUpdate = true;
     }
 
     function syncFurnitureVisibility(forceVisible?: boolean) {
@@ -14342,6 +14412,7 @@ export function MappaCanvas3D({
       clickableTargets = vis
         ? [...baseClickableTargets, ...furnitureClickableTargets]
         : baseClickableTargets;
+      renderer.shadowMap.needsUpdate = true;
       if (forceVisible === undefined) {
         requestRender();
       }
@@ -14453,8 +14524,19 @@ export function MappaCanvas3D({
       requestRender();
     }
 
+    function warmUpFurniture() {
+      if (isSoftwareGl) return;
+      syncFurnitureVisibility(true);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.compile(scene, camera);
+      renderer.render(scene, camera);
+      syncFurnitureVisibility();
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     sceneHandlesRef.current = {
       rebuildGeometry,
+      warmUpFurniture,
       syncSelectionVisuals,
       syncFurnitureVisibility: () => syncFurnitureVisibility(),
       syncTheme,
@@ -14463,15 +14545,10 @@ export function MappaCanvas3D({
       requestRender,
     };
 
-    // Initial setup: compile furniture & spotlight shaders once while visible, then apply visibility
+    // Initial setup: compile & upload furniture/spotlight buffers once while visible, then apply visibility
     syncTheme();
     rebuildGeometry();
-    if (!isSoftwareGl) {
-      syncFurnitureVisibility(true);
-      renderer.compile(scene, camera);
-      renderer.render(scene, camera);
-      syncFurnitureVisibility();
-    }
+    warmUpFurniture();
     requestRender();
 
     // Pointer raycasting with drag guard (never trigger wall click during orbit drag)
@@ -14606,16 +14683,22 @@ export function MappaCanvas3D({
       requestRender();
     };
 
-    const ro = new ResizeObserver(() => {
+    const handleViewportResize = () => {
       if (disposed) return;
-      const nw = Math.max(1, container.clientWidth);
-      const nh = Math.max(1, container.clientHeight);
+      const { w: nw, h: nh } = readViewportSize();
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh, false);
       requestRender();
-    });
+    };
+
+    const ro = new ResizeObserver(handleViewportResize);
     ro.observe(container);
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
+    window.visualViewport?.addEventListener('resize', handleViewportResize);
+    const initialResizeRaf = window.requestAnimationFrame(handleViewportResize);
 
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
@@ -14628,8 +14711,12 @@ export function MappaCanvas3D({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(frameId);
+      window.cancelAnimationFrame(initialResizeRaf);
       window.clearTimeout(frameId);
       ro.disconnect();
+      window.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('orientationchange', handleViewportResize);
+      window.visualViewport?.removeEventListener('resize', handleViewportResize);
       controls.removeEventListener('start', handleControlsStart);
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
@@ -14647,14 +14734,20 @@ export function MappaCanvas3D({
         container.removeChild(renderer.domElement);
       }
       sceneHandlesRef.current = null;
+      didInitialBuildRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Rebuild geometry whenever model or dark theme changes
+  // Rebuild geometry whenever model or dark theme changes (skip redundant initial mount pass)
   useEffect(() => {
+    if (!didInitialBuildRef.current) {
+      didInitialBuildRef.current = true;
+      return;
+    }
     sceneHandlesRef.current?.syncTheme();
     sceneHandlesRef.current?.rebuildGeometry();
+    sceneHandlesRef.current?.warmUpFurniture();
   }, [model, isDark]);
 
   // Instantaneous furniture toggle without rebuilding 3D geometry
@@ -14747,7 +14840,7 @@ export function MappaCanvas3D({
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
-      <div ref={mountRef} className="w-full h-full" />
+      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Projected 3D Room & Selected Wall Callouts (Semantic DOM Overlay) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">

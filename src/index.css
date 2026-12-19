@@ -239,6 +239,15 @@
     -webkit-touch-callout: default;
   }
 
+  /* Prevent iOS Safari automatic page zoom when focusing inputs smaller than 16px */
+  @media (hover: none) and (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   select:not(:disabled),

@@ -43,6 +43,7 @@ import {
   ArticleAttachmentType,
   HomeDocumentRecord,
   ProductResearchCategory,
+  ProductResearchComponent,
   ProductResearchRecord,
   ProductResearchStatus,
 } from '../types/home';
@@ -84,6 +85,7 @@ import {
 } from '../utils/documentVault';
 import { isVaultLockedError } from '../utils/vaultCrypto';
 import {
+  areProductComponentsEqual,
   computeMissingLiveOptions,
   DEFAULT_RESEARCH_ROOM_ORDER,
   EXTRA_FAMILY_COVERAGE_INFO,
@@ -126,6 +128,7 @@ import {
   resolveColorHex,
   resolveEffectiveFamilyWarranty,
   sanitizeColorImagesMap,
+  sanitizeProductComponents,
   sanitizeSizePricesMap,
   SortDirection,
   splitResearchSpecsAndInfo as splitSpecsAndInfo,
@@ -133,6 +136,10 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import {
+  ResearchComponentsEditor,
+  ResearchComponentsList,
+} from './ResearchComponentsEditor';
 import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
@@ -767,6 +774,7 @@ function hasResearchPayloadChanges(
     (existing.model || '').trim().slice(0, 80) === (next.model || '').trim().slice(0, 80) &&
     (existing.specs || '').trim().slice(0, 2000) === (next.specs || '').trim().slice(0, 2000) &&
     (existing.notes || '').trim().slice(0, 400) === (next.notes || '').trim().slice(0, 400) &&
+    areProductComponentsEqual(existing.components, next.components) &&
     resolveEffectiveFamilyWarranty(existing) === resolveEffectiveFamilyWarranty(next)
   );
 }
@@ -1444,6 +1452,7 @@ export function ResearchesView({
   const [editTechSpecs, setEditTechSpecs] = useState('');
   const [editInfoText, setEditInfoText] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editComponents, setEditComponents] = useState<ProductResearchComponent[]>([]);
   const [editFamilyWarranty, setEditFamilyWarranty] = useState(false);
   const [editSizePrices, setEditSizePrices] = useState<Record<string, number> | undefined>(
     undefined
@@ -3380,6 +3389,7 @@ export function ResearchesView({
     setEditTechSpecs(split.techSpecs);
     setEditInfoText(split.infoText);
     setEditNotes(effective.notes || '');
+    setEditComponents(sanitizeProductComponents(effective.components) || []);
     setEditFamilyWarranty(resolveEffectiveFamilyWarranty(effective));
   }
 
@@ -3459,6 +3469,7 @@ export function ResearchesView({
       model: editModel.trim() ? editModel.trim().slice(0, 80) : undefined,
       specs: combinedSpecs || undefined,
       notes: editNotes.trim() ? editNotes.trim().slice(0, 400) : undefined,
+      components: sanitizeProductComponents(editComponents),
       ...(typeof resolvedEditFamilyWarranty === 'boolean'
         ? { familyWarranty: resolvedEditFamilyWarranty }
         : {}),
@@ -3807,6 +3818,7 @@ export function ResearchesView({
           model: inspected.model || userBase.model,
           specs: nextSpecs,
           notes: userBase.notes || inspected.notes,
+          components: userBase.components,
           ...(typeof userBase.familyWarranty === 'boolean'
             ? { familyWarranty: userBase.familyWarranty }
             : {}),
@@ -4209,6 +4221,7 @@ export function ResearchesView({
       model: item.model,
       specs: item.specs,
       notes: item.notes,
+      components: item.components,
       familyWarranty: item.familyWarranty,
       ...overrides,
     };
@@ -6253,6 +6266,21 @@ export function ResearchesView({
           onDownloadDoc={handleDownloadDoc}
           onRetryLinkOnlyDocDownload={handleRetryLinkOnlyDocDownload}
           onToggleDocPinned={handleToggleDocPinned}
+          onToggleComponentPurchased={(item, componentId, nextPurchased) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.components) || [];
+            const nextComponents = current.map((c) => {
+              if (c.id !== componentId) return c;
+              const copy: ProductResearchComponent = { ...c };
+              if (nextPurchased) copy.purchased = true;
+              else delete copy.purchased;
+              return copy;
+            });
+            void onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { components: nextComponents })
+            );
+          }}
           multilingualPdfMap={multilingualPdfMap}
           onRequestEditDoc={
             onUpdateResearchDocument || onRenameResearchDocument
@@ -6359,6 +6387,8 @@ export function ResearchesView({
             setInfoText: setEditInfoText,
             notes: editNotes,
             setNotes: setEditNotes,
+            components: editComponents,
+            setComponents: setEditComponents,
             familyWarranty: editFamilyWarranty,
             setFamilyWarranty: setEditFamilyWarranty,
             savingEdit,
@@ -8130,6 +8160,7 @@ export function ResearchesView({
                 editTechSpecs.trim() !== origSplit.techSpecs.trim() ||
                 editInfoText.trim() !== origSplit.infoText.trim() ||
                 editNotes.trim() !== (item.notes || '').trim() ||
+                !areProductComponentsEqual(editComponents, item.components) ||
                 editFamilyWarranty !== resolveEffectiveFamilyWarranty(item);
 
               return (
@@ -8384,6 +8415,17 @@ export function ResearchesView({
                       />
                     </div>
                   </div>
+                  <ResearchComponentsEditor
+                    components={editComponents}
+                    onChange={setEditComponents}
+                    onApplyTotalToPrice={(totalEur) =>
+                      setEditPrice(String(totalEur).replace('.', ','))
+                    }
+                    onApplyTotalToPaid={(totalEur) =>
+                      setEditPaidPrice(String(totalEur).replace('.', ','))
+                    }
+                    showApplyToPaid={editStatus === 'acquistato'}
+                  />
                   <div className="space-y-1">
                     <label className="text-xs text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
                     <textarea
@@ -9357,6 +9399,30 @@ export function ResearchesView({
                         {renderExtraFamilyControl()}
                       </div>
                     </div>
+                  )}
+
+                  {/* 4b. Multi-component configuration list (e.g., PC builds) */}
+                  {effectiveItem.components && effectiveItem.components.length > 0 && (
+                    <ResearchComponentsList
+                      components={effectiveItem.components}
+                      compact={!isSpecsExpanded}
+                      readOnly={readOnly}
+                      onTogglePurchased={(componentId, nextPurchased) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductComponents(item.components) || [];
+                        const nextComponents = current.map((c) => {
+                          if (c.id !== componentId) return c;
+                          const copy: ProductResearchComponent = { ...c };
+                          if (nextPurchased) copy.purchased = true;
+                          else delete copy.purchased;
+                          return copy;
+                        });
+                        void onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, { components: nextComponents })
+                        );
+                      }}
+                    />
                   )}
 
                   {/* 5. Specifications & Notes with Vedi tutti i dettagli / Mostra meno in both Grid & List */}
