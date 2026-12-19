@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
-  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -74,7 +73,6 @@ import {
   isLocalResearchDraftId,
   joinResearchSpecsAndInfo,
   LocalQueueChangeEntry,
-  MAURIZIO_PC_RESEARCH_PRESET,
   normalizeColorOptionKey,
   normalizeResearchRoom,
   normalizeResearchUrlInput,
@@ -99,6 +97,7 @@ import {
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
 import {
+  InspectedComponentInfo,
   ResearchComponentsEditor,
   ResearchComponentsList,
 } from './ResearchComponentsEditor';
@@ -532,12 +531,33 @@ export interface ResearchesMobileViewProps {
     docItem: HomeDocumentRecord
   ) => Promise<void> | void;
   onToggleDocPinned?: (docItem: HomeDocumentRecord) => Promise<void> | void;
-  onToggleComponentPurchased?: (
+  onUpdateComponent?: (
     item: ProductResearchRecord,
     componentId: string,
-    nextPurchased: boolean
-  ) => void;
-  onCreateMaurizioPcPreset?: () => Promise<void> | void;
+    nextComponent: ProductResearchComponent
+  ) => Promise<void> | void;
+  onDeleteComponent?: (
+    item: ProductResearchRecord,
+    componentId: string
+  ) => Promise<void> | void;
+  onAddDesiredComponent?: (
+    item: ProductResearchRecord,
+    nextComponent: ProductResearchComponent
+  ) => Promise<void> | void;
+  onUpdateDesiredComponent?: (
+    item: ProductResearchRecord,
+    componentId: string,
+    nextComponent: ProductResearchComponent
+  ) => Promise<void> | void;
+  onDeleteDesiredComponent?: (
+    item: ProductResearchRecord,
+    componentId: string
+  ) => Promise<void> | void;
+  onPromoteDesiredComponent?: (
+    item: ProductResearchRecord,
+    componentId: string
+  ) => Promise<void> | void;
+  onInspectComponentUrl?: (url: string) => Promise<InspectedComponentInfo>;
   onRequestEditDoc?: (
     docItem: HomeDocumentRecord,
     productItem: ProductResearchRecord
@@ -875,8 +895,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onDownloadDoc,
   onRetryLinkOnlyDocDownload,
   onToggleDocPinned,
-  onToggleComponentPurchased,
-  onCreateMaurizioPcPreset,
+  onUpdateComponent,
+  onDeleteComponent,
+  onAddDesiredComponent,
+  onUpdateDesiredComponent,
+  onDeleteDesiredComponent,
+  onPromoteDesiredComponent,
+  onInspectComponentUrl,
   onRequestEditDoc,
   onRequestDeleteDoc,
   onOpenTrimPdfModal,
@@ -2414,17 +2439,51 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
             )}
 
-            {/* Multi-component configuration list (e.g., PC builds) */}
-            {effective.components && effective.components.length > 0 && (
+            {/* Multi-component current & desired configuration lists (e.g., PC builds) */}
+            {((effective.components && effective.components.length > 0) ||
+              (effective.desiredComponents && effective.desiredComponents.length > 0)) && (
               <ResearchComponentsList
-                components={effective.components}
-                readOnly={readOnly || !onToggleComponentPurchased}
-                onTogglePurchased={
-                  onToggleComponentPurchased
-                    ? (componentId, nextPurchased) =>
-                        onToggleComponentPurchased(baseItem, componentId, nextPurchased)
+                components={effective.components || []}
+                desiredComponents={effective.desiredComponents || []}
+                readOnly={
+                  readOnly ||
+                  (!onUpdateComponent &&
+                    !onAddDesiredComponent &&
+                    !onUpdateDesiredComponent)
+                }
+                onUpdateComponent={
+                  onUpdateComponent
+                    ? (componentId, nextComponent) =>
+                        onUpdateComponent(baseItem, componentId, nextComponent)
                     : undefined
                 }
+                onDeleteComponent={
+                  onDeleteComponent
+                    ? (componentId) => onDeleteComponent(baseItem, componentId)
+                    : undefined
+                }
+                onAddDesiredComponent={
+                  onAddDesiredComponent
+                    ? (nextComponent) => onAddDesiredComponent(baseItem, nextComponent)
+                    : undefined
+                }
+                onUpdateDesiredComponent={
+                  onUpdateDesiredComponent
+                    ? (componentId, nextComponent) =>
+                        onUpdateDesiredComponent(baseItem, componentId, nextComponent)
+                    : undefined
+                }
+                onDeleteDesiredComponent={
+                  onDeleteDesiredComponent
+                    ? (componentId) => onDeleteDesiredComponent(baseItem, componentId)
+                    : undefined
+                }
+                onPromoteDesiredComponent={
+                  onPromoteDesiredComponent
+                    ? (componentId) => onPromoteDesiredComponent(baseItem, componentId)
+                    : undefined
+                }
+                onInspectComponentUrl={onInspectComponentUrl}
               />
             )}
 
@@ -4012,22 +4071,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               Inserimento manuale
             </button>
           </div>
-          {onCreateMaurizioPcPreset && !readOnly && (
-            <button
-              type="button"
-              disabled={inspecting || draftForm.savingNew}
-              onClick={async () => {
-                setAddSheetOpen(false);
-                await onCreateMaurizioPcPreset();
-              }}
-              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-200 inline-flex items-center justify-center gap-2 disabled:opacity-45"
-            >
-              <Cpu className="w-4 h-4 shrink-0" />
-              <span>
-                Crea PC Fisso Maurizio ({MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti)
-              </span>
-            </button>
-          )}
         </SwipeableSheet>
       )}
 
@@ -5472,6 +5515,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   editForm.setPaidPrice(String(totalEur).replace('.', ','))
                 }
                 showApplyToPaid={editForm.status === 'acquistato'}
+                onInspectComponentUrl={onInspectComponentUrl}
               />
 
               <div className="space-y-1">

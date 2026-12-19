@@ -363,6 +363,16 @@ function diffProductResearchFields(
     );
   }
 
+  if (!areProductComponentsEqual(prev.desiredComponents, next.desiredComponents)) {
+    const nextLen = sanitizeProductComponents(next.desiredComponents)?.length || 0;
+    changedFields.push('desiredComponents');
+    changedDetails.push(
+      nextLen > 0
+        ? `Desiderati: ${nextLen} componenti`
+        : 'Configurazione desiderata svuotata'
+    );
+  }
+
   const prevFamilyWarranty = resolveEffectiveFamilyWarranty(prev);
   const nextFamilyWarranty = resolveEffectiveFamilyWarranty(next);
   if (prevFamilyWarranty !== nextFamilyWarranty) {
@@ -1605,6 +1615,7 @@ function mapRawProductResearches(
         specs: data.specs ? String(data.specs) : undefined,
         notes: data.notes ? String(data.notes) : undefined,
         components: sanitizeProductComponents(data.components),
+        desiredComponents: sanitizeProductComponents(data.desiredComponents),
         ...(typeof data.familyWarranty === 'boolean'
           ? { familyWarranty: data.familyWarranty }
           : {}),
@@ -4343,6 +4354,7 @@ export default function App() {
               specs: data.specs ? String(data.specs) : undefined,
               notes: data.notes ? String(data.notes) : undefined,
               components: sanitizeProductComponents(data.components),
+              desiredComponents: sanitizeProductComponents(data.desiredComponents),
               ...(typeof data.familyWarranty === 'boolean'
                 ? { familyWarranty: data.familyWarranty }
                 : {}),
@@ -5665,6 +5677,10 @@ export default function App() {
     if (cleanComponents) {
       payload.components = cleanComponents;
     }
+    const cleanDesiredComponents = sanitizeProductComponents(item.desiredComponents);
+    if (cleanDesiredComponents) {
+      payload.desiredComponents = cleanDesiredComponents;
+    }
     const resolvedFamilyWarranty =
       typeof item.familyWarranty === 'boolean'
         ? item.familyWarranty
@@ -5694,6 +5710,7 @@ export default function App() {
         specs: typeof payload.specs === 'string' ? payload.specs : undefined,
         notes: typeof payload.notes === 'string' ? payload.notes : undefined,
         components: cleanComponents,
+        desiredComponents: cleanDesiredComponents,
         familyWarranty:
           typeof payload.familyWarranty === 'boolean' ? payload.familyWarranty : undefined,
       });
@@ -5731,6 +5748,7 @@ export default function App() {
           specs: typeof payload.specs === 'string' ? payload.specs : undefined,
           notes: typeof payload.notes === 'string' ? payload.notes : undefined,
           components: cleanComponents,
+          desiredComponents: cleanDesiredComponents,
           ...(typeof payload.familyWarranty === 'boolean'
             ? { familyWarranty: payload.familyWarranty }
             : {}),
@@ -5797,6 +5815,7 @@ export default function App() {
       : [];
     const cleanColorImages = sanitizeColorImagesMap(item.colorImages);
     const cleanComponents = sanitizeProductComponents(item.components);
+    const cleanDesiredComponents = sanitizeProductComponents(item.desiredComponents);
     const normalizedStatus = normalizeResearchStatus(item.status);
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
@@ -5831,6 +5850,7 @@ export default function App() {
       specs: item.specs && item.specs.trim() ? item.specs.trim().slice(0, 2000) : deleteField(),
       notes: item.notes && item.notes.trim() ? item.notes.trim().slice(0, 400) : deleteField(),
       components: cleanComponents ? cleanComponents : deleteField(),
+      desiredComponents: cleanDesiredComponents ? cleanDesiredComponents : deleteField(),
       ...(typeof item.familyWarranty === 'boolean'
         ? { familyWarranty: item.familyWarranty }
         : {}),
@@ -5856,6 +5876,7 @@ export default function App() {
       specs: typeof payload.specs === 'string' ? payload.specs : undefined,
       notes: typeof payload.notes === 'string' ? payload.notes : undefined,
       components: cleanComponents,
+      desiredComponents: cleanDesiredComponents,
       familyWarranty:
         typeof item.familyWarranty === 'boolean'
           ? item.familyWarranty
@@ -5882,6 +5903,9 @@ export default function App() {
       }
       if (!areProductComponentsEqual(prevResearch.components, cleanComponents)) {
         changedKeys.add('components');
+      }
+      if (!areProductComponentsEqual(prevResearch.desiredComponents, cleanDesiredComponents)) {
+        changedKeys.add('desiredComponents');
       }
     }
     if (prevResearch && changedKeys.size === 0) {
@@ -5937,6 +5961,7 @@ export default function App() {
                   specs: typeof payload.specs === 'string' ? payload.specs : undefined,
                   notes: typeof payload.notes === 'string' ? payload.notes : undefined,
                   components: cleanComponents,
+                  desiredComponents: cleanDesiredComponents,
                   ...(typeof payload.familyWarranty === 'boolean'
                     ? { familyWarranty: payload.familyWarranty }
                     : {}),

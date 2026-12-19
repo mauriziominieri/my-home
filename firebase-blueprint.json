@@ -283,6 +283,30 @@
               "name": { "type": "string", "maxLength": 120 },
               "priceEur": { "type": "number" },
               "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "imageUrl": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "store": { "type": "string", "maxLength": 60 },
+              "notes": { "type": "string", "maxLength": 200 },
+              "purchased": { "type": "boolean" }
+            },
+            "required": ["id", "role", "name"]
+          }
+        },
+        "desiredComponents": {
+          "type": "array",
+          "description": "Elenco componenti desiderati/upgrade futuri per prodotti composti (es. PC fisso assemblato)",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "role": {
+                "type": "string",
+                "enum": ["cpu", "gpu", "motherboard", "ram", "storage", "psu", "cooler", "case", "fan", "other"]
+              },
+              "name": { "type": "string", "maxLength": 120 },
+              "priceEur": { "type": "number" },
+              "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "imageUrl": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
               "store": { "type": "string", "maxLength": 60 },
               "notes": { "type": "string", "maxLength": 200 },
               "purchased": { "type": "boolean" }

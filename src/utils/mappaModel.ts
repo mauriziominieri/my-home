@@ -508,6 +508,7 @@ export type MappaFurnitureId =
   | 'furn_rob_tavolino'
   | 'furn_rob_telecamera'
   | 'furn_rob_mobile_stampante'
+  | 'furn_rob_stampante'
   | 'furn_rob_lampada_terra'
   | 'furn_rob_lampadario'
   | 'furn_rob_tenda'
@@ -625,6 +626,7 @@ export type MappaFurnitureKind =
   | 'cabinet_tall'
   | 'side_table'
   | 'printer_stand'
+  | 'printer'
   | 'floor_lamp'
   | 'curtain'
   | 'bed'
@@ -7045,6 +7047,124 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         const armadioWidthM = r3(
           Math.max(1.8, cfg.matrimonialeWidthM - armadioWestGapM - armadioEastGapM)
         );
+        // Exact door/gola layout matching MappaCanvas3D wardrobe renderer (ordered Ovest -> Est)
+        const armadioGolaW = 0.022;
+        const armadioSeamGap = 0.004;
+        const armadioDoorWeightsEO = [0.132, 0.145, 0.148, 0.148, 0.148, 0.148, 0.131];
+        const armadioAvailDoorsW = armadioWidthM - 4 * armadioGolaW - 2 * armadioSeamGap;
+        const armadioRawDoorOE = [
+          armadioAvailDoorsW * armadioDoorWeightsEO[6],
+          armadioAvailDoorsW * armadioDoorWeightsEO[5],
+          armadioAvailDoorsW * armadioDoorWeightsEO[4] + armadioSeamGap,
+          armadioAvailDoorsW * armadioDoorWeightsEO[3],
+          armadioAvailDoorsW * armadioDoorWeightsEO[2] + armadioSeamGap,
+          armadioAvailDoorsW * armadioDoorWeightsEO[1],
+          armadioAvailDoorsW * armadioDoorWeightsEO[0],
+        ].map((w) => r3(w));
+        const armadioUsedWithoutLast =
+          armadioRawDoorOE.slice(0, 6).reduce((s, w) => s + w, 0) + 4 * armadioGolaW;
+        armadioRawDoorOE[6] = r3(Math.max(0.1, armadioWidthM - armadioUsedWithoutLast));
+        const armadioSegments: MappaCompositeSegment[] = [
+          {
+            id: 'seg_mat_sud_armadio_anta_1',
+            label: `Anta 1 ovest (${formatMappaMeasurement(armadioRawDoorOE[0])})`,
+            shortLabel: 'Anta 1',
+            lengthM: armadioRawDoorOE[0],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_gola_1',
+            label: `Gola 1 verticale (${formatMappaMeasurement(armadioGolaW)})`,
+            shortLabel: 'Gola 1',
+            lengthM: armadioGolaW,
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_2',
+            label: `Anta 2 (${formatMappaMeasurement(armadioRawDoorOE[1])})`,
+            shortLabel: 'Anta 2',
+            lengthM: armadioRawDoorOE[1],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_3',
+            label: `Anta 3 (${formatMappaMeasurement(armadioRawDoorOE[2])})`,
+            shortLabel: 'Anta 3',
+            lengthM: armadioRawDoorOE[2],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_gola_2',
+            label: `Gola 2 verticale (${formatMappaMeasurement(armadioGolaW)})`,
+            shortLabel: 'Gola 2',
+            lengthM: armadioGolaW,
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_4',
+            label: `Anta 4 (${formatMappaMeasurement(armadioRawDoorOE[3])})`,
+            shortLabel: 'Anta 4',
+            lengthM: armadioRawDoorOE[3],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_5',
+            label: `Anta 5 (${formatMappaMeasurement(armadioRawDoorOE[4])})`,
+            shortLabel: 'Anta 5',
+            lengthM: armadioRawDoorOE[4],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_gola_3',
+            label: `Gola 3 verticale (${formatMappaMeasurement(armadioGolaW)})`,
+            shortLabel: 'Gola 3',
+            lengthM: armadioGolaW,
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_6',
+            label: `Anta 6 (${formatMappaMeasurement(armadioRawDoorOE[5])})`,
+            shortLabel: 'Anta 6',
+            lengthM: armadioRawDoorOE[5],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_gola_4',
+            label: `Gola 4 verticale (${formatMappaMeasurement(armadioGolaW)})`,
+            shortLabel: 'Gola 4',
+            lengthM: armadioGolaW,
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+          {
+            id: 'seg_mat_sud_armadio_anta_7',
+            label: `Anta 7 est (${formatMappaMeasurement(armadioRawDoorOE[6])})`,
+            shortLabel: 'Anta 7',
+            lengthM: armadioRawDoorOE[6],
+            kind: 'furniture',
+            targetKind: 'furniture',
+            targetId: 'furn_mat_armadio',
+          },
+        ];
 
         const isBedOnNorth = cfg.bedWall !== 'est';
 
@@ -7267,15 +7387,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     },
                   ]
                 : []),
-              {
-                id: 'seg_mat_sud_armadio',
-                label: `Armadio 7 ante tortora (${formatMappaMeasurement(armadioWidthM)})`,
-                shortLabel: 'Armadio',
-                lengthM: armadioWidthM,
-                kind: 'furniture' as const,
-                targetKind: 'furniture' as const,
-                targetId: 'furn_mat_armadio',
-              },
+              ...armadioSegments,
               ...(armadioEastGapM > 0.002
                 ? [
                     {
@@ -10354,7 +10466,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_roberta',
       roomName: 'Camera Roberta',
       label: 'Mobiletto Bianco Stampante',
-      subtitle: 'Parete Sud · ripiani aperti con stampante nera e fiori rossi',
+      subtitle: 'Parete Sud · ripiani aperti sotto la stampante',
       widthM: 0.62,
       depthM: 0.4,
       heightM: 0.72,
@@ -10367,6 +10479,25 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       colorHex: '#f8fafc',
       linkedProductId: links.furn_rob_mobile_stampante,
       compositeGroupId: 'composite_rob_sud',
+    },
+    {
+      id: 'furn_rob_stampante',
+      kind: 'printer',
+      roomId: 'camera_roberta',
+      roomName: 'Camera Roberta',
+      label: 'Stampante Nera',
+      subtitle: 'Sopra il mobiletto bianco · Parete Sud Camera Roberta',
+      widthM: 0.42,
+      depthM: 0.3,
+      heightM: 0.16,
+      baseY: 0.72,
+      spanX: 0.42,
+      spanZ: 0.3,
+      cx: r3(matEastX - 0.44 - 1.72 - 0.06 - 0.62 / 2),
+      cz: r3(robEndZ - 0.02 - 0.4 / 2),
+      orientation: 'sud',
+      colorHex: '#18181b',
+      linkedProductId: links.furn_rob_stampante,
     },
     {
       id: 'furn_rob_lampada_terra',

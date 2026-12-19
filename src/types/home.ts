@@ -617,6 +617,7 @@ export interface ProductResearchComponent {
   name: string;
   priceEur?: number;
   url?: string;
+  imageUrl?: string;
   store?: string;
   notes?: string;
   purchased?: boolean;
@@ -645,6 +646,7 @@ export interface ProductResearchRecord {
   specs?: string;
   notes?: string;
   components?: ProductResearchComponent[];
+  desiredComponents?: ProductResearchComponent[];
   familyWarranty?: boolean;
   createdAtMs?: number;
 }

@@ -611,12 +611,13 @@ service cloud.firestore {
     function isValidResearchComponent(c) {
       return c is map
         && c.keys().hasAll(['id', 'role', 'name'])
-        && c.keys().hasOnly(['id', 'role', 'name', 'priceEur', 'url', 'store', 'notes', 'purchased'])
+        && c.keys().hasOnly(['id', 'role', 'name', 'priceEur', 'url', 'imageUrl', 'store', 'notes', 'purchased'])
         && c.id is string && c.id.size() >= 1 && c.id.size() <= 64 && c.id.matches('^[a-zA-Z0-9_\\-]+$')
         && c.role is string && c.role in ['cpu', 'gpu', 'motherboard', 'ram', 'storage', 'psu', 'cooler', 'case', 'fan', 'other']
         && c.name is string && c.name.size() >= 1 && c.name.size() <= 120
         && (!('priceEur' in c) || (c.priceEur is number && c.priceEur >= 0 && c.priceEur <= 1000000))
         && (!('url' in c) || (c.url is string && c.url.size() >= 8 && c.url.size() <= 1000 && c.url.matches('^https?://.+')))
+        && (!('imageUrl' in c) || (c.imageUrl is string && c.imageUrl.size() >= 8 && c.imageUrl.size() <= 1000 && c.imageUrl.matches('^https?://.+')))
         && (!('store' in c) || (c.store is string && c.store.size() <= 60))
         && (!('notes' in c) || (c.notes is string && c.notes.size() <= 200))
         && (!('purchased' in c) || (c.purchased is bool));
@@ -630,7 +631,7 @@ service cloud.firestore {
           'ownerId', 'url', 'title', 'store', 'category', 'status', 'room',
           'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
           'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
-          'familyWarranty', 'createdAt'
+          'desiredComponents', 'familyWarranty', 'createdAt'
         ])
         && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
         && data.url is string && data.url.size() >= 8 && data.url.size() <= 1000 && data.url.matches('^https?://.+')
@@ -680,6 +681,13 @@ service cloud.firestore {
           && isValidResearchComponent(data.components[0])
           && (data.components.size() < 2 || isValidResearchComponent(data.components[data.components.size() - 1]))
         ))
+        && (!('desiredComponents' in data) || (
+          data.desiredComponents is list
+          && data.desiredComponents.size() >= 1
+          && data.desiredComponents.size() <= 24
+          && isValidResearchComponent(data.desiredComponents[0])
+          && (data.desiredComponents.size() < 2 || isValidResearchComponent(data.desiredComponents[data.desiredComponents.size() - 1]))
+        ))
         && (!('familyWarranty' in data) || (data.familyWarranty is bool))
         && data.createdAt is timestamp;
     }
@@ -702,7 +710,7 @@ service cloud.firestore {
           'url', 'title', 'store', 'category', 'status', 'room',
           'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
           'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
-          'familyWarranty', 'createdAt'
+          'desiredComponents', 'familyWarranty', 'createdAt'
         ]);
       allow delete: if canManageHouse(userId) && isValidId(researchId);
     }

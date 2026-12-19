@@ -7,7 +7,6 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
-  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -98,7 +97,6 @@ import {
   getResearchCategoryLabel as getCategoryLabel,
   getResearchRoomLabel,
   getResearchStatusMeta as getStatusMeta,
-  hasMaurizioPcResearch,
   inferProductBrand,
   inferResearchRoom,
   InspectedDocumentLink,
@@ -107,7 +105,6 @@ import {
   joinResearchSpecsAndInfo as joinSpecsAndInfo,
   LOCAL_RESEARCH_DRAFT_PREFIX as LOCAL_DRAFT_PREFIX,
   LocalQueueChangeEntry,
-  MAURIZIO_PC_RESEARCH_PRESET,
   mergePreservedVariantOptions,
   normalizeBrandName,
   normalizeColorOptionKey,
@@ -3349,40 +3346,6 @@ export function ResearchesView({
     }
   }
 
-  const showMaurizioPcPresetBtn = useMemo(
-    () => !readOnly && !hasMaurizioPcResearch(allResearches),
-    [readOnly, allResearches]
-  );
-
-  async function handleCreateMaurizioPcPreset() {
-    if (readOnly || savingNew || hasMaurizioPcResearch(allResearches)) return;
-    setLinkError(null);
-    setLinkNotice(null);
-    setFeedback(null);
-    setSavingNew(true);
-    try {
-      const createdId = await onAddResearch({
-        ...MAURIZIO_PC_RESEARCH_PRESET,
-        components: MAURIZIO_PC_RESEARCH_PRESET.components.map((c) => ({ ...c })),
-      });
-      setFeedback(
-        writesDisabled
-          ? `Scheda "${MAURIZIO_PC_RESEARCH_PRESET.title}" creata in coda Test con ${MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti. Ora puoi collegarla al Case PC Fisso nella Mappa 3D.`
-          : `Scheda "${MAURIZIO_PC_RESEARCH_PRESET.title}" salvata con ${MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti. Ora puoi collegarla al Case PC Fisso nella Mappa 3D.`
-      );
-      window.requestAnimationFrame(() => {
-        document
-          .getElementById(`research-card-${createdId}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-    } catch (err) {
-      setLinkError(
-        err instanceof Error ? err.message : 'Creazione PC Fisso non riuscita.'
-      );
-    } finally {
-      setSavingNew(false);
-    }
-  }
 
   function startEditItem(item: ProductResearchRecord) {
     const effective = getEffectiveItem(item);
@@ -3508,6 +3471,7 @@ export function ResearchesView({
       specs: combinedSpecs || undefined,
       notes: editNotes.trim() ? editNotes.trim().slice(0, 400) : undefined,
       components: sanitizeProductComponents(editComponents),
+      desiredComponents: sanitizeProductComponents(item.desiredComponents),
       ...(typeof resolvedEditFamilyWarranty === 'boolean'
         ? { familyWarranty: resolvedEditFamilyWarranty }
         : {}),
@@ -3857,6 +3821,7 @@ export function ResearchesView({
           specs: nextSpecs,
           notes: userBase.notes || inspected.notes,
           components: userBase.components,
+          desiredComponents: userBase.desiredComponents,
           ...(typeof userBase.familyWarranty === 'boolean'
             ? { familyWarranty: userBase.familyWarranty }
             : {}),
@@ -4260,6 +4225,7 @@ export function ResearchesView({
       specs: item.specs,
       notes: item.notes,
       components: item.components,
+      desiredComponents: item.desiredComponents,
       familyWarranty: item.familyWarranty,
       ...overrides,
     };
@@ -6304,24 +6270,84 @@ export function ResearchesView({
           onDownloadDoc={handleDownloadDoc}
           onRetryLinkOnlyDocDownload={handleRetryLinkOnlyDocDownload}
           onToggleDocPinned={handleToggleDocPinned}
-          onToggleComponentPurchased={(item, componentId, nextPurchased) => {
+          onUpdateComponent={async (item, componentId, nextComponent) => {
             if (readOnly) return;
             const current = sanitizeProductComponents(item.components) || [];
-            const nextComponents = current.map((c) => {
-              if (c.id !== componentId) return c;
-              const copy: ProductResearchComponent = { ...c };
-              if (nextPurchased) copy.purchased = true;
-              else delete copy.purchased;
-              return copy;
-            });
-            void onUpdateResearch(
+            const nextComponents = current.map((c) =>
+              c.id === componentId ? nextComponent : c
+            );
+            await onUpdateResearch(
               item.id,
               buildPreservedUpdatePayload(item, { components: nextComponents })
             );
           }}
-          onCreateMaurizioPcPreset={
-            showMaurizioPcPresetBtn ? handleCreateMaurizioPcPreset : undefined
-          }
+          onDeleteComponent={async (item, componentId) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.components) || [];
+            const nextComponents = current.filter((c) => c.id !== componentId);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, {
+                components: nextComponents.length > 0 ? nextComponents : undefined,
+              })
+            );
+          }}
+          onAddDesiredComponent={async (item, nextComponent) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.desiredComponents) || [];
+            const nextDesired = [...current, nextComponent].slice(0, 24);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { desiredComponents: nextDesired })
+            );
+          }}
+          onUpdateDesiredComponent={async (item, componentId, nextComponent) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.desiredComponents) || [];
+            const nextDesired = current.map((c) =>
+              c.id === componentId ? nextComponent : c
+            );
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { desiredComponents: nextDesired })
+            );
+          }}
+          onDeleteDesiredComponent={async (item, componentId) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.desiredComponents) || [];
+            const nextDesired = current.filter((c) => c.id !== componentId);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, {
+                desiredComponents: nextDesired.length > 0 ? nextDesired : undefined,
+              })
+            );
+          }}
+          onPromoteDesiredComponent={async (item, componentId) => {
+            if (readOnly) return;
+            const desired = sanitizeProductComponents(item.desiredComponents) || [];
+            const target = desired.find((c) => c.id === componentId);
+            if (!target) return;
+            const current = sanitizeProductComponents(item.components) || [];
+            if (current.length >= 24) return;
+            const promoted: ProductResearchComponent = { ...target, purchased: true };
+            const nextDesired = desired.filter((c) => c.id !== componentId);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, {
+                components: [...current, promoted],
+                desiredComponents: nextDesired.length > 0 ? nextDesired : undefined,
+              })
+            );
+          }}
+          onInspectComponentUrl={async (url) => {
+            const inspected = await inspectProductLink(url);
+            return {
+              imageUrl: inspected.imageUrl,
+              store: inspected.store,
+              priceEur: inspected.priceEur,
+            };
+          }}
           multilingualPdfMap={multilingualPdfMap}
           onRequestEditDoc={
             onUpdateResearchDocument || onRenameResearchDocument
@@ -6615,17 +6641,6 @@ export function ResearchesView({
                         : 'Inserimento manuale'}
                   </span>
                 </button>
-                {showMaurizioPcPresetBtn && !linkInput.trim() && (
-                  <button
-                    type="button"
-                    disabled={inspecting || savingNew}
-                    onClick={() => void handleCreateMaurizioPcPreset()}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3 text-xs font-semibold text-indigo-700 dark:text-indigo-200 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-300 dark:border-indigo-500/40 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
-                  >
-                    <Cpu className="w-3.5 h-3.5 shrink-0" />
-                    <span>Crea PC Fisso Maurizio ({MAURIZIO_PC_RESEARCH_PRESET.components.length})</span>
-                  </button>
-                )}
                 <button
                   type="submit"
                   disabled={!linkInput.trim() || inspecting || savingNew}
@@ -8477,6 +8492,14 @@ export function ResearchesView({
                       setEditPaidPrice(String(totalEur).replace('.', ','))
                     }
                     showApplyToPaid={editStatus === 'acquistato'}
+                    onInspectComponentUrl={async (url) => {
+                      const inspected = await inspectProductLink(url);
+                      return {
+                        imageUrl: inspected.imageUrl,
+                        store: inspected.store,
+                        priceEur: inspected.priceEur,
+                      };
+                    }}
                   />
                   <div className="space-y-1">
                     <label className="text-xs text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
@@ -9453,26 +9476,106 @@ export function ResearchesView({
                     </div>
                   )}
 
-                  {/* 4b. Multi-component configuration list (e.g., PC builds) */}
-                  {effectiveItem.components && effectiveItem.components.length > 0 && (
+                  {/* 4b. Multi-component current & desired configuration lists (e.g., PC builds) */}
+                  {((effectiveItem.components && effectiveItem.components.length > 0) ||
+                    (effectiveItem.desiredComponents &&
+                      effectiveItem.desiredComponents.length > 0)) && (
                     <ResearchComponentsList
-                      components={effectiveItem.components}
+                      components={effectiveItem.components || []}
+                      desiredComponents={effectiveItem.desiredComponents || []}
                       compact={!isSpecsExpanded}
                       readOnly={readOnly}
-                      onTogglePurchased={(componentId, nextPurchased) => {
+                      onUpdateComponent={async (componentId, nextComponent) => {
                         if (readOnly) return;
                         const current = sanitizeProductComponents(item.components) || [];
-                        const nextComponents = current.map((c) => {
-                          if (c.id !== componentId) return c;
-                          const copy: ProductResearchComponent = { ...c };
-                          if (nextPurchased) copy.purchased = true;
-                          else delete copy.purchased;
-                          return copy;
-                        });
-                        void onUpdateResearch(
+                        const nextComponents = current.map((c) =>
+                          c.id === componentId ? nextComponent : c
+                        );
+                        await onUpdateResearch(
                           item.id,
                           buildPreservedUpdatePayload(item, { components: nextComponents })
                         );
+                      }}
+                      onDeleteComponent={async (componentId) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductComponents(item.components) || [];
+                        const nextComponents = current.filter((c) => c.id !== componentId);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            components:
+                              nextComponents.length > 0 ? nextComponents : undefined,
+                          })
+                        );
+                      }}
+                      onAddDesiredComponent={async (nextComponent) => {
+                        if (readOnly) return;
+                        const current =
+                          sanitizeProductComponents(item.desiredComponents) || [];
+                        const nextDesired = [...current, nextComponent].slice(0, 24);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            desiredComponents: nextDesired,
+                          })
+                        );
+                      }}
+                      onUpdateDesiredComponent={async (componentId, nextComponent) => {
+                        if (readOnly) return;
+                        const current =
+                          sanitizeProductComponents(item.desiredComponents) || [];
+                        const nextDesired = current.map((c) =>
+                          c.id === componentId ? nextComponent : c
+                        );
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            desiredComponents: nextDesired,
+                          })
+                        );
+                      }}
+                      onDeleteDesiredComponent={async (componentId) => {
+                        if (readOnly) return;
+                        const current =
+                          sanitizeProductComponents(item.desiredComponents) || [];
+                        const nextDesired = current.filter((c) => c.id !== componentId);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            desiredComponents:
+                              nextDesired.length > 0 ? nextDesired : undefined,
+                          })
+                        );
+                      }}
+                      onPromoteDesiredComponent={async (componentId) => {
+                        if (readOnly) return;
+                        const desired =
+                          sanitizeProductComponents(item.desiredComponents) || [];
+                        const target = desired.find((c) => c.id === componentId);
+                        if (!target) return;
+                        const current = sanitizeProductComponents(item.components) || [];
+                        if (current.length >= 24) return;
+                        const promoted: ProductResearchComponent = {
+                          ...target,
+                          purchased: true,
+                        };
+                        const nextDesired = desired.filter((c) => c.id !== componentId);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            components: [...current, promoted],
+                            desiredComponents:
+                              nextDesired.length > 0 ? nextDesired : undefined,
+                          })
+                        );
+                      }}
+                      onInspectComponentUrl={async (url) => {
+                        const inspected = await inspectProductLink(url);
+                        return {
+                          imageUrl: inspected.imageUrl,
+                          store: inspected.store,
+                          priceEur: inspected.priceEur,
+                        };
                       }}
                     />
                   )}

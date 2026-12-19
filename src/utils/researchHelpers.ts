@@ -1155,6 +1155,12 @@ export function sanitizeProductComponents(raw: unknown): ProductResearchComponen
         item.url = trimmedUrl;
       }
     }
+    if (typeof obj.imageUrl === 'string') {
+      const trimmedImg = obj.imageUrl.trim().slice(0, 1000);
+      if (/^https?:\/\/.+/.test(trimmedImg)) {
+        item.imageUrl = trimmedImg;
+      }
+    }
     if (typeof obj.store === 'string') {
       const trimmedStore = obj.store.trim().slice(0, 60);
       if (trimmedStore) item.store = trimmedStore;
@@ -1197,6 +1203,7 @@ export function areProductComponentsEqual(
       x.name !== y.name ||
       x.priceEur !== y.priceEur ||
       x.url !== y.url ||
+      x.imageUrl !== y.imageUrl ||
       x.store !== y.store ||
       x.notes !== y.notes ||
       Boolean(x.purchased) !== Boolean(y.purchased)
@@ -1206,122 +1213,3 @@ export function areProductComponentsEqual(
   }
   return true;
 }
-
-export const MAURIZIO_PC_RESEARCH_PRESET: {
-  url: string;
-  title: string;
-  store: string;
-  category: ProductResearchCategory;
-  status: ProductResearchStatus;
-  room: ResearchRoomId;
-  brand: string;
-  model: string;
-  notes: string;
-  components: ProductResearchComponent[];
-} = {
-  url: 'https://www.asus.com/motherboards-components/motherboards/others/b85plus/',
-  title: 'PC Fisso Camera Maurizio',
-  store: 'PC Assemblato',
-  category: 'elettronica',
-  status: 'acquistato',
-  room: 'stanza_maurizio',
-  brand: 'Assemblato',
-  model: 'i5-4460 / B85-PLUS / GTX 1050',
-  notes:
-    'PC fisso assemblato in Camera Maurizio (monitor, casse e controller inclusi nella configurazione).',
-  components: [
-    {
-      id: 'pc_mau_cpu',
-      role: 'cpu',
-      name: 'Intel Core i5-4460 3.2 GHz',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_cooler',
-      role: 'cooler',
-      name: 'Intel E97379-001',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_mobo',
-      role: 'motherboard',
-      name: 'Asus B85-PLUS ATX LGA1150',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_ram',
-      role: 'ram',
-      name: 'Kingston HyperX Fury 16 GB (2 x 8 GB) DDR3-1600 CL10',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_hdd',
-      role: 'storage',
-      name: 'Seagate BarraCuda 1 TB 3.5" 7200 RPM Internal Hard Drive',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_ssd',
-      role: 'storage',
-      name: 'Kingston SSDNow V300 120 GB 2.5" Solid State Drive',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_gpu',
-      role: 'gpu',
-      name: 'Zotac MINI GeForce GTX 1050 2 GB',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_case',
-      role: 'case',
-      name: 'Case ATX (modello non noto)',
-      notes: 'Case datato',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_psu',
-      role: 'psu',
-      name: 'Sparkle SPI460PFB2-MC2 460 W 80+ Certified ATX',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_speakers',
-      role: 'other',
-      name: 'Mars Gaming MSH',
-      notes: 'Casse audio',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_mon_philips',
-      role: 'other',
-      name: 'Philips 271V8L Monitor 27"',
-      notes: 'Monitor',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_mon_lg',
-      role: 'other',
-      name: 'LG 27UK600 Monitor 27" LED IPS UltraHD 4K HDR 10 (3840x2160)',
-      notes: 'Monitor',
-      purchased: true,
-    },
-    {
-      id: 'pc_mau_controller',
-      role: 'other',
-      name: 'CHEREEKI Controller T29 per PS4',
-      notes: 'Controller',
-      purchased: true,
-    },
-  ],
-};
-
-export function hasMaurizioPcResearch(
-  items: ReadonlyArray<{ title: string }>
-): boolean {
-  return items.some((r) => /pc\s+fisso\s+(?:camera\s+)?maurizio/i.test(r.title));
-}
-
-
-
-

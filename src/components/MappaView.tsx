@@ -806,8 +806,11 @@ export function MappaView({
         } else if (activeFurnKind === 'side_table') {
           if (/tavolin|comod|cons|abbat|lampad/i.test(text)) s += 30;
           if (/roberta|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'printer') {
+          if (/stampant|printer|multifunzion|canon|epson|hp|brother|laser|inkjet/i.test(text)) s += 35;
+          if (/roberta|camer/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'printer_stand') {
-          if (/stampant|mobile|scaffal|ripian|uffici/i.test(text)) s += 30;
+          if (/mobile|scaffal|ripian|comod|carrell|uffici/i.test(text)) s += 30;
           if (/roberta|camer/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'floor_lamp') {
           if (/piantan|lampad|terra|illuminazion/i.test(text)) s += 30;
@@ -1039,13 +1042,7 @@ export function MappaView({
     if (match) {
       setShowFurniture(true);
       setSelection({ kind: 'furniture', furniture: match });
-      if (match.roomId === 'camera_maurizio') {
-        setCameraRequest({ type: 'maurizio', nonce: Date.now() });
-      } else if (match.orientation === 'sud') {
-        setCameraRequest({ type: 'furniture', furnitureId: match.id, nonce: Date.now() });
-      } else {
-        setCameraRequest({ type: 'room', roomId: match.roomId, nonce: Date.now() });
-      }
+      setCameraRequest({ type: 'furniture', furnitureId: match.id, nonce: Date.now() });
     }
     onConsumeFocusFurniture?.();
   }, [focusFurnitureRequest, model.furniture, onConsumeFocusFurniture]);
@@ -3383,6 +3380,8 @@ export function MappaView({
                                                                                                           ? 'Parete Est · accanto porta Roberta'
                                                                                                           : furn.kind === 'printer_stand'
                                                                                                             ? 'Parete Sud · ovest divano'
+                                                                                                            : furn.kind === 'printer'
+                                                                                                              ? 'Sopra mobiletto bianco · Parete Sud'
                                                                                                             : furn.kind === 'floor_lamp'
                                                                                                               ? 'Angolo Sud-Ovest · accanto tenda'
                                                                                                               : furn.kind === 'curtain' || furn.kind === 'terrace_prop' || furn.kind === 'kitchen_module' || furn.kind === 'storage_prop'

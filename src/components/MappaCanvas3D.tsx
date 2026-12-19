@@ -2343,46 +2343,47 @@ export function MappaCanvas3D({
               }
 
               if (op.id === 'op_porta_roberta') {
-                // Inside-door sky-blue/sunflower "Roberta" plaque + small wood crucifix under handle
-                const plaqueZ = nLocal * (op.leafThicknessM / 2 + 0.006);
+                // Outside/corridor-facing sky-blue/sunflower "Roberta" plaque + small wood crucifix under handle (-nLocal)
+                const outLocal = -nLocal;
+                const plaqueZ = outLocal * (op.leafThicknessM / 2 + 0.006);
                 const plaqueX = leafDir * (leafW * 0.5);
                 const plaqueBg = new THREE.Mesh(
                   new THREE.BoxGeometry(0.19, 0.11, 0.008),
                   new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.62 })
                 );
                 plaqueBg.position.set(plaqueX, 1.58, plaqueZ);
-                doorPivot.add(plaqueBg);
+                doorLeafMount.add(plaqueBg);
                 const plaqueGrass = new THREE.Mesh(
                   new THREE.BoxGeometry(0.19, 0.036, 0.009),
                   new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 })
                 );
-                plaqueGrass.position.set(plaqueX, 1.543, plaqueZ + nLocal * 0.001);
-                doorPivot.add(plaqueGrass);
+                plaqueGrass.position.set(plaqueX, 1.543, plaqueZ + outLocal * 0.001);
+                doorLeafMount.add(plaqueGrass);
                 for (const fx of [-0.068, 0.068]) {
                   const flower = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.016, 0.016, 0.006, 10),
                     new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 })
                   );
                   flower.rotation.x = Math.PI / 2;
-                  flower.position.set(plaqueX + fx, 1.568, plaqueZ + nLocal * 0.004);
-                  doorPivot.add(flower);
+                  flower.position.set(plaqueX + fx, 1.568, plaqueZ + outLocal * 0.004);
+                  doorLeafMount.add(flower);
                 }
                 const nameBar = new THREE.Mesh(
                   new THREE.BoxGeometry(0.11, 0.018, 0.005),
                   new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })
                 );
-                nameBar.position.set(plaqueX, 1.588, plaqueZ + nLocal * 0.004);
-                doorPivot.add(nameBar);
+                nameBar.position.set(plaqueX, 1.588, plaqueZ + outLocal * 0.004);
+                doorLeafMount.add(nameBar);
 
                 const crossMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.58 });
-                const crossZ = nLocal * (op.leafThicknessM / 2 + 0.006);
+                const crossZ = outLocal * (op.leafThicknessM / 2 + 0.006);
                 const crossX = leafDir * (leafW - 0.075);
                 const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.095, 0.008), crossMat);
                 crossV.position.set(crossX, 0.875, crossZ);
-                doorPivot.add(crossV);
+                doorLeafMount.add(crossV);
                 const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.012, 0.008), crossMat);
                 crossH.position.set(crossX, 0.896, crossZ);
-                doorPivot.add(crossH);
+                doorLeafMount.add(crossH);
               }
 
               // Floor swing arc (nLocal * Z inward)
@@ -3952,7 +3953,15 @@ export function MappaCanvas3D({
                         : cg.id === 'composite_salone_nord' ||
                             cg.id === 'composite_salone_rip_nord'
                           ? 1.02
-                          : 0.98
+                          : cg.id === 'composite_mat_sud'
+                            ? seg.id.includes('gola')
+                              ? 1.94
+                              : seg.id.includes('anta_2') ||
+                                  seg.id.includes('anta_4') ||
+                                  seg.id.includes('anta_6')
+                                ? 1.46
+                                : 1.04
+                            : 0.98
                 : cg.id === 'composite_cuc_est'
                   ? 2.34
                   : cg.id === 'composite_cuc_sud'
@@ -4046,13 +4055,14 @@ export function MappaCanvas3D({
                               cg.id === 'composite_rob_ovest' ||
                               cg.id === 'composite_mat_nord' ||
                               cg.id === 'composite_mat_est' ||
-                              cg.id === 'composite_mat_sud' ||
                               cg.id === 'composite_mau_nord' ||
                               cg.id === 'composite_mau_est' ||
                               cg.id === 'composite_mau_sud' ||
                               cg.id === 'composite_mau_ovest'
                             ? 0.34
-                            : cg.id === 'composite_terrazza_est' ||
+                            : cg.id === 'composite_mat_sud'
+                              ? 0.64
+                              : cg.id === 'composite_terrazza_est' ||
                                 cg.id === 'composite_terrazza_casa_est' ||
                                 cg.id === 'composite_terrazza_ovest_salone'
                               ? 0.44
@@ -4356,12 +4366,19 @@ export function MappaCanvas3D({
           } else if (seg.targetKind === 'furniture') {
             const furnMatch = furnitureById.get(seg.targetId);
             if (furnMatch) {
+              const isMatWardrobeSeg =
+                cg.id === 'composite_mat_sud' && furnMatch.id === 'furn_mat_armadio';
               const segRawLen = Math.max(0.01, seg.lengthM * cgSegScale);
               const segRawMid = (accum / segScale + seg.lengthM / 2) * cgSegScale;
               const baseMidX = cg.x1 + cgUx * segRawMid;
               const baseMidZ = cg.z1 + cgUz * segRawMid;
-              const segOffset = 0.022;
-              const segH = cg.heightM;
+              const furnBotY = Math.max(0, furnMatch.baseY ?? 0);
+              const furnTopY = Math.min(cg.heightM, furnBotY + furnMatch.heightM);
+              const segOffset = isMatWardrobeSeg
+                ? Math.max(0.022, cg.z1 - (furnMatch.cz - furnMatch.depthM / 2) + 0.012)
+                : 0.022;
+              const segH = isMatWardrobeSeg ? furnTopY - furnBotY : cg.heightM;
+              const segCenterY = isMatWardrobeSeg ? furnBotY + segH / 2 : segH / 2;
               const segExact = Boolean(seg.isExact);
 
               const segPlaneMat = new THREE.MeshStandardMaterial({
@@ -4382,7 +4399,7 @@ export function MappaCanvas3D({
               );
               segPlane.position.set(
                 baseMidX + cg.nx * segOffset,
-                segH / 2,
+                segCenterY,
                 baseMidZ + cg.nz * segOffset
               );
               segPlane.rotation.y = cgYaw;
@@ -4425,9 +4442,9 @@ export function MappaCanvas3D({
                 segTopCapMat
               );
               segTopCap.position.set(
-                baseMidX - cg.nx * (segTopCapDepth / 2),
-                segH + 0.006,
-                baseMidZ - cg.nz * (segTopCapDepth / 2)
+                baseMidX + cg.nx * (isMatWardrobeSeg ? segOffset - segTopCapDepth / 2 : -segTopCapDepth / 2),
+                isMatWardrobeSeg ? furnTopY + 0.006 : segH + 0.006,
+                baseMidZ + cg.nz * (isMatWardrobeSeg ? segOffset - segTopCapDepth / 2 : -segTopCapDepth / 2)
               );
               segTopCap.rotation.order = 'YXZ';
               segTopCap.rotation.y = cgYaw;
@@ -4435,8 +4452,6 @@ export function MappaCanvas3D({
               segTopCap.renderOrder = 6;
               modelRoot.add(segTopCap);
 
-              const furnBotY = Math.max(0, furnMatch.baseY ?? 0);
-              const furnTopY = Math.min(cg.heightM, furnBotY + furnMatch.heightM);
               segmentHighlightVisuals.set(seg.id, {
                 planeMat: segPlaneMat,
                 outlineMat: segOutlineMat,
@@ -4445,9 +4460,17 @@ export function MappaCanvas3D({
                 group: cg,
                 midWallLabelPos: new THREE.Vector3(
                   baseMidX + cg.nx * (segOffset + 0.12),
-                  furnTopY < cg.heightM - 0.18
-                    ? (furnTopY + cg.heightM) / 2
-                    : Math.min(1.45, segH * 0.54),
+                  isMatWardrobeSeg
+                    ? seg.id.includes('gola')
+                      ? 1.94
+                      : seg.id.includes('anta_2') ||
+                          seg.id.includes('anta_4') ||
+                          seg.id.includes('anta_6')
+                        ? 1.46
+                        : 1.04
+                    : furnTopY < cg.heightM - 0.18
+                      ? (furnTopY + cg.heightM) / 2
+                      : Math.min(1.45, segH * 0.54),
                   baseMidZ + cg.nz * (segOffset + 0.12)
                 ),
               });
@@ -4472,9 +4495,9 @@ export function MappaCanvas3D({
                   new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide })
                 );
                 bandProxy.position.set(
-                  baseMidX + cg.nx * segOffset,
+                  baseMidX + cg.nx * (isMatWardrobeSeg ? 0.022 : segOffset),
                   band.yMid,
-                  baseMidZ + cg.nz * segOffset
+                  baseMidZ + cg.nz * (isMatWardrobeSeg ? 0.022 : segOffset)
                 );
                 bandProxy.rotation.y = cgYaw;
                 bandProxy.layers.enable(1);
@@ -4482,13 +4505,34 @@ export function MappaCanvas3D({
                 modelRoot.add(bandProxy);
                 clickableTargets.push(bandProxy);
               }
+              if (isMatWardrobeSeg) {
+                const frontProxy = new THREE.Mesh(
+                  new THREE.PlaneGeometry(segRawLen, segH),
+                  new THREE.MeshBasicMaterial({ visible: false, side: THREE.FrontSide })
+                );
+                frontProxy.position.set(
+                  baseMidX + cg.nx * (segOffset + 0.003),
+                  segCenterY,
+                  baseMidZ + cg.nz * (segOffset + 0.003)
+                );
+                frontProxy.rotation.y = cgYaw + (cgDotLocalZ < 0 ? Math.PI : 0);
+                frontProxy.layers.enable(1);
+                frontProxy.userData.selection = bandSel;
+                modelRoot.add(frontProxy);
+                clickableTargets.push(frontProxy);
+              }
             }
           }
 
           accum += segWorldLen;
           if (i < cg.segments.length - 1) {
-            const px = ax + ux * accum;
-            const pz = az + uz * accum;
+            const isMatWardrobeTick =
+              cg.id === 'composite_mat_sud' &&
+              (seg.id.startsWith('seg_mat_sud_armadio_') ||
+                cg.segments[i + 1]?.id.startsWith('seg_mat_sud_armadio_'));
+            const tickForward = isMatWardrobeTick ? 0.61 : 0;
+            const px = ax + ux * accum + cg.nx * tickForward;
+            const pz = az + uz * accum + cg.nz * tickForward;
             root.add(
               new THREE.Line(
                 new THREE.BufferGeometry().setFromPoints([
@@ -12742,15 +12786,12 @@ export function MappaCanvas3D({
           floorTin.position.set(-0.04, floorY + 0.05, 0.05);
           furnGroup.add(floorTin);
         } else if (furn.kind === 'printer_stand') {
-          // White open shelf stand on South wall holding black printer + vase of red flowers
+          // White open shelf stand on South wall (printer rendered separately as furn_rob_stampante)
           const floorY = 0.016;
           const W = furn.widthM;
           const D = furn.depthM;
           const H = furn.heightM;
           const wMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-          const prMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
-          const redFlMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72 });
-          const greenStMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
 
           const frameH = H - floorY;
           for (const sx of [-1, 1]) {
@@ -12769,34 +12810,58 @@ export function MappaCanvas3D({
           const div = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.33, D - 0.02), wMat);
           div.position.set(0, floorY + 0.195, 0);
           furnGroup.add(div);
+        } else if (furn.kind === 'printer') {
+          // Black all-in-one printer resting on top of the white stand + vase of red flowers
+          const wMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+          const prMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
+          const redFlMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72 });
+          const greenStMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
 
-          // Black all-in-one printer resting on top
-          const printerBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.145, 0.3), prMat);
-          printerBody.position.set(0, H + 0.0725, 0);
+          const printerBody = new THREE.Mesh(
+            new THREE.BoxGeometry(furn.widthM, 0.145, furn.depthM),
+            prMat
+          );
+          printerBody.position.set(0, 0.0725, 0);
           printerBody.castShadow = !isSoftwareGl;
           furnGroup.add(printerBody);
           const printerPaper = new THREE.Mesh(
             new THREE.BoxGeometry(0.22, 0.06, 0.014),
             wMat
           );
-          printerPaper.position.set(0, H + 0.155, 0.08);
+          printerPaper.position.set(0, 0.155, 0.08);
           printerPaper.rotation.x = -0.25;
           furnGroup.add(printerPaper);
 
           // Clear glass vase with red flowers on top of printer
           const fVase = new THREE.Mesh(
             new THREE.CylinderGeometry(0.038, 0.03, 0.11, 12),
-            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.6, roughness: 0.15 })
+            new THREE.MeshStandardMaterial({
+              color: 0xe2e8f0,
+              transparent: true,
+              opacity: 0.6,
+              roughness: 0.15,
+            })
           );
-          fVase.position.set(-0.02, H + 0.2, -0.02);
+          fVase.position.set(-0.02, 0.2, -0.02);
           furnGroup.add(fVase);
           for (let fi = 0; fi < 5; fi++) {
             const ang = (fi / 5) * Math.PI * 2;
-            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.12, 6), greenStMat);
-            stem.position.set(-0.02 + Math.cos(ang) * 0.02, H + 0.27, -0.02 + Math.sin(ang) * 0.02);
+            const stem = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.003, 0.003, 0.12, 6),
+              greenStMat
+            );
+            stem.position.set(
+              -0.02 + Math.cos(ang) * 0.02,
+              0.27,
+              -0.02 + Math.sin(ang) * 0.02
+            );
             furnGroup.add(stem);
             const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), redFlMat);
-            blossom.position.set(-0.02 + Math.cos(ang) * 0.028, H + 0.33 + (fi % 2) * 0.018, -0.02 + Math.sin(ang) * 0.028);
+            blossom.position.set(
+              -0.02 + Math.cos(ang) * 0.028,
+              0.33 + (fi % 2) * 0.018,
+              -0.02 + Math.sin(ang) * 0.028
+            );
             furnGroup.add(blossom);
           }
         } else if (furn.kind === 'floor_lamp') {
@@ -14808,32 +14873,188 @@ export function MappaCanvas3D({
       }
     } else if (cameraRequest.type === 'furniture') {
       const furn = curModel.furniture.find((f) => f.id === cameraRequest.furnitureId);
-      const rm = furn ? curModel.rooms.find((r) => r.id === furn.roomId) : undefined;
-      if (furn && rm) {
-        const ceilH = curModel.config.ceilingHeightM;
-        const targetY = (furn.baseY ?? 0) + furn.heightM * 0.5;
-        _targetVec.set(furn.cx, targetY, furn.cz);
-        const distZ = Math.min(2.6, Math.max(1.9, rm.focusDistance * 0.65));
-        if (furn.orientation === 'sud') {
-          // Arredo sulla parete sud rivolto a nord: inquadra da nord verso sud sopra la parete opposta
-          handles.applyCameraTarget(
-            new THREE.Vector3(
-              furn.cx + 0.45,
-              Math.max(ceilH + 1.35, targetY + 2.2),
-              furn.cz - distZ
-            ),
-            _targetVec
-          );
-        } else {
-          handles.applyCameraTarget(
-            new THREE.Vector3(
-              rm.centerX + 0.6,
-              rm.focusDistance * 0.78,
-              rm.centerZ + rm.focusDistance * 0.88
-            ),
-            new THREE.Vector3(rm.centerX, 0.8, rm.centerZ)
-          );
+      if (furn) {
+        const baseY = furn.baseY ?? 0;
+        const targetY = baseY + Math.max(0.22, furn.heightM * 0.52);
+        const tx = furn.cx;
+        const tz = furn.cz;
+        const maxDim = Math.max(furn.spanX, furn.spanZ, furn.heightM);
+        const idealDist = Math.min(4.2, Math.max(2.15, maxDim * 2.15 + 0.7));
+
+        const frontAngle =
+          furn.orientation === 'nord'
+            ? Math.PI / 2
+            : furn.orientation === 'sud'
+              ? -Math.PI / 2
+              : furn.orientation === 'ovest'
+                ? 0
+                : Math.PI;
+
+        const segmentHitsBox = (
+          ax: number,
+          ay: number,
+          az: number,
+          bx: number,
+          by: number,
+          bz: number,
+          minX: number,
+          minY: number,
+          minZ: number,
+          maxX: number,
+          maxY: number,
+          maxZ: number
+        ): boolean => {
+          let tMin = 0;
+          let tMax = 1;
+          const clip = (a: number, d: number, mn: number, mx: number): boolean => {
+            if (Math.abs(d) < 1e-6) return a >= mn && a <= mx;
+            let t1 = (mn - a) / d;
+            let t2 = (mx - a) / d;
+            if (t1 > t2) {
+              const tmp = t1;
+              t1 = t2;
+              t2 = tmp;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            return tMin <= tMax;
+          };
+          if (!clip(ax, bx - ax, minX, maxX)) return false;
+          if (!clip(ay, by - ay, minY, maxY)) return false;
+          if (!clip(az, bz - az, minZ, maxZ)) return false;
+          return tMax >= 0.02 && tMin <= 0.98;
+        };
+
+        const wallBoxes = curModel.walls
+          .filter((w) => Math.abs(w.y2 - w.y1) > 0.25)
+          .map((w) => ({
+            minX: Math.min(w.x1, w.x1South ?? w.x1, w.x2, w.x2South ?? w.x2) - 0.03,
+            maxX: Math.max(w.x1, w.x1South ?? w.x1, w.x2, w.x2South ?? w.x2) + 0.03,
+            minY: Math.min(w.y1, w.y2),
+            maxY: Math.max(w.y1, w.y2) + 0.02,
+            minZ: Math.min(w.z1, w.z2) - 0.03,
+            maxZ: Math.max(w.z1, w.z2) + 0.03,
+            isExact: w.isExact,
+          }));
+
+        const nonOccluderKinds = new Set([
+          'rug',
+          'curtain',
+          'ceiling_light',
+          'mirror',
+          'wall_shelf',
+        ]);
+        const furnBoxes = curModel.furniture
+          .filter((other) => {
+            if (other.id === furn.id) return false;
+            if (nonOccluderKinds.has(other.kind)) return false;
+            if (other.heightM < 0.28) return false;
+            const oBase = other.baseY ?? 0;
+            if (oBase + other.heightM < targetY - 0.1) return false;
+            return true;
+          })
+          .map((other) => {
+            const oBase = other.baseY ?? 0;
+            const hx = Math.max(0.02, other.spanX * 0.5 - 0.015);
+            const hz = Math.max(0.02, other.spanZ * 0.5 - 0.015);
+            return {
+              minX: other.cx - hx,
+              maxX: other.cx + hx,
+              minY: oBase,
+              maxY: oBase + other.heightM,
+              minZ: other.cz - hz,
+              maxZ: other.cz + hz,
+            };
+          });
+
+        const distCandidates = [
+          idealDist,
+          idealDist + 0.7,
+          Math.max(1.95, idealDist - 0.45),
+          idealDist + 1.5,
+        ];
+        const azDegs = [0, 22, -22, 42, -42, 65, -65, 90, -90, 125, -125, 160, -160, 180];
+        const elDegs = [28, 38, 48, 58, 68, 76];
+
+        let bestScore = Infinity;
+        let bestPos: THREE.Vector3 | null = null;
+        const upperY = baseY + Math.max(0.32, furn.heightM * 0.85);
+
+        for (const dist of distCandidates) {
+          for (const elDeg of elDegs) {
+            const elRad = (elDeg * Math.PI) / 180;
+            const horiz = dist * Math.cos(elRad);
+            const cy = targetY + dist * Math.sin(elRad);
+            if (cy < 0.9 || cy > 9.8) continue;
+
+            for (const azDeg of azDegs) {
+              const azRad = frontAngle + (azDeg * Math.PI) / 180;
+              const cx = tx + Math.cos(azRad) * horiz;
+              const cz = tz + Math.sin(azRad) * horiz;
+
+              let score = 0;
+
+              // Never park the camera inside a wall slab
+              for (const wb of wallBoxes) {
+                if (
+                  cx >= wb.minX - 0.12 &&
+                  cx <= wb.maxX + 0.12 &&
+                  cy >= wb.minY &&
+                  cy <= wb.maxY + 0.15 &&
+                  cz >= wb.minZ - 0.12 &&
+                  cz <= wb.maxZ + 0.12
+                ) {
+                  score += 10000;
+                  break;
+                }
+              }
+              if (score >= 10000) continue;
+
+              // Count line-of-sight wall intersections (center + upper edge of item)
+              for (const wb of wallBoxes) {
+                if (segmentHitsBox(cx, cy, cz, tx, targetY, tz, wb.minX, wb.minY, wb.minZ, wb.maxX, wb.maxY, wb.maxZ)) {
+                  score += wb.isExact ? 1000 : 260;
+                } else if (
+                  segmentHitsBox(cx, cy, cz, tx, upperY, tz, wb.minX, wb.minY, wb.minZ, wb.maxX, wb.maxY, wb.maxZ)
+                ) {
+                  score += wb.isExact ? 180 : 45;
+                }
+              }
+
+              // Avoid hiding behind desks, wardrobes, shower boxes, etc.
+              for (const fb of furnBoxes) {
+                if (segmentHitsBox(cx, cy, cz, tx, targetY, tz, fb.minX, fb.minY, fb.minZ, fb.maxX, fb.maxY, fb.maxZ)) {
+                  score += 85;
+                } else if (
+                  segmentHitsBox(cx, cy, cz, tx, upperY, tz, fb.minX, fb.minY, fb.minZ, fb.maxX, fb.maxY, fb.maxZ)
+                ) {
+                  score += 20;
+                }
+              }
+
+              // Aesthetic tie-breakers: favor front-ish 3/4 view at comfortable distance & angle
+              score += Math.abs(azDeg) * 0.18;
+              score += Math.abs(elDeg - 38) * 0.28 + (elDeg > 60 ? (elDeg - 60) * 1.1 : 0);
+              score += Math.abs(dist - idealDist) * 4;
+
+              if (score < bestScore) {
+                bestScore = score;
+                bestPos = new THREE.Vector3(cx, cy, cz);
+              }
+            }
+          }
         }
+
+        _targetVec.set(tx, targetY, tz);
+        handles.applyCameraTarget(
+          bestPos ??
+            new THREE.Vector3(
+              tx + Math.cos(frontAngle) * 1.6,
+              Math.max(curModel.config.ceilingHeightM + 1.5, targetY + 2.6),
+              tz + Math.sin(frontAngle) * 1.6
+            ),
+          _targetVec
+        );
       }
     }
   }, [cameraRequest]);
