@@ -30,4 +30,4 @@ jobs:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
       - name: Deploy Firestore rules
-        run: npx --yes firebase-tools@14 deploy --only firestore:rules --project gen-lang-client-0721850501 --non-interactive
+        run: npx --yes firebase-tools@14 deploy --only firestore:ai-studio-30a168e3-8158-474f-b9f2-f717d7220314 --project gen-lang-client-0721850501 --non-interactive
