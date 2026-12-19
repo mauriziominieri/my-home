@@ -31,6 +31,7 @@ import {
   DEFAULT_MAPPA_CONFIG,
   formatMappaMeasurement,
   getMappaPhysicalOpeningKey,
+  isTerraceGlassSegmentId,
   isVenetaKitchenModuleKind,
   MAPPA_PARAM_META,
   MappaClickableFace,
@@ -178,6 +179,8 @@ export function MappaView({
     source: 'bottom' | 'sidebar';
   } | null>(null);
   const [segMeasureDraft, setSegMeasureDraft] = useState('');
+  const [editingGlassAxis, setEditingGlassAxis] = useState<'p' | 'h' | null>(null);
+  const [glassAxisDraft, setGlassAxisDraft] = useState('');
   const [sessionUnlockedMeasureKeys, setSessionUnlockedMeasureKeys] = useState<Set<string>>(
     () => new Set()
   );
@@ -394,6 +397,7 @@ export function MappaView({
       ripostiglio: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
       cucina: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
       terrazza_est: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
+      terrazza_ovest: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
     };
 
     for (const face of model.faces) {
@@ -504,6 +508,7 @@ export function MappaView({
         ripostiglio: { linked: 0, total: 0 },
         cucina: { linked: 0, total: 0 },
         terrazza_est: { linked: 0, total: 0 },
+        terrazza_ovest: { linked: 0, total: 0 },
       };
 
       const perRoomMeasures: Record<
@@ -520,6 +525,7 @@ export function MappaView({
         ripostiglio: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
         cucina: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
         terrazza_est: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
+        terrazza_ovest: { confirmedItems: 0, totalItems: 0, confirmedAxes: 0, totalAxes: 0 },
       };
 
       const roomSeenKeys = new Map<MappaRoomId, Set<string>>();
@@ -602,6 +608,7 @@ export function MappaView({
       ripostiglio: { confirmed: 0, total: 0 },
       cucina: { confirmed: 0, total: 0 },
       terrazza_est: { confirmed: 0, total: 0 },
+      terrazza_ovest: { confirmed: 0, total: 0 },
     };
     let globalConfirmed = 0;
     let globalTotal = 0;
@@ -1504,11 +1511,43 @@ export function MappaView({
     setSegMeasureDraft(metersToCmString(seg.lengthM));
   };
 
+  const saveTerraceGlassAxis = (
+    axis: 'p' | 'h',
+    rawCm: string,
+    closeEditor = true
+  ) => {
+    if (readOnly) return;
+    const normalized = rawCm.trim().replace(',', '.');
+    if (!normalized) return;
+    const parsedCm = Number(normalized);
+    const minCm = axis === 'p' ? 0.5 : 30;
+    const maxCm = axis === 'p' ? 5 : 200;
+    if (!Number.isFinite(parsedCm) || parsedCm < minCm || parsedCm > maxCm) return;
+    const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
+    const baseCfg = configRef.current;
+    const confKey = axis === 'p' ? 'terrazza_glass_p' : 'terrazza_glass_h';
+    const prevSegIds = baseCfg.confirmedSegmentIds || [];
+    const nextSegIds = prevSegIds.includes(confKey) ? prevSegIds : [...prevSegIds, confKey];
+    const nextCfg: MappaDimensionsConfig = {
+      ...baseCfg,
+      ...(axis === 'p'
+        ? { terrazzaGlassThicknessM: nextMeters }
+        : { terrazzaGlassHeightM: nextMeters }),
+      confirmedSegmentIds: nextSegIds,
+    };
+    commitConfig(nextCfg);
+    if (closeEditor) {
+      setEditingGlassAxis(null);
+    }
+  };
+
   const isSegmentDraftChanged = (seg: MappaCompositeSegment, rawCm: string): boolean => {
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return false;
     const parsedCm = Number(normalized);
-    if (!Number.isFinite(parsedCm) || parsedCm < 1 || parsedCm > 2000) return false;
+    const minCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 0.5 : 1;
+    const maxCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 5 : 2000;
+    if (!Number.isFinite(parsedCm) || parsedCm < minCm || parsedCm > maxCm) return false;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
     return Math.abs(nextMeters - seg.lengthM) >= 0.0005;
   };
@@ -1519,6 +1558,15 @@ export function MappaView({
     closeEditor = true
   ) => {
     if (readOnly || isSegLockedByDb(seg)) return;
+    if (seg.id === 'seg_terr_sud_vetro_spessore') {
+      saveTerraceGlassAxis('p', rawCm, false);
+      if (closeEditor) {
+        setEditingSegmentMeasure((prev) =>
+          prev?.segId === seg.id ? null : prev
+        );
+      }
+      return;
+    }
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return;
     const parsedCm = Number(normalized);
@@ -2206,14 +2254,20 @@ export function MappaView({
               activeSelection.kind === 'opening' &&
               !activeCompositeSegment?.id.includes('cornice')
             );
+          const isGlassSeg =
+            isSegmentBarActive &&
+            Boolean(activeCompositeSegment) &&
+            isTerraceGlassSegmentId(activeCompositeSegment!.id);
           return (
           <div className="pointer-events-none absolute bottom-3 inset-x-3 z-20 flex justify-center">
             <div
               className={`pointer-events-auto w-full rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg overflow-hidden ${
                 isSegmentBarActive
-                  ? activeSelection.kind === 'opening'
-                    ? 'max-w-[580px]'
-                    : 'max-w-[440px]'
+                  ? isGlassSeg
+                    ? 'max-w-[560px]'
+                    : activeSelection.kind === 'opening'
+                      ? 'max-w-[580px]'
+                      : 'max-w-[440px]'
                   : activeSelection.kind === 'furniture' || activeSelection.kind === 'opening'
                     ? 'max-w-[700px]'
                     : 'max-w-[660px]'
@@ -2225,10 +2279,26 @@ export function MappaView({
                   const isSegExact = Boolean(seg.isExact);
                   const isSegLocked = isSegLockedByDb(seg);
                   const canConfirmSeg = !readOnly && !isSegExact;
+                  const isGlassThickOnly = seg.id === 'seg_terr_sud_vetro_spessore';
+                  const glassThicknessM =
+                    config.terrazzaGlassThicknessM ??
+                    DEFAULT_MAPPA_CONFIG.terrazzaGlassThicknessM ??
+                    0.016;
+                  const glassHeightM =
+                    config.terrazzaGlassHeightM ??
+                    DEFAULT_MAPPA_CONFIG.terrazzaGlassHeightM ??
+                    0.77;
+                  const isGlassPConfirmed = Boolean(
+                    config.confirmedSegmentIds?.includes('terrazza_glass_p')
+                  );
+                  const isGlassHConfirmed = Boolean(
+                    config.confirmedSegmentIds?.includes('terrazza_glass_h')
+                  );
                   const openingForToggle =
                     activeSelection.kind === 'opening' ? activeSelection.opening : null;
-                  const secondaryMetric =
-                    activeSelection.kind === 'face'
+                  const secondaryMetric = isGlassSeg
+                    ? 'Spessore P e Altezza H valgono per tutti i vetri · da 29 cm'
+                    : activeSelection.kind === 'face'
                       ? `H ${formatMappaMeasurement(activeSelection.face.heightM)} · Sp. ${formatMappaMeasurement(activeSelection.face.thicknessM)}`
                       : activeSelection.kind === 'opening'
                         ? activeSelection.opening.kind === 'window' &&
@@ -2240,7 +2310,8 @@ export function MappaView({
                           : `H ${formatMappaMeasurement(activeSelection.compositeWall.heightM)}`;
 
                   return (
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="px-3.5 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                           {seg.label}
@@ -2383,6 +2454,210 @@ export function MappaView({
                           <X className="w-4 h-4" />
                         </button>
                       </div>
+                      </div>
+
+                      {isGlassSeg && (
+                        <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10">
+                          <div
+                            className={`grid gap-2 ${isGlassThickOnly ? 'grid-cols-2' : 'grid-cols-3'}`}
+                          >
+                            {!isGlassThickOnly && (
+                              editingSegmentMeasure?.segId === seg.id &&
+                              editingSegmentMeasure.source === 'bottom' ? (
+                                <div className="min-w-0 px-2.5 py-1.5 rounded-lg border border-indigo-500 bg-white dark:bg-stone-950 ring-2 ring-indigo-500/20 flex items-center justify-between gap-1.5">
+                                  <span className="text-[11px] font-medium truncate text-indigo-700 dark:text-indigo-300">
+                                    Larghezza (L)
+                                  </span>
+                                  <div className="flex items-baseline gap-0.5 shrink-0">
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      value={segMeasureDraft}
+                                      data-allow-native-undo="true"
+                                      autoFocus
+                                      aria-label="Larghezza vetro in cm"
+                                      onFocus={(e) => e.currentTarget.select()}
+                                      onChange={(e) => setSegMeasureDraft(e.target.value)}
+                                      onBlur={() =>
+                                        commitSegmentMeasureBlur(seg, 'bottom', segMeasureDraft)
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          saveSegmentMeasure(seg, segMeasureDraft);
+                                        } else if (e.key === 'Escape') {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          setEditingSegmentMeasure(null);
+                                        }
+                                      }}
+                                      className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                    />
+                                    <span className="text-[11px] font-mono text-slate-400">cm</span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={readOnly}
+                                  onClick={() => openSegmentMeasureEditor(seg, 'bottom')}
+                                  className={`min-w-0 px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 transition-colors ${
+                                    isSegExact
+                                      ? 'border-emerald-200/90 dark:border-emerald-500/30 bg-emerald-50/45 dark:bg-emerald-950/20 text-slate-900 dark:text-stone-100'
+                                      : 'border-amber-200/90 dark:border-amber-500/30 bg-amber-50/45 dark:bg-amber-950/20 text-slate-900 dark:text-stone-100'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-1.5 min-w-0">
+                                    {isSegExact ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                      <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
+                                    )}
+                                    <span className="text-[11px] font-medium truncate">
+                                      Larghezza (L)
+                                    </span>
+                                  </span>
+                                  <span className="text-[12.5px] font-mono font-bold tabular-nums shrink-0">
+                                    {formatMappaMeasurement(seg.lengthM)}
+                                  </span>
+                                </button>
+                              )
+                            )}
+
+                            {editingGlassAxis === 'p' && !readOnly ? (
+                              <div className="min-w-0 px-2.5 py-1.5 rounded-lg border border-indigo-500 bg-white dark:bg-stone-950 ring-2 ring-indigo-500/20 flex items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-medium truncate text-indigo-700 dark:text-indigo-300">
+                                  Profondità (P)
+                                </span>
+                                <div className="flex items-baseline gap-0.5 shrink-0">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={glassAxisDraft}
+                                    data-allow-native-undo="true"
+                                    autoFocus
+                                    aria-label="Spessore vetro in cm"
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    onChange={(e) => setGlassAxisDraft(e.target.value)}
+                                    onBlur={() => {
+                                      saveTerraceGlassAxis('p', glassAxisDraft, false);
+                                      setEditingGlassAxis(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        saveTerraceGlassAxis('p', glassAxisDraft);
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setEditingGlassAxis(null);
+                                      }
+                                    }}
+                                    className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                  />
+                                  <span className="text-[11px] font-mono text-slate-400">cm</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={readOnly}
+                                onClick={() => {
+                                  setEditingSegmentMeasure(null);
+                                  setEditingGlassAxis('p');
+                                  setGlassAxisDraft(metersToCmString(glassThicknessM));
+                                }}
+                                title="Spessore valido per tutti i vetri della terrazza"
+                                className={`min-w-0 px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 transition-colors ${
+                                  isGlassPConfirmed
+                                    ? 'border-emerald-200/90 dark:border-emerald-500/30 bg-emerald-50/45 dark:bg-emerald-950/20 text-slate-900 dark:text-stone-100'
+                                    : 'border-amber-200/90 dark:border-amber-500/30 bg-amber-50/45 dark:bg-amber-950/20 text-slate-900 dark:text-stone-100'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  {isGlassPConfirmed ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
+                                  )}
+                                  <span className="text-[11px] font-medium truncate">
+                                    Profondità (P)
+                                  </span>
+                                </span>
+                                <span className="text-[12.5px] font-mono font-bold tabular-nums shrink-0">
+                                  {formatMappaMeasurement(glassThicknessM)}
+                                </span>
+                              </button>
+                            )}
+
+                            {editingGlassAxis === 'h' && !readOnly ? (
+                              <div className="min-w-0 px-2.5 py-1.5 rounded-lg border border-indigo-500 bg-white dark:bg-stone-950 ring-2 ring-indigo-500/20 flex items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-medium truncate text-indigo-700 dark:text-indigo-300">
+                                  Altezza (H)
+                                </span>
+                                <div className="flex items-baseline gap-0.5 shrink-0">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={glassAxisDraft}
+                                    data-allow-native-undo="true"
+                                    autoFocus
+                                    aria-label="Altezza vetro in cm"
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    onChange={(e) => setGlassAxisDraft(e.target.value)}
+                                    onBlur={() => {
+                                      saveTerraceGlassAxis('h', glassAxisDraft, false);
+                                      setEditingGlassAxis(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        saveTerraceGlassAxis('h', glassAxisDraft);
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setEditingGlassAxis(null);
+                                      }
+                                    }}
+                                    className="w-12 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums leading-none text-slate-900 dark:text-white focus:outline-none"
+                                  />
+                                  <span className="text-[11px] font-mono text-slate-400">cm</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={readOnly}
+                                onClick={() => {
+                                  setEditingSegmentMeasure(null);
+                                  setEditingGlassAxis('h');
+                                  setGlassAxisDraft(metersToCmString(glassHeightM));
+                                }}
+                                title="Altezza valida per tutti i vetri della terrazza"
+                                className={`min-w-0 px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 transition-colors ${
+                                  isGlassHConfirmed
+                                    ? 'border-emerald-200/90 dark:border-emerald-500/30 bg-emerald-50/45 dark:bg-emerald-950/20 text-slate-900 dark:text-stone-100'
+                                    : 'border-amber-200/90 dark:border-amber-500/30 bg-amber-50/45 dark:bg-amber-950/20 text-slate-900 dark:text-stone-100'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  {isGlassHConfirmed ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
+                                  )}
+                                  <span className="text-[11px] font-medium truncate">
+                                    Altezza (H)
+                                  </span>
+                                </span>
+                                <span className="text-[12.5px] font-mono font-bold tabular-nums shrink-0">
+                                  {formatMappaMeasurement(glassHeightM)}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()
@@ -3009,7 +3284,7 @@ export function MappaView({
                                                                                                             ? 'Parete Sud · ovest divano'
                                                                                                             : furn.kind === 'floor_lamp'
                                                                                                               ? 'Angolo Sud-Ovest · accanto tenda'
-                                                                                                              : furn.kind === 'curtain'
+                                                                                                              : furn.kind === 'curtain' || furn.kind === 'terrace_prop' || furn.kind === 'kitchen_module' || furn.kind === 'storage_prop'
                                                                                                                 ? furn.subtitle
                                                                                                                 : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
 

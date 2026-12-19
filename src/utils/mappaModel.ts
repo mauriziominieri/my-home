@@ -14,7 +14,8 @@ export type MappaRoomId =
   | 'salone'
   | 'ripostiglio'
   | 'cucina'
-  | 'terrazza_est';
+  | 'terrazza_est'
+  | 'terrazza_ovest';
 
 export type MappaEditableParamKey =
   | 'matrimonialeWidthM'
@@ -32,6 +33,8 @@ export type MappaEditableParamKey =
   | 'cucinaWidthM'
   | 'cucinaLenM'
   | 'terrazzaEstDepthM'
+  | 'terrazzaGlassThicknessM'
+  | 'terrazzaGlassHeightM'
   | 'interiorWallThicknessM'
   | 'exteriorWallThicknessM'
   | 'ceilingHeightM';
@@ -55,6 +58,8 @@ export interface MappaDimensionsConfig {
   cucinaWidthM: number;
   cucinaLenM: number;
   terrazzaEstDepthM?: number;
+  terrazzaGlassThicknessM?: number;
+  terrazzaGlassHeightM?: number;
   deskOrientation?: 'nord' | 'ovest';
   deskLinkedProductId?: string;
   bedWall?: 'nord' | 'est';
@@ -89,6 +94,8 @@ export const DEFAULT_MAPPA_CONFIG: MappaDimensionsConfig = {
   cucinaWidthM: 2.385,
   cucinaLenM: 4.325,
   terrazzaEstDepthM: 1.85,
+  terrazzaGlassThicknessM: 0.016,
+  terrazzaGlassHeightM: 0.77,
   deskOrientation: 'nord',
   bedWall: 'nord',
   furnitureLinks: {},
@@ -232,6 +239,22 @@ export const MAPPA_PARAM_META: Record<MappaEditableParamKey, MappaParamMeta> = {
     maxCm: 380,
     stepCm: 5,
   },
+  terrazzaGlassThicknessM: {
+    key: 'terrazzaGlassThicknessM',
+    label: 'Spessore vetri balaustra (P)',
+    roomName: 'Terrazza Est',
+    minCm: 0.5,
+    maxCm: 5,
+    stepCm: 0.1,
+  },
+  terrazzaGlassHeightM: {
+    key: 'terrazzaGlassHeightM',
+    label: 'Altezza vetri balaustra (H)',
+    roomName: 'Terrazza Est',
+    minCm: 30,
+    maxCm: 200,
+    stepCm: 1,
+  },
   interiorWallThicknessM: {
     key: 'interiorWallThicknessM',
     label: 'Spessore pareti interne',
@@ -337,7 +360,11 @@ export type MappaCompositeWallGroupId =
   | 'composite_cuc_ovest'
   | 'composite_terrazza_est'
   | 'composite_terrazza_nord'
-  | 'composite_terrazza_ovest_nord';
+  | 'composite_terrazza_ovest_nord'
+  | 'composite_terrazza_sud'
+  | 'composite_terrazza_ovest_salone'
+  | 'composite_terrazza_casa_est'
+  | 'composite_terrazza_casa_nord';
 
 export interface MappaCompositeSegment {
   id: string;
@@ -503,6 +530,16 @@ export type MappaFurnitureId =
   | 'furn_salone_medaglione'
   | 'furn_cuc_paretina'
   | 'furn_cuc_veneta'
+  | 'furn_cuc_base_angolo'
+  | 'furn_cuc_cassettoni_induzione'
+  | 'furn_cuc_lavastoviglie'
+  | 'furn_cuc_cassettoni_lavello'
+  | 'furn_cuc_cassettoni_sud'
+  | 'furn_cuc_pensile_cappa'
+  | 'furn_cuc_pensile_sud'
+  | 'furn_cuc_finestra'
+  | 'furn_cuc_lavello'
+  | 'furn_cuc_piano_snack'
   | 'furn_cuc_tenda_nord'
   | 'furn_cuc_tenda_sud'
   | 'furn_cuc_induzione'
@@ -518,6 +555,20 @@ export type MappaFurnitureId =
   | 'furn_ospiti_box_doccia'
   | 'furn_ospiti_lavatrice'
   | 'furn_ospiti_asciugatrice'
+  | 'furn_rip_scarpiera_torre'
+  | 'furn_rip_mensola_ovest'
+  | 'furn_rip_mensola_nord'
+  | 'furn_rip_barra_appendiabiti'
+  | 'furn_rip_scarpiera_bassa'
+  | 'furn_rip_mensola_est'
+  | 'furn_rip_quadro_elettrico'
+  | 'furn_rip_termostato'
+  | 'furn_rip_cassetta_alta'
+  | 'furn_rip_ripetitore_wifi'
+  | 'furn_tovest_scaffale_piante'
+  | 'furn_tovest_sdraio_blu'
+  | 'furn_tovest_rubinetto'
+  | 'furn_tovest_cassetta_muro'
   | 'furn_ospiti_colonna'
   | 'furn_ospiti_plafoniera'
   | 'furn_bagno_mobile'
@@ -526,7 +577,15 @@ export type MappaFurnitureId =
   | 'furn_bagno_wc'
   | 'furn_bagno_bidet'
   | 'furn_bagno_box_doccia'
-  | 'furn_bagno_plafoniera';
+  | 'furn_bagno_plafoniera'
+  | 'furn_terrazza_bidoni'
+  | 'furn_terrazza_mobile_salone'
+  | 'furn_terrazza_mobiletto_bo_1'
+  | 'furn_terrazza_mobiletto_bo_2'
+  | 'furn_terrazza_panchina_bp'
+  | 'furn_terrazza_pianta_bp'
+  | 'furn_terrazza_armadio_mau'
+  | 'furn_terrazza_ariston';
 
 export type MappaFurnitureGroupId = 'group_cucina_veneta' | 'group_febal' | 'group_telecamerina';
 
@@ -593,14 +652,28 @@ export type MappaFurnitureKind =
   | 'washing_machine'
   | 'dryer'
   | 'laundry_cabinet'
-  | 'ceiling_light';
+  | 'ceiling_light'
+  | 'terrace_prop'
+  | 'kitchen_module'
+  | 'storage_prop';
 
 export function isVenetaKitchenModuleKind(kind: MappaFurnitureKind): boolean {
   return (
     kind === 'kitchen_run' ||
+    kind === 'kitchen_module' ||
     kind === 'wall_shelf_unit' ||
     kind === 'kitchen_fridge' ||
     kind === 'kitchen_pantry'
+  );
+}
+
+export function isTerraceGlassSegmentId(segId: string): boolean {
+  return (
+    segId.startsWith('seg_terr_est_vetro_') ||
+    segId.startsWith('seg_terr_nord_vetro_') ||
+    segId.startsWith('seg_terr_ovest_vetro_') ||
+    segId === 'seg_terr_ovest_schermo' ||
+    segId === 'seg_terr_sud_vetro_spessore'
   );
 }
 
@@ -1085,6 +1158,15 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
     cucinaWidthM: isLegacyCucWidth ? DEFAULT_MAPPA_CONFIG.cucinaWidthM : rawCucWidthM,
     cucinaLenM: isLegacyCucinaLen ? DEFAULT_MAPPA_CONFIG.cucinaLenM : rawCucinaLenM,
     terrazzaEstDepthM: num('terrazzaEstDepthM', 1.0, 3.8),
+    terrazzaGlassThicknessM:
+      typeof obj.terrazzaGlassThicknessM === 'number' &&
+      Number.isFinite(obj.terrazzaGlassThicknessM)
+        ? Math.round(clamp(obj.terrazzaGlassThicknessM, 0.005, 0.05) * 1000) / 1000
+        : DEFAULT_MAPPA_CONFIG.terrazzaGlassThicknessM,
+    terrazzaGlassHeightM:
+      typeof obj.terrazzaGlassHeightM === 'number' && Number.isFinite(obj.terrazzaGlassHeightM)
+        ? Math.round(clamp(obj.terrazzaGlassHeightM, 0.3, 2.0) * 1000) / 1000
+        : DEFAULT_MAPPA_CONFIG.terrazzaGlassHeightM,
     deskOrientation: obj.deskOrientation === 'ovest' ? 'ovest' : 'nord',
     deskLinkedProductId: cleanLinks.furn_mau_scrivania,
     bedWall: obj.bedWall === 'est' ? 'est' : 'nord',
@@ -1142,6 +1224,8 @@ export function areMappaConfigsEqual(
     'cucinaWidthM',
     'cucinaLenM',
     'terrazzaEstDepthM',
+    'terrazzaGlassThicknessM',
+    'terrazzaGlassHeightM',
     'deskOrientation',
     'deskLinkedProductId',
     'bedWall',
@@ -1812,6 +1896,22 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const terraceNorthZ = r3(-tExt - terraceNorthArmDepthM); // ~ -1.300 m
   const terraceSouthInnerZ = r3(saloneEndZ - tExt);
   const terraceSouthOuterZ = saloneEndZ;
+  const terraceGlassThicknessM = clamp(
+    cfg.terrazzaGlassThicknessM ?? DEFAULT_MAPPA_CONFIG.terrazzaGlassThicknessM ?? 0.016,
+    0.005,
+    0.05
+  );
+  const terraceGlassHeightM = clamp(
+    cfg.terrazzaGlassHeightM ?? DEFAULT_MAPPA_CONFIG.terrazzaGlassHeightM ?? 0.77,
+    0.3,
+    2.0
+  );
+  const tSudGlassCenterOffsetFromEastM = 0.06;
+  const tSudAfterGlassM = r3(tSudGlassCenterOffsetFromEastM - terraceGlassThicknessM / 2);
+  const tSudTotalM = r3(terraceEastX - cucOuterEastX);
+  const tSudBeforeGlassM = r3(
+    Math.max(0.05, tSudTotalM - tSudAfterGlassM - terraceGlassThicknessM)
+  );
 
   // Porta d'Ingresso Blindata along Salone South wall (between Ripostiglio and Cucina)
   const saloneIngressoSpanW = r3(cucWestX - (ripEastX + tInt));
@@ -4638,7 +4738,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     z2: terraceNorthZ,
     nx: 0,
     nz: 1,
-    heightM: 1.06,
+    heightM: r3(0.29 + terraceGlassHeightM),
     thicknessM: 0.12,
     isExact: false,
     parentWallTotalM: r3(terraceEastX - terraceNorthArmWestX),
@@ -4680,7 +4780,89 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     heightM: 1.08,
     thicknessM: 0.18,
     isExact: false,
+    parentWallTotalM: tSudTotalM,
+    parentWallDescription: `Porzione dopo vetro (${formatMappaMeasurement(tSudAfterGlassM)}) + spessore vetro balaustra (${formatMappaMeasurement(terraceGlassThicknessM)}) + porzione fino al vetro (${formatMappaMeasurement(tSudBeforeGlassM)})`,
     editableParamKey: 'terrazzaEstDepthM',
+    compositeGroupId: 'composite_terrazza_sud',
+  });
+  pushFace({
+    id: 'face_terrazza_ovest_salone',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parete Est Salone (lato Terrazza)',
+    wallKind: 'exterior',
+    x1: terraceWestX,
+    z1: saloneStartZ,
+    x2: terraceWestX,
+    z2: terraceSouthInnerZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: false,
+    parentWallTotalM: r3(terraceSouthInnerZ - saloneStartZ),
+    parentWallDescription:
+      'Tratto nord (120 cm) + vetrata est Salone (5+5+10,5 / 80,5 / 11 / 81,5 / 12+8 cm) + tratto sud lato terrazza (99 cm)',
+    editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_terrazza_ovest_salone',
+  });
+  pushFace({
+    id: 'face_terrazza_salone_nord',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Rientro Nord Salone (lato Terrazza)',
+    wallKind: 'exterior',
+    x1: terraceWestX,
+    z1: saloneStartZ,
+    x2: mOuterEastX,
+    z2: saloneStartZ,
+    nx: 0,
+    nz: -1,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: false,
+  });
+  pushFace({
+    id: 'face_terrazza_casa_est',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parete Est Bagni e Camera Maurizio (lato Terrazza)',
+    wallKind: 'exterior',
+    x1: mOuterEastX,
+    z1: -tExt,
+    x2: mOuterEastX,
+    z2: saloneStartZ,
+    nx: 1,
+    nz: 0,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: false,
+    parentWallTotalM: r3(saloneStartZ + tExt),
+    parentWallDescription:
+      'Tratto Camera Maurizio + tratto Bagno Principale + finestra Bagno Principale + muro tra finestre + finestra Bagno Ospiti + tratto sud Bagno Ospiti',
+    editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_terrazza_casa_est',
+  });
+  pushFace({
+    id: 'face_terrazza_casa_nord',
+    roomId: 'terrazza_est',
+    roomName: 'Terrazza Est',
+    label: 'Parete Nord Camera Maurizio (lato Terrazza)',
+    wallKind: 'exterior',
+    x1: terraceNorthArmWestX,
+    z1: -tExt,
+    x2: mOuterEastX,
+    z2: -tExt,
+    nx: 0,
+    nz: -1,
+    heightM: H,
+    thicknessM: tExt,
+    isExact: false,
+    parentWallTotalM: r3(mOuterEastX - terraceNorthArmWestX),
+    parentWallDescription:
+      'Muro/vano caldaia + vetrata nord Camera Maurizio + tratto est lato terrazza',
+    editableThicknessKey: 'exteriorWallThicknessM',
+    compositeGroupId: 'composite_terrazza_casa_nord',
   });
   pushFace({
     id: 'face_terrazza_cuc_nord',
@@ -4958,6 +5140,35 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     centerX: r3((terraceWestX + terraceEastX) / 2),
     centerZ: r3((terraceNorthZ + terraceSouthOuterZ) / 2),
     areaSqm: Math.round(terraceAreaSqm * 10) / 10,
+    focusDistance: 7.4,
+  });
+
+  const matOuterWestX = r3(matWestX - tExt);
+  const saloneOuterWestX = r3(saloneWestX - tExt);
+  const tOvestOuterX = r3(matOuterWestX - 1.15);
+  const tOvestNorthZ = -tExt;
+  const tOvestStepZ = saloneStartZ;
+  const tOvestSouthZ = r3(saloneSouthWallZ + tExt);
+  const terrazzaOvestRects = [
+    // 0: Wide South patio outside Salone & Ripostiglio
+    { x1: tOvestOuterX, x2: saloneOuterWestX, z1: tOvestStepZ, z2: tOvestSouthZ },
+    // 1: Narrow North gallery outside Camera Matrimoniale & Camera Roberta
+    { x1: tOvestOuterX, x2: matOuterWestX, z1: tOvestNorthZ, z2: tOvestStepZ },
+  ];
+  const terrazzaOvestAreaSqm = terrazzaOvestRects.reduce(
+    (sum, rc) => sum + Math.max(0, rc.x2 - rc.x1) * Math.max(0, rc.z2 - rc.z1),
+    0
+  );
+  rooms.push({
+    id: 'terrazza_ovest',
+    name: 'Terrazza Ovest',
+    shortName: 'Terrazza Ovest',
+    isExact: false,
+    isOutdoor: true,
+    floorRects: terrazzaOvestRects,
+    centerX: r3((tOvestOuterX + saloneOuterWestX) / 2),
+    centerZ: r3((tOvestNorthZ + tOvestSouthZ) / 2),
+    areaSqm: Math.round(terrazzaOvestAreaSqm * 10) / 10,
     focusDistance: 7.4,
   });
 
@@ -7894,21 +8105,42 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         ],
       },
       ...(() => {
+        const cucEstHoodOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_cappa;
+        const cucEstRpOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_sud;
+        const cucEstFinOv = cfg.furnitureMeasureOverrides?.furn_cuc_finestra;
         const cucEstHoodStartRel = 0.725;
         const cucEstHoodGapM = r3(
           Math.max(0, cucEstHoodStartRel - (cucParetinaNorthGapM + cucParetinaWidthM))
         );
-        const cucEstHoodW = r3(Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25)));
-        const cucEstRightPensileW = r3(Math.min(0.72, Math.max(0.55, cucRunLenM * 0.2)));
+        const cucEstHoodW =
+          cucEstHoodOv?.widthM && cucEstHoodOv.widthM > 0
+            ? r3(Math.min(Math.max(0.4, cucEstHoodOv.widthM), Math.max(0.4, cucRunLenM - cucEstHoodStartRel - 0.8)))
+            : r3(Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25)));
+        const cucEstRightPensileW =
+          cucEstRpOv?.widthM && cucEstRpOv.widthM > 0
+            ? r3(Math.min(Math.max(0.35, cucEstRpOv.widthM), Math.max(0.35, cucRunLenM - cucEstHoodStartRel - cucEstHoodW - 0.5)))
+            : r3(Math.min(0.72, Math.max(0.55, cucRunLenM * 0.2)));
         const cucEstSouthGapM = 0.03;
         const cucEstWinGapM = 0.04;
         const cucEstWinStartRel = r3(cucEstHoodStartRel + cucEstHoodW + cucEstWinGapM);
         const cucEstWinEndRel = r3(
           cucRunLenM - cucEstSouthGapM - cucEstRightPensileW - cucEstWinGapM
         );
-        const cucEstWinW = r3(Math.max(0.86, cucEstWinEndRel - cucEstWinStartRel));
+        const cucEstMaxWinW = r3(Math.max(0.86, cucEstWinEndRel - cucEstWinStartRel));
+        const cucEstWinW =
+          cucEstFinOv?.widthM && cucEstFinOv.widthM > 0
+            ? r3(Math.min(Math.max(0.5, cucEstFinOv.widthM), cucEstMaxWinW))
+            : cucEstMaxWinW;
+        const cucEstWinExtraM = r3(Math.max(0, cucEstMaxWinW - cucEstWinW));
+        const cucEstWinPreGapM = r3(cucEstWinGapM + cucEstWinExtraM / 2);
         const cucEstWinPostGapM = r3(
-          Math.max(0, cucRunLenM - cucEstSouthGapM - cucEstRightPensileW - (cucEstWinStartRel + cucEstWinW))
+          Math.max(
+            0,
+            cucRunLenM -
+              cucEstSouthGapM -
+              cucEstRightPensileW -
+              (cucEstHoodStartRel + cucEstHoodW + cucEstWinPreGapM + cucEstWinW)
+          )
         );
 
         const cucSudBordinoM = 0.02;
@@ -7974,15 +8206,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 lengthM: cucEstHoodW,
                 kind: 'furniture' as const,
                 targetKind: 'furniture' as const,
-                targetId: 'furn_cuc_veneta',
+                targetId: 'furn_cuc_pensile_cappa',
               },
-              ...(cucEstWinGapM > 0.002
+              ...(cucEstWinPreGapM > 0.002
                 ? [
                     {
                       id: 'seg_cuc_est_spazio_fin_n',
-                      label: `Spazio cappa → finestra (${formatMappaMeasurement(cucEstWinGapM)})`,
+                      label: `Spazio cappa → finestra (${formatMappaMeasurement(cucEstWinPreGapM)})`,
                       shortLabel: 'Spazio',
-                      lengthM: cucEstWinGapM,
+                      lengthM: cucEstWinPreGapM,
                       kind: 'wall' as const,
                       targetKind: 'face' as const,
                       targetId: 'face_cuc_est',
@@ -7995,8 +8227,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 shortLabel: 'Finestra',
                 lengthM: cucEstWinW,
                 kind: 'opening' as const,
-                targetKind: 'face' as const,
-                targetId: 'face_cuc_est',
+                targetKind: 'furniture' as const,
+                targetId: 'furn_cuc_finestra',
               },
               ...(cucEstWinPostGapM > 0.002
                 ? [
@@ -8018,7 +8250,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 lengthM: cucEstRightPensileW,
                 kind: 'furniture' as const,
                 targetKind: 'furniture' as const,
-                targetId: 'furn_cuc_veneta',
+                targetId: 'furn_cuc_pensile_sud',
               },
               ...(cucEstSouthGapM > 0.002
                 ? [
@@ -8156,9 +8388,35 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         const tEstLoggiaMidZ = (mSouthZ + saloneStartZ) / 2;
         const tEstPillarBmCenterZ = mSouthZ + 0.06;
 
-        const tEstLoggiaMauM = r3(
-          Math.max(0.05, tEstPillarBmCenterZ - tEstPillarBmD / 2 - (terraceNorthZ + tEstPillarNeD))
+        const terrFurnDims = (
+          id: MappaFurnitureId,
+          defW: number,
+          defD: number,
+          defH: number
+        ) => {
+          const ov = cfg.furnitureMeasureOverrides?.[id];
+          return {
+            w: ov?.widthM && ov.widthM > 0 ? r3(ov.widthM) : defW,
+            d: ov?.depthM && ov.depthM > 0 ? r3(ov.depthM) : defD,
+            h: ov?.heightM && ov.heightM > 0 ? r3(ov.heightM) : defH,
+          };
+        };
+        const tAristonDims = terrFurnDims('furn_terrazza_ariston', 0.82, 0.32, 0.78);
+        const tArmadioMauDims = terrFurnDims('furn_terrazza_armadio_mau', 0.72, 0.38, 1.66);
+        const tPiantaBpDims = terrFurnDims('furn_terrazza_pianta_bp', 0.28, 0.28, 0.96);
+        const tMobBo2Dims = terrFurnDims('furn_terrazza_mobiletto_bo_2', 0.68, 0.34, 0.64);
+        const tMobSalDims = terrFurnDims('furn_terrazza_mobile_salone', 0.56, 0.42, 0.68);
+
+        const tEstLoggiaMauStartZ = r3(terraceNorthZ + tEstPillarNeD);
+        const tEstLoggiaMauEndZ = r3(tEstPillarBmCenterZ - tEstPillarBmD / 2);
+        const tEstLoggiaMauM = r3(Math.max(0.05, tEstLoggiaMauEndZ - tEstLoggiaMauStartZ));
+        const tEstAristonStartZ = r3(
+          Math.max(tEstLoggiaMauStartZ, Math.min(tEstLoggiaMauEndZ - tAristonDims.w, -0.45 - tAristonDims.w / 2))
         );
+        const tEstAristonEndZ = r3(Math.min(tEstLoggiaMauEndZ, tEstAristonStartZ + tAristonDims.w));
+        const tEstLoggiaMauNorthM = r3(Math.max(0, tEstAristonStartZ - tEstLoggiaMauStartZ));
+        const tEstAristonLenM = r3(Math.max(0.05, tEstAristonEndZ - tEstAristonStartZ));
+        const tEstLoggiaMauSouthM = r3(Math.max(0, tEstLoggiaMauEndZ - tEstAristonEndZ));
         const tEstLoggiaBagnoM = r3(
           Math.max(
             0.05,
@@ -8266,15 +8524,55 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 targetKind: 'face' as const,
                 targetId: 'face_terrazza_est',
               },
-              {
-                id: 'seg_terr_est_loggia_mau',
-                label: `Muretto loggia Camera Maurizio (${formatMappaMeasurement(tEstLoggiaMauM)})`,
-                shortLabel: 'Loggia Mau.',
-                lengthM: tEstLoggiaMauM,
-                kind: 'wall' as const,
-                targetKind: 'face' as const,
-                targetId: 'face_terrazza_est',
-              },
+              ...(tEstLoggiaMauM > 0.2
+                ? [
+                    ...(tEstLoggiaMauNorthM > 0.01
+                      ? [
+                          {
+                            id: 'seg_terr_est_loggia_mau_n',
+                            label: `Muretto loggia Mau. → unità Ariston (${formatMappaMeasurement(tEstLoggiaMauNorthM)})`,
+                            shortLabel: 'Loggia N',
+                            lengthM: tEstLoggiaMauNorthM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_terrazza_est',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_terr_est_ariston',
+                      label: `Unità esterna Ariston (${formatMappaMeasurement(tEstAristonLenM)})`,
+                      shortLabel: 'Ariston',
+                      lengthM: tEstAristonLenM,
+                      kind: 'furniture' as const,
+                      targetKind: 'furniture' as const,
+                      targetId: 'furn_terrazza_ariston',
+                    },
+                    ...(tEstLoggiaMauSouthM > 0.01
+                      ? [
+                          {
+                            id: 'seg_terr_est_loggia_mau_s',
+                            label: `Muretto loggia Mau. da Ariston a colonna (${formatMappaMeasurement(tEstLoggiaMauSouthM)})`,
+                            shortLabel: 'Loggia Mau.',
+                            lengthM: tEstLoggiaMauSouthM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_terrazza_est',
+                          },
+                        ]
+                      : []),
+                  ]
+                : [
+                    {
+                      id: 'seg_terr_est_loggia_mau',
+                      label: `Muretto loggia Camera Maurizio (${formatMappaMeasurement(tEstLoggiaMauM)})`,
+                      shortLabel: 'Loggia Mau.',
+                      lengthM: tEstLoggiaMauM,
+                      kind: 'wall' as const,
+                      targetKind: 'face' as const,
+                      targetId: 'face_terrazza_est',
+                    },
+                  ]),
               {
                 id: 'seg_terr_est_pilastro_bm',
                 label: `Colonna rossa Bagno / Maurizio (${formatMappaMeasurement(tEstPillarBmD)})`,
@@ -8369,7 +8667,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             z2: terraceNorthZ,
             nx: 0,
             nz: 1,
-            heightM: 1.06,
+            heightM: r3(0.29 + terraceGlassHeightM),
             segments: [
               {
                 id: 'seg_terr_nord_pilastro_no',
@@ -8417,6 +8715,579 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               },
             ],
           },
+          ...(() => {
+            const tOvestSalSouthM = r3(Math.max(0.05, terraceSouthInnerZ - saloneVetrataEndZ));
+            const tOvestSalTotalM = r3(terraceSouthInnerZ - saloneStartZ);
+
+            return [
+              {
+                id: 'composite_terrazza_sud' as const,
+                title: `Muretto Parapetto Sud (${formatMappaMeasurement(tSudAfterGlassM)} + ${formatMappaMeasurement(terraceGlassThicknessM)} vetro + ${formatMappaMeasurement(tSudBeforeGlassM)})`,
+                roomId: 'terrazza_est' as const,
+                totalLengthM: tSudTotalM,
+                x1: terraceEastX,
+                z1: terraceSouthOuterZ,
+                x2: cucOuterEastX,
+                z2: terraceSouthOuterZ,
+                nx: 0,
+                nz: -1,
+                heightM: 1.097,
+                segments: [
+                  {
+                    id: 'seg_terr_sud_dopo_vetro',
+                    label: `Porzione muretto sud dopo il vetro (${formatMappaMeasurement(tSudAfterGlassM)})`,
+                    shortLabel: 'Dopo vetro',
+                    lengthM: tSudAfterGlassM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_sud',
+                  },
+                  {
+                    id: 'seg_terr_sud_vetro_spessore',
+                    label: `Spessore vetro balaustra Est (${formatMappaMeasurement(terraceGlassThicknessM)})`,
+                    shortLabel: 'Vetro',
+                    lengthM: terraceGlassThicknessM,
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_sud',
+                  },
+                  {
+                    id: 'seg_terr_sud_fino_vetro',
+                    label: `Porzione muretto sud fino al vetro (${formatMappaMeasurement(tSudBeforeGlassM)})`,
+                    shortLabel: 'Fino al vetro',
+                    lengthM: tSudBeforeGlassM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_sud',
+                  },
+                ],
+              },
+              {
+                id: 'composite_terrazza_ovest_salone' as const,
+                title: `Parete Est Salone lato Terrazza (${formatMappaMeasurement(saloneEstNorthWallLenM)} + vetrata + ${formatMappaMeasurement(tOvestSalSouthM)})`,
+                roomId: 'terrazza_est' as const,
+                totalLengthM: tOvestSalTotalM,
+                x1: terraceWestX,
+                z1: saloneStartZ,
+                x2: terraceWestX,
+                z2: terraceSouthInnerZ,
+                nx: 1,
+                nz: 0,
+                heightM: H,
+                segments: [
+                  ...(() => {
+                    const salMobStartZ = r3(
+                      Math.max(
+                        saloneStartZ,
+                        Math.min(
+                          saloneStartZ + saloneEstNorthWallLenM - tMobSalDims.w,
+                          saloneStartZ + 0.04
+                        )
+                      )
+                    );
+                    const salMobEndZ = r3(
+                      Math.min(saloneStartZ + saloneEstNorthWallLenM, salMobStartZ + tMobSalDims.w)
+                    );
+                    const salMobGapN = r3(Math.max(0, salMobStartZ - saloneStartZ));
+                    const salMobLen = r3(Math.max(0.05, salMobEndZ - salMobStartZ));
+                    const salMobSouthM = r3(
+                      Math.max(0, saloneStartZ + saloneEstNorthWallLenM - salMobEndZ)
+                    );
+                    const segs: MappaCompositeSegment[] = [];
+                    if (salMobGapN > 0.01) {
+                      segs.push({
+                        id: 'seg_terr_ovest_sal_gap_n',
+                        label: `Spazio angolo → mobile bianco (${formatMappaMeasurement(salMobGapN)})`,
+                        shortLabel: 'Stacco',
+                        lengthM: salMobGapN,
+                        kind: 'wall',
+                        targetKind: 'face',
+                        targetId: 'face_terrazza_ovest_salone',
+                      });
+                    }
+                    segs.push({
+                      id: 'seg_terr_ovest_sal_mobile',
+                      label: `Mobile bianco + scaffale Salone (${formatMappaMeasurement(salMobLen)})`,
+                      shortLabel: 'Mobile Sal.',
+                      lengthM: salMobLen,
+                      kind: 'furniture',
+                      targetKind: 'furniture',
+                      targetId: 'furn_terrazza_mobile_salone',
+                    });
+                    if (salMobSouthM > 0.01) {
+                      segs.push({
+                        id: 'seg_terr_ovest_sal_nord',
+                        label: `Parete Est Salone dopo mobile (${formatMappaMeasurement(salMobSouthM)})`,
+                        shortLabel: 'Tratto Nord',
+                        lengthM: salMobSouthM,
+                        kind: 'wall',
+                        targetKind: 'face',
+                        targetId: 'face_terrazza_ovest_salone',
+                      });
+                    }
+                    return segs;
+                  })(),
+                  {
+                    id: 'seg_terr_ovest_sal_cornice_est_n',
+                    label: 'Cornice esterna nord vetrata lato terrazza (5 cm)',
+                    shortLabel: 'Corn. est. N',
+                    lengthM: saloneVetrataOuterNorthM,
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                  {
+                    id: 'seg_terr_ovest_sal_cornice_int_n',
+                    label: 'Cornice interna nord vetrata lato terrazza (5 + 10,5 cm)',
+                    shortLabel: 'Corn. int. N',
+                    lengthM: r3(saloneVetrataInnerNorthM + saloneVetrataStileNorthM),
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                  {
+                    id: 'seg_terr_ovest_sal_vetrata',
+                    label: 'Vetrata Est Salone lato terrazza (80,5 / 11 / 81,5 cm)',
+                    shortLabel: 'Vetrata',
+                    lengthM: r3(
+                      saloneVetrataGlass1M + saloneVetrataCenterMullionM + saloneVetrataGlass2M
+                    ),
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                  {
+                    id: 'seg_terr_ovest_sal_cornice_int_s',
+                    label: 'Cornice interna sud vetrata lato terrazza (12 cm)',
+                    shortLabel: 'Corn. int. S',
+                    lengthM: saloneVetrataStileSouthM,
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                  {
+                    id: 'seg_terr_ovest_sal_cornice_est_s',
+                    label: 'Cornice esterna sud vetrata lato terrazza (8 cm)',
+                    shortLabel: 'Corn. est. S',
+                    lengthM: saloneVetrataOuterSouthM,
+                    kind: 'opening' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                  {
+                    id: 'seg_terr_ovest_sal_sud',
+                    label: 'Parete Est Sud (dopo cornice 8cm muro · lato terrazza)',
+                    shortLabel: 'Tratto Sud',
+                    lengthM: tOvestSalSouthM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_terrazza_ovest_salone',
+                  },
+                ],
+              },
+              ...(() => {
+                const opBp = openings.find((o) => o.id === 'op_finestra_bagno_principale');
+                const opBo = openings.find((o) => o.id === 'op_finestra_bagno_ospiti');
+                const opVm = openings.find((o) => o.id === 'op_vetrata_maurizio');
+                const winSashStile = 0.064;
+                const houseEastTotalM = r3(saloneStartZ + tExt);
+                const houseEastSegs: MappaCompositeSegment[] = [];
+                if (opBp && opBo) {
+                  const bpStartZ = r3(opBp.cz - opBp.widthM / 2);
+                  const bpEndZ = r3(opBp.cz + opBp.widthM / 2);
+                  const bpCSide = opBp.corniceSideM ?? 0.055;
+                  const bpOak = bpCSide >= 0.1 ? r3(Math.max(0.02, bpCSide - winSashStile)) : r3(bpCSide);
+                  const bpPane = r3(Math.max(0.05, opBp.widthM - bpOak * 2 - winSashStile * 2));
+
+                  const boStartZ = r3(opBo.cz - opBo.widthM / 2);
+                  const boEndZ = r3(opBo.cz + opBo.widthM / 2);
+                  const boCSide = opBo.corniceSideM ?? 0.14;
+                  const boOak = boCSide >= 0.1 ? r3(Math.max(0.02, boCSide - winSashStile)) : r3(boCSide);
+                  const boPane = r3(Math.max(0.05, opBo.widthM - boOak * 2 - winSashStile * 2));
+
+                  const mauWallM = r3(Math.max(0.05, mSouthZ + tExt));
+                  const bpNordM = r3(Math.max(0.02, bpStartZ - mSouthZ));
+                  const midWinsM = r3(Math.max(0.02, boStartZ - bpEndZ));
+                  const boSudM = r3(Math.max(0.02, saloneStartZ - boEndZ));
+
+                  const mauAndBpStartZ = r3(-tExt);
+                  const armadioStartZ = r3(
+                    Math.max(
+                      mauAndBpStartZ,
+                      Math.min(bpStartZ - tArmadioMauDims.w - tPiantaBpDims.w - 0.1, mSouthZ - 0.48)
+                    )
+                  );
+                  const armadioEndZ = r3(Math.min(bpStartZ, armadioStartZ + tArmadioMauDims.w));
+                  const mauWallSegM = r3(Math.max(0.05, armadioStartZ - mauAndBpStartZ));
+                  const armadioSegM = r3(Math.max(0.05, armadioEndZ - armadioStartZ));
+                  const piantaStartZ = r3(
+                    Math.max(
+                      armadioEndZ,
+                      Math.min(bpStartZ - tPiantaBpDims.w, bagnoStartZ + 0.36 - tPiantaBpDims.w / 2)
+                    )
+                  );
+                  const piantaEndZ = r3(Math.min(bpStartZ, piantaStartZ + tPiantaBpDims.w));
+                  const bpGapNM = r3(Math.max(0, piantaStartZ - armadioEndZ));
+                  const piantaSegM = r3(Math.max(0.05, piantaEndZ - piantaStartZ));
+                  const bpNordSegM = r3(Math.max(0.02, bpStartZ - piantaEndZ));
+
+                  houseEastSegs.push(
+                    {
+                      id: 'seg_terr_casa_est_mau',
+                      label: `Parete Est Maurizio → armadio grigio (${formatMappaMeasurement(mauWallSegM)})`,
+                      shortLabel: 'Maurizio',
+                      lengthM: mauWallSegM,
+                      kind: 'wall',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_armadio_mau',
+                      label: `Armadio alto grigio esterno (${formatMappaMeasurement(armadioSegM)})`,
+                      shortLabel: 'Armadio',
+                      lengthM: armadioSegM,
+                      kind: 'furniture',
+                      targetKind: 'furniture',
+                      targetId: 'furn_terrazza_armadio_mau',
+                    },
+                    ...(bpGapNM > 0.01
+                      ? [
+                          {
+                            id: 'seg_terr_casa_est_bp_gap_n',
+                            label: `Spazio armadio → pianta (${formatMappaMeasurement(bpGapNM)})`,
+                            shortLabel: 'Stacco',
+                            lengthM: bpGapNM,
+                            kind: 'wall' as const,
+                            targetKind: 'face' as const,
+                            targetId: 'face_terrazza_casa_est',
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'seg_terr_casa_est_pianta_bp',
+                      label: `Pianta tropicale in vaso (${formatMappaMeasurement(piantaSegM)})`,
+                      shortLabel: 'Pianta',
+                      lengthM: piantaSegM,
+                      kind: 'furniture',
+                      targetKind: 'furniture',
+                      targetId: 'furn_terrazza_pianta_bp',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_nord',
+                      label: `Tratto pianta → finestra BP (${formatMappaMeasurement(bpNordSegM)})`,
+                      shortLabel: 'BP Nord',
+                      lengthM: bpNordSegM,
+                      kind: 'wall',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_cornice_est_n',
+                      label: `Cornice est. nord finestra Bagno Princ. (${formatMappaMeasurement(bpOak)})`,
+                      shortLabel: 'Corn. est. N',
+                      lengthM: bpOak,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_cornice_int_n',
+                      label: `Cornice int. nord finestra Bagno Princ. (${formatMappaMeasurement(winSashStile)})`,
+                      shortLabel: 'Corn. int. N',
+                      lengthM: winSashStile,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_finestra',
+                      label: `Finestra Bagno Principale lato terrazza (${formatMappaMeasurement(bpPane)})`,
+                      shortLabel: 'Fin. BP',
+                      lengthM: bpPane,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_cornice_int_s',
+                      label: `Cornice int. sud finestra Bagno Princ. (${formatMappaMeasurement(winSashStile)})`,
+                      shortLabel: 'Corn. int. S',
+                      lengthM: winSashStile,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bp_cornice_est_s',
+                      label: `Cornice est. sud finestra Bagno Princ. (${formatMappaMeasurement(bpOak)})`,
+                      shortLabel: 'Corn. est. S',
+                      lengthM: bpOak,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_tra_finestre',
+                      label: `Muro tra finestre Bagno Princ. e Ospiti (${formatMappaMeasurement(midWinsM)})`,
+                      shortLabel: 'Tra fin.',
+                      lengthM: midWinsM,
+                      kind: 'wall',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bo_cornice_est_n',
+                      label: `Cornice est. nord finestra Bagno Ospiti (${formatMappaMeasurement(boOak)})`,
+                      shortLabel: 'Corn. est. N',
+                      lengthM: boOak,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bo_cornice_int_n',
+                      label: `Cornice int. nord finestra Bagno Ospiti (${formatMappaMeasurement(winSashStile)})`,
+                      shortLabel: 'Corn. int. N',
+                      lengthM: winSashStile,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bo_finestra',
+                      label: `Finestra Bagno Ospiti lato terrazza (${formatMappaMeasurement(boPane)})`,
+                      shortLabel: 'Fin. BO',
+                      lengthM: boPane,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bo_cornice_int_s',
+                      label: `Cornice int. sud finestra Bagno Ospiti (${formatMappaMeasurement(winSashStile)})`,
+                      shortLabel: 'Corn. int. S',
+                      lengthM: winSashStile,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    {
+                      id: 'seg_terr_casa_est_bo_cornice_est_s',
+                      label: `Cornice est. sud finestra Bagno Ospiti (${formatMappaMeasurement(boOak)})`,
+                      shortLabel: 'Corn. est. S',
+                      lengthM: boOak,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_est',
+                    },
+                    ...(() => {
+                      const cab2StartZ = r3(
+                        Math.max(boEndZ, Math.min(saloneStartZ - tMobBo2Dims.w, boEndZ + 0.05))
+                      );
+                      const cab2EndZ = r3(Math.min(saloneStartZ, cab2StartZ + tMobBo2Dims.w));
+                      const cab2GapN = r3(Math.max(0, cab2StartZ - boEndZ));
+                      const cab2LenM = r3(Math.max(0.05, cab2EndZ - cab2StartZ));
+                      const boAfterCabM = r3(Math.max(0, saloneStartZ - cab2EndZ));
+                      const boSudSegs: MappaCompositeSegment[] = [];
+                      if (cab2GapN > 0.01) {
+                        boSudSegs.push({
+                          id: 'seg_terr_casa_est_bo_gap_cab',
+                          label: `Spazio finestra → mobiletto (${formatMappaMeasurement(cab2GapN)})`,
+                          shortLabel: 'Stacco',
+                          lengthM: cab2GapN,
+                          kind: 'wall',
+                          targetKind: 'face',
+                          targetId: 'face_terrazza_casa_est',
+                        });
+                      }
+                      boSudSegs.push({
+                        id: 'seg_terr_casa_est_mobiletto_bo_2',
+                        label: `Mobiletto bianco sud Bagno Ospiti (${formatMappaMeasurement(cab2LenM)})`,
+                        shortLabel: 'Mob. BO 2',
+                        lengthM: cab2LenM,
+                        kind: 'furniture',
+                        targetKind: 'furniture',
+                        targetId: 'furn_terrazza_mobiletto_bo_2',
+                      });
+                      if (boAfterCabM > 0.01) {
+                        boSudSegs.push({
+                          id: 'seg_terr_casa_est_bo_sud',
+                          label: `Tratto mobiletto → angolo Salone (${formatMappaMeasurement(boAfterCabM)})`,
+                          shortLabel: 'BO Sud',
+                          lengthM: boAfterCabM,
+                          kind: 'wall',
+                          targetKind: 'face',
+                          targetId: 'face_terrazza_casa_est',
+                        });
+                      }
+                      return boSudSegs;
+                    })()
+                  );
+                } else {
+                  houseEastSegs.push({
+                    id: 'seg_terr_casa_est_mau',
+                    label: `Parete Est Bagni e Camera Maurizio (${formatMappaMeasurement(houseEastTotalM)})`,
+                    shortLabel: 'Parete Est',
+                    lengthM: houseEastTotalM,
+                    kind: 'wall',
+                    targetKind: 'face',
+                    targetId: 'face_terrazza_casa_est',
+                  });
+                }
+
+                const houseNorthTotalM = r3(mOuterEastX - terraceNorthArmWestX);
+                const houseNorthSegs: MappaCompositeSegment[] = [];
+                if (opVm) {
+                  const vmStartX = r3(opVm.cx - opVm.widthM / 2);
+                  const vmEndX = r3(opVm.cx + opVm.widthM / 2);
+                  const vmOuter = r3(opVm.corniceSideM ?? 0.06);
+                  const vmInner = 0.05;
+                  const vmPane = r3(Math.max(0.05, opVm.widthM - vmOuter * 2 - vmInner * 2));
+                  const utilSpan = r3(vmStartX - terraceNorthArmWestX - 0.18);
+                  if (utilSpan > 0.45) {
+                    houseNorthSegs.push(
+                      {
+                        id: 'seg_terr_casa_nord_muro_o',
+                        label: 'Muro ovest vano caldaia (9 cm)',
+                        shortLabel: 'Muro O',
+                        lengthM: 0.09,
+                        kind: 'wall',
+                        targetKind: 'face',
+                        targetId: 'face_terrazza_casa_nord',
+                      },
+                      {
+                        id: 'seg_terr_casa_nord_caldaia',
+                        label: `Sportelli vano caldaia (${formatMappaMeasurement(utilSpan)})`,
+                        shortLabel: 'Caldaia',
+                        lengthM: utilSpan,
+                        kind: 'wall',
+                        targetKind: 'face',
+                        targetId: 'face_terrazza_casa_nord',
+                      },
+                      {
+                        id: 'seg_terr_casa_nord_spazio_vet',
+                        label: 'Muro tra vano caldaia e vetrata (9 cm)',
+                        shortLabel: 'Stacco',
+                        lengthM: 0.09,
+                        kind: 'wall',
+                        targetKind: 'face',
+                        targetId: 'face_terrazza_casa_nord',
+                      }
+                    );
+                  } else {
+                    const westM = r3(Math.max(0.05, vmStartX - terraceNorthArmWestX));
+                    houseNorthSegs.push({
+                      id: 'seg_terr_casa_nord_muro_o',
+                      label: `Parete nord tratto ovest (${formatMappaMeasurement(westM)})`,
+                      shortLabel: 'Tratto O',
+                      lengthM: westM,
+                      kind: 'wall',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    });
+                  }
+                  const eastM = r3(Math.max(0.05, mOuterEastX - vmEndX));
+                  houseNorthSegs.push(
+                    {
+                      id: 'seg_terr_casa_nord_cornice_est_o',
+                      label: `Cornice esterna ovest vetrata Maurizio (${formatMappaMeasurement(vmOuter)})`,
+                      shortLabel: 'Corn. est. O',
+                      lengthM: vmOuter,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    },
+                    {
+                      id: 'seg_terr_casa_nord_cornice_int_o',
+                      label: `Cornice interna ovest vetrata Maurizio (${formatMappaMeasurement(vmInner)})`,
+                      shortLabel: 'Corn. int. O',
+                      lengthM: vmInner,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    },
+                    {
+                      id: 'seg_terr_casa_nord_vetrata',
+                      label: `Vetrata Nord Camera Maurizio lato terrazza (${formatMappaMeasurement(vmPane)})`,
+                      shortLabel: 'Vetrata',
+                      lengthM: vmPane,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    },
+                    {
+                      id: 'seg_terr_casa_nord_cornice_int_e',
+                      label: `Cornice interna est vetrata Maurizio (${formatMappaMeasurement(vmInner)})`,
+                      shortLabel: 'Corn. int. E',
+                      lengthM: vmInner,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    },
+                    {
+                      id: 'seg_terr_casa_nord_cornice_est_e',
+                      label: `Cornice esterna est vetrata Maurizio (${formatMappaMeasurement(vmOuter)})`,
+                      shortLabel: 'Corn. est. E',
+                      lengthM: vmOuter,
+                      kind: 'opening',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    },
+                    {
+                      id: 'seg_terr_casa_nord_muro_e',
+                      label: `Parete nord-est Camera Maurizio lato terrazza (${formatMappaMeasurement(eastM)})`,
+                      shortLabel: 'Tratto E',
+                      lengthM: eastM,
+                      kind: 'wall',
+                      targetKind: 'face',
+                      targetId: 'face_terrazza_casa_nord',
+                    }
+                  );
+                } else {
+                  houseNorthSegs.push({
+                    id: 'seg_terr_casa_nord_muro_o',
+                    label: `Parete Nord Camera Maurizio (${formatMappaMeasurement(houseNorthTotalM)})`,
+                    shortLabel: 'Parete Nord',
+                    lengthM: houseNorthTotalM,
+                    kind: 'wall',
+                    targetKind: 'face',
+                    targetId: 'face_terrazza_casa_nord',
+                  });
+                }
+
+                return [
+                  {
+                    id: 'composite_terrazza_casa_est' as const,
+                    title: 'Parete Est Bagni e Camera Maurizio (lato Terrazza)',
+                    roomId: 'terrazza_est' as const,
+                    totalLengthM: houseEastTotalM,
+                    x1: mOuterEastX,
+                    z1: -tExt,
+                    x2: mOuterEastX,
+                    z2: saloneStartZ,
+                    nx: 1,
+                    nz: 0,
+                    heightM: H,
+                    segments: houseEastSegs,
+                  },
+                  {
+                    id: 'composite_terrazza_casa_nord' as const,
+                    title: 'Parete Nord Camera Maurizio (lato Terrazza)',
+                    roomId: 'terrazza_est' as const,
+                    totalLengthM: houseNorthTotalM,
+                    x1: terraceNorthArmWestX,
+                    z1: -tExt,
+                    x2: mOuterEastX,
+                    z2: -tExt,
+                    nx: 0,
+                    nz: -1,
+                    heightM: H,
+                    segments: houseNorthSegs,
+                  },
+                ];
+              })(),
+            ];
+          })(),
         ];
       })(),
     ];
@@ -9716,8 +10587,253 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupId: 'group_cucina_veneta',
       groupLabel: 'Cucina Veneta Cucine',
       groupPrimaryId: 'furn_cuc_veneta',
-      groupRoleLabel: 'Basi, top e pensili',
+      groupRoleLabel: 'Top marmo, bordini e alzatina',
     },
+    ...(() => {
+      const floorY = 0.016;
+      const topThick = 0.022;
+      const golaH = 0.03;
+      const plinthH = 0.095;
+      const baseDoorH = r3(Math.max(0.4, cucBaseHeightM - floorY - topThick - golaH - plinthH));
+      const baseY = r3(floorY + plinthH);
+      const modGap = 0.005;
+      const usableW = cucRunLenM - modGap * 4;
+      const fracs: Array<{
+        id: MappaFurnitureId;
+        frac: number;
+        label: string;
+        subtitle: string;
+        role: string;
+      }> = [
+        {
+          id: 'furn_cuc_base_angolo',
+          frac: 0.18,
+          label: 'Base Angolo Penisola',
+          subtitle: 'Modulo base angolare nord cucina sotto piano snack (misure stimate)',
+          role: 'Base angolo nord',
+        },
+        {
+          id: 'furn_cuc_cassettoni_induzione',
+          frac: 0.24,
+          label: 'Cassettoni sotto Induzione',
+          subtitle: '2 cassettoni bianchi opachi con gola antracite sotto il piano induzione (misure stimate)',
+          role: 'Cassettoni induzione',
+        },
+        {
+          id: 'furn_cuc_lavastoviglie',
+          frac: 0.16,
+          label: 'Anta Lavastoviglie',
+          subtitle: 'Modulo incasso lavastoviglie tra piano induzione e lavello (misure stimate)',
+          role: 'Lavastoviglie',
+        },
+        {
+          id: 'furn_cuc_cassettoni_lavello',
+          frac: 0.23,
+          label: 'Cassettoni sotto Lavello',
+          subtitle: '2 cassettoni bianchi opachi con gola antracite sotto il lavello 2 vasche (misure stimate)',
+          role: 'Cassettoni lavello',
+        },
+        {
+          id: 'furn_cuc_cassettoni_sud',
+          frac: 0.19,
+          label: 'Cassettoni Finali Sud',
+          subtitle: '2 cassettoni bianchi opachi con gola antracite lato parete sud (misure stimate)',
+          role: 'Cassettoni sud',
+        },
+      ];
+      let curZ = saloneEndZ;
+      const baseItems = fracs.map((spec) => {
+        const mw = r3(usableW * spec.frac);
+        const cz = r3(curZ + mw / 2);
+        curZ += mw + modGap;
+        return {
+          id: spec.id,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: spec.label,
+          subtitle: spec.subtitle,
+          widthM: mw,
+          depthM: cucBaseDepthM,
+          heightM: baseDoorH,
+          baseY,
+          spanX: cucBaseDepthM,
+          spanZ: mw,
+          cx: r3(cucEastX - cucBaseDepthM / 2),
+          cz,
+          orientation: 'est' as const,
+          colorHex: '#fafaf9',
+          linkedProductId: links[spec.id],
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: spec.role,
+        };
+      });
+
+      const hoodStartRel = 0.725;
+      const hoodOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_cappa;
+      const rpOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_sud;
+      const hoodW =
+        hoodOv?.widthM && hoodOv.widthM > 0
+          ? r3(Math.min(Math.max(0.4, hoodOv.widthM), Math.max(0.4, cucRunLenM - hoodStartRel - 0.8)))
+          : r3(Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25)));
+      const hoodH = 0.72;
+      const hoodD = 0.34;
+      const alzatinaH = 0.54;
+      const hoodCz = r3(saloneEndZ + hoodStartRel + hoodW / 2);
+
+      const rpW =
+        rpOv?.widthM && rpOv.widthM > 0
+          ? r3(Math.min(Math.max(0.35, rpOv.widthM), Math.max(0.35, cucRunLenM - hoodStartRel - hoodW - 0.5)))
+          : r3(Math.min(0.72, Math.max(0.55, cucRunLenM * 0.2)));
+      const rpH = 0.64;
+      const rpD = 0.34;
+      const southGap = 0.03;
+      const winGap = 0.04;
+      const rpTopY = r3(cucBaseHeightM + alzatinaH + hoodH);
+      const rpCz = r3(saloneEndZ + cucRunLenM - southGap - rpW / 2);
+
+      const winStartRel = hoodStartRel + hoodW + winGap;
+      const winEndRel = cucRunLenM - southGap - rpW - winGap;
+      const winW = r3(Math.max(0.86, winEndRel - winStartRel));
+      const winH = 1.06;
+      const winD = 0.06;
+      const winCenterRel = winStartRel + winW / 2;
+      const winCz = r3(saloneEndZ + winCenterRel);
+      const winBaseY = r3(cucBaseHeightM + 0.16);
+      const sinkW = 0.82;
+      const sinkD = 0.46;
+      const sinkH = 0.18;
+      const sinkCz = r3(saloneEndZ + winCenterRel - 0.02);
+
+      const penW = 0.66;
+      const penProtrude = 0.96;
+      const penTotalX = r3(cucBaseDepthM + penProtrude);
+      const penH = r3(cucBaseHeightM - 0.02 - floorY);
+
+      return [
+        ...baseItems,
+        {
+          id: 'furn_cuc_pensile_cappa' as const,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: 'Pensile Cappa',
+          subtitle: 'Pensile bianco opaco sopra piano a induzione (misure stimate)',
+          widthM: hoodW,
+          depthM: hoodD,
+          heightM: hoodH,
+          baseY: r3(cucBaseHeightM + alzatinaH),
+          spanX: hoodD,
+          spanZ: hoodW,
+          cx: r3(cucEastX - hoodD / 2),
+          cz: hoodCz,
+          orientation: 'est' as const,
+          colorHex: '#fafaf9',
+          linkedProductId: links.furn_cuc_pensile_cappa,
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: 'Pensile cappa',
+          compositeGroupId: 'composite_cuc_est' as const,
+        },
+        {
+          id: 'furn_cuc_pensile_sud' as const,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: 'Pensile Sud (2 ante)',
+          subtitle: 'Pensile bianco opaco 2 ante a destra della finestra (misure stimate)',
+          widthM: rpW,
+          depthM: rpD,
+          heightM: rpH,
+          baseY: r3(rpTopY - rpH),
+          spanX: rpD,
+          spanZ: rpW,
+          cx: r3(cucEastX - rpD / 2),
+          cz: rpCz,
+          orientation: 'est' as const,
+          colorHex: '#fafaf9',
+          linkedProductId: links.furn_cuc_pensile_sud,
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: 'Pensile sud',
+          compositeGroupId: 'composite_cuc_est' as const,
+        },
+        {
+          id: 'furn_cuc_finestra' as const,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: 'Finestra Cucina',
+          subtitle: 'Finestra sopra il lavello con telaio beige a 2 ante (misure stimate)',
+          widthM: winW,
+          depthM: winD,
+          heightM: winH,
+          baseY: winBaseY,
+          spanX: winD,
+          spanZ: winW,
+          cx: r3(cucEastX - 0.015),
+          cz: winCz,
+          orientation: 'est' as const,
+          colorHex: '#c2a586',
+          linkedProductId: links.furn_cuc_finestra,
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: 'Finestra cucina',
+          compositeGroupId: 'composite_cuc_est' as const,
+        },
+        {
+          id: 'furn_cuc_lavello' as const,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: 'Lavello 2 Vasche',
+          subtitle: 'Lavello incasso doppia vasca tortora con miscelatore alto (misure stimate)',
+          widthM: sinkW,
+          depthM: sinkD,
+          heightM: sinkH,
+          baseY: r3(cucBaseHeightM - sinkH),
+          spanX: sinkD,
+          spanZ: sinkW,
+          cx: r3(cucEastX - cucBaseDepthM / 2 - 0.01),
+          cz: sinkCz,
+          orientation: 'est' as const,
+          colorHex: '#9b948b',
+          linkedProductId: links.furn_cuc_lavello,
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: 'Lavello 2 vasche',
+        },
+        {
+          id: 'furn_cuc_piano_snack' as const,
+          kind: 'kitchen_module' as const,
+          roomId: 'cucina' as const,
+          roomName: 'Cucina',
+          label: 'Piano Snack (Penisola Noce)',
+          subtitle: 'Penisola in noce scuro con gamba a slitta in acciaio spazzolato (misure stimate)',
+          widthM: penW,
+          depthM: penTotalX,
+          heightM: penH,
+          baseY: floorY,
+          spanX: penTotalX,
+          spanZ: penW,
+          cx: r3(cucEastX - penTotalX / 2),
+          cz: r3(saloneEndZ + penW / 2),
+          orientation: 'est' as const,
+          colorHex: '#5c402c',
+          linkedProductId: links.furn_cuc_piano_snack,
+          groupId: 'group_cucina_veneta' as const,
+          groupLabel: 'Cucina Veneta Cucine',
+          groupPrimaryId: 'furn_cuc_veneta' as const,
+          groupRoleLabel: 'Piano snack',
+        },
+      ];
+    })(),
     (() => {
       const hoodStartRel = 0.725;
       const hoodW = Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25));
@@ -10245,6 +11361,512 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           orientation: 'nord' as const,
           colorHex: '#e4e4e7',
           linkedProductId: links.furn_bagno_plafoniera,
+        },
+      ];
+    })(),
+    ...(() => {
+      const opBo = openings.find((o) => o.id === 'op_finestra_bagno_ospiti');
+      const boEndZ = opBo ? r3(opBo.cz + opBo.widthM / 2) : 6.291;
+      const aristonW = 0.82;
+      const aristonD = 0.32;
+      const aristonCz = -0.45;
+      const armadioW = 0.72;
+      const armadioD = 0.38;
+      const armadioCz = r3(mSouthZ - 0.12);
+      const piantaW = 0.28;
+      const piantaD = 0.28;
+      const piantaCz = r3(bagnoStartZ + 0.36);
+      const panchinaW = 1.14;
+      const panchinaD = 0.44;
+      const panchinaCz = r3(bagnoStartZ + 1.15);
+      const mobBo1W = 0.68;
+      const mobBo1D = 0.34;
+      const mobBo1Cz = r3(ospitiStartZ + 0.48);
+      const mobBo2W = 0.68;
+      const mobBo2D = 0.34;
+      const mobBo2Cz = r3(Math.max(boEndZ + 0.05 + mobBo2W / 2, Math.min(saloneStartZ - mobBo2W / 2, boEndZ + 0.05 + mobBo2W / 2)));
+      const mobSalW = 0.56;
+      const mobSalD = 0.42;
+      const mobSalCz = r3(saloneStartZ + 0.04 + mobSalW / 2);
+      const bidoniW = 0.76;
+      const bidoniD = 0.36;
+      const bidoniCz = r3(terraceSouthOuterZ - 0.58);
+
+      return [
+        {
+          id: 'furn_terrazza_ariston' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Unità Esterna Ariston',
+          subtitle: 'Pompa di calore esterna bianca lungo muretto Est (misure stimate)',
+          widthM: aristonW,
+          depthM: aristonD,
+          heightM: 0.78,
+          baseY: 0.08,
+          spanX: aristonD,
+          spanZ: aristonW,
+          cx: r3(terraceEastX - 0.26 - aristonD / 2),
+          cz: aristonCz,
+          orientation: 'ovest' as const,
+          colorHex: '#eff2f5',
+          linkedProductId: links.furn_terrazza_ariston,
+          compositeGroupId: 'composite_terrazza_est' as const,
+        },
+        {
+          id: 'furn_terrazza_armadio_mau' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Armadio Alto Grigio Esterno',
+          subtitle: 'Armadio 2 ante grigio chiaro su parete Est Maurizio / Bagno (misure stimate)',
+          widthM: armadioW,
+          depthM: armadioD,
+          heightM: 1.66,
+          baseY: 0.012,
+          spanX: armadioD,
+          spanZ: armadioW,
+          cx: r3(mOuterEastX + 0.02 + armadioD / 2),
+          cz: armadioCz,
+          orientation: 'est' as const,
+          colorHex: '#c4c9ce',
+          linkedProductId: links.furn_terrazza_armadio_mau,
+          compositeGroupId: 'composite_terrazza_casa_est' as const,
+        },
+        {
+          id: 'furn_terrazza_pianta_bp' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Pianta Tropicale in Vaso',
+          subtitle: 'Pianta alta in cesto intrecciato parete Est Bagno Principale (misure stimate)',
+          widthM: piantaW,
+          depthM: piantaD,
+          heightM: 0.96,
+          baseY: 0.012,
+          spanX: piantaD,
+          spanZ: piantaW,
+          cx: r3(mOuterEastX + 0.06 + piantaD / 2),
+          cz: piantaCz,
+          orientation: 'est' as const,
+          colorHex: '#2f6f28',
+          linkedProductId: links.furn_terrazza_pianta_bp,
+          compositeGroupId: 'composite_terrazza_casa_est' as const,
+        },
+        {
+          id: 'furn_terrazza_panchina_bp' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Panchina Nera con Cuscino',
+          subtitle: 'Panchina in ferro nero sotto finestra Bagno Principale (misure stimate)',
+          widthM: panchinaW,
+          depthM: panchinaD,
+          heightM: 0.85,
+          baseY: 0.012,
+          spanX: panchinaD,
+          spanZ: panchinaW,
+          cx: r3(mOuterEastX + 0.02 + panchinaD / 2),
+          cz: panchinaCz,
+          orientation: 'est' as const,
+          colorHex: '#18181b',
+          linkedProductId: links.furn_terrazza_panchina_bp,
+        },
+        {
+          id: 'furn_terrazza_mobiletto_bo_1' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Mobiletto Bianco 1 (Bagno Ospiti)',
+          subtitle: 'Mobiletto basso 2 ante sotto finestra Bagno Ospiti (misure stimate)',
+          widthM: mobBo1W,
+          depthM: mobBo1D,
+          heightM: 0.64,
+          baseY: 0.072,
+          spanX: mobBo1D,
+          spanZ: mobBo1W,
+          cx: r3(mOuterEastX + 0.02 + mobBo1D / 2),
+          cz: mobBo1Cz,
+          orientation: 'est' as const,
+          colorHex: '#f1f5f9',
+          linkedProductId: links.furn_terrazza_mobiletto_bo_1,
+        },
+        {
+          id: 'furn_terrazza_mobiletto_bo_2' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Mobiletto Bianco 2 (Bagno Ospiti)',
+          subtitle: 'Mobiletto basso 2 ante sud finestra Bagno Ospiti (misure stimate)',
+          widthM: mobBo2W,
+          depthM: mobBo2D,
+          heightM: 0.64,
+          baseY: 0.072,
+          spanX: mobBo2D,
+          spanZ: mobBo2W,
+          cx: r3(mOuterEastX + 0.02 + mobBo2D / 2),
+          cz: mobBo2Cz,
+          orientation: 'est' as const,
+          colorHex: '#f1f5f9',
+          linkedProductId: links.furn_terrazza_mobiletto_bo_2,
+          compositeGroupId: 'composite_terrazza_casa_est' as const,
+        },
+        {
+          id: 'furn_terrazza_mobile_salone' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Mobile Bianco Salone',
+          subtitle: 'Mobiletto bianco con scaffale parete Est Nord Salone (misure stimate)',
+          widthM: mobSalW,
+          depthM: mobSalD,
+          heightM: 0.68,
+          baseY: 0.012,
+          spanX: mobSalD,
+          spanZ: mobSalW,
+          cx: r3(terraceWestX + 0.02 + mobSalD / 2),
+          cz: mobSalCz,
+          orientation: 'est' as const,
+          colorHex: '#f1f5f9',
+          linkedProductId: links.furn_terrazza_mobile_salone,
+          compositeGroupId: 'composite_terrazza_ovest_salone' as const,
+        },
+        {
+          id: 'furn_terrazza_bidoni' as const,
+          kind: 'terrace_prop' as const,
+          roomId: 'terrazza_est' as const,
+          roomName: 'Terrazza Est',
+          label: 'Bidoni Raccolta Esterni',
+          subtitle: 'Coppia di bidoni grigi angolo Sud-Est terrazza (misure stimate)',
+          widthM: bidoniW,
+          depthM: bidoniD,
+          heightM: 0.77,
+          baseY: 0.012,
+          spanX: bidoniD,
+          spanZ: bidoniW,
+          cx: r3(terraceEastX - 0.16 - bidoniD / 2),
+          cz: bidoniCz,
+          orientation: 'ovest' as const,
+          colorHex: '#cbd5e1',
+          linkedProductId: links.furn_terrazza_bidoni,
+        },
+        ...(() => {
+          const rackW = 0.8;
+          const rackD = 0.34;
+          const rackH = 1.52;
+          const chairW = 0.62;
+          const chairD = 0.56;
+          const chairH = 0.72;
+          const tapW = 0.09;
+          const tapD = 0.14;
+          const tapH = 0.11;
+          const boxW = 0.16;
+          const boxD = 0.08;
+          const boxH = 0.24;
+          const alcoveCx = r3((matOuterWestX + saloneOuterWestX) / 2);
+          const chairCz = r3(Math.min(tOvestSouthZ - 0.85, saloneOvestVetrataEndZ + 0.45));
+          return [
+            {
+              id: 'furn_tovest_scaffale_piante' as const,
+              kind: 'terrace_prop' as const,
+              roomId: 'terrazza_ovest' as const,
+              roomName: 'Terrazza Ovest',
+              label: 'Scaffale Metallico Portapiante',
+              subtitle: 'Scaffale zincato 4 ripiani con serretta bianca, vasi e cestini (misure stimate)',
+              widthM: rackW,
+              depthM: rackD,
+              heightM: rackH,
+              baseY: 0.012,
+              spanX: rackW,
+              spanZ: rackD,
+              cx: alcoveCx,
+              cz: r3(tOvestStepZ + rackD / 2 + 0.01),
+              orientation: 'nord' as const,
+              colorHex: '#94a3b8',
+              linkedProductId: links.furn_tovest_scaffale_piante,
+            },
+            {
+              id: 'furn_tovest_sdraio_blu' as const,
+              kind: 'terrace_prop' as const,
+              roomId: 'terrazza_ovest' as const,
+              roomName: 'Terrazza Ovest',
+              label: 'Sdraio Pieghevole Blu',
+              subtitle: 'Lettino pieghevole blu telaio chiaro lato vetrata salone (misure stimate)',
+              widthM: chairW,
+              depthM: chairD,
+              heightM: chairH,
+              baseY: 0.012,
+              spanX: chairD,
+              spanZ: chairW,
+              cx: r3(saloneOuterWestX - chairD / 2 - 0.01),
+              cz: chairCz,
+              orientation: 'ovest' as const,
+              colorHex: '#1e3a5f',
+              linkedProductId: links.furn_tovest_sdraio_blu,
+            },
+            {
+              id: 'furn_tovest_rubinetto' as const,
+              kind: 'terrace_prop' as const,
+              roomId: 'terrazza_ovest' as const,
+              roomName: 'Terrazza Ovest',
+              label: 'Rubinetto Esterno',
+              subtitle: 'Rubinetto acqua esterno con leva rossa angolo sud (misure stimate)',
+              widthM: tapW,
+              depthM: tapD,
+              heightM: tapH,
+              baseY: 0.58,
+              spanX: tapD,
+              spanZ: tapW,
+              cx: r3(saloneOuterWestX - tapD / 2),
+              cz: r3(tOvestSouthZ - 0.42),
+              orientation: 'ovest' as const,
+              colorHex: '#dc2626',
+              linkedProductId: links.furn_tovest_rubinetto,
+            },
+            {
+              id: 'furn_tovest_cassetta_muro' as const,
+              kind: 'terrace_prop' as const,
+              roomId: 'terrazza_ovest' as const,
+              roomName: 'Terrazza Ovest',
+              label: 'Scatola Esterna Parete',
+              subtitle: 'Cassetta bianca a parete angolo sud-ovest sopra rubinetto (misure stimate)',
+              widthM: boxW,
+              depthM: boxD,
+              heightM: boxH,
+              baseY: 1.88,
+              spanX: boxD,
+              spanZ: boxW,
+              cx: r3(saloneOuterWestX - boxD / 2),
+              cz: r3(tOvestSouthZ - 0.42),
+              orientation: 'ovest' as const,
+              colorHex: '#f1f5f9',
+              linkedProductId: links.furn_tovest_cassetta_muro,
+            },
+          ];
+        })(),
+      ];
+    })(),
+    ...(() => {
+      const ripWallLeftX = saloneWestX;
+      const ripWallRightX = ripEastX;
+      const ripZ1 = ripNorthZ;
+      const ripZ2 = saloneSouthWallZ;
+
+      const shelfBaseY = 2.19;
+      const shelfH = 0.025;
+      const torreW = Math.min(0.46, r3(ripLen * 0.52));
+      const torreD = 0.36;
+      const torreH = 1.92;
+      const lowCabW = Math.min(1.18, r3(ripWidth * 0.58));
+      const lowCabD = 0.34;
+      const lowCabH = 0.64;
+      const rodW = r3(Math.max(1.2, ripWidth - 0.14));
+      const rodD = 0.44;
+      const rodH = 1.4;
+      const rodBaseY = 0.76;
+      const panelW = 0.56;
+      const panelD = 0.028;
+      const panelH = 0.64;
+      const thermoW = 0.13;
+      const thermoD = 0.028;
+      const thermoH = 0.11;
+      const alarmW = 0.36;
+      const alarmD = 0.16;
+      const alarmH = 0.42;
+      const wifiW = 0.11;
+      const wifiD = 0.11;
+      const wifiH = 0.24;
+
+      return [
+        {
+          id: 'furn_rip_scarpiera_torre' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Scarpiera Torre 6 Cubi',
+          subtitle: 'Scarpiera modulare bianca 6 cubi con 2 scatole bianche sopra (misure stimate)',
+          widthM: torreW,
+          depthM: torreD,
+          heightM: torreH,
+          baseY: 0,
+          spanX: torreD,
+          spanZ: torreW,
+          cx: r3(ripWallLeftX + torreD / 2),
+          cz: r3(ripZ2 - torreW / 2 - 0.01),
+          orientation: 'ovest' as const,
+          colorHex: '#f1f5f9',
+          linkedProductId: links.furn_rip_scarpiera_torre,
+        },
+        {
+          id: 'furn_rip_mensola_ovest' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Mensola Alta Ovest',
+          subtitle: 'Mensola bianca parete fondo con scatole stivali e scarpe (misure stimate)',
+          widthM: ripLen,
+          depthM: 0.46,
+          heightM: shelfH,
+          baseY: shelfBaseY,
+          spanX: 0.46,
+          spanZ: ripLen,
+          cx: r3(ripWallLeftX + 0.23),
+          cz: r3((ripZ1 + ripZ2) / 2),
+          orientation: 'ovest' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_mensola_ovest,
+        },
+        {
+          id: 'furn_rip_mensola_nord' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Mensola Alta Nord',
+          subtitle: 'Mensola bianca lunga con fila di scatole scarpe fino a soffitto (misure stimate)',
+          widthM: ripWidth,
+          depthM: 0.38,
+          heightM: shelfH,
+          baseY: shelfBaseY,
+          spanX: ripWidth,
+          spanZ: 0.38,
+          cx: r3((ripWallLeftX + ripWallRightX) / 2),
+          cz: r3(ripZ1 + 0.19),
+          orientation: 'nord' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_mensola_nord,
+        },
+        {
+          id: 'furn_rip_barra_appendiabiti' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Barra Appendiabiti e Cappotti',
+          subtitle: 'Asta con cappotti, organizer grigio 4 ripiani e zaini ingresso (misure stimate)',
+          widthM: rodW,
+          depthM: rodD,
+          heightM: rodH,
+          baseY: rodBaseY,
+          spanX: rodW,
+          spanZ: rodD,
+          cx: r3((ripWallLeftX + ripWallRightX) / 2),
+          cz: r3(ripZ1 + rodD / 2 + 0.02),
+          orientation: 'nord' as const,
+          colorHex: '#94a3b8',
+          linkedProductId: links.furn_rip_barra_appendiabiti,
+        },
+        {
+          id: 'furn_rip_scarpiera_bassa' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Scarpiera Bassa Nord',
+          subtitle: 'Scarpiera modulare bassa 3x2 con cestino e ombrelli appesi (misure stimate)',
+          widthM: lowCabW,
+          depthM: lowCabD,
+          heightM: lowCabH,
+          baseY: 0,
+          spanX: lowCabW,
+          spanZ: lowCabD,
+          cx: r3(ripWallRightX - 0.1 - lowCabW / 2),
+          cz: r3(ripZ1 + lowCabD / 2),
+          orientation: 'nord' as const,
+          colorHex: '#f1f5f9',
+          linkedProductId: links.furn_rip_scarpiera_bassa,
+        },
+        {
+          id: 'furn_rip_mensola_est' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Mensola Alta Sopra Porta',
+          subtitle: 'Mensola bianca sopra cornice porta ingresso con scatole (misure stimate)',
+          widthM: ripLen,
+          depthM: 0.36,
+          heightM: shelfH,
+          baseY: shelfBaseY,
+          spanX: 0.36,
+          spanZ: ripLen,
+          cx: r3(ripWallRightX - 0.18),
+          cz: r3((ripZ1 + ripZ2) / 2),
+          orientation: 'est' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_mensola_est,
+        },
+        {
+          id: 'furn_rip_quadro_elettrico' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Quadro Elettrico / Cassetta Incasso',
+          subtitle: 'Sportello bianco lucido incassato parete sud ingresso (misure stimate)',
+          widthM: panelW,
+          depthM: panelD,
+          heightM: panelH,
+          baseY: 1.12,
+          spanX: panelW,
+          spanZ: panelD,
+          cx: r3(ripWallRightX - 0.62),
+          cz: r3(ripZ2 - panelD / 2),
+          orientation: 'sud' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_quadro_elettrico,
+        },
+        {
+          id: 'furn_rip_termostato' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Termostato Ariston',
+          subtitle: 'Cronotermostato digitale nero parete sud vicino porta (misure stimate)',
+          widthM: thermoW,
+          depthM: thermoD,
+          heightM: thermoH,
+          baseY: 1.48,
+          spanX: thermoW,
+          spanZ: thermoD,
+          cx: r3(ripWallRightX - 0.14),
+          cz: r3(ripZ2 - thermoD / 2),
+          orientation: 'sud' as const,
+          colorHex: '#18181b',
+          linkedProductId: links.furn_rip_termostato,
+        },
+        {
+          id: 'furn_rip_cassetta_alta' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Cassetta Bianca Alta',
+          subtitle: 'Cassetta impianti parete sud-ovest vicino mensola alta (misure stimate)',
+          widthM: alarmW,
+          depthM: alarmD,
+          heightM: alarmH,
+          baseY: 2.22,
+          spanX: alarmW,
+          spanZ: alarmD,
+          cx: r3(ripWallLeftX + 0.34),
+          cz: r3(ripZ2 - alarmD / 2),
+          orientation: 'sud' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_cassetta_alta,
+        },
+        {
+          id: 'furn_rip_ripetitore_wifi' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Ripetitore Wi-Fi a Terra',
+          subtitle: 'Torretta mesh bianca angolo sud-ovest pavimento (misure stimate)',
+          widthM: wifiW,
+          depthM: wifiD,
+          heightM: wifiH,
+          baseY: 0,
+          spanX: wifiW,
+          spanZ: wifiD,
+          cx: r3(ripWallLeftX + 0.44),
+          cz: r3(ripZ2 - 0.11),
+          orientation: 'sud' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_ripetitore_wifi,
         },
       ];
     })(),
