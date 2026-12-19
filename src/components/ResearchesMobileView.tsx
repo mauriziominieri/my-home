@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -73,6 +74,7 @@ import {
   isLocalResearchDraftId,
   joinResearchSpecsAndInfo,
   LocalQueueChangeEntry,
+  MAURIZIO_PC_RESEARCH_PRESET,
   normalizeColorOptionKey,
   normalizeResearchRoom,
   normalizeResearchUrlInput,
@@ -535,6 +537,7 @@ export interface ResearchesMobileViewProps {
     componentId: string,
     nextPurchased: boolean
   ) => void;
+  onCreateMaurizioPcPreset?: () => Promise<void> | void;
   onRequestEditDoc?: (
     docItem: HomeDocumentRecord,
     productItem: ProductResearchRecord
@@ -873,6 +876,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onRetryLinkOnlyDocDownload,
   onToggleDocPinned,
   onToggleComponentPurchased,
+  onCreateMaurizioPcPreset,
   onRequestEditDoc,
   onRequestDeleteDoc,
   onOpenTrimPdfModal,
@@ -4008,6 +4012,22 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               Inserimento manuale
             </button>
           </div>
+          {onCreateMaurizioPcPreset && !readOnly && (
+            <button
+              type="button"
+              disabled={inspecting || draftForm.savingNew}
+              onClick={async () => {
+                setAddSheetOpen(false);
+                await onCreateMaurizioPcPreset();
+              }}
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-200 inline-flex items-center justify-center gap-2 disabled:opacity-45"
+            >
+              <Cpu className="w-4 h-4 shrink-0" />
+              <span>
+                Crea PC Fisso Maurizio ({MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti)
+              </span>
+            </button>
+          )}
         </SwipeableSheet>
       )}
 

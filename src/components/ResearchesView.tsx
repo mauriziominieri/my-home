@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -97,6 +98,7 @@ import {
   getResearchCategoryLabel as getCategoryLabel,
   getResearchRoomLabel,
   getResearchStatusMeta as getStatusMeta,
+  hasMaurizioPcResearch,
   inferProductBrand,
   inferResearchRoom,
   InspectedDocumentLink,
@@ -105,6 +107,7 @@ import {
   joinResearchSpecsAndInfo as joinSpecsAndInfo,
   LOCAL_RESEARCH_DRAFT_PREFIX as LOCAL_DRAFT_PREFIX,
   LocalQueueChangeEntry,
+  MAURIZIO_PC_RESEARCH_PRESET,
   mergePreservedVariantOptions,
   normalizeBrandName,
   normalizeColorOptionKey,
@@ -3346,6 +3349,41 @@ export function ResearchesView({
     }
   }
 
+  const showMaurizioPcPresetBtn = useMemo(
+    () => !readOnly && !hasMaurizioPcResearch(allResearches),
+    [readOnly, allResearches]
+  );
+
+  async function handleCreateMaurizioPcPreset() {
+    if (readOnly || savingNew || hasMaurizioPcResearch(allResearches)) return;
+    setLinkError(null);
+    setLinkNotice(null);
+    setFeedback(null);
+    setSavingNew(true);
+    try {
+      const createdId = await onAddResearch({
+        ...MAURIZIO_PC_RESEARCH_PRESET,
+        components: MAURIZIO_PC_RESEARCH_PRESET.components.map((c) => ({ ...c })),
+      });
+      setFeedback(
+        writesDisabled
+          ? `Scheda "${MAURIZIO_PC_RESEARCH_PRESET.title}" creata in coda Test con ${MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti. Ora puoi collegarla al Case PC Fisso nella Mappa 3D.`
+          : `Scheda "${MAURIZIO_PC_RESEARCH_PRESET.title}" salvata con ${MAURIZIO_PC_RESEARCH_PRESET.components.length} componenti. Ora puoi collegarla al Case PC Fisso nella Mappa 3D.`
+      );
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById(`research-card-${createdId}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Creazione PC Fisso non riuscita.'
+      );
+    } finally {
+      setSavingNew(false);
+    }
+  }
+
   function startEditItem(item: ProductResearchRecord) {
     const effective = getEffectiveItem(item);
     const split = splitSpecsAndInfo(effective.specs);
@@ -6281,6 +6319,9 @@ export function ResearchesView({
               buildPreservedUpdatePayload(item, { components: nextComponents })
             );
           }}
+          onCreateMaurizioPcPreset={
+            showMaurizioPcPresetBtn ? handleCreateMaurizioPcPreset : undefined
+          }
           multilingualPdfMap={multilingualPdfMap}
           onRequestEditDoc={
             onUpdateResearchDocument || onRenameResearchDocument
@@ -6574,6 +6615,17 @@ export function ResearchesView({
                         : 'Inserimento manuale'}
                   </span>
                 </button>
+                {showMaurizioPcPresetBtn && !linkInput.trim() && (
+                  <button
+                    type="button"
+                    disabled={inspecting || savingNew}
+                    onClick={() => void handleCreateMaurizioPcPreset()}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3 text-xs font-semibold text-indigo-700 dark:text-indigo-200 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 border border-indigo-300 dark:border-indigo-500/40 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <Cpu className="w-3.5 h-3.5 shrink-0" />
+                    <span>Crea PC Fisso Maurizio ({MAURIZIO_PC_RESEARCH_PRESET.components.length})</span>
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={!linkInput.trim() || inspecting || savingNew}
