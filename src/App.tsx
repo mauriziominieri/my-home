@@ -373,6 +373,26 @@ function diffProductResearchFields(
     );
   }
 
+  if (!areProductPeripheralsEqual(prev.peripherals, next.peripherals)) {
+    const nextLen = sanitizeProductPeripherals(next.peripherals)?.length || 0;
+    changedFields.push('peripherals');
+    changedDetails.push(
+      nextLen > 0 ? `Periferiche: ${nextLen} configurate` : 'Periferiche rimosse'
+    );
+  }
+
+  if (
+    sanitizeParentProductId(prev.parentProductId) !==
+    sanitizeParentProductId(next.parentProductId)
+  ) {
+    changedFields.push('parentProductId');
+    changedDetails.push(
+      sanitizeParentProductId(next.parentProductId)
+        ? 'Collegata come periferica di un prodotto'
+        : 'Collegamento periferica rimosso'
+    );
+  }
+
   const prevFamilyWarranty = resolveEffectiveFamilyWarranty(prev);
   const nextFamilyWarranty = resolveEffectiveFamilyWarranty(next);
   if (prevFamilyWarranty !== nextFamilyWarranty) {
@@ -734,13 +754,16 @@ import {
 } from './utils/legacyMigration';
 import {
   areProductComponentsEqual,
+  areProductPeripheralsEqual,
   getResearchRoomLabel,
   isDefaultExtraFamilyProduct,
   normalizeResearchRoom,
   ResearchRoomId,
   resolveEffectiveFamilyWarranty,
   sanitizeColorImagesMap,
+  sanitizeParentProductId,
   sanitizeProductComponents,
+  sanitizeProductPeripherals,
 } from './utils/researchHelpers';
 import {
   APP_SETTINGS_DOC_ID,
@@ -1616,6 +1639,8 @@ function mapRawProductResearches(
         notes: data.notes ? String(data.notes) : undefined,
         components: sanitizeProductComponents(data.components),
         desiredComponents: sanitizeProductComponents(data.desiredComponents),
+        peripherals: sanitizeProductPeripherals(data.peripherals),
+        parentProductId: sanitizeParentProductId(data.parentProductId),
         ...(typeof data.familyWarranty === 'boolean'
           ? { familyWarranty: data.familyWarranty }
           : {}),
@@ -1949,27 +1974,32 @@ export default function App() {
     nonce: number;
   } | null>(null);
 
-  const navigateToSection = useCallback((section: NavSection) => {
-    hasUserNavigatedRef.current = true;
-    setActiveNav(section);
-    if (section !== 'impostazioni') {
-      setSettingsFocusRequest(null);
-    }
-    if (SIDEBAR_MORE_IDS.has(section)) {
-      setSidebarMoreOpen(true);
-    }
-    try {
-      window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, section);
-    } catch {
-      // ignore storage errors
-    }
-    if (typeof window !== 'undefined') {
-      if (window.location.hash !== `#${section}`) {
-        window.location.hash = `#${section}`;
+  const navigateToSection = useCallback(
+    (section: NavSection, options?: { skipScrollTop?: boolean }) => {
+      hasUserNavigatedRef.current = true;
+      setActiveNav(section);
+      if (section !== 'impostazioni') {
+        setSettingsFocusRequest(null);
       }
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    }
-  }, []);
+      if (SIDEBAR_MORE_IDS.has(section)) {
+        setSidebarMoreOpen(true);
+      }
+      try {
+        window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, section);
+      } catch {
+        // ignore storage errors
+      }
+      if (typeof window !== 'undefined') {
+        if (window.location.hash !== `#${section}`) {
+          window.location.hash = `#${section}`;
+        }
+        if (!options?.skipScrollTop) {
+          window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const syncFromHash = () => {
@@ -4355,6 +4385,8 @@ export default function App() {
               notes: data.notes ? String(data.notes) : undefined,
               components: sanitizeProductComponents(data.components),
               desiredComponents: sanitizeProductComponents(data.desiredComponents),
+              peripherals: sanitizeProductPeripherals(data.peripherals),
+              parentProductId: sanitizeParentProductId(data.parentProductId),
               ...(typeof data.familyWarranty === 'boolean'
                 ? { familyWarranty: data.familyWarranty }
                 : {}),
@@ -5681,6 +5713,14 @@ export default function App() {
     if (cleanDesiredComponents) {
       payload.desiredComponents = cleanDesiredComponents;
     }
+    const cleanPeripherals = sanitizeProductPeripherals(item.peripherals);
+    if (cleanPeripherals) {
+      payload.peripherals = cleanPeripherals;
+    }
+    const cleanParentProductId = sanitizeParentProductId(item.parentProductId);
+    if (cleanParentProductId && cleanParentProductId !== docId) {
+      payload.parentProductId = cleanParentProductId;
+    }
     const resolvedFamilyWarranty =
       typeof item.familyWarranty === 'boolean'
         ? item.familyWarranty
@@ -5711,6 +5751,8 @@ export default function App() {
         notes: typeof payload.notes === 'string' ? payload.notes : undefined,
         components: cleanComponents,
         desiredComponents: cleanDesiredComponents,
+        peripherals: cleanPeripherals,
+        parentProductId: cleanParentProductId && cleanParentProductId !== docId ? cleanParentProductId : undefined,
         familyWarranty:
           typeof payload.familyWarranty === 'boolean' ? payload.familyWarranty : undefined,
       });
@@ -5749,6 +5791,8 @@ export default function App() {
           notes: typeof payload.notes === 'string' ? payload.notes : undefined,
           components: cleanComponents,
           desiredComponents: cleanDesiredComponents,
+          peripherals: cleanPeripherals,
+          parentProductId: cleanParentProductId && cleanParentProductId !== docId ? cleanParentProductId : undefined,
           ...(typeof payload.familyWarranty === 'boolean'
             ? { familyWarranty: payload.familyWarranty }
             : {}),
@@ -5816,6 +5860,10 @@ export default function App() {
     const cleanColorImages = sanitizeColorImagesMap(item.colorImages);
     const cleanComponents = sanitizeProductComponents(item.components);
     const cleanDesiredComponents = sanitizeProductComponents(item.desiredComponents);
+    const cleanPeripherals = sanitizeProductPeripherals(item.peripherals);
+    const rawParentProductId = sanitizeParentProductId(item.parentProductId);
+    const cleanParentProductId =
+      rawParentProductId && rawParentProductId !== id ? rawParentProductId : undefined;
     const normalizedStatus = normalizeResearchStatus(item.status);
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
@@ -5851,6 +5899,8 @@ export default function App() {
       notes: item.notes && item.notes.trim() ? item.notes.trim().slice(0, 400) : deleteField(),
       components: cleanComponents ? cleanComponents : deleteField(),
       desiredComponents: cleanDesiredComponents ? cleanDesiredComponents : deleteField(),
+      peripherals: cleanPeripherals ? cleanPeripherals : deleteField(),
+      parentProductId: cleanParentProductId ? cleanParentProductId : deleteField(),
       ...(typeof item.familyWarranty === 'boolean'
         ? { familyWarranty: item.familyWarranty }
         : {}),
@@ -5877,6 +5927,8 @@ export default function App() {
       notes: typeof payload.notes === 'string' ? payload.notes : undefined,
       components: cleanComponents,
       desiredComponents: cleanDesiredComponents,
+      peripherals: cleanPeripherals,
+      parentProductId: cleanParentProductId,
       familyWarranty:
         typeof item.familyWarranty === 'boolean'
           ? item.familyWarranty
@@ -5906,6 +5958,12 @@ export default function App() {
       }
       if (!areProductComponentsEqual(prevResearch.desiredComponents, cleanDesiredComponents)) {
         changedKeys.add('desiredComponents');
+      }
+      if (!areProductPeripheralsEqual(prevResearch.peripherals, cleanPeripherals)) {
+        changedKeys.add('peripherals');
+      }
+      if (sanitizeParentProductId(prevResearch.parentProductId) !== cleanParentProductId) {
+        changedKeys.add('parentProductId');
       }
     }
     if (prevResearch && changedKeys.size === 0) {
@@ -5962,6 +6020,8 @@ export default function App() {
                   notes: typeof payload.notes === 'string' ? payload.notes : undefined,
                   components: cleanComponents,
                   desiredComponents: cleanDesiredComponents,
+                  peripherals: cleanPeripherals,
+                  parentProductId: cleanParentProductId,
                   ...(typeof payload.familyWarranty === 'boolean'
                     ? { familyWarranty: payload.familyWarranty }
                     : {}),
@@ -12022,7 +12082,7 @@ export default function App() {
               onConsumeFocusFurniture={() => setMapFocusFurnitureRequest(null)}
               onOpenProductResearch={(researchId) => {
                 setResearchesFocusRequest({ researchId, nonce: Date.now() });
-                navigateToSection('ricerche');
+                navigateToSection('ricerche', { skipScrollTop: true });
               }}
             />
           )}

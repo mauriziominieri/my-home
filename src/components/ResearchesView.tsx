@@ -44,6 +44,7 @@ import {
   HomeDocumentRecord,
   ProductResearchCategory,
   ProductResearchComponent,
+  ProductResearchPeripheral,
   ProductResearchRecord,
   ProductResearchStatus,
 } from '../types/home';
@@ -128,7 +129,9 @@ import {
   resolveColorHex,
   resolveEffectiveFamilyWarranty,
   sanitizeColorImagesMap,
+  sanitizeParentProductId,
   sanitizeProductComponents,
+  sanitizeProductPeripherals,
   sanitizeSizePricesMap,
   SortDirection,
   splitResearchSpecsAndInfo as splitSpecsAndInfo,
@@ -775,6 +778,8 @@ function hasResearchPayloadChanges(
     (existing.specs || '').trim().slice(0, 2000) === (next.specs || '').trim().slice(0, 2000) &&
     (existing.notes || '').trim().slice(0, 400) === (next.notes || '').trim().slice(0, 400) &&
     areProductComponentsEqual(existing.components, next.components) &&
+    sanitizeParentProductId(existing.parentProductId) ===
+      sanitizeParentProductId(next.parentProductId) &&
     resolveEffectiveFamilyWarranty(existing) === resolveEffectiveFamilyWarranty(next)
   );
 }
@@ -1453,6 +1458,7 @@ export function ResearchesView({
   const [editInfoText, setEditInfoText] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editComponents, setEditComponents] = useState<ProductResearchComponent[]>([]);
+  const [editParentProductId, setEditParentProductId] = useState('');
   const [editFamilyWarranty, setEditFamilyWarranty] = useState(false);
   const [editSizePrices, setEditSizePrices] = useState<Record<string, number> | undefined>(
     undefined
@@ -1568,23 +1574,59 @@ export function ResearchesView({
         mobileViewport ? `research-mobile-card-${target.id}` : `research-card-${target.id}`
       );
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
         focusScrollTimerRef.current = null;
         return;
       }
       attempts += 1;
       if (attempts < maxAttempts) {
-        focusScrollTimerRef.current = window.setTimeout(tryScroll, 80);
+        focusScrollTimerRef.current = window.setTimeout(tryScroll, 40);
       } else {
         focusScrollTimerRef.current = null;
       }
     };
-    focusScrollTimerRef.current = window.setTimeout(tryScroll, 80);
+    focusScrollTimerRef.current = window.setTimeout(tryScroll, 0);
     focusClearTimerRef.current = window.setTimeout(() => {
       setHighlightedResearchId((curr) => (curr === target.id ? null : curr));
       focusClearTimerRef.current = null;
     }, 3200);
   }, [focusResearchRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jumpToResearchCard = (targetId: string) => {
+    if (!targetId || typeof window === 'undefined') return;
+    setHighlightedResearchId(targetId);
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current);
+      focusScrollTimerRef.current = null;
+    }
+    if (focusClearTimerRef.current !== null) {
+      window.clearTimeout(focusClearTimerRef.current);
+      focusClearTimerRef.current = null;
+    }
+    let attempts = 0;
+    const tryScroll = () => {
+      const mobileViewport = window.matchMedia('(max-width: 767px)').matches;
+      const el = document.getElementById(
+        mobileViewport ? `research-mobile-card-${targetId}` : `research-card-${targetId}`
+      );
+      if (el) {
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
+        focusScrollTimerRef.current = null;
+        return;
+      }
+      attempts += 1;
+      if (attempts < 12) {
+        focusScrollTimerRef.current = window.setTimeout(tryScroll, 40);
+      } else {
+        focusScrollTimerRef.current = null;
+      }
+    };
+    focusScrollTimerRef.current = window.setTimeout(tryScroll, 0);
+    focusClearTimerRef.current = window.setTimeout(() => {
+      setHighlightedResearchId((curr) => (curr === targetId ? null : curr));
+      focusClearTimerRef.current = null;
+    }, 3200);
+  };
 
   useEffect(() => {
     return subscribeAppSettings((next) => {
@@ -3391,6 +3433,7 @@ export function ResearchesView({
     setEditInfoText(split.infoText);
     setEditNotes(effective.notes || '');
     setEditComponents(sanitizeProductComponents(effective.components) || []);
+    setEditParentProductId(sanitizeParentProductId(effective.parentProductId) || '');
     setEditFamilyWarranty(resolveEffectiveFamilyWarranty(effective));
   }
 
@@ -3472,6 +3515,11 @@ export function ResearchesView({
       notes: editNotes.trim() ? editNotes.trim().slice(0, 400) : undefined,
       components: sanitizeProductComponents(editComponents),
       desiredComponents: sanitizeProductComponents(item.desiredComponents),
+      peripherals: sanitizeProductPeripherals(item.peripherals),
+      parentProductId:
+        sanitizeParentProductId(editParentProductId) !== item.id
+          ? sanitizeParentProductId(editParentProductId)
+          : undefined,
       ...(typeof resolvedEditFamilyWarranty === 'boolean'
         ? { familyWarranty: resolvedEditFamilyWarranty }
         : {}),
@@ -3822,6 +3870,8 @@ export function ResearchesView({
           notes: userBase.notes || inspected.notes,
           components: userBase.components,
           desiredComponents: userBase.desiredComponents,
+          peripherals: userBase.peripherals,
+          parentProductId: userBase.parentProductId,
           ...(typeof userBase.familyWarranty === 'boolean'
             ? { familyWarranty: userBase.familyWarranty }
             : {}),
@@ -4226,6 +4276,8 @@ export function ResearchesView({
       notes: item.notes,
       components: item.components,
       desiredComponents: item.desiredComponents,
+      peripherals: item.peripherals,
+      parentProductId: item.parentProductId,
       familyWarranty: item.familyWarranty,
       ...overrides,
     };
@@ -6340,9 +6392,59 @@ export function ResearchesView({
               })
             );
           }}
+          onAddPeripheral={async (item, nextPeripheral) => {
+            if (readOnly) return;
+            const current = sanitizeProductPeripherals(item.peripherals) || [];
+            const nextPeripherals = [...current, nextPeripheral].slice(0, 24);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { peripherals: nextPeripherals })
+            );
+          }}
+          onUpdatePeripheral={async (item, peripheralId, nextPeripheral) => {
+            if (readOnly) return;
+            const current = sanitizeProductPeripherals(item.peripherals) || [];
+            const nextPeripherals = current.map((p) =>
+              p.id === peripheralId ? nextPeripheral : p
+            );
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { peripherals: nextPeripherals })
+            );
+          }}
+          onDeletePeripheral={async (item, peripheralId) => {
+            if (readOnly) return;
+            const current = sanitizeProductPeripherals(item.peripherals) || [];
+            const nextPeripherals = current.filter((p) => p.id !== peripheralId);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, {
+                peripherals: nextPeripherals.length > 0 ? nextPeripherals : undefined,
+              })
+            );
+          }}
+          onLinkPeripheralProduct={async (parentItem, childProductId) => {
+            if (readOnly || childProductId === parentItem.id) return;
+            const child = allResearches.find((r) => r.id === childProductId);
+            if (!child) return;
+            await onUpdateResearch(
+              child.id,
+              buildPreservedUpdatePayload(child, { parentProductId: parentItem.id })
+            );
+          }}
+          onUnlinkPeripheralProduct={async (childProductId) => {
+            if (readOnly) return;
+            const child = allResearches.find((r) => r.id === childProductId);
+            if (!child) return;
+            await onUpdateResearch(
+              child.id,
+              buildPreservedUpdatePayload(child, { parentProductId: undefined })
+            );
+          }}
           onInspectComponentUrl={async (url) => {
             const inspected = await inspectProductLink(url);
             return {
+              title: inspected.title,
               imageUrl: inspected.imageUrl,
               store: inspected.store,
               priceEur: inspected.priceEur,
@@ -6456,6 +6558,8 @@ export function ResearchesView({
             setNotes: setEditNotes,
             components: editComponents,
             setComponents: setEditComponents,
+            parentProductId: editParentProductId,
+            setParentProductId: setEditParentProductId,
             familyWarranty: editFamilyWarranty,
             setFamilyWarranty: setEditFamilyWarranty,
             savingEdit,
@@ -8228,6 +8332,8 @@ export function ResearchesView({
                 editInfoText.trim() !== origSplit.infoText.trim() ||
                 editNotes.trim() !== (item.notes || '').trim() ||
                 !areProductComponentsEqual(editComponents, item.components) ||
+                (sanitizeParentProductId(editParentProductId) || '') !==
+                  (sanitizeParentProductId(item.parentProductId) || '') ||
                 editFamilyWarranty !== resolveEffectiveFamilyWarranty(item);
 
               return (
@@ -8495,12 +8601,48 @@ export function ResearchesView({
                     onInspectComponentUrl={async (url) => {
                       const inspected = await inspectProductLink(url);
                       return {
+                        title: inspected.title,
                         imageUrl: inspected.imageUrl,
                         store: inspected.store,
                         priceEur: inspected.priceEur,
                       };
                     }}
                   />
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`researchEditParentProduct_${item.id}`}
+                      className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1.5"
+                    >
+                      <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Periferica di (prodotto collegato, opzionale)</span>
+                    </label>
+                    <select
+                      id={`researchEditParentProduct_${item.id}`}
+                      value={editParentProductId}
+                      onChange={(e) => setEditParentProductId(e.target.value)}
+                      className="w-full h-10 sm:h-8 px-3 sm:px-2.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                    >
+                      <option value="">Nessuno (prodotto indipendente)</option>
+                      {[...allResearches]
+                        .filter((cand) => cand.id !== item.id)
+                        .sort((a, b) => {
+                          const score = (r: ProductResearchRecord) => {
+                            let s = 0;
+                            if ((r.components?.length || 0) > 0) s += 50;
+                            if (/\bpc\b|fisso|desktop|computer|workstation/i.test(r.title)) s += 35;
+                            if (item.room && r.room === item.room) s += 10;
+                            return s;
+                          };
+                          return score(b) - score(a) || a.title.localeCompare(b.title, 'it');
+                        })
+                        .map((cand) => (
+                          <option key={cand.id} value={cand.id}>
+                            {cand.title}
+                            {cand.store ? ` (${cand.store})` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <label className="text-xs text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
                     <textarea
@@ -9476,13 +9618,74 @@ export function ResearchesView({
                     </div>
                   )}
 
-                  {/* 4b. Multi-component current & desired configuration lists (e.g., PC builds) */}
-                  {((effectiveItem.components && effectiveItem.components.length > 0) ||
-                    (effectiveItem.desiredComponents &&
-                      effectiveItem.desiredComponents.length > 0)) && (
+                  {/* 4a. Parent product reference badge (when this item is a peripheral of another product, e.g. PC fisso) */}
+                  {(() => {
+                    const parentId = sanitizeParentProductId(effectiveItem.parentProductId);
+                    const parentRecord = parentId
+                      ? allResearches.find((r) => r.id === parentId)
+                      : undefined;
+                    if (!parentRecord) return null;
+                    return (
+                      <div className="flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => jumpToResearchCard(parentRecord.id)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-teal-300/90 dark:border-teal-500/40 bg-teal-50/80 dark:bg-teal-950/35 text-xs font-medium text-teal-800 dark:text-teal-200 hover:bg-teal-100/80 dark:hover:bg-teal-900/45 transition-colors max-w-full"
+                          title={`Vai alla scheda di ${parentRecord.title}`}
+                        >
+                          <Link2 className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                          <span className="text-teal-700/80 dark:text-teal-300/80 shrink-0">
+                            Periferica di:
+                          </span>
+                          <span className="font-semibold truncate">{parentRecord.title}</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 4b. Multi-component current, desired & peripherals lists (e.g., PC builds) */}
+                  {(() => {
+                    const linkedPeripherals = allResearches.filter(
+                      (r) =>
+                        r.id !== item.id &&
+                        sanitizeParentProductId(getEffectiveItem(r).parentProductId) === item.id
+                    );
+                    const linkablePeripheralCandidates = [...allResearches]
+                      .filter(
+                        (r) =>
+                          r.id !== item.id &&
+                          sanitizeParentProductId(getEffectiveItem(r).parentProductId) !== item.id
+                      )
+                      .sort((a, b) => {
+                        const score = (r: ProductResearchRecord) => {
+                          let s = 0;
+                          if (
+                            /monitor|controller|joypad|gamepad|ps4|ps5|xbox|tastier|mouse|cuffi|headset|webcam|microfon|scherm|display|\blg\b/i.test(
+                              `${r.title} ${r.brand || ''}`
+                            )
+                          ) {
+                            s += 40;
+                          }
+                          if (effectiveItem.room && r.room === effectiveItem.room) s += 15;
+                          if (r.category === 'elettronica') s += 10;
+                          return s;
+                        };
+                        return score(b) - score(a) || a.title.localeCompare(b.title, 'it');
+                      });
+                    const shouldShowComponentsBlock =
+                      (effectiveItem.components && effectiveItem.components.length > 0) ||
+                      (effectiveItem.desiredComponents &&
+                        effectiveItem.desiredComponents.length > 0) ||
+                      (effectiveItem.peripherals && effectiveItem.peripherals.length > 0) ||
+                      linkedPeripherals.length > 0;
+                    if (!shouldShowComponentsBlock) return null;
+                    return (
                     <ResearchComponentsList
                       components={effectiveItem.components || []}
                       desiredComponents={effectiveItem.desiredComponents || []}
+                      peripherals={effectiveItem.peripherals || []}
+                      linkedPeripherals={linkedPeripherals}
+                      linkablePeripheralCandidates={linkablePeripheralCandidates}
                       compact={!isSpecsExpanded}
                       readOnly={readOnly}
                       onUpdateComponent={async (componentId, nextComponent) => {
@@ -9569,16 +9772,73 @@ export function ResearchesView({
                           })
                         );
                       }}
+                      onAddPeripheral={async (nextPeripheral) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductPeripherals(item.peripherals) || [];
+                        const nextPeripherals = [...current, nextPeripheral].slice(0, 24);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            peripherals: nextPeripherals,
+                          })
+                        );
+                      }}
+                      onUpdatePeripheral={async (peripheralId, nextPeripheral) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductPeripherals(item.peripherals) || [];
+                        const nextPeripherals = current.map((p) =>
+                          p.id === peripheralId ? nextPeripheral : p
+                        );
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            peripherals: nextPeripherals,
+                          })
+                        );
+                      }}
+                      onDeletePeripheral={async (peripheralId) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductPeripherals(item.peripherals) || [];
+                        const nextPeripherals = current.filter((p) => p.id !== peripheralId);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, {
+                            peripherals:
+                              nextPeripherals.length > 0 ? nextPeripherals : undefined,
+                          })
+                        );
+                      }}
+                      onLinkPeripheralProduct={async (childProductId) => {
+                        if (readOnly || childProductId === item.id) return;
+                        const child = allResearches.find((r) => r.id === childProductId);
+                        if (!child) return;
+                        await onUpdateResearch(
+                          child.id,
+                          buildPreservedUpdatePayload(child, { parentProductId: item.id })
+                        );
+                      }}
+                      onUnlinkPeripheralProduct={async (childProductId) => {
+                        if (readOnly) return;
+                        const child = allResearches.find((r) => r.id === childProductId);
+                        if (!child) return;
+                        await onUpdateResearch(
+                          child.id,
+                          buildPreservedUpdatePayload(child, { parentProductId: undefined })
+                        );
+                      }}
+                      onJumpToProduct={jumpToResearchCard}
                       onInspectComponentUrl={async (url) => {
                         const inspected = await inspectProductLink(url);
                         return {
+                          title: inspected.title,
                           imageUrl: inspected.imageUrl,
                           store: inspected.store,
                           priceEur: inspected.priceEur,
                         };
                       }}
                     />
-                  )}
+                    );
+                  })()}
 
                   {/* 5. Specifications & Notes with Vedi tutti i dettagli / Mostra meno in both Grid & List */}
                   {(filteredSpecEntries.length > 0 ||

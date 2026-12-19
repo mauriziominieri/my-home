@@ -1,8 +1,10 @@
 import type {
   ArticleAttachmentType,
   ProductComponentRole,
+  ProductPeripheralRole,
   ProductResearchCategory,
   ProductResearchComponent,
+  ProductResearchPeripheral,
   ProductResearchStatus,
 } from '../types/home';
 
@@ -1178,7 +1180,7 @@ export function sanitizeProductComponents(raw: unknown): ProductResearchComponen
 }
 
 export function computeProductComponentsTotal(
-  components?: ProductResearchComponent[]
+  components?: Array<{ priceEur?: number }>
 ): number {
   if (!components || components.length === 0) return 0;
   const sum = components.reduce((acc, c) => {
@@ -1213,3 +1215,124 @@ export function areProductComponentsEqual(
   }
   return true;
 }
+
+export const PRODUCT_PERIPHERAL_ROLES: {
+  id: ProductPeripheralRole;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'monitor', label: 'Monitor', shortLabel: 'Monitor' },
+  { id: 'controller', label: 'Joypad / Controller', shortLabel: 'Joypad' },
+  { id: 'keyboard', label: 'Tastiera', shortLabel: 'Tastiera' },
+  { id: 'mouse', label: 'Mouse', shortLabel: 'Mouse' },
+  { id: 'audio', label: 'Cuffie / Casse', shortLabel: 'Audio' },
+  { id: 'webcam', label: 'Webcam', shortLabel: 'Webcam' },
+  { id: 'mic', label: 'Microfono', shortLabel: 'Mic' },
+  { id: 'dock', label: 'Hub / Dock / Cavi', shortLabel: 'Hub' },
+  { id: 'desk_mat', label: 'Tappetino / Supporto', shortLabel: 'Access.' },
+  { id: 'other', label: 'Altra periferica', shortLabel: 'Altro' },
+];
+
+const VALID_PERIPHERAL_ROLE_SET = new Set<string>(PRODUCT_PERIPHERAL_ROLES.map((r) => r.id));
+
+export function getProductPeripheralRoleLabel(
+  role: ProductPeripheralRole,
+  short = false
+): string {
+  const entry = PRODUCT_PERIPHERAL_ROLES.find((r) => r.id === role);
+  if (!entry) return 'Altro';
+  return short ? entry.shortLabel : entry.label;
+}
+
+export function sanitizeProductPeripherals(
+  raw: unknown
+): ProductResearchPeripheral[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ProductResearchPeripheral[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raw.length && out.length < 24; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 120) : '';
+    if (!name) continue;
+    const rawId = typeof obj.id === 'string' ? obj.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    let id = rawId.slice(0, 64) || `per_${i}_${Math.random().toString(36).slice(2, 6)}`;
+    while (seenIds.has(id)) {
+      id = `${id.slice(0, 58)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+    seenIds.add(id);
+    const rawRole = typeof obj.role === 'string' ? obj.role.trim().toLowerCase() : 'other';
+    const role: ProductPeripheralRole = VALID_PERIPHERAL_ROLE_SET.has(rawRole)
+      ? (rawRole as ProductPeripheralRole)
+      : 'other';
+    const item: ProductResearchPeripheral = { id, role, name };
+    if (
+      typeof obj.priceEur === 'number' &&
+      Number.isFinite(obj.priceEur) &&
+      obj.priceEur >= 0
+    ) {
+      item.priceEur = Math.min(1000000, Math.round(obj.priceEur * 100) / 100);
+    }
+    if (typeof obj.url === 'string') {
+      const trimmedUrl = obj.url.trim().slice(0, 1000);
+      if (/^https?:\/\/.+/.test(trimmedUrl)) {
+        item.url = trimmedUrl;
+      }
+    }
+    if (typeof obj.imageUrl === 'string') {
+      const trimmedImg = obj.imageUrl.trim().slice(0, 1000);
+      if (/^https?:\/\/.+/.test(trimmedImg)) {
+        item.imageUrl = trimmedImg;
+      }
+    }
+    if (typeof obj.store === 'string') {
+      const trimmedStore = obj.store.trim().slice(0, 60);
+      if (trimmedStore) item.store = trimmedStore;
+    }
+    if (typeof obj.notes === 'string') {
+      const trimmedNotes = obj.notes.trim().slice(0, 200);
+      if (trimmedNotes) item.notes = trimmedNotes;
+    }
+    if (obj.purchased === true) {
+      item.purchased = true;
+    }
+    out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function areProductPeripheralsEqual(
+  a?: ProductResearchPeripheral[],
+  b?: ProductResearchPeripheral[]
+): boolean {
+  const normA = sanitizeProductPeripherals(a) || [];
+  const normB = sanitizeProductPeripherals(b) || [];
+  if (normA.length !== normB.length) return false;
+  for (let i = 0; i < normA.length; i++) {
+    const x = normA[i];
+    const y = normB[i];
+    if (
+      x.id !== y.id ||
+      x.role !== y.role ||
+      x.name !== y.name ||
+      x.priceEur !== y.priceEur ||
+      x.url !== y.url ||
+      x.imageUrl !== y.imageUrl ||
+      x.store !== y.store ||
+      x.notes !== y.notes ||
+      Boolean(x.purchased) !== Boolean(y.purchased)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function sanitizeParentProductId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+

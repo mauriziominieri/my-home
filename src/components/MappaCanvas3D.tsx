@@ -1320,8 +1320,8 @@ export function MappaCanvas3D({
                 const antaSp = formatMappaMeasurement(curSel.opening.leafThicknessM);
                 items.push({
                   id: `sel:${curSel.opening.id}`,
-                  label: `Spessore ${wallSp}${corniceSuffix} · Anta ${antaSp}`,
-                  sublabel: `${curSel.opening.label} · ${formatMappaMeasurement(curSel.opening.widthM)} × ${formatMappaMeasurement(curSel.opening.heightM)}`,
+                  label: `${formatMappaMeasurement(curSel.opening.widthM)} × ${formatMappaMeasurement(curSel.opening.heightM)}`,
+                  sublabel: `${curSel.opening.label} · Spessore ${wallSp}${corniceSuffix} · Anta ${antaSp}`,
                   x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 140, w - 140),
                   y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 52, Math.max(88, h - 160)),
                   visible: true,

@@ -623,6 +623,30 @@ export interface ProductResearchComponent {
   purchased?: boolean;
 }
 
+export type ProductPeripheralRole =
+  | 'monitor'
+  | 'controller'
+  | 'keyboard'
+  | 'mouse'
+  | 'audio'
+  | 'webcam'
+  | 'mic'
+  | 'dock'
+  | 'desk_mat'
+  | 'other';
+
+export interface ProductResearchPeripheral {
+  id: string;
+  role: ProductPeripheralRole;
+  name: string;
+  priceEur?: number;
+  url?: string;
+  imageUrl?: string;
+  store?: string;
+  notes?: string;
+  purchased?: boolean;
+}
+
 export interface ProductResearchRecord {
   id: string;
   ownerId: string;
@@ -647,6 +671,8 @@ export interface ProductResearchRecord {
   notes?: string;
   components?: ProductResearchComponent[];
   desiredComponents?: ProductResearchComponent[];
+  peripherals?: ProductResearchPeripheral[];
+  parentProductId?: string;
   familyWarranty?: boolean;
   createdAtMs?: number;
 }

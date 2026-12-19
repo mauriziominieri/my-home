@@ -314,6 +314,35 @@
             "required": ["id", "role", "name"]
           }
         },
+        "peripherals": {
+          "type": "array",
+          "description": "Elenco periferiche separate collegate alla postazione (es. monitor, joypad, tastiera, mouse, cuffie)",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "role": {
+                "type": "string",
+                "enum": ["monitor", "controller", "keyboard", "mouse", "audio", "webcam", "mic", "dock", "desk_mat", "other"]
+              },
+              "name": { "type": "string", "maxLength": 120 },
+              "priceEur": { "type": "number" },
+              "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "imageUrl": { "type": "string", "maxLength": 1000, "pattern": "^https?://.+" },
+              "store": { "type": "string", "maxLength": 60 },
+              "notes": { "type": "string", "maxLength": 200 },
+              "purchased": { "type": "boolean" }
+            },
+            "required": ["id", "role", "name"]
+          }
+        },
+        "parentProductId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID del prodotto principale a cui questa periferica è collegata (es. PC fisso)"
+        },
         "familyWarranty": { "type": "boolean", "description": "Copertura Assicurazione Extra Family attiva" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

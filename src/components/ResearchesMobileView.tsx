@@ -44,6 +44,7 @@ import {
   HomeDocumentRecord,
   ProductResearchCategory,
   ProductResearchComponent,
+  ProductResearchPeripheral,
   ProductResearchRecord,
   ProductResearchStatus,
 } from '../types/home';
@@ -93,6 +94,7 @@ import {
   ResearchSortField,
   resolveColorHex,
   resolveEffectiveFamilyWarranty,
+  sanitizeParentProductId,
   SortDirection,
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
@@ -370,6 +372,8 @@ export interface MobileResearchEditFormState {
   setNotes: (v: string) => void;
   components: ProductResearchComponent[];
   setComponents: (v: ProductResearchComponent[]) => void;
+  parentProductId: string;
+  setParentProductId: (v: string) => void;
   familyWarranty: boolean;
   setFamilyWarranty: (v: boolean) => void;
   savingEdit: boolean;
@@ -557,6 +561,24 @@ export interface ResearchesMobileViewProps {
     item: ProductResearchRecord,
     componentId: string
   ) => Promise<void> | void;
+  onAddPeripheral?: (
+    item: ProductResearchRecord,
+    nextPeripheral: ProductResearchPeripheral
+  ) => Promise<void> | void;
+  onUpdatePeripheral?: (
+    item: ProductResearchRecord,
+    peripheralId: string,
+    nextPeripheral: ProductResearchPeripheral
+  ) => Promise<void> | void;
+  onDeletePeripheral?: (
+    item: ProductResearchRecord,
+    peripheralId: string
+  ) => Promise<void> | void;
+  onLinkPeripheralProduct?: (
+    parentItem: ProductResearchRecord,
+    childProductId: string
+  ) => Promise<void> | void;
+  onUnlinkPeripheralProduct?: (childProductId: string) => Promise<void> | void;
   onInspectComponentUrl?: (url: string) => Promise<InspectedComponentInfo>;
   onRequestEditDoc?: (
     docItem: HomeDocumentRecord,
@@ -901,6 +923,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onUpdateDesiredComponent,
   onDeleteDesiredComponent,
   onPromoteDesiredComponent,
+  onAddPeripheral,
+  onUpdatePeripheral,
+  onDeletePeripheral,
+  onLinkPeripheralProduct,
+  onUnlinkPeripheralProduct,
   onInspectComponentUrl,
   onRequestEditDoc,
   onRequestDeleteDoc,
@@ -2439,17 +2466,78 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
             )}
 
-            {/* Multi-component current & desired configuration lists (e.g., PC builds) */}
-            {((effective.components && effective.components.length > 0) ||
-              (effective.desiredComponents && effective.desiredComponents.length > 0)) && (
+            {/* Parent product reference badge (e.g. Monitor -> PC fisso) */}
+            {(() => {
+              const parentId = sanitizeParentProductId(effective.parentProductId);
+              const parentRecord = parentId
+                ? allResearches.find((r) => r.id === parentId)
+                : undefined;
+              if (!parentRecord) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setDetailItemId(parentRecord.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-300/90 dark:border-teal-500/40 bg-teal-50/80 dark:bg-teal-950/35 text-xs font-medium text-teal-800 dark:text-teal-200 max-w-full"
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <span className="text-teal-700/80 dark:text-teal-300/80 shrink-0">
+                    Periferica di:
+                  </span>
+                  <span className="font-semibold truncate">{parentRecord.title}</span>
+                </button>
+              );
+            })()}
+
+            {/* Multi-component current, desired & peripherals lists (e.g., PC builds) */}
+            {(() => {
+              const linkedPeripherals = allResearches.filter(
+                (r) =>
+                  r.id !== baseItem.id &&
+                  sanitizeParentProductId(getEffectiveItem(r).parentProductId) === baseItem.id
+              );
+              const linkablePeripheralCandidates = [...allResearches]
+                .filter(
+                  (r) =>
+                    r.id !== baseItem.id &&
+                    sanitizeParentProductId(getEffectiveItem(r).parentProductId) !== baseItem.id
+                )
+                .sort((a, b) => {
+                  const score = (r: ProductResearchRecord) => {
+                    let s = 0;
+                    if (
+                      /monitor|controller|joypad|gamepad|ps4|ps5|xbox|tastier|mouse|cuffi|headset|webcam|microfon|scherm|display|\blg\b/i.test(
+                        `${r.title} ${r.brand || ''}`
+                      )
+                    ) {
+                      s += 40;
+                    }
+                    if (effective.room && r.room === effective.room) s += 15;
+                    if (r.category === 'elettronica') s += 10;
+                    return s;
+                  };
+                  return score(b) - score(a) || a.title.localeCompare(b.title, 'it');
+                });
+              const hasAny =
+                (effective.components && effective.components.length > 0) ||
+                (effective.desiredComponents && effective.desiredComponents.length > 0) ||
+                (effective.peripherals && effective.peripherals.length > 0) ||
+                linkedPeripherals.length > 0;
+              if (!hasAny) return null;
+              return (
               <ResearchComponentsList
                 components={effective.components || []}
                 desiredComponents={effective.desiredComponents || []}
+                peripherals={effective.peripherals || []}
+                linkedPeripherals={linkedPeripherals}
+                linkablePeripheralCandidates={linkablePeripheralCandidates}
                 readOnly={
                   readOnly ||
                   (!onUpdateComponent &&
                     !onAddDesiredComponent &&
-                    !onUpdateDesiredComponent)
+                    !onUpdateDesiredComponent &&
+                    !onAddPeripheral &&
+                    !onUpdatePeripheral &&
+                    !onLinkPeripheralProduct)
                 }
                 onUpdateComponent={
                   onUpdateComponent
@@ -2483,9 +2571,33 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     ? (componentId) => onPromoteDesiredComponent(baseItem, componentId)
                     : undefined
                 }
+                onAddPeripheral={
+                  onAddPeripheral
+                    ? (nextPeripheral) => onAddPeripheral(baseItem, nextPeripheral)
+                    : undefined
+                }
+                onUpdatePeripheral={
+                  onUpdatePeripheral
+                    ? (peripheralId, nextPeripheral) =>
+                        onUpdatePeripheral(baseItem, peripheralId, nextPeripheral)
+                    : undefined
+                }
+                onDeletePeripheral={
+                  onDeletePeripheral
+                    ? (peripheralId) => onDeletePeripheral(baseItem, peripheralId)
+                    : undefined
+                }
+                onLinkPeripheralProduct={
+                  onLinkPeripheralProduct
+                    ? (childProductId) => onLinkPeripheralProduct(baseItem, childProductId)
+                    : undefined
+                }
+                onUnlinkPeripheralProduct={onUnlinkPeripheralProduct}
+                onJumpToProduct={(productId) => setDetailItemId(productId)}
                 onInspectComponentUrl={onInspectComponentUrl}
               />
-            )}
+              );
+            })()}
 
             {/* Editorial Hairline Tech Specs, Highlights & Notes */}
             {(techSpecs.length > 0 || bullets.length > 0 || effective.notes) && (
@@ -5207,6 +5319,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           editForm.infoText.trim() !== origSplit.infoText.trim() ||
           editForm.notes.trim() !== (target.notes || '').trim() ||
           !areProductComponentsEqual(editForm.components, target.components) ||
+          (sanitizeParentProductId(editForm.parentProductId) || '') !==
+            (sanitizeParentProductId(target.parentProductId) || '') ||
           editForm.familyWarranty !== resolveEffectiveFamilyWarranty(target);
 
         return (
@@ -5517,6 +5631,38 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 showApplyToPaid={editForm.status === 'acquistato'}
                 onInspectComponentUrl={onInspectComponentUrl}
               />
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-stone-400 flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Periferica di (prodotto collegato)</span>
+                </label>
+                <select
+                  value={editForm.parentProductId}
+                  onChange={(e) => editForm.setParentProductId(e.target.value)}
+                  className="w-full h-11 px-3 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
+                >
+                  <option value="">Nessuno (prodotto indipendente)</option>
+                  {[...allResearches]
+                    .filter((cand) => cand.id !== target.id)
+                    .sort((a, b) => {
+                      const score = (r: ProductResearchRecord) => {
+                        let s = 0;
+                        if ((r.components?.length || 0) > 0) s += 50;
+                        if (/\bpc\b|fisso|desktop|computer|workstation/i.test(r.title)) s += 35;
+                        if (target.room && r.room === target.room) s += 10;
+                        return s;
+                      };
+                      return score(b) - score(a) || a.title.localeCompare(b.title, 'it');
+                    })
+                    .map((cand) => (
+                      <option key={cand.id} value={cand.id}>
+                        {cand.title}
+                        {cand.store ? ` (${cand.store})` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400">

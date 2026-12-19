@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   ArrowUp,
   Box,
+  Cable,
   Check,
   ChevronDown,
   ChevronUp,
@@ -9,25 +12,40 @@ import {
   Cpu,
   ExternalLink,
   Fan,
+  Gamepad2,
   HardDrive,
+  Headphones,
   Image as ImageIcon,
+  Keyboard,
   Link2,
   Loader2,
   MemoryStick,
+  Mic,
   Monitor,
+  Mouse,
   Package,
   Pencil,
   Plus,
   RefreshCw,
   Sparkles,
   Trash2,
+  Unlink,
+  Video,
   Zap,
 } from 'lucide-react';
-import type { ProductComponentRole, ProductResearchComponent } from '../types/home';
+import type {
+  ProductComponentRole,
+  ProductPeripheralRole,
+  ProductResearchComponent,
+  ProductResearchPeripheral,
+  ProductResearchRecord,
+} from '../types/home';
 import {
   computeProductComponentsTotal,
   getProductComponentRoleLabel,
+  getProductPeripheralRoleLabel,
   PRODUCT_COMPONENT_ROLES,
+  PRODUCT_PERIPHERAL_ROLES,
 } from '../utils/researchHelpers';
 
 function formatEur(val: number): string {
@@ -105,7 +123,33 @@ function getRolePlaceholderIcon(role: ProductComponentRole) {
   }
 }
 
+function getPeripheralRoleIcon(role: ProductPeripheralRole) {
+  switch (role) {
+    case 'monitor':
+      return Monitor;
+    case 'controller':
+      return Gamepad2;
+    case 'keyboard':
+      return Keyboard;
+    case 'mouse':
+      return Mouse;
+    case 'audio':
+      return Headphones;
+    case 'webcam':
+      return Video;
+    case 'mic':
+      return Mic;
+    case 'dock':
+      return Cable;
+    case 'desk_mat':
+      return Box;
+    default:
+      return Package;
+  }
+}
+
 export interface InspectedComponentInfo {
+  title?: string;
   imageUrl?: string;
   store?: string;
   priceEur?: number;
@@ -120,6 +164,111 @@ interface ResearchComponentsEditorProps {
   onInspectComponentUrl?: (url: string) => Promise<InspectedComponentInfo>;
 }
 
+interface DeleteComponentConfirmDialogProps {
+  component: ProductResearchComponent | ProductResearchPeripheral | null;
+  roleLabel?: string;
+  listLabel?: string;
+  isPeripheral?: boolean;
+  isDeleting?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+const DeleteComponentConfirmDialog: React.FC<DeleteComponentConfirmDialogProps> = ({
+  component,
+  roleLabel,
+  listLabel = 'componente',
+  isPeripheral = false,
+  isDeleting = false,
+  onCancel,
+  onConfirm,
+}) => {
+  useEffect(() => {
+    if (!component) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDeleting) {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [component, isDeleting, onCancel]);
+
+  if (!component || typeof document === 'undefined') return null;
+
+  const resolvedRoleLabel =
+    roleLabel ||
+    (isPeripheral
+      ? getProductPeripheralRoleLabel(component.role as ProductPeripheralRole)
+      : getProductComponentRoleLabel(component.role as ProductComponentRole));
+  const displayName = component.name.trim() || resolvedRoleLabel;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!isDeleting) onCancel();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-component-dialog-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <h3
+              id="delete-component-dialog-title"
+              className="text-sm font-bold text-slate-900 dark:text-stone-100"
+            >
+              Eliminare {isPeripheral ? 'questa' : 'questo'} {listLabel}?
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed break-words">
+              Stai per rimuovere{' '}
+              <span className="font-semibold text-slate-900 dark:text-stone-100">
+                {displayName}
+              </span>{' '}
+              ({resolvedRoleLabel}). L&apos;operazione non può essere annullata.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={onCancel}
+            className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+          >
+            Annulla
+          </button>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={onConfirm}
+            className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            {isDeleting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
+            )}
+            <span>{isDeleting ? 'Eliminazione...' : 'Sì, elimina'}</span>
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+};
+
 export const ResearchComponentsEditor: React.FC<ResearchComponentsEditorProps> = ({
   components,
   onChange,
@@ -129,6 +278,7 @@ export const ResearchComponentsEditor: React.FC<ResearchComponentsEditorProps> =
   onInspectComponentUrl,
 }) => {
   const [expanded, setExpanded] = useState(components.length > 0);
+  const [pendingRemove, setPendingRemove] = useState<ProductResearchComponent | null>(null);
   const [draftRole, setDraftRole] = useState<ProductComponentRole>('cpu');
   const [draftName, setDraftName] = useState('');
   const [draftPrice, setDraftPrice] = useState('');
@@ -430,7 +580,7 @@ export const ResearchComponentsEditor: React.FC<ResearchComponentsEditorProps> =
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleRemoveItem(cmp.id)}
+                        onClick={() => setPendingRemove(cmp)}
                         title="Rimuovi componente"
                         className="w-9 h-9 sm:w-7 sm:h-7 rounded-md border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0 hover:bg-rose-100 dark:hover:bg-rose-900/40"
                       >
@@ -680,15 +830,30 @@ export const ResearchComponentsEditor: React.FC<ResearchComponentsEditorProps> =
           )}
         </div>
       )}
+      <DeleteComponentConfirmDialog
+        component={pendingRemove}
+        listLabel="componente"
+        onCancel={() => setPendingRemove(null)}
+        onConfirm={() => {
+          if (pendingRemove) {
+            handleRemoveItem(pendingRemove.id);
+          }
+          setPendingRemove(null);
+        }}
+      />
     </div>
   );
 };
 
-type ListTarget = 'current' | 'desired';
+type ListTarget = 'current' | 'desired' | 'peripheral';
+type AnySubItem = ProductResearchComponent | ProductResearchPeripheral;
 
 interface ResearchComponentsListProps {
   components: ProductResearchComponent[];
   desiredComponents?: ProductResearchComponent[];
+  peripherals?: ProductResearchPeripheral[];
+  linkedPeripherals?: ProductResearchRecord[];
+  linkablePeripheralCandidates?: ProductResearchRecord[];
   compact?: boolean;
   readOnly?: boolean;
   onUpdateComponent?: (
@@ -703,12 +868,24 @@ interface ResearchComponentsListProps {
   ) => Promise<void> | void;
   onDeleteDesiredComponent?: (componentId: string) => Promise<void> | void;
   onPromoteDesiredComponent?: (componentId: string) => Promise<void> | void;
+  onAddPeripheral?: (nextPeripheral: ProductResearchPeripheral) => Promise<void> | void;
+  onUpdatePeripheral?: (
+    peripheralId: string,
+    nextPeripheral: ProductResearchPeripheral
+  ) => Promise<void> | void;
+  onDeletePeripheral?: (peripheralId: string) => Promise<void> | void;
+  onLinkPeripheralProduct?: (productId: string) => Promise<void> | void;
+  onUnlinkPeripheralProduct?: (productId: string) => Promise<void> | void;
+  onJumpToProduct?: (productId: string) => void;
   onInspectComponentUrl?: (url: string) => Promise<InspectedComponentInfo>;
 }
 
 export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   components,
   desiredComponents = [],
+  peripherals = [],
+  linkedPeripherals = [],
+  linkablePeripheralCandidates = [],
   compact = false,
   readOnly = true,
   onUpdateComponent,
@@ -717,16 +894,32 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   onUpdateDesiredComponent,
   onDeleteDesiredComponent,
   onPromoteDesiredComponent,
+  onAddPeripheral,
+  onUpdatePeripheral,
+  onDeletePeripheral,
+  onLinkPeripheralProduct,
+  onUnlinkPeripheralProduct,
+  onJumpToProduct,
   onInspectComponentUrl,
 }) => {
   const [showAllCurrent, setShowAllCurrent] = useState(false);
   const [showAllDesired, setShowAllDesired] = useState(false);
+  const [showAllPeripherals, setShowAllPeripherals] = useState(false);
+  const [linkingOpen, setLinkingOpen] = useState(false);
+  const [linkQuery, setLinkQuery] = useState('');
+  const [linkBusyId, setLinkBusyId] = useState<string | null>(null);
+  const [pendingUnlinkProduct, setPendingUnlinkProduct] =
+    useState<ProductResearchRecord | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, true>>({});
 
-  // Inline editor state (shared between current & desired grids)
+  // Inline editor state (shared between current, desired & peripherals grids)
   const [editingTarget, setEditingTarget] = useState<ListTarget | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editRole, setEditRole] = useState<ProductComponentRole>('gpu');
+  const [pendingDelete, setPendingDelete] = useState<{
+    target: ListTarget;
+    component: AnySubItem;
+  } | null>(null);
+  const [editRole, setEditRole] = useState<string>('gpu');
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
@@ -741,9 +934,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   const editFetchSeqRef = useRef(0);
   const lastAutoFetchedEditUrlRef = useRef('');
 
-  // Quick-add form state for desired components
-  const [addingDesired, setAddingDesired] = useState(false);
-  const [addRole, setAddRole] = useState<ProductComponentRole>('gpu');
+  // Quick-add form state (shared between desired components and peripherals)
+  const [addingTarget, setAddingTarget] = useState<'desired' | 'peripheral' | null>(null);
+  const [addRole, setAddRole] = useState<string>('gpu');
   const [addName, setAddName] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addImageUrl, setAddImageUrl] = useState('');
@@ -767,14 +960,35 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
 
   const hasCurrent = Boolean(components && components.length > 0);
   const hasDesired = Boolean(desiredComponents && desiredComponents.length > 0);
+  const hasManualPeripherals = Boolean(peripherals && peripherals.length > 0);
+  const hasLinkedPeripherals = Boolean(linkedPeripherals && linkedPeripherals.length > 0);
+  const totalPeripheralsCount = peripherals.length + linkedPeripherals.length;
+  const hasPeripherals = hasManualPeripherals || hasLinkedPeripherals;
   const canEditCurrent = !readOnly && Boolean(onUpdateComponent);
   const canAddDesired = !readOnly && Boolean(onAddDesiredComponent);
   const canEditDesired = !readOnly && Boolean(onUpdateDesiredComponent);
+  const canAddPeripheral = !readOnly && Boolean(onAddPeripheral);
+  const canEditPeripheral = !readOnly && Boolean(onUpdatePeripheral);
+  const canLinkPeripheral =
+    !readOnly && Boolean(onLinkPeripheralProduct) && linkablePeripheralCandidates.length > 0;
+  const canUnlinkPeripheral = !readOnly && Boolean(onUnlinkPeripheralProduct);
 
-  if (!hasCurrent && !hasDesired) return null;
+  if (!hasCurrent && !hasDesired && !hasPeripherals) return null;
 
   const currentTotalEur = computeProductComponentsTotal(components);
   const desiredTotalEur = computeProductComponentsTotal(desiredComponents);
+  const manualPeripheralsTotalEur = computeProductComponentsTotal(peripherals);
+  const linkedPeripheralsTotalEur = linkedPeripherals.reduce((acc, rec) => {
+    const val =
+      typeof rec.paidPriceEur === 'number' && Number.isFinite(rec.paidPriceEur)
+        ? rec.paidPriceEur
+        : typeof rec.priceEur === 'number' && Number.isFinite(rec.priceEur)
+          ? rec.priceEur
+          : 0;
+    return acc + val;
+  }, 0);
+  const peripheralsTotalEur =
+    Math.round((manualPeripheralsTotalEur + linkedPeripheralsTotalEur) * 100) / 100;
   const visibleCurrent =
     showAllCurrent || !compact || components.length <= 5
       ? components
@@ -783,9 +997,27 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     showAllDesired || !compact || desiredComponents.length <= 5
       ? desiredComponents
       : desiredComponents.slice(0, 5);
+  const visiblePeripherals =
+    showAllPeripherals || !compact || peripherals.length <= 5
+      ? peripherals
+      : peripherals.slice(0, 5);
+  const visibleLinkedPeripherals =
+    showAllPeripherals || !compact || linkedPeripherals.length <= 5
+      ? linkedPeripherals
+      : linkedPeripherals.slice(0, 5);
+  const filteredLinkCandidates = linkablePeripheralCandidates.filter((cand) => {
+    const q = linkQuery.trim().toLowerCase();
+    if (!q) return true;
+    return `${cand.title} ${cand.store || ''} ${cand.brand || ''}`.toLowerCase().includes(q);
+  });
 
-  const openEditor = (target: ListTarget, cmp: ProductResearchComponent) => {
-    const allowed = target === 'current' ? canEditCurrent : canEditDesired;
+  const openEditor = (target: ListTarget, cmp: AnySubItem) => {
+    const allowed =
+      target === 'current'
+        ? canEditCurrent
+        : target === 'desired'
+          ? canEditDesired
+          : canEditPeripheral;
     if (!allowed) return;
     if (editFetchTimerRef.current !== null) {
       window.clearTimeout(editFetchTimerRef.current);
@@ -793,7 +1025,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
     editFetchSeqRef.current += 1;
     setFetchingPhoto(false);
-    setAddingDesired(false);
+    setAddingTarget(null);
     setEditingTarget(target);
     setEditingId(cmp.id);
     setEditRole(cmp.role);
@@ -820,11 +1052,12 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     setEditingId(null);
     setEditError(null);
     setEditPhotoStatus(null);
+    setPendingDelete(null);
     lastAutoFetchedEditUrlRef.current = '';
   };
 
-  const openAddDesired = () => {
-    if (!canAddDesired) return;
+  const openAddForm = (target: 'desired' | 'peripheral') => {
+    if (target === 'desired' ? !canAddDesired : !canAddPeripheral) return;
     closeEditor();
     if (addFetchTimerRef.current !== null) {
       window.clearTimeout(addFetchTimerRef.current);
@@ -832,13 +1065,20 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
     addFetchSeqRef.current += 1;
     setFetchingAddPhoto(false);
+    setAddRole(target === 'peripheral' ? 'monitor' : 'gpu');
+    setAddName('');
+    setAddUrl('');
+    setAddImageUrl('');
+    setAddStore('');
+    setAddPrice('');
+    setAddNotes('');
     setAddError(null);
     setAddPhotoStatus(null);
     lastAutoFetchedAddUrlRef.current = '';
-    setAddingDesired(true);
+    setAddingTarget(target);
   };
 
-  const resetAddDesired = () => {
+  const resetAddForm = () => {
     if (addFetchTimerRef.current !== null) {
       window.clearTimeout(addFetchTimerRef.current);
       addFetchTimerRef.current = null;
@@ -854,7 +1094,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     setAddError(null);
     setAddPhotoStatus(null);
     lastAutoFetchedAddUrlRef.current = '';
-    setAddingDesired(false);
+    setAddingTarget(null);
   };
 
   const runFetchPhotoForEdit = async (
@@ -881,9 +1121,19 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       const info = await onInspectComponentUrl(urlRes.valid);
       if (editFetchSeqRef.current !== seq) return null;
       setEditUrl(urlRes.valid);
+      const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
+      if (cleanTitle) {
+        setEditName((prev) => prev.trim() || cleanTitle);
+      }
       if (info.imageUrl) {
         setEditImageUrl(info.imageUrl);
-        setEditPhotoStatus('Foto recuperata automaticamente.');
+        setEditPhotoStatus(
+          cleanTitle
+            ? 'Titolo e foto recuperati automaticamente.'
+            : 'Foto recuperata automaticamente.'
+        );
+      } else if (cleanTitle) {
+        setEditPhotoStatus('Titolo recuperato automaticamente (nessuna foto trovata).');
       } else {
         setEditPhotoStatus(null);
         setEditError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
@@ -951,9 +1201,19 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       const info = await onInspectComponentUrl(urlRes.valid);
       if (addFetchSeqRef.current !== seq) return null;
       setAddUrl(urlRes.valid);
+      const cleanTitle = info.title ? info.title.trim().slice(0, 120) : '';
+      if (cleanTitle) {
+        setAddName((prev) => prev.trim() || cleanTitle);
+      }
       if (info.imageUrl) {
         setAddImageUrl(info.imageUrl);
-        setAddPhotoStatus('Foto recuperata automaticamente.');
+        setAddPhotoStatus(
+          cleanTitle
+            ? 'Titolo e foto recuperati automaticamente.'
+            : 'Foto recuperata automaticamente.'
+        );
+      } else if (cleanTitle) {
+        setAddPhotoStatus('Titolo recuperato automaticamente (nessuna foto trovata).');
       } else {
         setAddPhotoStatus(null);
         setAddError('Nessuna foto trovata dal link. Puoi incollare il link immagine qui sotto.');
@@ -1007,8 +1267,13 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
   };
 
-  const handleSaveEdit = async (target: ListTarget, cmp: ProductResearchComponent) => {
-    const updater = target === 'current' ? onUpdateComponent : onUpdateDesiredComponent;
+  const handleSaveEdit = async (target: ListTarget, cmp: AnySubItem) => {
+    const updater =
+      target === 'current'
+        ? onUpdateComponent
+        : target === 'desired'
+          ? onUpdateDesiredComponent
+          : onUpdatePeripheral;
     if (!updater || savingEdit) return;
     if (editFetchTimerRef.current !== null) {
       window.clearTimeout(editFetchTimerRef.current);
@@ -1016,7 +1281,11 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
     const cleanName = editName.trim().slice(0, 120);
     if (!cleanName) {
-      setEditError('Inserisci il nome del componente.');
+      setEditError(
+        target === 'peripheral'
+          ? 'Inserisci il nome della periferica.'
+          : 'Inserisci il nome del componente.'
+      );
       return;
     }
     const urlRes = normalizeComponentUrl(editUrl);
@@ -1046,21 +1315,36 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       }
     }
     const cleanNotes = editNotes.trim().slice(0, 200) || undefined;
-    const nextComponent: ProductResearchComponent = {
+    const baseFields = {
       id: cmp.id,
-      role: editRole,
       name: cleanName,
       ...(typeof resolvedPrice === 'number' ? { priceEur: resolvedPrice } : {}),
       ...(urlRes.valid ? { url: urlRes.valid } : {}),
       ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
       ...(resolvedStore ? { store: resolvedStore } : {}),
       ...(cleanNotes ? { notes: cleanNotes } : {}),
-      ...(target === 'current' ? { purchased: true } : {}),
+      ...(target === 'current' || target === 'peripheral' ? { purchased: true } : {}),
     };
     setSavingEdit(true);
     setEditError(null);
     try {
-      await updater(cmp.id, nextComponent);
+      if (target === 'peripheral') {
+        const nextPeripheral: ProductResearchPeripheral = {
+          ...baseFields,
+          role: editRole as ProductPeripheralRole,
+        };
+        await (onUpdatePeripheral!(cmp.id, nextPeripheral));
+      } else {
+        const nextComponent: ProductResearchComponent = {
+          ...baseFields,
+          role: editRole as ProductComponentRole,
+        };
+        await (
+          target === 'current'
+            ? onUpdateComponent!(cmp.id, nextComponent)
+            : onUpdateDesiredComponent!(cmp.id, nextComponent)
+        );
+      }
       clearBrokenIfValid(resolvedImageUrl);
       closeEditor();
     } catch (err) {
@@ -1071,7 +1355,12 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   };
 
   const handleDelete = async (target: ListTarget, cmpId: string) => {
-    const deleter = target === 'current' ? onDeleteComponent : onDeleteDesiredComponent;
+    const deleter =
+      target === 'current'
+        ? onDeleteComponent
+        : target === 'desired'
+          ? onDeleteDesiredComponent
+          : onDeletePeripheral;
     if (!deleter || savingEdit) return;
     setSavingEdit(true);
     setEditError(null);
@@ -1085,19 +1374,20 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
   };
 
-  const handleCreateDesired = async () => {
-    if (!onAddDesiredComponent || savingAdd) return;
+  const handleCreateItem = async (target: 'desired' | 'peripheral') => {
+    const adder = target === 'peripheral' ? onAddPeripheral : onAddDesiredComponent;
+    if (!adder || savingAdd) return;
     if (addFetchTimerRef.current !== null) {
       window.clearTimeout(addFetchTimerRef.current);
       addFetchTimerRef.current = null;
     }
-    if (desiredComponents.length >= 24) {
-      setAddError('Hai raggiunto il limite massimo di 24 componenti desiderati.');
-      return;
-    }
-    const cleanName = addName.trim().slice(0, 120);
-    if (!cleanName) {
-      setAddError('Inserisci il nome del componente desiderato.');
+    const existingList = target === 'peripheral' ? peripherals : desiredComponents;
+    if (existingList.length >= 24) {
+      setAddError(
+        target === 'peripheral'
+          ? 'Hai raggiunto il limite massimo di 24 periferiche.'
+          : 'Hai raggiunto il limite massimo di 24 componenti desiderati.'
+      );
       return;
     }
     const urlRes = normalizeComponentUrl(addUrl);
@@ -1110,39 +1400,61 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       setAddError('Link immagine non valido (deve iniziare con http:// o https://).');
       return;
     }
+    let cleanName = addName.trim().slice(0, 120);
     let resolvedImageUrl = imgRes.valid;
     let resolvedStore = addStore.trim().slice(0, 60) || undefined;
     let resolvedPrice = parsePriceDraft(addPrice);
     if (
       onInspectComponentUrl &&
       urlRes.valid &&
-      !resolvedImageUrl &&
+      (!cleanName || !resolvedImageUrl) &&
       lastAutoFetchedAddUrlRef.current !== urlRes.valid
     ) {
       const autoInfo = await runFetchPhotoForAdd(urlRes.valid, { silentIfMissing: true });
+      if (!cleanName && autoInfo?.title) cleanName = autoInfo.title.trim().slice(0, 120);
       if (autoInfo?.imageUrl) resolvedImageUrl = autoInfo.imageUrl;
       if (!resolvedStore && autoInfo?.store) resolvedStore = autoInfo.store.slice(0, 60);
       if (resolvedPrice === undefined && typeof autoInfo?.priceEur === 'number' && autoInfo.priceEur > 0) {
         resolvedPrice = autoInfo.priceEur;
       }
     }
+    if (!cleanName) {
+      setAddError(
+        target === 'peripheral'
+          ? 'Inserisci il nome della periferica.'
+          : 'Inserisci il nome del componente desiderato.'
+      );
+      return;
+    }
     const cleanNotes = addNotes.trim().slice(0, 200) || undefined;
-    const nextComponent: ProductResearchComponent = {
-      id: `des_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      role: addRole,
+    const baseFields = {
+      id: `${target === 'peripheral' ? 'per' : 'des'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: cleanName,
       ...(typeof resolvedPrice === 'number' ? { priceEur: resolvedPrice } : {}),
       ...(urlRes.valid ? { url: urlRes.valid } : {}),
       ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
       ...(resolvedStore ? { store: resolvedStore } : {}),
       ...(cleanNotes ? { notes: cleanNotes } : {}),
+      ...(target === 'peripheral' ? { purchased: true } : {}),
     };
     setSavingAdd(true);
     setAddError(null);
     try {
-      await onAddDesiredComponent(nextComponent);
+      if (target === 'peripheral') {
+        const nextPeripheral: ProductResearchPeripheral = {
+          ...baseFields,
+          role: addRole as ProductPeripheralRole,
+        };
+        await onAddPeripheral!(nextPeripheral);
+      } else {
+        const nextComponent: ProductResearchComponent = {
+          ...baseFields,
+          role: addRole as ProductComponentRole,
+        };
+        await onAddDesiredComponent!(nextComponent);
+      }
       clearBrokenIfValid(resolvedImageUrl);
-      resetAddDesired();
+      resetAddForm();
     } catch (err) {
       setAddError(formatComponentSaveError(err));
     } finally {
@@ -1150,10 +1462,16 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
   };
 
-  const renderInlineEditor = (target: ListTarget, cmp: ProductResearchComponent) => {
+  const renderInlineEditor = (target: ListTarget, cmp: AnySubItem) => {
     const canDeleteThis =
-      target === 'current' ? Boolean(onDeleteComponent) : Boolean(onDeleteDesiredComponent);
+      target === 'current'
+        ? Boolean(onDeleteComponent)
+        : target === 'desired'
+          ? Boolean(onDeleteDesiredComponent)
+          : Boolean(onDeletePeripheral);
     const isDesired = target === 'desired';
+    const isPeripheral = target === 'peripheral';
+    const roleOptions = isPeripheral ? PRODUCT_PERIPHERAL_ROLES : PRODUCT_COMPONENT_ROLES;
 
     return (
       <div
@@ -1161,7 +1479,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         className={`col-span-full p-2.5 rounded-lg border bg-white dark:bg-slate-900/95 space-y-2 ${
           isDesired
             ? 'border-amber-300 dark:border-amber-500/45'
-            : 'border-indigo-300 dark:border-indigo-500/40'
+            : isPeripheral
+              ? 'border-teal-300 dark:border-teal-500/45'
+              : 'border-indigo-300 dark:border-indigo-500/40'
         }`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -1174,11 +1494,11 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
           <select
             value={editRole}
-            onChange={(e) => setEditRole(e.target.value as ProductComponentRole)}
-            aria-label="Tipo componente"
+            onChange={(e) => setEditRole(e.target.value)}
+            aria-label={isPeripheral ? 'Tipo periferica' : 'Tipo componente'}
             className="sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-medium text-slate-900 dark:text-slate-100"
           >
-            {PRODUCT_COMPONENT_ROLES.map((r) => (
+            {roleOptions.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
               </option>
@@ -1189,8 +1509,8 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
             maxLength={120}
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
-            placeholder="Nome componente"
-            aria-label="Nome componente"
+            placeholder={isPeripheral ? 'Nome periferica' : 'Nome componente'}
+            aria-label={isPeripheral ? 'Nome periferica' : 'Nome componente'}
             className="sm:col-span-6 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
           />
           <input
@@ -1325,7 +1645,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               <button
                 type="button"
                 disabled={savingEdit}
-                onClick={() => void handleDelete(target, cmp.id)}
+                onClick={() => setPendingDelete({ target, component: cmp })}
                 className="h-7 px-2 rounded-md border border-rose-200 dark:border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30 text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 inline-flex items-center gap-1 disabled:opacity-50"
               >
                 <Trash2 className="w-3 h-3" />
@@ -1349,7 +1669,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               className={`h-7 px-2.5 rounded-md text-[11px] font-semibold text-white disabled:opacity-50 ${
                 isDesired
                   ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-indigo-600 hover:bg-indigo-700'
+                  : isPeripheral
+                    ? 'bg-teal-600 hover:bg-teal-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
               }`}
             >
               {savingEdit ? 'Salvataggio...' : 'Salva'}
@@ -1360,13 +1682,24 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     );
   };
 
-  const renderCard = (target: ListTarget, cmp: ProductResearchComponent) => {
+  const renderCard = (target: ListTarget, cmp: AnySubItem) => {
     const isDesired = target === 'desired';
+    const isPeripheral = target === 'peripheral';
     const isEditingThis = editingTarget === target && editingId === cmp.id;
     if (isEditingThis) return renderInlineEditor(target, cmp);
 
-    const canEditThis = target === 'current' ? canEditCurrent : canEditDesired;
-    const RoleIcon = getRolePlaceholderIcon(cmp.role);
+    const canEditThis =
+      target === 'current'
+        ? canEditCurrent
+        : target === 'desired'
+          ? canEditDesired
+          : canEditPeripheral;
+    const RoleIcon = isPeripheral
+      ? getPeripheralRoleIcon(cmp.role as ProductPeripheralRole)
+      : getRolePlaceholderIcon(cmp.role as ProductComponentRole);
+    const shortRoleLabel = isPeripheral
+      ? getProductPeripheralRoleLabel(cmp.role as ProductPeripheralRole, true)
+      : getProductComponentRoleLabel(cmp.role as ProductComponentRole, true);
     const hasValidImg = Boolean(cmp.imageUrl && !brokenImages[cmp.imageUrl]);
     const mediaContent = hasValidImg ? (
       <img
@@ -1385,7 +1718,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         className={`flex flex-col items-center justify-center ${
           isDesired
             ? 'text-amber-500/75 dark:text-amber-300/60'
-            : 'text-indigo-400/75 dark:text-indigo-300/60'
+            : isPeripheral
+              ? 'text-teal-500/80 dark:text-teal-300/65'
+              : 'text-indigo-400/75 dark:text-indigo-300/60'
         }`}
       >
         <RoleIcon className="w-6 h-6 stroke-[1.5]" />
@@ -1401,7 +1736,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         className={`group relative flex flex-col rounded-lg border overflow-hidden transition-all hover:shadow-sm ${
           isDesired
             ? 'border-amber-200/90 dark:border-amber-500/25 bg-white dark:bg-slate-900/90'
-            : 'border-slate-200/90 dark:border-white/10 bg-white dark:bg-slate-900/90'
+            : isPeripheral
+              ? 'border-teal-200/90 dark:border-teal-500/25 bg-white dark:bg-slate-900/90'
+              : 'border-slate-200/90 dark:border-white/10 bg-white dark:bg-slate-900/90'
         }`}
       >
         <div className="relative aspect-square w-full bg-slate-50/90 dark:bg-slate-950/60 border-b border-slate-100 dark:border-white/5 flex items-center justify-center overflow-hidden">
@@ -1423,10 +1760,12 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
             className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[8.5px] leading-none font-bold uppercase tracking-wide bg-white/90 dark:bg-slate-900/90 border shadow-sm pointer-events-none ${
               isDesired
                 ? 'border-amber-300/80 dark:border-amber-500/35 text-amber-700 dark:text-amber-300'
-                : 'border-indigo-200/80 dark:border-indigo-500/35 text-indigo-700 dark:text-indigo-300'
+                : isPeripheral
+                  ? 'border-teal-300/80 dark:border-teal-500/35 text-teal-700 dark:text-teal-300'
+                  : 'border-indigo-200/80 dark:border-indigo-500/35 text-indigo-700 dark:text-indigo-300'
             }`}
           >
-            {getProductComponentRoleLabel(cmp.role, true)}
+            {shortRoleLabel}
           </span>
 
           <div className="absolute top-1 right-1 flex items-center gap-0.5">
@@ -1449,13 +1788,19 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                 aria-label={`Modifica ${cmp.name}`}
                 title={
                   cmp.url || cmp.imageUrl
-                    ? 'Modifica componente, link o foto'
-                    : 'Aggiungi link o foto al componente'
+                    ? isPeripheral
+                      ? 'Modifica periferica, link o foto'
+                      : 'Modifica componente, link o foto'
+                    : isPeripheral
+                      ? 'Aggiungi link o foto alla periferica'
+                      : 'Aggiungi link o foto al componente'
                 }
                 className={`w-[18px] h-[18px] rounded border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 text-slate-500 dark:text-stone-400 inline-flex items-center justify-center shadow-sm transition-colors ${
                   isDesired
                     ? 'hover:text-amber-600 dark:hover:text-amber-300 hover:border-amber-300 dark:hover:border-amber-500/50'
-                    : 'hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500/50'
+                    : isPeripheral
+                      ? 'hover:text-teal-600 dark:hover:text-teal-300 hover:border-teal-300 dark:hover:border-teal-500/50'
+                      : 'hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500/50'
                 }`}
               >
                 <Pencil className="w-2.5 h-2.5" />
@@ -1473,7 +1818,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               className={`text-[10px] leading-tight font-semibold text-slate-900 dark:text-stone-100 line-clamp-2 inline-flex items-start gap-0.5 ${
                 isDesired
                   ? 'hover:text-amber-700 dark:hover:text-amber-300'
-                  : 'hover:text-indigo-600 dark:hover:text-indigo-300'
+                  : isPeripheral
+                    ? 'hover:text-teal-700 dark:hover:text-teal-300'
+                    : 'hover:text-indigo-600 dark:hover:text-indigo-300'
               }`}
             >
               <span className="min-w-0">{cmp.name}</span>
@@ -1489,12 +1836,234 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               className={`mt-auto pt-0.5 text-[10px] font-mono font-bold tabular-nums leading-none ${
                 isDesired
                   ? 'text-amber-700 dark:text-amber-300'
-                  : 'text-indigo-700 dark:text-indigo-300'
+                  : isPeripheral
+                    ? 'text-teal-700 dark:text-teal-300'
+                    : 'text-indigo-700 dark:text-indigo-300'
               }`}
             >
               {formatEur(cmp.priceEur)}
             </div>
           )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderQuickAddForm = (target: 'desired' | 'peripheral') => {
+    const isPeripheral = target === 'peripheral';
+    const roleOptions = isPeripheral ? PRODUCT_PERIPHERAL_ROLES : PRODUCT_COMPONENT_ROLES;
+    const borderClass = isPeripheral
+      ? 'border-teal-300 dark:border-teal-500/45 focus:border-teal-500'
+      : 'border-amber-300 dark:border-amber-500/45 focus:border-amber-500';
+    const accentTextClass = isPeripheral
+      ? 'text-teal-700 dark:text-teal-300'
+      : 'text-amber-700 dark:text-amber-300';
+    const saveBtnClass = isPeripheral
+      ? 'bg-teal-600 hover:bg-teal-700'
+      : 'bg-amber-600 hover:bg-amber-700';
+
+    return (
+      <div
+        className={`p-2.5 bg-white/95 dark:bg-slate-900/95 border-b space-y-2 ${
+          isPeripheral
+            ? 'border-teal-200/60 dark:border-teal-500/20'
+            : 'border-amber-200/60 dark:border-amber-500/20'
+        }`}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            resetAddForm();
+          }
+        }}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+          <select
+            value={addRole}
+            onChange={(e) => setAddRole(e.target.value)}
+            aria-label={isPeripheral ? 'Tipo periferica' : 'Tipo componente desiderato'}
+            className="sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-medium text-slate-900 dark:text-slate-100"
+          >
+            {roleOptions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            maxLength={120}
+            value={addName}
+            autoFocus
+            onChange={(e) => {
+              setAddName(e.target.value);
+              if (addError) setAddError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleCreateItem(target);
+              }
+            }}
+            placeholder={
+              isPeripheral
+                ? 'Es. LG UltraGear 27" o Xbox Wireless Controller'
+                : 'Es. RTX 5070 Ti o 32GB DDR5 CL30'
+            }
+            aria-label={isPeripheral ? 'Nome periferica' : 'Nome componente desiderato'}
+            className={`sm:col-span-6 h-9 sm:h-7 px-2 rounded-md border bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none ${borderClass}`}
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={addPrice}
+            onChange={(e) => setAddPrice(e.target.value)}
+            placeholder="Prezzo €"
+            aria-label={isPeripheral ? 'Prezzo periferica' : 'Prezzo componente desiderato'}
+            className={`sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-mono tabular-nums text-right text-slate-900 dark:text-slate-100 focus:outline-none ${
+              isPeripheral ? 'focus:border-teal-500' : 'focus:border-amber-500'
+            }`}
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 min-w-0">
+            <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="url"
+              maxLength={1000}
+              value={addUrl}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setAddUrl(nextVal);
+                if (addError) setAddError(null);
+                setAddPhotoStatus(null);
+                scheduleAutoFetchForAdd(nextVal, false);
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text');
+                if (pasted && normalizeComponentUrl(pasted).valid) {
+                  e.preventDefault();
+                  setAddUrl(pasted.trim().slice(0, 1000));
+                  if (addError) setAddError(null);
+                  setAddPhotoStatus(null);
+                  scheduleAutoFetchForAdd(pasted, true);
+                }
+              }}
+              onBlur={(e) => {
+                const res = normalizeComponentUrl(e.target.value);
+                if (res.valid && !addImageUrl.trim()) {
+                  scheduleAutoFetchForAdd(res.valid, true);
+                }
+              }}
+              placeholder="Link del prodotto (foto automatica)"
+              aria-label={isPeripheral ? 'Link periferica' : 'Link componente desiderato'}
+              className={`w-full h-9 sm:h-7 pl-7 pr-7 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none ${
+                isPeripheral ? 'focus:border-teal-500' : 'focus:border-amber-500'
+              }`}
+            />
+            {fetchingAddPhoto && (
+              <Loader2
+                className={`w-3.5 h-3.5 animate-spin absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none ${
+                  isPeripheral ? 'text-teal-500' : 'text-amber-500'
+                }`}
+              />
+            )}
+          </div>
+          {onInspectComponentUrl && addUrl.trim() && !fetchingAddPhoto && (
+            <button
+              type="button"
+              onClick={() => void runFetchPhotoForAdd(addUrl, { force: true })}
+              title="Aggiorna foto dal link"
+              aria-label="Aggiorna foto dal link"
+              className={`w-9 h-9 sm:w-7 sm:h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-stone-400 inline-flex items-center justify-center shrink-0 transition-colors ${
+                isPeripheral
+                  ? 'hover:text-teal-600 dark:hover:text-teal-300'
+                  : 'hover:text-amber-600 dark:hover:text-amber-300'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        {addPhotoStatus && !addError && (
+          <p className={`text-[10.5px] font-medium ${accentTextClass}`}>{addPhotoStatus}</p>
+        )}
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <ImageIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="url"
+              maxLength={1000}
+              value={addImageUrl}
+              onChange={(e) => {
+                setAddImageUrl(e.target.value);
+                if (addError) setAddError(null);
+              }}
+              placeholder="Link diretto immagine (opzionale, https://...)"
+              aria-label={isPeripheral ? 'Link immagine periferica' : 'Link immagine componente desiderato'}
+              className={`w-full h-9 sm:h-7 pl-7 pr-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none ${
+                isPeripheral ? 'focus:border-teal-500' : 'focus:border-amber-500'
+              }`}
+            />
+          </div>
+          {addImageUrl.trim() && /^https?:\/\/.+/i.test(addImageUrl.trim()) && (
+            <img
+              src={addImageUrl.trim()}
+              alt="Anteprima"
+              className="w-8 h-8 rounded border border-slate-200 dark:border-slate-700 bg-white object-contain p-0.5 shrink-0"
+            />
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            maxLength={60}
+            value={addStore}
+            onChange={(e) => setAddStore(e.target.value)}
+            placeholder="Negozio (opzionale)"
+            className={`h-9 sm:h-7 px-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none ${
+              isPeripheral ? 'focus:border-teal-500' : 'focus:border-amber-500'
+            }`}
+          />
+          <input
+            type="text"
+            maxLength={200}
+            value={addNotes}
+            onChange={(e) => setAddNotes(e.target.value)}
+            placeholder="Note (opzionale)"
+            className={`h-9 sm:h-7 px-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none ${
+              isPeripheral ? 'focus:border-teal-500' : 'focus:border-amber-500'
+            }`}
+          />
+        </div>
+
+        {addError && (
+          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">{addError}</p>
+        )}
+
+        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+          <button
+            type="button"
+            disabled={savingAdd}
+            onClick={resetAddForm}
+            className="h-7 px-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            Annulla
+          </button>
+          <button
+            type="button"
+            disabled={savingAdd}
+            onClick={() => void handleCreateItem(target)}
+            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold text-white disabled:opacity-50 ${saveBtnClass}`}
+          >
+            {savingAdd
+              ? 'Salvataggio...'
+              : isPeripheral
+                ? 'Salva periferica'
+                : 'Salva desiderato'}
+          </button>
         </div>
       </div>
     );
@@ -1552,10 +2121,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                   {formatEur(desiredTotalEur)}
                 </span>
               )}
-              {canAddDesired && !addingDesired && desiredComponents.length < 24 && (
+              {canAddDesired && addingTarget !== 'desired' && desiredComponents.length < 24 && (
                 <button
                   type="button"
-                  onClick={openAddDesired}
+                  onClick={() => openAddForm('desired')}
                   className="h-6 px-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
                 >
                   <Plus className="w-3 h-3" />
@@ -1565,185 +2134,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
             </div>
           </div>
 
-          {addingDesired && (
-            <div
-              className="p-2.5 bg-white/95 dark:bg-slate-900/95 border-b border-amber-200/60 dark:border-amber-500/20 space-y-2"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  resetAddDesired();
-                }
-              }}
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
-                <select
-                  value={addRole}
-                  onChange={(e) => setAddRole(e.target.value as ProductComponentRole)}
-                  aria-label="Tipo componente desiderato"
-                  className="sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-medium text-slate-900 dark:text-slate-100"
-                >
-                  {PRODUCT_COMPONENT_ROLES.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={addName}
-                  autoFocus
-                  onChange={(e) => {
-                    setAddName(e.target.value);
-                    if (addError) setAddError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleCreateDesired();
-                    }
-                  }}
-                  placeholder="Es. RTX 5070 Ti o 32GB DDR5 CL30"
-                  aria-label="Nome componente desiderato"
-                  className="sm:col-span-6 h-9 sm:h-7 px-2 rounded-md border border-amber-300 dark:border-amber-500/45 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                />
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={addPrice}
-                  onChange={(e) => setAddPrice(e.target.value)}
-                  placeholder="Prezzo €"
-                  aria-label="Prezzo componente desiderato"
-                  className="sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-mono tabular-nums text-right text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <div className="relative flex-1 min-w-0">
-                  <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="url"
-                    maxLength={1000}
-                    value={addUrl}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      setAddUrl(nextVal);
-                      if (addError) setAddError(null);
-                      setAddPhotoStatus(null);
-                      scheduleAutoFetchForAdd(nextVal, false);
-                    }}
-                    onPaste={(e) => {
-                      const pasted = e.clipboardData.getData('text');
-                      if (pasted && normalizeComponentUrl(pasted).valid) {
-                        e.preventDefault();
-                        setAddUrl(pasted.trim().slice(0, 1000));
-                        if (addError) setAddError(null);
-                        setAddPhotoStatus(null);
-                        scheduleAutoFetchForAdd(pasted, true);
-                      }
-                    }}
-                    onBlur={(e) => {
-                      const res = normalizeComponentUrl(e.target.value);
-                      if (res.valid && !addImageUrl.trim()) {
-                        scheduleAutoFetchForAdd(res.valid, true);
-                      }
-                    }}
-                    placeholder="Link del prodotto (foto automatica)"
-                    aria-label="Link componente desiderato"
-                    className="w-full h-9 sm:h-7 pl-7 pr-7 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                  />
-                  {fetchingAddPhoto && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  )}
-                </div>
-                {onInspectComponentUrl && addUrl.trim() && !fetchingAddPhoto && (
-                  <button
-                    type="button"
-                    onClick={() => void runFetchPhotoForAdd(addUrl, { force: true })}
-                    title="Aggiorna foto dal link"
-                    aria-label="Aggiorna foto dal link"
-                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-500 hover:text-amber-600 dark:text-stone-400 dark:hover:text-amber-300 inline-flex items-center justify-center shrink-0 transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              {addPhotoStatus && !addError && (
-                <p className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                  {addPhotoStatus}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <ImageIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="url"
-                    maxLength={1000}
-                    value={addImageUrl}
-                    onChange={(e) => {
-                      setAddImageUrl(e.target.value);
-                      if (addError) setAddError(null);
-                    }}
-                    placeholder="Link diretto immagine (opzionale, https://...)"
-                    aria-label="Link immagine componente desiderato"
-                    className="w-full h-9 sm:h-7 pl-7 pr-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                {addImageUrl.trim() && /^https?:\/\/.+/i.test(addImageUrl.trim()) && (
-                  <img
-                    src={addImageUrl.trim()}
-                    alt="Anteprima"
-                    className="w-8 h-8 rounded border border-slate-200 dark:border-slate-700 bg-white object-contain p-0.5 shrink-0"
-                  />
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={addStore}
-                  onChange={(e) => setAddStore(e.target.value)}
-                  placeholder="Negozio (opzionale)"
-                  className="h-9 sm:h-7 px-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
-                />
-                <input
-                  type="text"
-                  maxLength={200}
-                  value={addNotes}
-                  onChange={(e) => setAddNotes(e.target.value)}
-                  placeholder="Note (opzionale)"
-                  className="h-9 sm:h-7 px-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-base sm:text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              {addError && (
-                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                  {addError}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  disabled={savingAdd}
-                  onClick={resetAddDesired}
-                  className="h-7 px-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="button"
-                  disabled={savingAdd}
-                  onClick={() => void handleCreateDesired()}
-                  className="h-7 px-2.5 rounded-md bg-amber-600 hover:bg-amber-700 text-[11px] font-semibold text-white disabled:opacity-50"
-                >
-                  {savingAdd ? 'Salvataggio...' : 'Salva desiderato'}
-                </button>
-              </div>
-            </div>
-          )}
+          {addingTarget === 'desired' && renderQuickAddForm('desired')}
 
           {hasDesired ? (
             <>
@@ -1763,7 +2154,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               )}
             </>
           ) : (
-            !addingDesired && (
+            addingTarget !== 'desired' && (
               <div className="px-3 py-2 text-[11px] text-amber-900/70 dark:text-amber-200/70">
                 Nessun upgrade salvato: aggiungi i componenti che vorresti mettere nel PC.
               </div>
@@ -1771,6 +2162,337 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
           )}
         </div>
       )}
+
+      {(hasPeripherals || canAddPeripheral || canLinkPeripheral) && (
+        <div className="rounded-xl border border-teal-200/85 dark:border-teal-500/30 bg-teal-50/40 dark:bg-teal-950/15 overflow-hidden">
+          <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-teal-200/60 dark:border-teal-500/20">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Monitor className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                Periferiche
+                {hasPeripherals ? ` (${totalPeripheralsCount})` : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {peripheralsTotalEur > 0 && (
+                <span className="text-[11px] font-mono font-bold tabular-nums text-teal-700 dark:text-teal-300 mr-0.5">
+                  {formatEur(peripheralsTotalEur)}
+                </span>
+              )}
+              {canLinkPeripheral && !linkingOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetAddForm();
+                    setLinkQuery('');
+                    setLinkingOpen(true);
+                  }}
+                  className="h-6 px-2 rounded-md border border-teal-300 dark:border-teal-500/45 bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>Collega scheda</span>
+                </button>
+              )}
+              {canAddPeripheral && addingTarget !== 'peripheral' && peripherals.length < 24 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkingOpen(false);
+                    openAddForm('peripheral');
+                  }}
+                  className="h-6 px-2 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Aggiungi</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {linkingOpen && (
+            <div className="p-2.5 bg-white/95 dark:bg-slate-900/95 border-b border-teal-200/60 dark:border-teal-500/20 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={linkQuery}
+                  autoFocus
+                  onChange={(e) => setLinkQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setLinkingOpen(false);
+                    }
+                  }}
+                  placeholder="Cerca scheda esistente (es. monitor, controller, LG, PS4)..."
+                  aria-label="Cerca scheda periferica da collegare"
+                  className="flex-1 h-8 sm:h-7 px-2.5 rounded-md border border-teal-300 dark:border-teal-500/45 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setLinkingOpen(false)}
+                  className="h-8 sm:h-7 px-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Chiudi
+                </button>
+              </div>
+              {filteredLinkCandidates.length === 0 ? (
+                <p className="text-[11px] text-slate-500 dark:text-stone-400">
+                  Nessuna scheda trovata.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {filteredLinkCandidates.slice(0, 20).map((cand) => {
+                    const priceVal = cand.paidPriceEur ?? cand.priceEur;
+                    const busy = linkBusyId === cand.id;
+                    return (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        disabled={Boolean(linkBusyId)}
+                        onClick={async () => {
+                          if (!onLinkPeripheralProduct) return;
+                          setLinkBusyId(cand.id);
+                          try {
+                            await onLinkPeripheralProduct(cand.id);
+                            setLinkQuery('');
+                            if (linkablePeripheralCandidates.length <= 1) {
+                              setLinkingOpen(false);
+                            }
+                          } finally {
+                            setLinkBusyId(null);
+                          }
+                        }}
+                        className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 hover:border-teal-400 hover:bg-teal-50/60 dark:hover:bg-teal-950/30 text-left disabled:opacity-50 transition-colors"
+                      >
+                        {cand.imageUrl && !brokenImages[cand.imageUrl] ? (
+                          <img
+                            src={cand.imageUrl}
+                            alt=""
+                            className="w-8 h-8 rounded bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-300 flex items-center justify-center shrink-0">
+                            <Monitor className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-semibold text-slate-900 dark:text-stone-100 truncate">
+                            {cand.title}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-stone-400 truncate">
+                            {cand.store}
+                            {typeof priceVal === 'number' ? ` · ${formatEur(priceVal)}` : ''}
+                          </div>
+                        </div>
+                        {busy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600 shrink-0" />
+                        ) : (
+                          <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {addingTarget === 'peripheral' && renderQuickAddForm('peripheral')}
+
+          {hasPeripherals ? (
+            <>
+              <div className="p-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5">
+                {visibleLinkedPeripherals.map((rec) => {
+                  const hasImg = Boolean(rec.imageUrl && !brokenImages[rec.imageUrl]);
+                  const priceVal =
+                    typeof rec.paidPriceEur === 'number'
+                      ? rec.paidPriceEur
+                      : rec.priceEur;
+                  return (
+                    <div
+                      key={`linked_${rec.id}`}
+                      title={`${rec.title} · Scheda prodotto collegata`}
+                      className="group relative flex flex-col rounded-lg border border-teal-300/90 dark:border-teal-500/35 bg-white dark:bg-slate-900/90 overflow-hidden transition-all hover:shadow-sm"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onJumpToProduct?.(rec.id)}
+                        className="relative aspect-square w-full bg-slate-50/90 dark:bg-slate-950/60 border-b border-slate-100 dark:border-white/5 flex items-center justify-center overflow-hidden"
+                        title={`Vai alla scheda: ${rec.title}`}
+                      >
+                        {hasImg ? (
+                          <img
+                            src={rec.imageUrl}
+                            alt={rec.title}
+                            loading="lazy"
+                            onError={() => {
+                              if (rec.imageUrl) {
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [rec.imageUrl!]: true,
+                                }));
+                              }
+                            }}
+                            className="w-full h-full object-contain p-1.5 transition-transform duration-200 group-hover:scale-[1.04]"
+                          />
+                        ) : (
+                          <div className="text-teal-500/80 dark:text-teal-300/65">
+                            <Monitor className="w-6 h-6 stroke-[1.5]" />
+                          </div>
+                        )}
+                        <span className="absolute top-1 left-1 px-1 py-0.5 rounded text-[8.5px] leading-none font-bold uppercase tracking-wide bg-white/95 dark:bg-slate-900/90 border border-teal-300/90 dark:border-teal-500/40 text-teal-700 dark:text-teal-300 shadow-sm pointer-events-none">
+                          Scheda
+                        </span>
+                      </button>
+
+                      {canUnlinkPeripheral && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingUnlinkProduct(rec);
+                          }}
+                          title="Scollega scheda periferica"
+                          aria-label={`Scollega ${rec.title}`}
+                          className="absolute top-1 right-1 w-[18px] h-[18px] rounded border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 text-slate-500 hover:text-rose-600 hover:border-rose-300 dark:text-stone-400 dark:hover:text-rose-400 inline-flex items-center justify-center shadow-sm transition-colors"
+                        >
+                          <Unlink className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onJumpToProduct?.(rec.id)}
+                        className="p-1.5 flex flex-col gap-0.5 min-w-0 flex-1 text-left"
+                      >
+                        <div className="text-[10px] leading-tight font-semibold text-slate-900 dark:text-stone-100 line-clamp-2 group-hover:text-teal-700 dark:group-hover:text-teal-300">
+                          {rec.title}
+                        </div>
+                        {typeof priceVal === 'number' && (
+                          <div className="mt-auto pt-0.5 text-[10px] font-mono font-bold tabular-nums leading-none text-teal-700 dark:text-teal-300">
+                            {formatEur(priceVal)}
+                          </div>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+                {visiblePeripherals.map((per) => renderCard('peripheral', per))}
+              </div>
+              {compact && (peripherals.length > 5 || linkedPeripherals.length > 5) && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllPeripherals((v) => !v)}
+                  className="w-full py-1.5 text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100/60 dark:hover:bg-teal-900/30 border-t border-teal-200/60 dark:border-teal-500/20 transition-colors"
+                >
+                  {showAllPeripherals
+                    ? 'Mostra meno periferiche'
+                    : `Vedi tutte le ${totalPeripheralsCount} periferiche`}
+                </button>
+              )}
+            </>
+          ) : (
+            addingTarget !== 'peripheral' &&
+            !linkingOpen && (
+              <div className="px-3 py-2 text-[11px] text-teal-900/70 dark:text-teal-200/70">
+                Collega schede esistenti (es. monitor, controller) oppure aggiungi periferiche separate.
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {currentTotalEur > 0 && peripheralsTotalEur > 0 && (
+        <div className="px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-medium text-slate-600 dark:text-stone-300">
+            Totale postazione (PC + periferiche)
+          </span>
+          <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
+            {formatEur(Math.round((currentTotalEur + peripheralsTotalEur) * 100) / 100)}
+          </span>
+        </div>
+      )}
+
+      <DeleteComponentConfirmDialog
+        component={pendingDelete?.component ?? null}
+        isPeripheral={pendingDelete?.target === 'peripheral'}
+        listLabel={
+          pendingDelete?.target === 'desired'
+            ? 'componente desiderato'
+            : pendingDelete?.target === 'peripheral'
+              ? 'periferica'
+              : 'componente attuale'
+        }
+        isDeleting={savingEdit}
+        onCancel={() => {
+          if (!savingEdit) setPendingDelete(null);
+        }}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const { target, component } = pendingDelete;
+          void handleDelete(target, component.id).finally(() => {
+            setPendingDelete(null);
+          });
+        }}
+      />
+
+      {pendingUnlinkProduct && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPendingUnlinkProduct(null);
+              }}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-teal-100 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                    <Unlink className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
+                      Scollegare questa periferica?
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed break-words">
+                      <span className="font-semibold text-slate-900 dark:text-stone-100">
+                        {pendingUnlinkProduct.title}
+                      </span>{' '}
+                      non verrà eliminata: sarà solo scollegata da questo prodotto.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPendingUnlinkProduct(null)}
+                    className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prodId = pendingUnlinkProduct.id;
+                      setPendingUnlinkProduct(null);
+                      void onUnlinkPeripheralProduct?.(prodId);
+                    }}
+                    className="h-9 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    <span>Scollega</span>
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 };
