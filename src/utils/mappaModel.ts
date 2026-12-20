@@ -514,6 +514,7 @@ export type MappaFurnitureId =
   | 'furn_mau_cyclette'
   | 'furn_mau_telecamera'
   | 'furn_mau_tenda'
+  | 'furn_mau_scatola_derivazione'
   | 'furn_rob_scrivania'
   | 'furn_rob_sedia'
   | 'furn_rob_mobiletto'
@@ -587,6 +588,7 @@ export type MappaFurnitureId =
   | 'furn_rip_termostato'
   | 'furn_rip_cassetta_alta'
   | 'furn_rip_ripetitore_wifi'
+  | 'furn_rip_ganci_cappotti'
   | 'furn_rip_plafoniera'
   | 'furn_tovest_scaffale_piante'
   | 'furn_tovest_sdraio_blu'
@@ -1239,13 +1241,24 @@ export function formatMappaMeasurement(meters: number): string {
   return `${clean}cm`;
 }
 
+export const ALWAYS_VISIBLE_FURNITURE_IDS = new Set<string>([
+  'furn_terrazza_ariston',
+  'furn_tovest_rubinetto',
+  'furn_tovest_cassetta_muro',
+  'furn_rip_quadro_elettrico',
+  'furn_rip_termostato',
+  'furn_mau_scatola_derivazione',
+]);
+
 export function shouldShowCompositeWallSegments(
   cg: MappaCompositeWallGroup,
   showFurniture: boolean
 ): boolean {
   return (
     showFurniture ||
-    cg.segments.some((s) => s.kind === 'opening') ||
+    cg.segments.some(
+      (s) => s.kind === 'opening' || ALWAYS_VISIBLE_FURNITURE_IDS.has(s.targetId)
+    ) ||
     !cg.segments.some((s) => s.kind === 'furniture')
   );
 }
@@ -1270,6 +1283,60 @@ const getWallDirectionWord = (shortLabel: string): string | null => {
   return null;
 };
 
+const splitTwoLeafCenterSegs = (opts: {
+  idPrefix: string;
+  labelPrefix: string;
+  pane1M: number;
+  centerMullionM: number;
+  pane2M: number;
+  targetKind: 'opening' | 'face' | 'furniture';
+  targetId: string;
+}): MappaCompositeSegment[] => {
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  const p1 = r4(Math.max(0.01, opts.pane1M));
+  const p2 = r4(Math.max(0.01, opts.pane2M));
+  const half1 = r4(Math.max(0.005, opts.centerMullionM / 2));
+  const half2 = r4(Math.max(0.005, opts.centerMullionM - half1));
+  return [
+    {
+      id: `${opts.idPrefix}_vetro1`,
+      label: `${opts.labelPrefix} vetro 1 (${formatMappaMeasurement(p1)})`,
+      shortLabel: 'Vetro 1',
+      lengthM: p1,
+      kind: 'opening',
+      targetKind: opts.targetKind,
+      targetId: opts.targetId,
+    },
+    {
+      id: `${opts.idPrefix}_cornice_vetro1`,
+      label: `${opts.labelPrefix} cornice vetro 1 (${formatMappaMeasurement(half1)})`,
+      shortLabel: 'Corn. V1',
+      lengthM: half1,
+      kind: 'opening',
+      targetKind: opts.targetKind,
+      targetId: opts.targetId,
+    },
+    {
+      id: `${opts.idPrefix}_cornice_vetro2`,
+      label: `${opts.labelPrefix} cornice vetro 2 (${formatMappaMeasurement(half2)})`,
+      shortLabel: 'Corn. V2',
+      lengthM: half2,
+      kind: 'opening',
+      targetKind: opts.targetKind,
+      targetId: opts.targetId,
+    },
+    {
+      id: `${opts.idPrefix}_vetro2`,
+      label: `${opts.labelPrefix} vetro 2 (${formatMappaMeasurement(p2)})`,
+      shortLabel: 'Vetro 2',
+      lengthM: p2,
+      kind: 'opening',
+      targetKind: opts.targetKind,
+      targetId: opts.targetId,
+    },
+  ];
+};
+
 export function getDisplayCompositeEntries(
   cg: MappaCompositeWallGroup,
   showFurniture: boolean
@@ -1287,7 +1354,9 @@ export function getDisplayCompositeEntries(
   }
   const entries: MappaCompositeDisplayEntry[] = [];
   const isBoundary = (seg: MappaCompositeSegment) =>
-    seg.kind === 'opening' || seg.id.includes('pilastro');
+    seg.kind === 'opening' ||
+    seg.id.includes('pilastro') ||
+    ALWAYS_VISIBLE_FURNITURE_IDS.has(seg.targetId);
 
   let i = 0;
   while (i < cg.segments.length) {
@@ -1319,7 +1388,6 @@ export function getDisplayCompositeEntries(
     const totalM = Math.round(run.reduce((sum, s) => sum + s.lengthM, 0) * 1000) / 1000;
     const faceSeg =
       run.find((s) => s.targetKind === 'face') ??
-      cg.segments.find((s) => s.targetKind === 'face') ??
       run[0];
     const isHorizontalWall =
       cg.id.endsWith('_nord') ||
@@ -2019,11 +2087,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const ospitiWestSouthCorniceLenM = r3(
     Math.max(0, ospitiDoorSouthCorniceEdgeZ - ospitiDoorEndZ)
   );
+  const ospitiWestColonnaStartZ = r3(
+    Math.max(ospitiDoorSouthCorniceEdgeZ, ospitiColonnaStartZ)
+  );
   const ospitiWestBareSouthLenM = r3(
-    Math.max(0, ospitiColonnaStartZ - ospitiDoorSouthCorniceEdgeZ)
+    Math.max(0, ospitiWestColonnaStartZ - ospitiDoorSouthCorniceEdgeZ)
   );
   const ospitiWestColonnaLenM = r3(
-    Math.max(0, ospitiEndZ - ospitiColonnaStartZ)
+    Math.max(0, ospitiEndZ - ospitiWestColonnaStartZ)
   );
   const ospitiOvestWallLenM = r3(
     Math.hypot(bagnoWestXAt(ospitiEndZ) - bagnoWestXAt(ospitiStartZ), cfg.bagnoOspitiLenM)
@@ -5826,15 +5897,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               targetKind: 'opening' as const,
               targetId: 'op_vetrata_maurizio',
             },
-            {
-              id: 'seg_nord_vetrata',
-              label: `Vetrata Camera Maurizio (vetri + montante · ${formatMappaMeasurement(mauVetGlassW)})`,
-              shortLabel: 'Vetrata',
-              lengthM: mauVetGlassW,
-              kind: 'opening' as const,
-              targetKind: 'opening' as const,
+            ...splitTwoLeafCenterSegs({
+              idPrefix: 'seg_nord_vetrata',
+              labelPrefix: 'Vetrata Camera Maurizio',
+              pane1M: Math.max(0.05, (mauVetGlassW - 0.1) / 2),
+              centerMullionM: Math.min(0.1, mauVetGlassW * 0.25),
+              pane2M: Math.max(0.05, (mauVetGlassW - 0.1) / 2),
+              targetKind: 'opening',
               targetId: 'op_vetrata_maurizio',
-            },
+            }),
             {
               id: 'seg_nord_vetrata_cornice_int_e',
               label: 'Cornice interna est vetrata (5 cm)',
@@ -7800,15 +7871,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 targetKind: 'opening' as const,
                 targetId: 'op_vetrata_matrimoniale',
               },
-              {
-                id: 'seg_mat_ovest_vetrata',
-                label: `Vetrata Camera Matrimoniale (scorrevole verso nord · ${formatMappaMeasurement(matVetGlassW)})`,
-                shortLabel: 'Vetrata',
-                lengthM: matVetGlassW,
-                kind: 'opening' as const,
-                targetKind: 'opening' as const,
+              ...splitTwoLeafCenterSegs({
+                idPrefix: 'seg_mat_ovest_vetrata',
+                labelPrefix: 'Vetrata Camera Matrimoniale',
+                pane1M: Math.max(0.05, (matVetGlassW - 0.1) / 2),
+                centerMullionM: Math.min(0.1, matVetGlassW * 0.25),
+                pane2M: Math.max(0.05, (matVetGlassW - 0.1) / 2),
+                targetKind: 'opening',
                 targetId: 'op_vetrata_matrimoniale',
-              },
+              }),
               {
                 id: 'seg_mat_ovest_cornice_int_s',
                 label: 'Cornice interna sud vetrata (5 cm)',
@@ -8183,15 +8254,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 targetKind: 'opening' as const,
                 targetId: 'op_vetrata_roberta',
               },
-              {
-                id: 'seg_rob_ovest_vetrata',
-                label: `Vetrata Camera Roberta (apertura interna · ${formatMappaMeasurement(robVetGlassW)})`,
-                shortLabel: 'Vetrata',
-                lengthM: robVetGlassW,
-                kind: 'opening' as const,
-                targetKind: 'opening' as const,
+              ...splitTwoLeafCenterSegs({
+                idPrefix: 'seg_rob_ovest_vetrata',
+                labelPrefix: 'Vetrata Camera Roberta',
+                pane1M: Math.max(0.05, (robVetGlassW - 0.1) / 2),
+                centerMullionM: Math.min(0.1, robVetGlassW * 0.25),
+                pane2M: Math.max(0.05, (robVetGlassW - 0.1) / 2),
+                targetKind: 'opening',
                 targetId: 'op_vetrata_roberta',
-              },
+              }),
               {
                 id: 'seg_rob_ovest_cornice_int_s',
                 label: 'Cornice interna sud vetrata (5 cm)',
@@ -8225,7 +8296,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       })(),
       {
         id: 'composite_salone_nord',
-        title: 'Parete Nord Salone color mattone (27.5 + 240.5 + 24.5 + 80 + 48.5 + 94 + 40cm)',
+        title: `Parete Nord Salone color mattone (27.5 + 240.5 + ${formatMappaMeasurement(r3(Math.max(0, saloneNorthWestDoorToCassettoniM - corrDoorCorniceSide)))} + ${formatMappaMeasurement(r3(Math.min(corrDoorCorniceSide, saloneNorthWestDoorToCassettoniM)))} + 80 + ${formatMappaMeasurement(r3(Math.min(corrDoorCorniceSide, saloneNorthEastDoorToMadiaM)))} + ${formatMappaMeasurement(r3(Math.max(0, saloneNorthEastDoorToMadiaM - corrDoorCorniceSide)))} + 94 + 40cm)`,
         roomId: 'salone',
         totalLengthM: saloneExactWidthM,
         x1: saloneWestX,
@@ -8235,78 +8306,120 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         nx: 0,
         nz: 1,
         heightM: H,
-        segments: [
-          {
-            id: 'seg_salone_nord_muro_o',
-            label: 'Muro ovest → Cassettoni (27.5cm)',
-            shortLabel: 'Muro O',
-            lengthM: saloneNorthWestCassettoniToWallM,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_salone_nord_o',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_cassettoni',
-            label: 'Due Cassettoni Bianchi (240.5cm)',
-            shortLabel: 'Cassettoni',
-            lengthM: cassettoniWidthM,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_salone_cassettoni',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_spazio_o',
-            label: 'Spazio Cassettoni → cornice porta (24.5cm)',
-            shortLabel: 'Spazio O',
-            lengthM: saloneNorthWestDoorToCassettoniM,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_salone_nord_o',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_porta',
-            label: 'Porta Corridoio (lato Salone · 80cm)',
-            shortLabel: 'Porta Corr.',
-            lengthM: corrDoorWidth,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_porta_corridoio_salone',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_spazio_e',
-            label: 'Spazio cornice porta → Madia (48.5cm)',
-            shortLabel: 'Spazio E',
-            lengthM: saloneNorthEastDoorToMadiaM,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_salone_nord_e',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_madia',
-            label: 'Madia Bianca (94cm)',
-            shortLabel: 'Madia',
-            lengthM: madiaWidthM,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_salone_madia',
-            isBuiltinExact: false,
-          },
-          {
-            id: 'seg_salone_nord_muro_e',
-            label: 'Spazio Madia → muro est (40cm)',
-            shortLabel: 'Muro E',
-            lengthM: saloneNorthEastMadiaToWallM,
-            kind: 'wall',
-            targetKind: 'face',
-            targetId: 'face_salone_nord_e',
-            isBuiltinExact: false,
-          },
-        ],
+        segments: (() => {
+          const salNordWestCorniceM = r3(Math.min(corrDoorCorniceSide, saloneNorthWestDoorToCassettoniM));
+          const salNordWestBareM = r3(Math.max(0, saloneNorthWestDoorToCassettoniM - salNordWestCorniceM));
+          const salNordEastCorniceM = r3(Math.min(corrDoorCorniceSide, saloneNorthEastDoorToMadiaM));
+          const salNordEastBareM = r3(Math.max(0, saloneNorthEastDoorToMadiaM - salNordEastCorniceM));
+          return [
+            {
+              id: 'seg_salone_nord_muro_o',
+              label: 'Muro ovest → Cassettoni (27.5cm)',
+              shortLabel: 'Muro O',
+              lengthM: saloneNorthWestCassettoniToWallM,
+              kind: 'wall' as const,
+              targetKind: 'face' as const,
+              targetId: 'face_salone_nord_o',
+              isBuiltinExact: false,
+            },
+            {
+              id: 'seg_salone_nord_cassettoni',
+              label: 'Due Cassettoni Bianchi (240.5cm)',
+              shortLabel: 'Cassettoni',
+              lengthM: cassettoniWidthM,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_salone_cassettoni',
+              isBuiltinExact: false,
+            },
+            ...(salNordWestBareM > 0.002
+              ? [
+                  {
+                    id: 'seg_salone_nord_spazio_o',
+                    label: `Spazio Cassettoni → cornice porta (${formatMappaMeasurement(salNordWestBareM)} · ${formatMappaMeasurement(saloneNorthWestDoorToCassettoniM)} con cornice)`,
+                    shortLabel: 'Spazio O',
+                    lengthM: salNordWestBareM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_salone_nord_o',
+                    isBuiltinExact: false,
+                  },
+                ]
+              : []),
+            ...(salNordWestCorniceM > 0.002
+              ? [
+                  {
+                    id: 'seg_salone_nord_cornice_o',
+                    label: `Cornice ovest porta Corridoio (${formatMappaMeasurement(salNordWestCorniceM)})`,
+                    shortLabel: 'Cornice O',
+                    lengthM: salNordWestCorniceM,
+                    kind: 'opening' as const,
+                    targetKind: 'opening' as const,
+                    targetId: 'op_porta_corridoio_salone',
+                    isBuiltinExact: false,
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_salone_nord_porta',
+              label: 'Porta Corridoio (lato Salone · 80cm)',
+              shortLabel: 'Porta Corr.',
+              lengthM: corrDoorWidth,
+              kind: 'opening' as const,
+              targetKind: 'opening' as const,
+              targetId: 'op_porta_corridoio_salone',
+              isBuiltinExact: false,
+            },
+            ...(salNordEastCorniceM > 0.002
+              ? [
+                  {
+                    id: 'seg_salone_nord_cornice_e',
+                    label: `Cornice est porta Corridoio (${formatMappaMeasurement(salNordEastCorniceM)})`,
+                    shortLabel: 'Cornice E',
+                    lengthM: salNordEastCorniceM,
+                    kind: 'opening' as const,
+                    targetKind: 'opening' as const,
+                    targetId: 'op_porta_corridoio_salone',
+                    isBuiltinExact: false,
+                  },
+                ]
+              : []),
+            ...(salNordEastBareM > 0.002
+              ? [
+                  {
+                    id: 'seg_salone_nord_spazio_e',
+                    label: `Spazio cornice porta → Madia (${formatMappaMeasurement(salNordEastBareM)} · ${formatMappaMeasurement(saloneNorthEastDoorToMadiaM)} con cornice)`,
+                    shortLabel: 'Spazio E',
+                    lengthM: salNordEastBareM,
+                    kind: 'wall' as const,
+                    targetKind: 'face' as const,
+                    targetId: 'face_salone_nord_e',
+                    isBuiltinExact: false,
+                  },
+                ]
+              : []),
+            {
+              id: 'seg_salone_nord_madia',
+              label: 'Madia Bianca (94cm)',
+              shortLabel: 'Madia',
+              lengthM: madiaWidthM,
+              kind: 'furniture' as const,
+              targetKind: 'furniture' as const,
+              targetId: 'furn_salone_madia',
+              isBuiltinExact: false,
+            },
+            {
+              id: 'seg_salone_nord_muro_e',
+              label: 'Spazio Madia → muro est (40cm)',
+              shortLabel: 'Muro E',
+              lengthM: saloneNorthEastMadiaToWallM,
+              kind: 'wall' as const,
+              targetKind: 'face' as const,
+              targetId: 'face_salone_nord_e',
+              isBuiltinExact: false,
+            },
+          ];
+        })(),
       },
       {
         id: 'composite_salone_est',
@@ -8348,17 +8461,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             targetKind: 'opening',
             targetId: 'op_vetrata_salone',
           },
-          {
-            id: 'seg_salone_est_vetrata',
-            label: 'Vetrata Est Salone (80,5 / 11 / 81,5 cm)',
-            shortLabel: 'Vetrata',
-            lengthM: r3(
-              saloneVetrataGlass1M + saloneVetrataCenterMullionM + saloneVetrataGlass2M
-            ),
-            kind: 'opening',
+          ...splitTwoLeafCenterSegs({
+            idPrefix: 'seg_salone_est_vetrata',
+            labelPrefix: 'Vetrata Est Salone',
+            pane1M: saloneVetrataGlass1M,
+            centerMullionM: saloneVetrataCenterMullionM,
+            pane2M: saloneVetrataGlass2M,
             targetKind: 'opening',
             targetId: 'op_vetrata_salone',
-          },
+          }),
           {
             id: 'seg_salone_est_cornice_int_s',
             label: 'Cornice interna sud vetrata (12 cm)',
@@ -8628,15 +8739,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                       targetKind: 'opening' as const,
                       targetId: 'op_vetrata_salone_ovest',
                     },
-                    {
-                      id: 'seg_salone_ovest_vetrata',
-                      label: `Vetrata Ovest Salone (101 / 11 / 101 cm)`,
-                      shortLabel: 'Vetrata',
-                      lengthM: saloneOvestVetrataGlassW,
-                      kind: 'opening' as const,
-                      targetKind: 'opening' as const,
+                    ...splitTwoLeafCenterSegs({
+                      idPrefix: 'seg_salone_ovest_vetrata',
+                      labelPrefix: 'Vetrata Ovest Salone',
+                      pane1M: saloneOvestVetrataGlass1M,
+                      centerMullionM: saloneOvestVetrataCenterMullionM,
+                      pane2M: saloneOvestVetrataGlass2M,
+                      targetKind: 'opening',
                       targetId: 'op_vetrata_salone_ovest',
-                    },
+                    }),
                     {
                       id: 'seg_salone_ovest_cornice_int_s',
                       label: 'Cornice interna sud vetrata (12 cm)',
@@ -8824,15 +8935,85 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     },
                   ]
                 : []),
-              {
-                id: 'seg_cuc_est_finestra',
-                label: `Finestra cucina sopra lavello (${formatMappaMeasurement(cucEstWinW)})`,
-                shortLabel: 'Finestra',
-                lengthM: cucEstWinW,
-                kind: 'opening' as const,
-                targetKind: 'furniture' as const,
-                targetId: 'furn_cuc_finestra',
-              },
+              ...(() => {
+                const cucWinOuterFrameM = Math.min(0.055, r3(cucEstWinW * 0.15));
+                const cucWinInnerStileM = Math.min(
+                  0.032,
+                  r3(Math.max(0, (cucEstWinW - cucWinOuterFrameM * 2) * 0.15))
+                );
+                const cucWinGlassSpanM = r3(
+                  Math.max(0, cucEstWinW - (cucWinOuterFrameM + cucWinInnerStileM) * 2)
+                );
+                return [
+                  ...(cucWinOuterFrameM > 0.002
+                    ? [
+                        {
+                          id: 'seg_cuc_est_cornice_est_n',
+                          label: `Cornice esterna nord finestra (${formatMappaMeasurement(cucWinOuterFrameM)})`,
+                          shortLabel: 'Corn. est. N',
+                          lengthM: cucWinOuterFrameM,
+                          kind: 'opening' as const,
+                          targetKind: 'furniture' as const,
+                          targetId: 'furn_cuc_finestra',
+                        },
+                      ]
+                    : []),
+                  ...(cucWinInnerStileM > 0.002
+                    ? [
+                        {
+                          id: 'seg_cuc_est_cornice_int_n',
+                          label: `Cornice interna nord finestra (${formatMappaMeasurement(cucWinInnerStileM)})`,
+                          shortLabel: 'Corn. int. N',
+                          lengthM: cucWinInnerStileM,
+                          kind: 'opening' as const,
+                          targetKind: 'furniture' as const,
+                          targetId: 'furn_cuc_finestra',
+                        },
+                      ]
+                    : []),
+                  ...splitTwoLeafCenterSegs({
+                    idPrefix: 'seg_cuc_est_finestra',
+                    labelPrefix: 'Finestra cucina',
+                    pane1M: Math.max(
+                      0.05,
+                      (cucWinGlassSpanM - Math.min(0.119, cucWinGlassSpanM * 0.25)) / 2
+                    ),
+                    centerMullionM: Math.min(0.119, cucWinGlassSpanM * 0.25),
+                    pane2M: Math.max(
+                      0.05,
+                      (cucWinGlassSpanM - Math.min(0.119, cucWinGlassSpanM * 0.25)) / 2
+                    ),
+                    targetKind: 'furniture',
+                    targetId: 'furn_cuc_finestra',
+                  }),
+                  ...(cucWinInnerStileM > 0.002
+                    ? [
+                        {
+                          id: 'seg_cuc_est_cornice_int_s',
+                          label: `Cornice interna sud finestra (${formatMappaMeasurement(cucWinInnerStileM)})`,
+                          shortLabel: 'Corn. int. S',
+                          lengthM: cucWinInnerStileM,
+                          kind: 'opening' as const,
+                          targetKind: 'furniture' as const,
+                          targetId: 'furn_cuc_finestra',
+                        },
+                      ]
+                    : []),
+                  ...(cucWinOuterFrameM > 0.002
+                    ? [
+                        {
+                          id: 'seg_cuc_est_cornice_est_s',
+                          label: `Cornice esterna sud finestra (${formatMappaMeasurement(cucWinOuterFrameM)})`,
+                          shortLabel: 'Corn. est. S',
+                          lengthM: cucWinOuterFrameM,
+                          kind: 'opening' as const,
+                          targetKind: 'furniture' as const,
+                          targetId: 'furn_cuc_finestra',
+                        },
+                      ]
+                    : []),
+                ];
+              })(),
               ...(cucEstWinPostGapM > 0.002
                 ? [
                     {
@@ -9448,17 +9629,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                     targetKind: 'opening' as const,
                     targetId: 'op_vetrata_salone',
                   },
-                  {
-                    id: 'seg_terr_ovest_sal_vetrata',
-                    label: 'Vetrata Est Salone lato terrazza (80,5 / 11 / 81,5 cm)',
-                    shortLabel: 'Vetrata',
-                    lengthM: r3(
-                      saloneVetrataGlass1M + saloneVetrataCenterMullionM + saloneVetrataGlass2M
-                    ),
-                    kind: 'opening' as const,
-                    targetKind: 'opening' as const,
+                  ...splitTwoLeafCenterSegs({
+                    idPrefix: 'seg_terr_ovest_sal_vetrata',
+                    labelPrefix: 'Vetrata Est Salone (lato terrazza)',
+                    pane1M: saloneVetrataGlass1M,
+                    centerMullionM: saloneVetrataCenterMullionM,
+                    pane2M: saloneVetrataGlass2M,
+                    targetKind: 'opening',
                     targetId: 'op_vetrata_salone',
-                  },
+                  }),
                   {
                     id: 'seg_terr_ovest_sal_cornice_int_s',
                     label: 'Cornice interna sud vetrata lato terrazza (12 cm)',
@@ -9809,15 +9988,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                       targetKind: 'face',
                       targetId: 'face_terrazza_casa_nord',
                     },
-                    {
-                      id: 'seg_terr_casa_nord_vetrata',
-                      label: `Vetrata Nord Camera Maurizio lato terrazza (${formatMappaMeasurement(vmPane)})`,
-                      shortLabel: 'Vetrata',
-                      lengthM: vmPane,
-                      kind: 'opening',
+                    ...splitTwoLeafCenterSegs({
+                      idPrefix: 'seg_terr_casa_nord_vetrata',
+                      labelPrefix: 'Vetrata Maurizio (lato terrazza)',
+                      pane1M: Math.max(0.05, (vmPane - Math.min(0.1, vmPane * 0.25)) / 2),
+                      centerMullionM: Math.min(0.1, vmPane * 0.25),
+                      pane2M: Math.max(0.05, (vmPane - Math.min(0.1, vmPane * 0.25)) / 2),
                       targetKind: 'face',
                       targetId: 'face_terrazza_casa_nord',
-                    },
+                    }),
                     {
                       id: 'seg_terr_casa_nord_cornice_int_e',
                       label: `Cornice interna est vetrata Maurizio (${formatMappaMeasurement(vmInner)})`,
@@ -10030,31 +10209,113 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         if (opVMat) {
           const s = r3(opVMat.cz - opVMat.widthM / 2);
           const e = r3(opVMat.cz + opVMat.widthM / 2);
+          const outerM = Math.min(0.06, r3(opVMat.widthM * 0.15));
+          const innerM = Math.min(0.05, r3(Math.max(0, (opVMat.widthM - outerM * 2) * 0.15)));
+          const glassM = r3(Math.max(0, opVMat.widthM - (outerM + innerM) * 2));
           pushWallSpan(cnSegs, 'seg_tovest_cn_mat_n', 'Parete nord Matrimoniale', 'Muro N', s - cnCursor, 'face_tovest_casa_nord');
-          cnSegs.push({
-            id: 'seg_tovest_cn_vet_mat',
-            label: `Vetrata Matrimoniale (${formatMappaMeasurement(opVMat.widthM)})`,
-            shortLabel: 'Vetrata Mat.',
-            lengthM: opVMat.widthM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_vetrata_matrimoniale',
-          });
+          cnSegs.push(
+            {
+              id: 'seg_tovest_cn_mat_cornice_est_n',
+              label: `Cornice esterna nord vetrata Matrimoniale (${formatMappaMeasurement(outerM)})`,
+              shortLabel: 'Corn. est. N',
+              lengthM: outerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_matrimoniale',
+            },
+            {
+              id: 'seg_tovest_cn_mat_cornice_int_n',
+              label: `Cornice interna nord vetrata Matrimoniale (${formatMappaMeasurement(innerM)})`,
+              shortLabel: 'Corn. int. N',
+              lengthM: innerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_matrimoniale',
+            },
+            ...splitTwoLeafCenterSegs({
+              idPrefix: 'seg_tovest_cn_vet_mat',
+              labelPrefix: 'Vetrata Matrimoniale',
+              pane1M: Math.max(0.05, (glassM - Math.min(0.1, glassM * 0.25)) / 2),
+              centerMullionM: Math.min(0.1, glassM * 0.25),
+              pane2M: Math.max(0.05, (glassM - Math.min(0.1, glassM * 0.25)) / 2),
+              targetKind: 'opening',
+              targetId: 'op_vetrata_matrimoniale',
+            }),
+            {
+              id: 'seg_tovest_cn_mat_cornice_int_s',
+              label: `Cornice interna sud vetrata Matrimoniale (${formatMappaMeasurement(innerM)})`,
+              shortLabel: 'Corn. int. S',
+              lengthM: innerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_matrimoniale',
+            },
+            {
+              id: 'seg_tovest_cn_mat_cornice_est_s',
+              label: `Cornice esterna sud vetrata Matrimoniale (${formatMappaMeasurement(outerM)})`,
+              shortLabel: 'Corn. est. S',
+              lengthM: outerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_matrimoniale',
+            }
+          );
           cnCursor = e;
         }
         if (opVRob) {
           const s = r3(opVRob.cz - opVRob.widthM / 2);
           const e = r3(opVRob.cz + opVRob.widthM / 2);
+          const outerM = Math.min(0.06, r3(opVRob.widthM * 0.15));
+          const innerM = Math.min(0.05, r3(Math.max(0, (opVRob.widthM - outerM * 2) * 0.15)));
+          const glassM = r3(Math.max(0, opVRob.widthM - (outerM + innerM) * 2));
           pushWallSpan(cnSegs, 'seg_tovest_cn_centro', 'Parete tra le vetrate', 'Muro centro', s - cnCursor, 'face_tovest_casa_nord');
-          cnSegs.push({
-            id: 'seg_tovest_cn_vet_rob',
-            label: `Vetrata Roberta (${formatMappaMeasurement(opVRob.widthM)})`,
-            shortLabel: 'Vetrata Rob.',
-            lengthM: opVRob.widthM,
-            kind: 'opening',
-            targetKind: 'opening',
-            targetId: 'op_vetrata_roberta',
-          });
+          cnSegs.push(
+            {
+              id: 'seg_tovest_cn_rob_cornice_est_n',
+              label: `Cornice esterna nord vetrata Roberta (${formatMappaMeasurement(outerM)})`,
+              shortLabel: 'Corn. est. N',
+              lengthM: outerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_roberta',
+            },
+            {
+              id: 'seg_tovest_cn_rob_cornice_int_n',
+              label: `Cornice interna nord vetrata Roberta (${formatMappaMeasurement(innerM)})`,
+              shortLabel: 'Corn. int. N',
+              lengthM: innerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_roberta',
+            },
+            ...splitTwoLeafCenterSegs({
+              idPrefix: 'seg_tovest_cn_vet_rob',
+              labelPrefix: 'Vetrata Roberta',
+              pane1M: Math.max(0.05, (glassM - Math.min(0.1, glassM * 0.25)) / 2),
+              centerMullionM: Math.min(0.1, glassM * 0.25),
+              pane2M: Math.max(0.05, (glassM - Math.min(0.1, glassM * 0.25)) / 2),
+              targetKind: 'opening',
+              targetId: 'op_vetrata_roberta',
+            }),
+            {
+              id: 'seg_tovest_cn_rob_cornice_int_s',
+              label: `Cornice interna sud vetrata Roberta (${formatMappaMeasurement(innerM)})`,
+              shortLabel: 'Corn. int. S',
+              lengthM: innerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_roberta',
+            },
+            {
+              id: 'seg_tovest_cn_rob_cornice_est_s',
+              label: `Cornice esterna sud vetrata Roberta (${formatMappaMeasurement(outerM)})`,
+              shortLabel: 'Corn. est. S',
+              lengthM: outerM,
+              kind: 'opening',
+              targetKind: 'opening',
+              targetId: 'op_vetrata_roberta',
+            }
+          );
           cnCursor = e;
         }
         pushWallSpan(cnSegs, 'seg_tovest_cn_rob_s', 'Parete sud Roberta', 'Muro S', tovStepZ - cnCursor, 'face_tovest_casa_nord');
@@ -10088,15 +10349,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               targetKind: 'opening',
               targetId: 'op_vetrata_salone_ovest',
             },
-            {
-              id: 'seg_tovest_cs_vetrata',
-              label: 'Vetrata Ovest Salone lato terrazza (101 / 11 / 101 cm)',
-              shortLabel: 'Vetrata',
-              lengthM: salOvestGlassW,
-              kind: 'opening',
+            ...splitTwoLeafCenterSegs({
+              idPrefix: 'seg_tovest_cs_vetrata',
+              labelPrefix: 'Vetrata Ovest Salone (lato terrazza)',
+              pane1M: saloneOvestVetrataGlass1M,
+              centerMullionM: saloneOvestVetrataCenterMullionM,
+              pane2M: saloneOvestVetrataGlass2M,
               targetKind: 'opening',
               targetId: 'op_vetrata_salone_ovest',
-            },
+            }),
             {
               id: 'seg_tovest_cs_cornice_int_s',
               label: 'Cornice interna sud vetrata lato terrazza (12 cm)',
@@ -10201,7 +10462,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     for (const seg of cg.segments) {
       if (seg.targetKind === 'face') {
         targetFaceSegCount.set(seg.targetId, (targetFaceSegCount.get(seg.targetId) || 0) + 1);
-      } else if (seg.targetKind === 'opening' && !seg.id.includes('cornice')) {
+      } else if (seg.kind === 'opening' && !seg.id.includes('cornice')) {
         targetOpeningSegCount.set(
           seg.targetId,
           (targetOpeningSegCount.get(seg.targetId) || 0) + 1
@@ -10696,6 +10957,26 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'nord',
       colorHex: '#f8fafc',
       linkedProductId: links.furn_mau_tenda,
+    },
+    {
+      id: 'furn_mau_scatola_derivazione',
+      kind: 'storage_prop',
+      roomId: 'camera_maurizio',
+      roomName: 'Camera Maurizio',
+      label: 'Scatola di derivazione (coperchio con 4 viti)',
+      subtitle:
+        'Parete Ovest · chiusura bianca a 4 viti; svitandola si vedono corrugati, cavo antenna TV e cavo ethernet',
+      widthM: 0.6,
+      depthM: 0.016,
+      heightM: 0.32,
+      baseY: 0.18,
+      spanX: 0.016,
+      spanZ: 0.6,
+      cx: 0.008,
+      cz: 1.24,
+      orientation: 'ovest',
+      colorHex: '#f8fafc',
+      linkedProductId: links.furn_mau_scatola_derivazione,
     },
     {
       id: 'furn_rob_scrivania',
@@ -12931,6 +13212,25 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           linkedProductId: links.furn_rip_ripetitore_wifi,
         },
         {
+          id: 'furn_rip_ganci_cappotti' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Ganci Appendiabiti (3+3)',
+          subtitle: '6 ganci grigi pieghevoli parete sud (3 sopra e 3 sotto) · chiusi in verticale di default',
+          widthM: r3(ripWallRightX - 0.85 - (ripWallLeftX + 0.54) + 0.036),
+          depthM: 0.032,
+          heightM: 1.08,
+          baseY: 0.84,
+          spanX: r3(ripWallRightX - 0.85 - (ripWallLeftX + 0.54) + 0.036),
+          spanZ: 0.032,
+          cx: r3(((ripWallLeftX + 0.54) + (ripWallRightX - 0.85)) / 2),
+          cz: r3(ripZ2 - 0.016),
+          orientation: 'sud' as const,
+          colorHex: '#9ca3af',
+          linkedProductId: links.furn_rip_ganci_cappotti,
+        },
+        {
           id: 'furn_rip_plafoniera' as const,
           kind: 'ceiling_light' as const,
           roomId: 'ripostiglio' as const,
@@ -13395,6 +13695,27 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         op.corniceSideM = ov.corniceSideM;
         if (sameTopSide) op.corniceTopM = ov.corniceSideM;
       }
+    }
+    if (op.kind === 'vetrata' && !op.vetrataSpec) {
+      const innerW = Math.max(0.2, op.widthM - op.corniceSideM * 2);
+      const sashStile = 0.05;
+      const paneW = Math.max(0.05, innerW / 2 - sashStile * 2);
+      op.vetrataSpec = {
+        outerStartM: op.corniceSideM,
+        innerStartM: 0,
+        stileStartM: sashStile,
+        pane1WidthM: paneW,
+        centerMullionM: sashStile * 2,
+        pane2WidthM: paneW,
+        stileEndM: sashStile,
+        outerEndM: op.corniceSideM,
+      };
+      const paneFmt = formatMappaMeasurement(paneW);
+      const modeDesc =
+        op.doorStyle === 'sliding'
+          ? `Scorrevole 2 ante${op.slideDirection === -1 ? ' verso nord' : op.slideDirection === 1 ? ' verso sud' : ''}`
+          : '2 ante apertura interna';
+      op.openingNote = `${modeDesc} · bordi beige/marroncino · cornici ${formatMappaMeasurement(op.corniceSideM)} · telaio 5 + 10 + 5cm · vetri ${paneFmt} e ${paneFmt}`;
     }
     const builtinOpConfirmed: MappaOpeningConfirmedAxes = {
       w: op.isExact,

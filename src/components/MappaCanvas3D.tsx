@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  ALWAYS_VISIBLE_FURNITURE_IDS,
   findBestFaceForCompositeSpan,
   formatMappaMeasurement,
   getDisplayCompositeEntries,
@@ -1079,6 +1080,9 @@ export function MappaCanvas3D({
     scene.add(modelRoot);
     let spotlightsRoot: THREE.Group | null = null;
     let furnitureRoot: THREE.Group | null = null;
+    let kitchenSouthPaintingGroup: THREE.Group | null = null;
+    let saloneEastSouthPhotosGroup: THREE.Group | null = null;
+    let saloneWestSouthPaintingGroup: THREE.Group | null = null;
 
     // Interactive state registries rebuilt on geometry rebuild
     let baseClickableTargets: THREE.Object3D[] = [];
@@ -1219,6 +1223,9 @@ export function MappaCanvas3D({
     let sideboardLeftDoorPivot: THREE.Group | null = null;
     let sideboardRightDoorPivot: THREE.Group | null = null;
     let wardrobeDoorPivots: Array<{ pivot: THREE.Group; side: 'left' | 'right' }> = [];
+    let ripostiglioHookPivots: THREE.Group[] = [];
+    let mauJunctionCoverGroup: THREE.Group | null = null;
+    let mauJunctionScrewGroups: THREE.Group[] = [];
     let bedLiftPivot: THREE.Group | null = null;
     const nightstandDrawersById = new Map<string, THREE.Group[]>();
     let dresserDrawerGroups: THREE.Group[] = [];
@@ -1668,6 +1675,29 @@ export function MappaCanvas3D({
             }
           }
         );
+        animateKitchenPivot(
+          'ripostiglio_ganci',
+          ripostiglioHookPivots[0] ?? null,
+          (r) => {
+            for (const hp of ripostiglioHookPivots) {
+              hp.rotation.x = -r * (Math.PI * 0.42);
+            }
+          }
+        );
+        animateKitchenPivot(
+          'maurizio_scatola_derivazione',
+          mauJunctionCoverGroup,
+          (r) => {
+            if (mauJunctionCoverGroup) {
+              mauJunctionCoverGroup.position.set(r * 0.048, 0, r * 0.63);
+              mauJunctionCoverGroup.rotation.y = r * 0.08;
+            }
+            for (const sg of mauJunctionScrewGroups) {
+              sg.position.x = 0.0118 + r * 0.026;
+              sg.rotation.x = r * Math.PI * 2.5;
+            }
+          }
+        );
         animateKitchenPivot('matrimoniale_letto_contenitore', bedLiftPivot, (r) => {
           if (bedLiftPivot) bedLiftPivot.rotation.x = -r * (Math.PI * 0.24);
         });
@@ -1772,6 +1802,9 @@ export function MappaCanvas3D({
       }
       spotlightsRoot = null;
       furnitureRoot = null;
+      kitchenSouthPaintingGroup = null;
+      saloneEastSouthPhotosGroup = null;
+      saloneWestSouthPaintingGroup = null;
       baseClickableTargets = [];
       compositeFurnitureClickables = [];
       bareWallClickables = [];
@@ -1805,6 +1838,9 @@ export function MappaCanvas3D({
       sideboardLeftDoorPivot = null;
       sideboardRightDoorPivot = null;
       wardrobeDoorPivots = [];
+      ripostiglioHookPivots = [];
+      mauJunctionCoverGroup = null;
+      mauJunctionScrewGroups = [];
       bedLiftPivot = null;
       nightstandDrawersById.clear();
       dresserDrawerGroups = [];
@@ -2111,7 +2147,7 @@ export function MappaCanvas3D({
         let acc = 0;
         for (const seg of cg.segments) {
           const isCorniceOpeningSeg =
-            seg.targetKind === 'opening' && seg.id.includes('cornice');
+            seg.kind === 'opening' && seg.id.includes('cornice');
           if (!isCorniceOpeningSeg) {
             const targetKey = `${seg.targetKind}:${seg.targetId}`;
             if (uniqueSegmentByTargetKey.has(targetKey)) {
@@ -2196,6 +2232,18 @@ export function MappaCanvas3D({
         const halfW = op.widthM / 2;
 
         if (op.kind === 'door') {
+          const uniqueOpSeg = uniqueSegmentByTargetKey.get(`opening:${op.id}`);
+          const doorLeafSel: MappaSelection = {
+            kind: 'opening',
+            opening: op,
+            focusPart: uniqueOpSeg ? 'upper' : 'leaf',
+            compositeGroupId: uniqueOpSeg?.group.id ?? op.compositeGroupId,
+            compositeSegmentId: uniqueOpSeg?.segment.id,
+          };
+          const doorUpperSel: MappaSelection = {
+            ...doorLeafSel,
+            focusPart: 'upper',
+          };
           let doorPivot: THREE.Group | undefined;
           const isSliding = op.doorStyle === 'sliding';
           const nLocal =
@@ -2227,11 +2275,7 @@ export function MappaCanvas3D({
             );
             leftJamb.position.set(-halfW + jambT / 2, op.heightM / 2, 0);
             leftJamb.layers.enable(1);
-            leftJamb.userData.selection = {
-              kind: 'opening',
-              opening: op,
-              focusPart: 'leaf',
-            } satisfies MappaSelection;
+            leftJamb.userData.selection = doorLeafSel;
             group.add(leftJamb);
             clickableTargets.push(leftJamb);
 
@@ -2241,11 +2285,7 @@ export function MappaCanvas3D({
             );
             rightJamb.position.set(halfW - jambT / 2, op.heightM / 2, 0);
             rightJamb.layers.enable(1);
-            rightJamb.userData.selection = {
-              kind: 'opening',
-              opening: op,
-              focusPart: 'leaf',
-            } satisfies MappaSelection;
+            rightJamb.userData.selection = doorLeafSel;
             group.add(rightJamb);
             clickableTargets.push(rightJamb);
 
@@ -2255,11 +2295,7 @@ export function MappaCanvas3D({
             );
             topJamb.position.set(0, op.heightM - jambT / 2, 0);
             topJamb.layers.enable(1);
-            topJamb.userData.selection = {
-              kind: 'opening',
-              opening: op,
-              focusPart: 'leaf',
-            } satisfies MappaSelection;
+            topJamb.userData.selection = doorLeafSel;
             group.add(topJamb);
             clickableTargets.push(topJamb);
 
@@ -2287,11 +2323,7 @@ export function MappaCanvas3D({
             topCornice.position.set(0, op.heightM + cTop / 2, 0);
             topCornice.castShadow = !isSoftwareGl;
             topCornice.layers.enable(1);
-            topCornice.userData.selection = {
-              kind: 'opening',
-              opening: op,
-              focusPart: 'upper',
-            } satisfies MappaSelection;
+            topCornice.userData.selection = doorUpperSel;
             group.add(topCornice);
             clickableTargets.push(topCornice);
 
@@ -2310,11 +2342,7 @@ export function MappaCanvas3D({
               leafMesh.castShadow = !isSoftwareGl;
               leafMesh.receiveShadow = true;
               leafMesh.layers.enable(1);
-              leafMesh.userData.selection = {
-                kind: 'opening',
-                opening: op,
-                focusPart: 'leaf',
-              } satisfies MappaSelection;
+              leafMesh.userData.selection = doorLeafSel;
               doorPivot.add(leafMesh);
               clickableTargets.push(leafMesh);
 
@@ -2385,11 +2413,7 @@ export function MappaCanvas3D({
               leafMesh.castShadow = !isSoftwareGl;
               leafMesh.receiveShadow = true;
               leafMesh.layers.enable(1);
-              leafMesh.userData.selection = {
-                kind: 'opening',
-                opening: op,
-                focusPart: 'leaf',
-              } satisfies MappaSelection;
+              leafMesh.userData.selection = doorLeafSel;
               doorLeafMount.add(leafMesh);
               clickableTargets.push(leafMesh);
 
@@ -2522,22 +2546,6 @@ export function MappaCanvas3D({
                     hEdges.position.copy(hMesh.position);
                     modelRoot.add(hEdges);
                   }
-
-                  const clipMat = new THREE.MeshStandardMaterial({
-                    color: 0x9ca3af,
-                    roughness: 0.45,
-                    metalness: 0.25,
-                  });
-                  for (const [cx, cy] of [
-                    [ripRect.x2 - 0.85, 1.88],
-                    [ripRect.x1 + 0.54, 1.72],
-                    [ripRect.x2 - 0.85, 0.92],
-                    [ripRect.x1 + 0.54, 0.82],
-                  ]) {
-                    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.075, 0.028), clipMat);
-                    clip.position.set(cx, cy, ripRect.z2 - 0.014);
-                    modelRoot.add(clip);
-                  }
                 }
               }
 
@@ -2616,11 +2624,7 @@ export function MappaCanvas3D({
           const proxy = new THREE.Mesh(proxyGeo, proxyMat);
           proxy.position.set(0, op.heightM / 2, sideCenterZ);
           proxy.layers.enable(1);
-          proxy.userData.selection = {
-            kind: 'opening',
-            opening: op,
-            focusPart: 'leaf',
-          } satisfies MappaSelection;
+          proxy.userData.selection = doorLeafSel;
           group.add(proxy);
           clickableTargets.push(proxy);
 
@@ -2840,11 +2844,7 @@ export function MappaCanvas3D({
             );
             upperProxy.position.set(0, upperY, sideCenterZ);
             upperProxy.layers.enable(1);
-            upperProxy.userData.selection = {
-              kind: 'opening',
-              opening: op,
-              focusPart: 'upper',
-            } satisfies MappaSelection;
+            upperProxy.userData.selection = doorUpperSel;
             group.add(upperProxy);
             clickableTargets.push(upperProxy);
 
@@ -3797,7 +3797,6 @@ export function MappaCanvas3D({
               kind: 'furniture',
               furniture: kWinFurn,
               compositeGroupId: 'composite_cuc_est',
-              compositeSegmentId: 'seg_cuc_est_finestra',
             } satisfies MappaSelection;
             clickableTargets.push(mesh);
           };
@@ -4292,6 +4291,21 @@ export function MappaCanvas3D({
         const cgDotLocalZ = (-cgRawDz / cgRawLen) * cg.nx + (cgRawDx / cgRawLen) * cg.nz;
         const cgBorderZSign = cgDotLocalZ >= 0 ? 1 : -1;
 
+        const getCorniceSurfaceOff = (targetSeg: MappaCompositeSegment): number | null => {
+          if (
+            targetSeg.targetKind !== 'opening' ||
+            !targetSeg.id.includes('cornice') ||
+            targetSeg.id.includes('cornice_vetro')
+          ) {
+            return null;
+          }
+          const opMatch = openingById.get(targetSeg.targetId);
+          if (!opMatch) return null;
+          const cDepth = opMatch.corniceDepthM ?? opMatch.wallThicknessM + 0.032;
+          const cProtrude = Math.max(0, (cDepth - opMatch.wallThicknessM) / 2);
+          return cProtrude + 0.002;
+        };
+
         let accum = 0;
         for (let i = 0; i < cg.segments.length; i++) {
           const seg = cg.segments[i];
@@ -4331,9 +4345,21 @@ export function MappaCanvas3D({
                     ? 2.18
                     : seg.id.includes('cornice_int')
                       ? 1.22
-                      : 1.68
+                      : seg.id.includes('cornice_vetro1')
+                        ? 0.92
+                        : seg.id.includes('cornice_vetro2')
+                          ? 1.42
+                          : 1.72
                   : cg.id === 'composite_cuc_est'
-                    ? 1.58
+                    ? seg.id.includes('cornice_est')
+                      ? 2.08
+                      : seg.id.includes('cornice_int')
+                        ? 1.22
+                        : seg.id.includes('cornice_vetro1')
+                          ? 0.92
+                          : seg.id.includes('cornice_vetro2')
+                            ? 1.42
+                            : 1.66
                     : cg.id === 'composite_salone_nord'
                       ? 1.25
                       : cg.id === 'composite_terrazza_est' ||
@@ -4428,11 +4454,13 @@ export function MappaCanvas3D({
                 cg.id === 'composite_tovest_casa_salone'
                 ? seg.id.includes('cornice_est')
                   ? 0.24
-                  : seg.id.includes('cornice_int')
+                  : seg.id.includes('cornice_int') || seg.id.includes('cornice_vetro')
                     ? 0.14
                     : 0.2
                 : cg.id === 'composite_cuc_est'
-                  ? 0.22
+                  ? seg.id.includes('cornice_int') || seg.id.includes('cornice_vetro')
+                    ? 0.14
+                    : 0.22
                   : cg.id === 'composite_terrazza_est' ||
                       cg.id === 'composite_terrazza_nord' ||
                       cg.id === 'composite_terrazza_ovest_nord' ||
@@ -4513,13 +4541,21 @@ export function MappaCanvas3D({
           if (
             seg.kind === 'wall' ||
             seg.id.includes('cornice') ||
+            seg.id.includes('_vetro1') ||
+            seg.id.includes('_vetro2') ||
             (isTerraceCg && (seg.targetKind === 'face' || seg.targetKind === 'opening'))
           ) {
             const segRawLen = Math.max(0.01, seg.lengthM * cgSegScale);
             const segRawMid = (accum / segScale + seg.lengthM / 2) * cgSegScale;
             const baseMidX = cg.x1 + cgUx * segRawMid;
             const baseMidZ = cg.z1 + cgUz * segRawMid;
-            let segOffset = seg.id.includes('cornice') || cg.id.includes('porta') || cg.id.includes('ovest') || cg.id.includes('nord') || cg.id.includes('sud') || cg.id.includes('est') ? 0.022 : 0.014;
+            const corniceSurfaceOff = !isTerraceCg ? getCorniceSurfaceOff(seg) : null;
+            let segOffset =
+              corniceSurfaceOff !== null
+                ? corniceSurfaceOff
+                : seg.id.includes('cornice') || cg.id.includes('porta') || cg.id.includes('ovest') || cg.id.includes('nord') || cg.id.includes('sud') || cg.id.includes('est')
+                  ? 0.022
+                  : 0.014;
             let segH = cg.heightM;
             let segTopCapDepth = 0.095;
             if (isTerraceCg) {
@@ -4666,6 +4702,18 @@ export function MappaCanvas3D({
                   kind: 'opening',
                   opening: opMatch,
                   focusPart: 'upper',
+                  compositeGroupId: cg.id,
+                  compositeSegmentId: seg.id,
+                } satisfies MappaSelection;
+                clickableTargets.push(segPlane);
+              }
+            } else if (seg.targetKind === 'furniture') {
+              const furnMatch = furnitureById.get(seg.targetId);
+              if (furnMatch) {
+                segPlane.layers.enable(1);
+                segPlane.userData.selection = {
+                  kind: 'furniture',
+                  furniture: furnMatch,
                   compositeGroupId: cg.id,
                   compositeSegmentId: seg.id,
                 } satisfies MappaSelection;
@@ -4930,7 +4978,10 @@ export function MappaCanvas3D({
               } else {
                 segPlane.layers.enable(1);
                 segPlane.userData.selection = bandSel;
-                (seg.kind === 'furniture' ? compositeFurnitureClickables : clickableTargets).push(segPlane);
+                (seg.kind === 'furniture' && !ALWAYS_VISIBLE_FURNITURE_IDS.has(seg.targetId)
+                  ? compositeFurnitureClickables
+                  : clickableTargets
+                ).push(segPlane);
               }
             }
           }
@@ -4947,19 +4998,54 @@ export function MappaCanvas3D({
             const isInternalMergedTick =
               noFurnEntries.length === 0 ||
               noFurnEntries.some((e) => e.isMerged && e.startIdx <= i && i + 1 < e.endIdx);
-            const tickLine = new THREE.Line(
-              new THREE.BufferGeometry().setFromPoints([
-                new THREE.Vector3(
-                  px,
-                  isWallPillBreakdown ? 0.04 : cg.heightM + 0.14,
-                  pz
-                ),
-                new THREE.Vector3(px, cg.heightM + 0.28, pz),
-              ]),
-              subTickMat
-            );
-            tickLine.userData.furnitureOnly = isInternalMergedTick;
-            root.add(tickLine);
+            const prevCorniceOff = !isTerraceCg ? getCorniceSurfaceOff(seg) : null;
+            const nextCorniceOff =
+              !isTerraceCg && i + 1 < cg.segments.length
+                ? getCorniceSurfaceOff(cg.segments[i + 1])
+                : null;
+            const isFlushWallTick =
+              isWallPillBreakdown && !isTerraceCg && !isMatWardrobeTick;
+            if (isFlushWallTick) {
+              const wallTickOff =
+                prevCorniceOff !== null || nextCorniceOff !== null
+                  ? Math.max(prevCorniceOff ?? 0, nextCorniceOff ?? 0)
+                  : 0.008;
+              const wx = cg.x1 + cg.nx * wallTickOff + ux * accum;
+              const wz = cg.z1 + cg.nz * wallTickOff + uz * accum;
+              const wallTickLine = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([
+                  new THREE.Vector3(wx, 0.04, wz),
+                  new THREE.Vector3(wx, cg.heightM + 0.015, wz),
+                ]),
+                subTickMat
+              );
+              wallTickLine.userData.furnitureOnly = isInternalMergedTick;
+              root.add(wallTickLine);
+
+              const topTickLine = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([
+                  new THREE.Vector3(px, cg.heightM + 0.04, pz),
+                  new THREE.Vector3(px, cg.heightM + 0.28, pz),
+                ]),
+                subTickMat
+              );
+              topTickLine.userData.furnitureOnly = isInternalMergedTick;
+              root.add(topTickLine);
+            } else {
+              const tickLine = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([
+                  new THREE.Vector3(
+                    px,
+                    isWallPillBreakdown ? 0.04 : cg.heightM + 0.14,
+                    pz
+                  ),
+                  new THREE.Vector3(px, cg.heightM + 0.28, pz),
+                ]),
+                subTickMat
+              );
+              tickLine.userData.furnitureOnly = isInternalMergedTick;
+              root.add(tickLine);
+            }
           }
         }
 
@@ -5471,7 +5557,10 @@ export function MappaCanvas3D({
         if (wf.id === 'wf_cuc_sud_pesca') {
           const midX = (wf.x1 + wf.x2) / 2;
           const wallZ = wf.z + wf.nz * 0.008;
-          // Square red poppies painting centered on South kitchen wall
+          // Square red poppies painting centered on South kitchen wall (hidden with furniture)
+          const paintGroup = new THREE.Group();
+          kitchenSouthPaintingGroup = paintGroup;
+          modelRoot.add(paintGroup);
           const pSize = 0.46;
           const canvasBg = new THREE.Mesh(
             new THREE.BoxGeometry(pSize, pSize, 0.018),
@@ -5479,7 +5568,7 @@ export function MappaCanvas3D({
           );
           canvasBg.position.set(midX, 1.66, wallZ);
           canvasBg.castShadow = !isSoftwareGl;
-          modelRoot.add(canvasBg);
+          paintGroup.add(canvasBg);
 
           const stemMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.8 });
           const petalMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
@@ -5496,21 +5585,21 @@ export function MappaCanvas3D({
               stemMat
             );
             stem.position.set(midX + fl.x, 1.66 + (fl.y - 0.11), wallZ - 0.011);
-            modelRoot.add(stem);
+            paintGroup.add(stem);
             const blossom = new THREE.Mesh(
               new THREE.CylinderGeometry(fl.r, fl.r, 0.005, 16),
               petalMat
             );
             blossom.rotation.x = Math.PI / 2;
             blossom.position.set(midX + fl.x, 1.66 + fl.y, wallZ - 0.012);
-            modelRoot.add(blossom);
+            paintGroup.add(blossom);
             const core = new THREE.Mesh(
               new THREE.CylinderGeometry(fl.r * 0.28, fl.r * 0.28, 0.006, 12),
               centerMat
             );
             core.rotation.x = Math.PI / 2;
             core.position.set(midX + fl.x, 1.66 + fl.y, wallZ - 0.013);
-            modelRoot.add(core);
+            paintGroup.add(core);
           }
 
           // Top-east white ventilation grille + south-east wall switch plate
@@ -5542,6 +5631,9 @@ export function MappaCanvas3D({
         // Gallery cluster + wire heart on Parete Est Salone (south of Vetrata Est)
         const eastSudFace = cur.faces.find((f) => f.id === 'face_salone_est_sud');
         if (eastSudFace && eastSudFace.lengthM > 0.6) {
+          const photosGroup = new THREE.Group();
+          saloneEastSouthPhotosGroup = photosGroup;
+          modelRoot.add(photosGroup);
           const wallX = eastSudFace.x1 - 0.006;
           const zBase = Math.min(eastSudFace.z1, eastSudFace.z2);
           const gallerySpecs = [
@@ -5556,21 +5648,21 @@ export function MappaCanvas3D({
             const frame = new THREE.Mesh(new THREE.BoxGeometry(0.016, fr.h, fr.w), fr.frameMat);
             frame.position.set(wallX, fr.y, gz);
             frame.castShadow = !isSoftwareGl;
-            modelRoot.add(frame);
+            photosGroup.add(frame);
 
             const passepartout = new THREE.Mesh(
               new THREE.BoxGeometry(0.006, fr.h - 0.026, fr.w - 0.026),
               sMatBoardMat
             );
             passepartout.position.set(wallX - 0.007, fr.y, gz);
-            modelRoot.add(passepartout);
+            photosGroup.add(passepartout);
 
             const inner = new THREE.Mesh(
               new THREE.BoxGeometry(0.004, fr.h - 0.065, fr.w - 0.065),
               fr.artMat
             );
             inner.position.set(wallX - 0.01, fr.y, gz);
-            modelRoot.add(inner);
+            photosGroup.add(inner);
           }
 
           // Delicate wire heart accent beside frames
@@ -5580,7 +5672,7 @@ export function MappaCanvas3D({
           );
           heartRing.rotation.y = Math.PI / 2;
           heartRing.position.set(wallX - 0.004, 1.44, zBase + 0.16);
-          modelRoot.add(heartRing);
+          photosGroup.add(heartRing);
         }
 
         // Videocitofono + 2 stacked switch plates east of Porta blindata d'ingresso
@@ -5613,18 +5705,21 @@ export function MappaCanvas3D({
         // Framed botanical print (42 cm wide) on West wall between Vetrata Ovest and Piano/Medallion
         const westSudFace = cur.faces.find((f) => f.id === 'face_salone_ovest_sud');
         if (westSudFace && westSudFace.lengthM >= 0.45) {
+          const westPaintGroup = new THREE.Group();
+          saloneWestSouthPaintingGroup = westPaintGroup;
+          modelRoot.add(westPaintGroup);
           const fWallX = westSudFace.x1 + 0.008;
           const fMidZ = (westSudFace.z1 + westSudFace.z2) / 2;
           const frame = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.52, 0.42), sBlackFrameMat);
           frame.position.set(fWallX, 1.72, fMidZ);
           frame.castShadow = !isSoftwareGl;
-          modelRoot.add(frame);
+          westPaintGroup.add(frame);
           const matBoard = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.47, 0.37), sMatBoardMat);
           matBoard.position.set(fWallX + 0.007, 1.72, fMidZ);
-          modelRoot.add(matBoard);
+          westPaintGroup.add(matBoard);
           const artCenter = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.24, 0.2), sArtTone2);
           artCenter.position.set(fWallX + 0.01, 1.73, fMidZ);
-          modelRoot.add(artCenter);
+          westPaintGroup.add(artCenter);
         }
 
         const vetOvest = cur.openings.find((o) => o.id === 'op_vetrata_salone_ovest');
@@ -6672,10 +6767,7 @@ export function MappaCanvas3D({
       baseClickableTargets = clickableTargets.slice();
       furnitureRoot = new THREE.Group();
       modelRoot.add(furnitureRoot);
-      const alwaysVisibleFurnIds = new Set([
-        'furn_tovest_rubinetto',
-        'furn_tovest_cassetta_muro',
-      ]);
+      const alwaysVisibleFurnIds = ALWAYS_VISIBLE_FURNITURE_IDS;
       const alwaysVisibleFurnClickables: THREE.Object3D[] = [];
       {
         const venetaPrimaryFurn = cur.furniture.find((f) => f.id === 'furn_cuc_veneta');
@@ -15675,6 +15767,336 @@ export function MappaCanvas3D({
             );
             led.position.set(0, h * 0.26, -sz / 2 - 0.001);
             furnGroup.add(led);
+          } else if (furn.id === 'furn_rip_ganci_cappotti') {
+            // 3 upper + 3 lower folding grey coat hooks on Ripostiglio south wall (closed vertically by default)
+            useCustomSelectionParts = true;
+            const plateMat = new THREE.MeshStandardMaterial({
+              color: 0x9ca3af,
+              roughness: 0.42,
+              metalness: 0.35,
+            });
+            const armMat = new THREE.MeshStandardMaterial({
+              color: 0x6b7280,
+              roughness: 0.36,
+              metalness: 0.45,
+            });
+            const hookXOffsets = [-sx / 2 + 0.018, 0, sx / 2 - 0.018];
+            const hookRowsY = [0.06, h - 0.06];
+            for (const rowY of hookRowsY) {
+              for (const hx of hookXOffsets) {
+                const backplate = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.032, 0.088, 0.012),
+                  plateMat
+                );
+                backplate.position.set(hx, rowY, sz / 2 - 0.006);
+                backplate.castShadow = !isSoftwareGl;
+                furnGroup.add(backplate);
+
+                // Pivot at bottom-front of backplate: 0 = folded vertically up (closed), -75° = tilted open toward North (-Z)
+                const armPivot = new THREE.Group();
+                armPivot.position.set(hx, rowY - 0.028, sz / 2 - 0.012);
+                const arm = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.016, 0.068, 0.014),
+                  armMat
+                );
+                arm.position.set(0, 0.034, -0.007);
+                arm.castShadow = !isSoftwareGl;
+                armPivot.add(arm);
+
+                const lip = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.018, 0.014, 0.02),
+                  armMat
+                );
+                lip.position.set(0, 0.065, -0.01);
+                armPivot.add(lip);
+
+                furnGroup.add(armPivot);
+                ripostiglioHookPivots.push(armPivot);
+
+                const proxyGeo = new THREE.BoxGeometry(0.056, 0.115, 0.09);
+                const proxy = new THREE.Mesh(
+                  proxyGeo,
+                  new THREE.MeshBasicMaterial({ visible: false })
+                );
+                proxy.position.set(hx, rowY, sz / 2 - 0.036);
+                proxy.layers.enable(1);
+                proxy.userData.selection = {
+                  kind: 'furniture',
+                  furniture: furn,
+                } satisfies MappaSelection;
+                furnGroup.add(proxy);
+                clickableTargets.push(proxy);
+
+                const hlMat = new THREE.LineBasicMaterial({
+                  color: 0x6366f1,
+                  transparent: true,
+                  opacity: 0,
+                });
+                const hlBox = new THREE.LineSegments(new THREE.EdgesGeometry(proxyGeo), hlMat);
+                hlBox.position.copy(proxy.position);
+                furnGroup.add(hlBox);
+                customHighlightMats.push(hlMat);
+              }
+            }
+          } else if (furn.id === 'furn_mau_scatola_derivazione') {
+            // Junction box (scatola di derivazione) on Camera Maurizio West wall (+X facing room)
+            const frameMat = new THREE.MeshStandardMaterial({
+              color: 0xf1f5f9,
+              roughness: 0.42,
+              metalness: 0.04,
+            });
+            const coverMat = new THREE.MeshStandardMaterial({
+              color: 0xf8fafc,
+              roughness: 0.34,
+              metalness: 0.03,
+            });
+            const cavityMat = new THREE.MeshStandardMaterial({
+              color: 0x1e242c,
+              roughness: 0.92,
+              metalness: 0.04,
+            });
+            const innerRimMat = new THREE.MeshStandardMaterial({
+              color: 0x334155,
+              roughness: 0.78,
+            });
+            const screwMat = new THREE.MeshStandardMaterial({
+              color: 0x94a3b8,
+              roughness: 0.28,
+              metalness: 0.78,
+            });
+            const slotMat = new THREE.MeshStandardMaterial({
+              color: 0x1e293b,
+              roughness: 0.7,
+            });
+            const edgeLineMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1 });
+
+            const wallX = -sx / 2;
+            const cy = h / 2;
+            const rimThick = 0.018;
+            const rimDepth = 0.012;
+
+            // Dark interior backing plate (flush just in front of wall face)
+            const back = new THREE.Mesh(
+              new THREE.BoxGeometry(0.004, h - rimThick * 1.4, sz - rimThick * 1.4),
+              cavityMat
+            );
+            back.position.set(wallX + 0.002, cy, 0);
+            furnGroup.add(back);
+
+            // Inner dark box side walls for realistic recessed feel
+            const boxSideTop = new THREE.Mesh(
+              new THREE.BoxGeometry(rimDepth, 0.006, sz - rimThick * 1.4),
+              innerRimMat
+            );
+            boxSideTop.position.set(wallX + rimDepth / 2, h - rimThick * 0.7, 0);
+            furnGroup.add(boxSideTop);
+            const boxSideBot = boxSideTop.clone();
+            boxSideBot.position.set(wallX + rimDepth / 2, rimThick * 0.7, 0);
+            furnGroup.add(boxSideBot);
+            const boxSideL = new THREE.Mesh(
+              new THREE.BoxGeometry(rimDepth, h - rimThick * 1.4, 0.006),
+              innerRimMat
+            );
+            boxSideL.position.set(wallX + rimDepth / 2, cy, -sz / 2 + rimThick * 0.7);
+            furnGroup.add(boxSideL);
+            const boxSideR = boxSideL.clone();
+            boxSideR.position.set(wallX + rimDepth / 2, cy, sz / 2 - rimThick * 0.7);
+            furnGroup.add(boxSideR);
+
+            // Outer white mounting flange/rim around cavity
+            const topRim = new THREE.Mesh(new THREE.BoxGeometry(rimDepth, rimThick, sz), frameMat);
+            topRim.position.set(wallX + rimDepth / 2, h - rimThick / 2, 0);
+            furnGroup.add(topRim);
+            const botRim = topRim.clone();
+            botRim.position.set(wallX + rimDepth / 2, rimThick / 2, 0);
+            furnGroup.add(botRim);
+            const leftRim = new THREE.Mesh(
+              new THREE.BoxGeometry(rimDepth, h - rimThick * 2, rimThick),
+              frameMat
+            );
+            leftRim.position.set(wallX + rimDepth / 2, cy, -sz / 2 + rimThick / 2);
+            furnGroup.add(leftRim);
+            const rightRim = leftRim.clone();
+            rightRim.position.set(wallX + rimDepth / 2, cy, sz / 2 - rimThick / 2);
+            furnGroup.add(rightRim);
+
+            // Corrugated conduits (corrugati) inside the recessed box
+            const addCorrugato = (
+              pts: THREE.Vector3[],
+              radius: number,
+              colorHex: number
+            ) => {
+              const cMat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                roughness: 0.62,
+                metalness: 0.05,
+              });
+              const curve = new THREE.CatmullRomCurve3(pts);
+              const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, radius, 10, false), cMat);
+              furnGroup.add(tube);
+              const ringGeo = new THREE.TorusGeometry(radius * 1.12, radius * 0.16, 6, 12);
+              for (let t = 0.08; t <= 0.92; t += 0.085) {
+                const pos = curve.getPointAt(t);
+                const tan = curve.getTangentAt(t);
+                const ring = new THREE.Mesh(ringGeo, cMat);
+                ring.position.copy(pos);
+                ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tan);
+                furnGroup.add(ring);
+              }
+            };
+
+            const xIn = wallX + 0.0065;
+            // Black Ø22mm corrugato from bottom-left
+            addCorrugato(
+              [
+                new THREE.Vector3(xIn, 0.016, -0.21),
+                new THREE.Vector3(xIn + 0.002, 0.08, -0.19),
+                new THREE.Vector3(xIn + 0.002, 0.12, -0.12),
+              ],
+              0.0075,
+              0x18181b
+            );
+            // Dark grey Ø20mm corrugato from bottom-center-left
+            addCorrugato(
+              [
+                new THREE.Vector3(xIn, 0.016, -0.07),
+                new THREE.Vector3(xIn + 0.002, 0.09, -0.06),
+                new THREE.Vector3(xIn + 0.002, 0.14, 0.01),
+              ],
+              0.007,
+              0x52525b
+            );
+            // Blue Ø20mm corrugato from top-center-right (dati / TV)
+            addCorrugato(
+              [
+                new THREE.Vector3(xIn, h - 0.016, 0.14),
+                new THREE.Vector3(xIn + 0.002, h - 0.08, 0.12),
+                new THREE.Vector3(xIn + 0.002, cy + 0.02, 0.05),
+              ],
+              0.007,
+              0x2563eb
+            );
+            // Grey-green Ø16mm corrugato from left wall
+            addCorrugato(
+              [
+                new THREE.Vector3(xIn, 0.22, -sz / 2 + 0.016),
+                new THREE.Vector3(xIn + 0.002, 0.21, -0.2),
+                new THREE.Vector3(xIn + 0.002, 0.18, -0.14),
+              ],
+              0.006,
+              0x4b5563
+            );
+
+            // White TV antenna coaxial cable (cavo antenna) with brass F-connector coupling
+            const coaxMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+            const coaxCurve = new THREE.CatmullRomCurve3([
+              new THREE.Vector3(xIn + 0.003, 0.12, -0.12),
+              new THREE.Vector3(xIn + 0.005, 0.21, -0.06),
+              new THREE.Vector3(xIn + 0.005, 0.23, 0.05),
+              new THREE.Vector3(xIn + 0.004, 0.16, 0.15),
+              new THREE.Vector3(xIn + 0.002, 0.016, 0.18),
+            ]);
+            furnGroup.add(
+              new THREE.Mesh(new THREE.TubeGeometry(coaxCurve, 26, 0.0034, 8, false), coaxMat)
+            );
+            // Brass F-connector barrel on coax cable
+            const brassMat = new THREE.MeshStandardMaterial({
+              color: 0xd97706,
+              roughness: 0.3,
+              metalness: 0.85,
+            });
+            const fConnPos = coaxCurve.getPointAt(0.45);
+            const fConnTan = coaxCurve.getTangentAt(0.45);
+            const fConn = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.0055, 0.0055, 0.022, 8),
+              brassMat
+            );
+            fConn.position.copy(fConnPos);
+            fConn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fConnTan);
+            furnGroup.add(fConn);
+
+            // Blue Ethernet cable (cavo ethernet Cat6) curving through box
+            const ethMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.42 });
+            const ethCurve = new THREE.CatmullRomCurve3([
+              new THREE.Vector3(xIn + 0.003, cy + 0.02, 0.05),
+              new THREE.Vector3(xIn + 0.006, 0.11, 0.02),
+              new THREE.Vector3(xIn + 0.006, 0.09, 0.12),
+              new THREE.Vector3(xIn + 0.004, 0.14, 0.22),
+              new THREE.Vector3(xIn + 0.002, 0.24, 0.24),
+              new THREE.Vector3(xIn + 0.002, h - 0.016, 0.22),
+            ]);
+            furnGroup.add(
+              new THREE.Mesh(new THREE.TubeGeometry(ethCurve, 28, 0.003, 8, false), ethMat)
+            );
+            // Small dark-grey cable tie / RJ45 boot accent
+            const bootMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5 });
+            const ethBoot = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.011, 0.016), bootMat);
+            ethBoot.position.set(xIn + 0.006, 0.095, 0.11);
+            furnGroup.add(ethBoot);
+
+            // Removable white cover plate (coperchio) + 4 corner Phillips screws
+            const coverGroup = new THREE.Group();
+            mauJunctionCoverGroup = coverGroup;
+            furnGroup.add(coverGroup);
+
+            const coverW = sz - 0.006;
+            const coverH = h - 0.006;
+            const coverThick = 0.006;
+            const coverMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(coverThick, coverH, coverW),
+              coverMat
+            );
+            coverMesh.position.set(wallX + rimDepth + coverThick / 2, cy, 0);
+            coverMesh.castShadow = !isSoftwareGl;
+            coverGroup.add(coverMesh);
+
+            const coverEdge = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.BoxGeometry(coverThick + 0.001, coverH, coverW)),
+              edgeLineMat
+            );
+            coverEdge.position.copy(coverMesh.position);
+            coverGroup.add(coverEdge);
+
+            // 4 corner screws (viti a croce negli angoli)
+            const screwInsetY = 0.022;
+            const screwInsetZ = 0.024;
+            const screwCoords = [
+              { y: cy - coverH / 2 + screwInsetY, z: -coverW / 2 + screwInsetZ },
+              { y: cy - coverH / 2 + screwInsetY, z: coverW / 2 - screwInsetZ },
+              { y: cy + coverH / 2 - screwInsetY, z: -coverW / 2 + screwInsetZ },
+              { y: cy + coverH / 2 - screwInsetY, z: coverW / 2 - screwInsetZ },
+            ];
+            for (const sc of screwCoords) {
+              const screwGroup = new THREE.Group();
+              screwGroup.position.set(0.0118, sc.y, sc.z);
+
+              const head = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.006, 0.006, 0.003, 12),
+                screwMat
+              );
+              head.rotation.z = Math.PI / 2;
+              screwGroup.add(head);
+
+              const slotH = new THREE.Mesh(new THREE.BoxGeometry(0.0014, 0.0015, 0.0072), slotMat);
+              slotH.position.set(0.0014, 0, 0);
+              screwGroup.add(slotH);
+
+              const slotV = new THREE.Mesh(new THREE.BoxGeometry(0.0014, 0.0072, 0.0015), slotMat);
+              slotV.position.set(0.0014, 0, 0);
+              screwGroup.add(slotV);
+
+              // Subtle threaded shank visible when unscrewed
+              const shank = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.0022, 0.0022, 0.018, 8),
+                screwMat
+              );
+              shank.rotation.z = Math.PI / 2;
+              shank.position.set(-0.009, 0, 0);
+              screwGroup.add(shank);
+
+              coverGroup.add(screwGroup);
+              mauJunctionScrewGroups.push(screwGroup);
+            }
           }
         }
 
@@ -16096,18 +16518,8 @@ export function MappaCanvas3D({
           const mEastX = mauEastFace.x1;
           const mSouthZ = mauSouthFace.z1;
           const mPlateMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-          const mPanelEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
 
-          // White recessed manifold access panel on lower West wall
-          const collectorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.32, 0.6), mPlateMat);
-          collectorPanel.position.set(0.005, 0.34, 1.24);
-          modelRoot.add(collectorPanel);
-          const collectorFrame = new THREE.LineSegments(
-            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.01, 0.32, 0.6)),
-            mPanelEdgeMat
-          );
-          collectorFrame.position.copy(collectorPanel.position);
-          modelRoot.add(collectorFrame);
+          // (Junction box cover on lower West wall is now interactive furn_mau_scatola_derivazione)
 
           // Air vent grille on North-East wall near baseboard
           const neVent = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.008), mPlateMat);
@@ -16470,6 +16882,27 @@ export function MappaCanvas3D({
             (entry.side === 'left' ? -1 : 1) * r * (Math.PI * 0.44);
         }
       }
+      if (ripostiglioHookPivots.length > 0) {
+        const r =
+          currentOpenRatios.get('ripostiglio_ganci') ??
+          (doorOpenByKeyRef.current['ripostiglio_ganci'] ? 1 : 0);
+        currentOpenRatios.set('ripostiglio_ganci', r);
+        for (const hp of ripostiglioHookPivots) {
+          hp.rotation.x = -r * (Math.PI * 0.42);
+        }
+      }
+      if (mauJunctionCoverGroup) {
+        const r =
+          currentOpenRatios.get('maurizio_scatola_derivazione') ??
+          (doorOpenByKeyRef.current['maurizio_scatola_derivazione'] ? 1 : 0);
+        currentOpenRatios.set('maurizio_scatola_derivazione', r);
+        mauJunctionCoverGroup.position.set(r * 0.048, 0, r * 0.63);
+        mauJunctionCoverGroup.rotation.y = r * 0.08;
+        for (const sg of mauJunctionScrewGroups) {
+          sg.position.x = 0.0118 + r * 0.026;
+          sg.rotation.x = r * Math.PI * 2.5;
+        }
+      }
       if (bedLiftPivot) {
         const r =
           currentOpenRatios.get('matrimoniale_letto_contenitore') ??
@@ -16531,6 +16964,9 @@ export function MappaCanvas3D({
       const vis = forceVisible ?? showFurnitureRef.current;
       if (spotlightsRoot) spotlightsRoot.visible = vis;
       if (furnitureRoot) furnitureRoot.visible = vis;
+      if (kitchenSouthPaintingGroup) kitchenSouthPaintingGroup.visible = vis;
+      if (saloneEastSouthPhotosGroup) saloneEastSouthPhotosGroup.visible = vis;
+      if (saloneWestSouthPaintingGroup) saloneWestSouthPaintingGroup.visible = vis;
       if (kitchenWindowLeftCurtainGroup) kitchenWindowLeftCurtainGroup.visible = vis;
       if (kitchenWindowRightCurtainGroup) kitchenWindowRightCurtainGroup.visible = vis;
       clickableTargets = vis
@@ -16560,14 +16996,18 @@ export function MappaCanvas3D({
         !selectedCompositeWallId && !selectedSegmentId && sel?.kind === 'opening'
           ? sel.opening.id
           : null;
-      const selectedFurnitureId = sel?.kind === 'furniture' ? sel.furniture.id : null;
+      const selectedFurnitureId =
+        sel?.kind === 'furniture' &&
+        !(sel.furniture.id === 'furn_cuc_finestra' && selectedSegmentId)
+          ? sel.furniture.id
+          : null;
       const selectedWallpaperId = sel?.kind === 'wallpaper' ? sel.wallpaper.id : null;
       const activeCompositeId =
         sel?.kind === 'composite_wall'
           ? sel.compositeWall.id
           : sel?.kind === 'face'
             ? (sel.compositeGroupId ?? sel.face.compositeGroupId)
-            : sel?.kind === 'opening' && sel.focusPart === 'upper'
+            : sel?.kind === 'opening' && (sel.focusPart === 'upper' || Boolean(sel.compositeSegmentId))
               ? (sel.compositeGroupId ?? sel.opening.compositeGroupId)
               : sel?.kind === 'furniture'
                 ? (sel.compositeGroupId ?? sel.furniture.compositeGroupId)
@@ -16618,8 +17058,9 @@ export function MappaCanvas3D({
 
       compositeVisuals.forEach((entry, id) => {
         const showWithoutFurn =
-          entry.group.segments.some((s) => s.kind === 'opening') ||
-          !entry.group.segments.some((s) => s.kind === 'furniture');
+          entry.group.segments.some(
+            (s) => s.kind === 'opening' || ALWAYS_VISIBLE_FURNITURE_IDS.has(s.targetId)
+          ) || !entry.group.segments.some((s) => s.kind === 'furniture');
         const rootVis = id === activeCompositeId && (showFurnitureRef.current || showWithoutFurn);
         entry.root.visible = rootVis;
         if (rootVis) {
@@ -16790,6 +17231,46 @@ export function MappaCanvas3D({
                     compositeSegmentId: best.seg.id,
                   };
                 }
+              }
+            }
+          } else if (
+            hitSel.kind === 'furniture' &&
+            hitSel.furniture.id === 'furn_cuc_finestra' &&
+            !hitSel.compositeSegmentId
+          ) {
+            const cucCg = modelRef.current.compositeWalls.find(
+              (c) => c.id === 'composite_cuc_est'
+            );
+            if (cucCg) {
+              const cgDx = cucCg.x2 - cucCg.x1;
+              const cgDz = cucCg.z2 - cucCg.z1;
+              const cgLen = Math.hypot(cgDx, cgDz) || 1;
+              const cgUx = cgDx / cgLen;
+              const cgUz = cgDz / cgLen;
+              const segSum = cucCg.segments.reduce((s, item) => s + item.lengthM, 0) || cgLen;
+              const scale = cgLen / segSum;
+              let acc = 0;
+              let bestSeg: MappaCompositeSegment | null = null;
+              let bestDist = Infinity;
+              for (const seg of cucCg.segments) {
+                if (seg.targetId === 'furn_cuc_finestra') {
+                  const mid = (acc + seg.lengthM / 2) * scale;
+                  const midX = cucCg.x1 + cgUx * mid;
+                  const midZ = cucCg.z1 + cgUz * mid;
+                  const d = Math.hypot(midX - hit.point.x, midZ - hit.point.z);
+                  if (d < bestDist) {
+                    bestDist = d;
+                    bestSeg = seg;
+                  }
+                }
+                acc += seg.lengthM;
+              }
+              if (bestSeg) {
+                hitSel = {
+                  ...hitSel,
+                  compositeGroupId: cucCg.id,
+                  compositeSegmentId: bestSeg.id,
+                };
               }
             }
           }

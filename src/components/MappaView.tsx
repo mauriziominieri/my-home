@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { HomeArticleRecord, ProductResearchRecord } from '../types/home';
 import {
+  ALWAYS_VISIBLE_FURNITURE_IDS,
   areMappaConfigsEqual,
   buildMappaModel,
   DEFAULT_MAPPA_CONFIG,
@@ -438,8 +439,14 @@ export function MappaView({
       terrazza_ovest: { items: [], itemsConfirmedCount: 0, confirmedCount: 0, totalCount: 0, unconfirmedCount: 0 },
     };
 
+    const compositeIds = new Set(model.compositeWalls.map((cg) => cg.id));
     for (const face of model.faces) {
-      if (coveredWallTargets.has(`face:${face.id}`)) continue;
+      if (
+        coveredWallTargets.has(`face:${face.id}`) ||
+        (face.compositeGroupId && compositeIds.has(face.compositeGroupId))
+      ) {
+        continue;
+      }
       map[face.roomId].items.push({
         kind: 'face',
         id: face.id,
@@ -451,7 +458,12 @@ export function MappaView({
       });
     }
     for (const op of model.openings) {
-      if (coveredWallTargets.has(`opening:${op.id}`)) continue;
+      if (
+        coveredWallTargets.has(`opening:${op.id}`) ||
+        (op.compositeGroupId && compositeIds.has(op.compositeGroupId))
+      ) {
+        continue;
+      }
       map[op.roomId].items.push({
         kind: 'opening',
         id: op.id,
@@ -582,6 +594,7 @@ export function MappaView({
       let globalTotalItems = 0;
 
       for (const furn of model.furniture) {
+        if (furn.id === 'furn_cuc_finestra') continue;
         const isLinked = Boolean(
           resolveFurnitureEffectiveLinkedProductId(furn, model.furniture).productId
         );
@@ -888,7 +901,7 @@ export function MappaView({
     const counts = new Map<string, { segmentId: string; groupId: MappaCompositeWallGroupId } | 'multi'>();
     for (const cg of model.compositeWalls) {
       for (const seg of cg.segments) {
-        if (seg.targetKind === 'opening' && seg.id.includes('cornice')) continue;
+        if (seg.kind === 'opening' && seg.id.includes('cornice')) continue;
         const key = `${seg.targetKind}:${seg.targetId}`;
         if (!counts.has(key)) {
           counts.set(key, { segmentId: seg.id, groupId: cg.id });
@@ -1244,6 +1257,16 @@ export function MappaView({
           }
         }
       }
+    } else if (!resolved.compositeSegmentId && resolved.kind === 'opening' && resolved.opening.kind === 'door') {
+      const match = uniqueSegmentByTargetKey.get(`opening:${resolved.opening.id}`);
+      if (match) {
+        resolved = {
+          ...resolved,
+          focusPart: 'upper',
+          compositeGroupId: match.groupId,
+          compositeSegmentId: match.segmentId,
+        };
+      }
     }
 
     setSelection((prev) => {
@@ -1284,7 +1307,9 @@ export function MappaView({
         };
       }
       const isHiddenFurn =
-        prev.kind === 'furniture' && prev.furniture.id !== 'furn_cuc_finestra';
+        prev.kind === 'furniture' &&
+        prev.furniture.id !== 'furn_cuc_finestra' &&
+        !ALWAYS_VISIBLE_FURNITURE_IDS.has(prev.furniture.id);
       const isVisibleDisplaySeg =
         cg !== undefined &&
         getDisplayCompositeEntries(cg, false).some(
@@ -1418,11 +1443,7 @@ export function MappaView({
                 title={formatSimpleWallTitle(seg.label)}
                 className={`px-2 py-1 rounded-md border text-left transition-colors inline-flex items-baseline gap-1.5 whitespace-nowrap shrink-0 ${
                   isActive
-                    ? seg.kind === 'opening'
-                      ? 'bg-sky-600 border-sky-500 text-white'
-                      : seg.kind === 'furniture'
-                        ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-indigo-600 border-indigo-500 text-white'
+                    ? 'bg-indigo-600 border-indigo-500 text-white'
                     : isConfirmedSeg
                       ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
                       : 'bg-white dark:bg-white/[0.06] border-slate-200 dark:border-white/15 text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10'
@@ -2533,7 +2554,11 @@ export function MappaView({
       const next = !prev;
       if (!next) {
         setSelection((cur) =>
-          cur?.kind === 'furniture' && cur.furniture.id !== 'furn_cuc_finestra' ? null : cur
+          cur?.kind === 'furniture' &&
+          cur.furniture.id !== 'furn_cuc_finestra' &&
+          !ALWAYS_VISIBLE_FURNITURE_IDS.has(cur.furniture.id)
+            ? null
+            : cur
         );
       }
       return next;
@@ -3089,8 +3114,6 @@ export function MappaView({
                           </div>
                         </div>
                       )}
-
-                      {activeComposite && !isGlassSeg && renderCompositeBreakdown(activeComposite)}
                     </div>
                   );
                 })()
@@ -3164,8 +3187,6 @@ export function MappaView({
                       </button>
                     </div>
                   </div>
-
-                  {activeComposite && renderCompositeBreakdown(activeComposite)}
 
                   {activeSelection.face.editableParamKey &&
                     !readOnly &&
@@ -3483,20 +3504,38 @@ export function MappaView({
                       {op.vetrataSpec && (
                         <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap gap-1 text-[10px] tabular-nums">
                           {[
+                            {
+                              lbl: op.orientation === 'h' ? 'Corn. O' : 'Corn. N',
+                              val: op.vetrataSpec.outerStartM,
+                              glass: false,
+                            },
                             { lbl: 'Interna', val: op.vetrataSpec.innerStartM, glass: false },
-                            { lbl: 'Telaio N', val: op.vetrataSpec.stileStartM, glass: false },
+                            {
+                              lbl: op.orientation === 'h' ? 'Telaio O' : 'Telaio N',
+                              val: op.vetrataSpec.stileStartM,
+                              glass: false,
+                            },
                             { lbl: 'Vetro 1', val: op.vetrataSpec.pane1WidthM, glass: true },
                             { lbl: 'Centro', val: op.vetrataSpec.centerMullionM, glass: false },
                             { lbl: 'Vetro 2', val: op.vetrataSpec.pane2WidthM, glass: true },
-                            { lbl: 'Telaio S', val: op.vetrataSpec.stileEndM, glass: false },
+                            {
+                              lbl: op.orientation === 'h' ? 'Telaio E' : 'Telaio S',
+                              val: op.vetrataSpec.stileEndM,
+                              glass: false,
+                            },
+                            {
+                              lbl: op.orientation === 'h' ? 'Corn. E' : 'Corn. S',
+                              val: op.vetrataSpec.outerEndM,
+                              glass: false,
+                            },
                           ]
                             .filter((part) => part.val > 0.001)
                             .map((part) => (
                               <div
                                 key={part.lbl}
-                                className={`flex-1 min-w-[64px] rounded px-1.5 py-1 border ${
+                                className={`flex-1 min-w-[60px] rounded px-1.5 py-1 border ${
                                   part.glass
-                                    ? 'border-sky-300/70 bg-sky-50/80 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/35 dark:text-sky-200'
+                                    ? 'border-indigo-200/80 bg-indigo-50/60 text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-950/35 dark:text-indigo-200'
                                     : 'border-slate-200 bg-slate-50/80 text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-stone-200'
                                 }`}
                               >
@@ -3508,10 +3547,6 @@ export function MappaView({
                             ))}
                         </div>
                       )}
-
-                      {activeComposite &&
-                        (activeSelection.focusPart === 'upper' || op.kind === 'window') &&
-                        renderCompositeBreakdown(activeComposite)}
                     </div>
                   );
                 })()
@@ -4238,6 +4273,47 @@ export function MappaView({
                               </span>
                             </button>
                           )}
+                          {furn.id === 'furn_rip_ganci_cappotti' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  ripostiglio_ganci: !prev.ripostiglio_ganci,
+                                }))
+                              }
+                              title="Apri o chiudi i 6 ganci appendiabiti del ripostiglio"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.ripostiglio_ganci
+                                  ? 'Chiudi ganci'
+                                  : 'Apri ganci'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_mau_scatola_derivazione' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  maurizio_scatola_derivazione:
+                                    !prev.maurizio_scatola_derivazione,
+                                }))
+                              }
+                              title="Svita le 4 viti e apri il coperchio della scatola di derivazione"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.maurizio_scatola_derivazione
+                                  ? 'Riavvita coperchio'
+                                  : 'Svita coperchio'}
+                              </span>
+                            </button>
+                          )}
                           {furn.id === 'furn_cuc_forno_cassettone' && (
                             <button
                               type="button"
@@ -4871,7 +4947,9 @@ export function MappaView({
               summary.totalCount > 0
                 ? Math.round((summary.confirmedCount / summary.totalCount) * 100)
                 : 0;
-            const roomFurn = model.furniture.filter((f) => f.roomId === rm.id);
+            const roomFurn = model.furniture.filter(
+              (f) => f.roomId === rm.id && f.id !== 'furn_cuc_finestra'
+            );
             const roomProd = roomProductStats[rm.id];
             const roomFurnMeasures = roomFurnMeasureStats[rm.id];
             const roomSegs = roomSegmentStats[rm.id];
@@ -5466,7 +5544,7 @@ export function MappaView({
                                       (s) =>
                                         s.targetKind === seg.targetKind &&
                                         s.targetId === seg.targetId &&
-                                        !(s.targetKind === 'opening' && s.id.includes('cornice'))
+                                        !(s.kind === 'opening' && s.id.includes('cornice'))
                                     ).length === 1;
                                   const isSegTargetSelected =
                                     !isFullWallSelected &&
@@ -5475,7 +5553,7 @@ export function MappaView({
                                       : !isMergedBare &&
                                         isUniqueTargetInCg &&
                                         activeSelectionId === seg.targetId &&
-                                        !(seg.targetKind === 'opening' && seg.id.includes('cornice')));
+                                        !(seg.kind === 'opening' && seg.id.includes('cornice')));
                                   const kindLabel = isMergedBare
                                     ? 'Tratto libero (arredi nascosti)'
                                     : seg.kind === 'furniture'
@@ -5485,9 +5563,14 @@ export function MappaView({
                                           ? 'Cornice esterna'
                                           : seg.id.includes('cornice_int')
                                             ? 'Cornice interna'
-                                            : seg.id.includes('cornice')
-                                              ? 'Cornice'
-                                              : 'Apertura'
+                                            : seg.id.includes('cornice_vetro')
+                                              ? 'Cornice vetro'
+                                              : seg.id.includes('cornice')
+                                                ? 'Cornice'
+                                                : seg.id.includes('_vetro1') ||
+                                                    seg.id.includes('_vetro2')
+                                                  ? 'Vetro'
+                                                  : 'Apertura'
                                         : 'Tratto muro';
 
                                   return (
