@@ -763,6 +763,45 @@ export function normalizeSizeOptionKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, '');
 }
 
+const STORAGE_SIZE_VALUE_RE = /\b(\d+(?:[.,]\d+)?)\s*(mb|gb|tb)\b/i;
+
+function parseStorageSizeToMb(raw: string): number | null {
+  const match = raw.match(STORAGE_SIZE_VALUE_RE);
+  if (!match) return null;
+  const num = Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const unit = match[2].toLowerCase();
+  if (unit === 'tb') return num * 1024 * 1024;
+  if (unit === 'gb') return num * 1024;
+  return num;
+}
+
+/**
+ * Sorts storage capacity options (MB/GB/TB) in ascending order
+ * (e.g. 128 GB, 256 GB, 512 GB, 1 TB, 2 TB). Leaves non-storage
+ * options in their original relative order.
+ */
+export function sortSizeOptions(options: string[]): string[] {
+  if (options.length < 2) return options;
+  const entries = options.map((value, idx) => ({
+    value,
+    idx,
+    mb: parseStorageSizeToMb(value),
+  }));
+  const storageCount = entries.filter((e) => e.mb !== null).length;
+  if (storageCount < 2) return options;
+  return [...entries]
+    .sort((a, b) => {
+      if (a.mb !== null && b.mb !== null) {
+        return a.mb - b.mb || a.idx - b.idx;
+      }
+      if (a.mb !== null) return -1;
+      if (b.mb !== null) return 1;
+      return a.idx - b.idx;
+    })
+    .map((e) => e.value);
+}
+
 export function normalizeColorOptionKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -1152,14 +1191,14 @@ export function sanitizeProductComponents(raw: unknown): ProductResearchComponen
       item.priceEur = Math.min(1000000, Math.round(obj.priceEur * 100) / 100);
     }
     if (typeof obj.url === 'string') {
-      const trimmedUrl = obj.url.trim().slice(0, 1000);
-      if (/^https?:\/\/.+/.test(trimmedUrl)) {
+      const trimmedUrl = obj.url.replace(/[\r\n\t]+/g, '').trim().slice(0, 1000);
+      if (trimmedUrl.length >= 8 && /^https?:\/\/[^\r\n]+$/.test(trimmedUrl)) {
         item.url = trimmedUrl;
       }
     }
     if (typeof obj.imageUrl === 'string') {
-      const trimmedImg = obj.imageUrl.trim().slice(0, 1000);
-      if (/^https?:\/\/.+/.test(trimmedImg)) {
+      const trimmedImg = obj.imageUrl.replace(/[\r\n\t]+/g, '').trim().slice(0, 1000);
+      if (trimmedImg.length >= 8 && /^https?:\/\/[^\r\n]+$/.test(trimmedImg)) {
         item.imageUrl = trimmedImg;
       }
     }
@@ -1275,14 +1314,14 @@ export function sanitizeProductPeripherals(
       item.priceEur = Math.min(1000000, Math.round(obj.priceEur * 100) / 100);
     }
     if (typeof obj.url === 'string') {
-      const trimmedUrl = obj.url.trim().slice(0, 1000);
-      if (/^https?:\/\/.+/.test(trimmedUrl)) {
+      const trimmedUrl = obj.url.replace(/[\r\n\t]+/g, '').trim().slice(0, 1000);
+      if (trimmedUrl.length >= 8 && /^https?:\/\/[^\r\n]+$/.test(trimmedUrl)) {
         item.url = trimmedUrl;
       }
     }
     if (typeof obj.imageUrl === 'string') {
-      const trimmedImg = obj.imageUrl.trim().slice(0, 1000);
-      if (/^https?:\/\/.+/.test(trimmedImg)) {
+      const trimmedImg = obj.imageUrl.replace(/[\r\n\t]+/g, '').trim().slice(0, 1000);
+      if (trimmedImg.length >= 8 && /^https?:\/\/[^\r\n]+$/.test(trimmedImg)) {
         item.imageUrl = trimmedImg;
       }
     }

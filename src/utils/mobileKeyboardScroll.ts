@@ -1124,6 +1124,7 @@ export function attachOverlayVisualViewportSync(
   };
   registeredOverlays.push(overlaySession);
 
+  const isAndroid = /Android/i.test(navigator.userAgent || '');
   let rafId: number | null = null;
   let kbFalseTimerId: number | null = null;
   let kbCollapseLayoutTimerId: number | null = null;
@@ -1242,11 +1243,11 @@ export function attachOverlayVisualViewportSync(
       sheetEl.contains(document.activeElement);
 
     if (!shouldApplyMobileLayout() || !vv) {
-      if (wasKbOpen && !isExplicitBlur && (activeInSheet || inFocusHandoff || !forceCollapseLayout)) {
-        if (!activeInSheet && kbCollapseLayoutTimerId === null) {
+      if (wasKbOpen && !isExplicitBlur && (inFocusHandoff || !forceCollapseLayout)) {
+        if (kbCollapseLayoutTimerId === null) {
           const waitMs = inFocusHandoff
             ? Math.max(180, Math.ceil(focusHandoffUntil - now) + 30)
-            : 220;
+            : 180;
           scheduleKbCollapseCheck(waitMs);
         }
         return;
@@ -1262,6 +1263,14 @@ export function attachOverlayVisualViewportSync(
       if (wasKbOpen) {
         wasKbOpen = false;
         lastStableKbVvHeight = 0;
+        if (
+          isAndroid &&
+          activeInSheet &&
+          touchStartEditable === null &&
+          document.activeElement instanceof HTMLElement
+        ) {
+          document.activeElement.blur();
+        }
         scheduleResetLockedMobileViewportScroll();
       }
       return;
@@ -1272,12 +1281,14 @@ export function attachOverlayVisualViewportSync(
       clearKbCollapseLayoutTimer();
       lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
     } else if (wasKbOpen) {
-      if (!isExplicitBlur && (activeInSheet || inFocusHandoff || !forceCollapseLayout)) {
+      // Android Back closes the soft keyboard without blurring the focused input, so
+      // activeInSheet alone must never permanently block sheet collapse once vv recovers.
+      if (!isExplicitBlur && (inFocusHandoff || !forceCollapseLayout)) {
         notifyKbState(false);
-        if (!activeInSheet && kbCollapseLayoutTimerId === null) {
+        if (kbCollapseLayoutTimerId === null) {
           const waitMs = inFocusHandoff
             ? Math.max(180, Math.ceil(focusHandoffUntil - now) + 30)
-            : 220;
+            : 180;
           scheduleKbCollapseCheck(waitMs);
         }
         return;
@@ -1343,10 +1354,19 @@ export function attachOverlayVisualViewportSync(
         sheetEl.style.paddingBottom = '';
       }
 
-      if (wasKbOpen) {
+      const didReturnFromKeyboard = wasKbOpen;
+      wasKbOpen = false;
+      if (didReturnFromKeyboard) {
+        if (
+          isAndroid &&
+          activeInSheet &&
+          touchStartEditable === null &&
+          document.activeElement instanceof HTMLElement
+        ) {
+          document.activeElement.blur();
+        }
         scheduleResetLockedMobileViewportScroll();
       }
-      wasKbOpen = false;
     } else {
       clearKbReturnAnimation();
       const cs = window.getComputedStyle(backdropEl);
@@ -1663,6 +1683,9 @@ export function attachOverlayVisualViewportSync(
     }
     if (performance.now() - allowKbBlurPressedAt > 600) {
       extendFocusHandoff(280);
+      if (kbCollapseLayoutTimerId === null) {
+        scheduleKbCollapseCheck(310);
+      }
     }
   };
 

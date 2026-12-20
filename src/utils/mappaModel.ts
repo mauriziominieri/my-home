@@ -489,6 +489,8 @@ export type MappaFurnitureId =
   | 'furn_mau_sedia'
   | 'furn_mau_monitor_sx'
   | 'furn_mau_monitor_dx'
+  | 'furn_mau_laptop_hp'
+  | 'furn_mau_iphone'
   | 'furn_mau_pc_tower'
   | 'furn_mau_scaffale'
   | 'furn_mau_chitarra_acustica'
@@ -499,6 +501,7 @@ export type MappaFurnitureId =
   | 'furn_mau_poltrona'
   | 'furn_mau_sedie_pieghevoli'
   | 'furn_mau_cyclette'
+  | 'furn_mau_telecamera'
   | 'furn_mau_tenda'
   | 'furn_rob_scrivania'
   | 'furn_rob_sedia'
@@ -552,7 +555,9 @@ export type MappaFurnitureId =
   | 'furn_cuc_sgabelli'
   | 'furn_cuc_frigo'
   | 'furn_cuc_forno'
+  | 'furn_cuc_forno_cassettone'
   | 'furn_cuc_microonde'
+  | 'furn_cuc_forno_dispensa'
   | 'furn_cuc_dispensa'
   | 'furn_ospiti_mobile'
   | 'furn_ospiti_specchio'
@@ -598,7 +603,11 @@ export type MappaFurnitureId =
   | 'furn_terrazza_armadio_mau'
   | 'furn_terrazza_ariston';
 
-export type MappaFurnitureGroupId = 'group_cucina_veneta' | 'group_febal' | 'group_telecamerina';
+export type MappaFurnitureGroupId =
+  | 'group_cucina_veneta'
+  | 'group_febal'
+  | 'group_telecamerina'
+  | 'group_tende_sole';
 
 export interface MappaFurnitureGroup {
   id: MappaFurnitureGroupId;
@@ -614,6 +623,8 @@ export type MappaFurnitureKind =
   | 'desk'
   | 'desk_chair'
   | 'monitor'
+  | 'laptop'
+  | 'smartphone'
   | 'pc_tower'
   | 'wire_rack'
   | 'guitar'
@@ -10017,6 +10028,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     links.furn_mat_letto ??
     links.furn_mat_armadio;
 
+  const sharedCamProductId =
+    links.furn_salone_telecamera ??
+    links.furn_mat_telecamera ??
+    links.furn_rob_telecamera ??
+    links.furn_mau_telecamera;
+
   const furniture: MappaFurnitureItem[] = [
     {
       id: 'furn_mau_scrivania',
@@ -10101,6 +10118,50 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         orientation: deskOrientation,
         colorHex: '#18181b',
         linkedProductId: links.furn_mau_monitor_dx,
+      };
+    })(),
+    (() => {
+      const pos = deskLocalToWorld(-0.04, 0.1);
+      return {
+        id: 'furn_mau_laptop_hp' as const,
+        kind: 'laptop' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'PC Portatile Aziendale HP',
+        subtitle: 'Portatile aziendale chiuso sulla scrivania · 32 × 22 × H 1,8cm',
+        widthM: 0.32,
+        depthM: 0.22,
+        heightM: 0.018,
+        baseY: 0.754,
+        spanX: deskOrientation === 'nord' ? 0.32 : 0.22,
+        spanZ: deskOrientation === 'nord' ? 0.22 : 0.32,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#d4d4d8',
+        linkedProductId: links.furn_mau_laptop_hp,
+      };
+    })(),
+    (() => {
+      const pos = deskLocalToWorld(-0.41, 0.12);
+      return {
+        id: 'furn_mau_iphone' as const,
+        kind: 'smartphone' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'iPhone 17 Pro Max',
+        subtitle: 'Arancione cosmico sulla scrivania · 7,8 × 16,3 × H 0,9cm',
+        widthM: 0.078,
+        depthM: 0.163,
+        heightM: 0.009,
+        baseY: 0.75,
+        spanX: deskOrientation === 'nord' ? 0.078 : 0.163,
+        spanZ: deskOrientation === 'nord' ? 0.163 : 0.078,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#ea580c',
+        linkedProductId: links.furn_mau_iphone,
       };
     })(),
     {
@@ -10301,6 +10362,29 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       linkedProductId: links.furn_mau_cyclette,
     },
     {
+      id: 'furn_mau_telecamera',
+      kind: 'security_camera',
+      roomId: 'camera_maurizio',
+      roomName: 'Camera Maurizio',
+      label: 'Telecamerina Wi-Fi',
+      subtitle: 'Parete Sud dopo la cyclette pieghevole · punta verso la Vetrata Camera Maurizio',
+      widthM: 0.07,
+      depthM: 0.07,
+      heightM: 0.08,
+      baseY: 0.016,
+      spanX: 0.07,
+      spanZ: 0.07,
+      cx: 1.34,
+      cz: r3(mSouthZ - 0.14),
+      orientation: 'sud',
+      colorHex: '#f8fafc',
+      linkedProductId: sharedCamProductId,
+      groupId: 'group_telecamerina',
+      groupLabel: 'Telecamerina Wi-Fi',
+      groupPrimaryId: 'furn_salone_telecamera',
+      groupRoleLabel: 'Camera Maurizio',
+    },
+    {
       id: 'furn_mau_tenda',
       kind: 'curtain',
       roomId: 'camera_maurizio',
@@ -10434,7 +10518,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: r3(robDoorEndZ + 0.16 + 0.48 / 2 - 0.08),
       orientation: 'ovest',
       colorHex: '#f8fafc',
-      linkedProductId: links.furn_rob_telecamera ?? links.furn_salone_telecamera,
+      linkedProductId: sharedCamProductId,
       groupId: 'group_telecamerina',
       groupLabel: 'Telecamerina Wi-Fi',
       groupPrimaryId: 'furn_salone_telecamera',
@@ -10713,7 +10797,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         cz: r3(comoCz - 0.27),
         orientation: 'ovest' as const,
         colorHex: '#f8fafc',
-        linkedProductId: undefined,
+        linkedProductId: sharedCamProductId,
         groupId: 'group_telecamerina' as const,
         groupLabel: 'Telecamerina Wi-Fi',
         groupPrimaryId: 'furn_salone_telecamera' as const,
@@ -10816,7 +10900,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: r3(cassettoniCz + 0.08),
       orientation: 'nord',
       colorHex: '#f8fafc',
-      linkedProductId: links.furn_salone_telecamera ?? links.furn_mat_telecamera,
+      linkedProductId: sharedCamProductId,
       groupId: 'group_telecamerina',
       groupLabel: 'Telecamerina Wi-Fi',
       groupPrimaryId: 'furn_salone_telecamera',
@@ -11185,18 +11269,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           role: 'Cassettoni induzione',
         },
         {
-          id: 'furn_cuc_lavastoviglie',
-          frac: 0.16,
-          label: 'Anta Lavastoviglie',
-          subtitle: 'Modulo incasso lavastoviglie tra piano induzione e lavello (misure stimate)',
-          role: 'Lavastoviglie',
-        },
-        {
           id: 'furn_cuc_cassettoni_lavello',
           frac: 0.23,
           label: 'Cassettoni sotto Lavello',
           subtitle: '2 cassettoni bianchi opachi con gola antracite sotto il lavello 2 vasche (misure stimate)',
           role: 'Cassettoni lavello',
+        },
+        {
+          id: 'furn_cuc_lavastoviglie',
+          frac: 0.16,
+          label: 'Anta Lavastoviglie',
+          subtitle: 'Modulo incasso lavastoviglie a destra (sud) del lavello 2 vasche (misure stimate)',
+          role: 'Lavastoviglie',
         },
         {
           id: 'furn_cuc_cassettoni_sud',
@@ -11428,15 +11512,16 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'cucina',
       roomName: 'Cucina',
       label: 'Set 2 Sgabelli Rossi Cucina',
-      subtitle: '2 sgabelli in velluto bordeaux sotto la penisola in noce (36 × 36 × H 88cm cad.)',
+      subtitle:
+        '2 sgabelli in velluto bordeaux sui due lati opposti della penisola in noce (36 × 36 × H 88cm cad.)',
       widthM: 0.36,
       depthM: 0.36,
       heightM: 0.88,
       baseY: 0,
-      spanX: 0.81,
-      spanZ: 0.38,
-      cx: r3(cucEastX - cucBaseDepthM - 0.465),
-      cz: r3(saloneEndZ + 0.8),
+      spanX: 0.38,
+      spanZ: 1.06,
+      cx: r3(cucEastX - cucBaseDepthM - 0.69),
+      cz: r3(saloneEndZ + 0.33),
       orientation: 'sud',
       colorHex: '#881337',
       linkedProductId: links.furn_cuc_sgabelli,
@@ -11534,6 +11619,54 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       orientation: 'ovest',
       colorHex: '#18181b',
       linkedProductId: links.furn_cuc_microonde,
+    },
+    {
+      id: 'furn_cuc_forno_cassettone',
+      kind: 'kitchen_module',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Cassettone sotto Forno',
+      subtitle:
+        'Colonna centrale · cassetto estraibile sotto il forno · bianco opaco',
+      widthM: cucColApplianceWidthM,
+      depthM: cucColDepthM,
+      heightM: 0.61,
+      baseY: 0.111,
+      spanX: cucColDepthM,
+      spanZ: cucColApplianceWidthM,
+      cx: cucColCx,
+      cz: cucColFornoCz,
+      orientation: 'ovest',
+      colorHex: '#fafaf9',
+      linkedProductId: links.furn_cuc_forno_cassettone,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Cassettone forno',
+    },
+    {
+      id: 'furn_cuc_forno_dispensa',
+      kind: 'kitchen_module',
+      roomId: 'cucina',
+      roomName: 'Cucina',
+      label: 'Dispensa sopra Microonde',
+      subtitle:
+        'Colonna centrale · anta quadrata superiore sopra il microonde · bianco opaco',
+      widthM: cucColApplianceWidthM,
+      depthM: cucColDepthM,
+      heightM: r3(Math.max(0.25, cucColHeightM - 1.719)),
+      baseY: 1.719,
+      spanX: cucColDepthM,
+      spanZ: cucColApplianceWidthM,
+      cx: cucColCx,
+      cz: cucColFornoCz,
+      orientation: 'ovest',
+      colorHex: '#fafaf9',
+      linkedProductId: links.furn_cuc_forno_dispensa,
+      groupId: 'group_cucina_veneta',
+      groupLabel: 'Cucina Veneta Cucine',
+      groupPrimaryId: 'furn_cuc_veneta',
+      groupRoleLabel: 'Dispensa microonde',
     },
     {
       id: 'furn_cuc_frigo',
@@ -12267,7 +12400,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                   cz: r3((zA + zB) / 2),
                   orientation: 'ovest' as const,
                   colorHex: '#f4f1ea',
-                  linkedProductId: links[m.id],
+                  linkedProductId:
+                    links[m.id] ??
+                    links.furn_tovest_tenda_1 ??
+                    links.furn_tovest_tenda_2 ??
+                    links.furn_tovest_tenda_3 ??
+                    links.furn_tovest_tenda_4,
+                  groupId: 'group_tende_sole' as const,
                 };
               });
             })(),
@@ -12605,6 +12744,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const venetaGroupMembers = furniture.filter((f) => f.groupId === 'group_cucina_veneta');
   const febalGroupMembers = furniture.filter((f) => f.groupId === 'group_febal');
   const camGroupMembers = furniture.filter((f) => f.groupId === 'group_telecamerina');
+  const tendeSoleGroupMembers = furniture.filter((f) => f.groupId === 'group_tende_sole');
   const furnitureGroups: MappaFurnitureGroup[] = [
     ...(venetaGroupMembers.length > 0
       ? [
@@ -12639,12 +12779,26 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           {
             id: 'group_telecamerina' as const,
             roomId: 'salone' as const,
-            roomName: 'Salone · Camera Matrimoniale',
-            label: 'Telecamerina Wi-Fi (×2)',
+            roomName: 'Salone · Matrimoniale · Roberta · Maurizio',
+            label: 'Telecamerina Wi-Fi (×4)',
             subtitle:
-              'Stesso modello di telecamera in Salone (sopra i cassettoni) e in Camera Matrimoniale (sopra il comò)',
+              'Stesso modello di telecamera in Salone, Camera Matrimoniale, Camera Roberta e Camera Maurizio (dopo la cyclette, verso la vetrata)',
             primaryFurnitureId: 'furn_salone_telecamera' as const,
             memberIds: camGroupMembers.map((m) => m.id),
+          },
+        ]
+      : []),
+    ...(tendeSoleGroupMembers.length > 0
+      ? [
+          {
+            id: 'group_tende_sole' as const,
+            roomId: 'terrazza_ovest' as const,
+            roomName: 'Terrazza Ovest',
+            label: 'Tende da sole (×4)',
+            subtitle:
+              'Stesso modello di tenda a caduta esterna sulle 4 campate di Terrazza Ovest',
+            primaryFurnitureId: 'furn_tovest_tenda_1' as const,
+            memberIds: tendeSoleGroupMembers.map((m) => m.id),
           },
         ]
       : []),

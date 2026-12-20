@@ -18,7 +18,6 @@ import {
   Link2,
   List,
   Loader2,
-  MapPin,
   Paperclip,
   Pencil,
   Pin,
@@ -88,6 +87,7 @@ import { isVaultLockedError } from '../utils/vaultCrypto';
 import {
   areProductComponentsEqual,
   computeMissingLiveOptions,
+  computeProductComponentsTotal,
   DEFAULT_RESEARCH_ROOM_ORDER,
   EXTRA_FAMILY_COVERAGE_INFO,
   findColorImageUrl,
@@ -134,15 +134,14 @@ import {
   sanitizeProductPeripherals,
   sanitizeSizePricesMap,
   SortDirection,
+  sortSizeOptions,
   splitResearchSpecsAndInfo as splitSpecsAndInfo,
 } from '../utils/researchHelpers';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
-import {
-  ResearchComponentsEditor,
-  ResearchComponentsList,
-} from './ResearchComponentsEditor';
+import { LinkedFurnitureMapLinks } from './LinkedFurnitureMapLinks';
+import { ResearchComponentsList } from './ResearchComponentsEditor';
 import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
@@ -597,7 +596,7 @@ function SizeFieldInput({
 }) {
   const focusValueRef = useRef(value);
   const cleanOptions = Array.isArray(options)
-    ? options.map((o) => o.trim()).filter(Boolean)
+    ? sortSizeOptions(options.map((o) => o.trim()).filter(Boolean))
     : [];
 
   return (
@@ -3412,11 +3411,13 @@ export function ResearchesView({
     setEditSize(effective.size || '');
     setEditAvailableSizes(
       effective.availableSizes && effective.availableSizes.length > 0
-        ? mergePreservedVariantOptions({
-            previousOptions: effective.availableSizes,
-            extraOptions: [effective.size, item.size],
-            normalizeKey: normalizeSizeOptionKey,
-          }) || []
+        ? sortSizeOptions(
+            mergePreservedVariantOptions({
+              previousOptions: effective.availableSizes,
+              extraOptions: [effective.size, item.size],
+              normalizeKey: normalizeSizeOptionKey,
+            }) || []
+          )
         : []
     );
     setEditSizePrices(effective.sizePrices);
@@ -3475,11 +3476,13 @@ export function ResearchesView({
         : undefined;
     const mergedEditSizes =
       editAvailableSizes.length > 0
-        ? mergePreservedVariantOptions({
-            previousOptions: editAvailableSizes,
-            extraOptions: [cleanEditSize || undefined],
-            normalizeKey: normalizeSizeOptionKey,
-          })
+        ? sortSizeOptions(
+            mergePreservedVariantOptions({
+              previousOptions: editAvailableSizes,
+              extraOptions: [cleanEditSize || undefined],
+              normalizeKey: normalizeSizeOptionKey,
+            }) || []
+          )
         : undefined;
 
     const resolvedEditFamilyWarranty = editFamilyWarranty
@@ -3710,12 +3713,14 @@ export function ResearchesView({
         (item.availableSizes?.length || 0) > 0 ||
         (inspected.availableSizes?.length || 0) > 0;
       const nextAvailableSizes = hasMultiSizeSource
-        ? mergePreservedVariantOptions({
-            previousOptions: item.availableSizes,
-            liveOptions: inspected.availableSizes,
-            extraOptions: [item.size, inspected.size],
-            normalizeKey: normalizeSizeOptionKey,
-          })
+        ? sortSizeOptions(
+            mergePreservedVariantOptions({
+              previousOptions: item.availableSizes,
+              liveOptions: inspected.availableSizes,
+              extraOptions: [item.size, inspected.size],
+              normalizeKey: normalizeSizeOptionKey,
+            }) || []
+          )
         : item.availableSizes;
 
       const prevUnavailable =
@@ -6333,6 +6338,15 @@ export function ResearchesView({
               buildPreservedUpdatePayload(item, { components: nextComponents })
             );
           }}
+          onAddComponent={async (item, nextComponent) => {
+            if (readOnly) return;
+            const current = sanitizeProductComponents(item.components) || [];
+            const nextComponents = [...current, nextComponent].slice(0, 24);
+            await onUpdateResearch(
+              item.id,
+              buildPreservedUpdatePayload(item, { components: nextComponents })
+            );
+          }}
           onDeleteComponent={async (item, componentId) => {
             if (readOnly) return;
             const current = sanitizeProductComponents(item.components) || [];
@@ -8090,11 +8104,13 @@ export function ResearchesView({
             const baseSizesList = effectiveItem.availableSizes || item.availableSizes;
             const allAvailableSizes =
               baseSizesList && baseSizesList.length > 0
-                ? mergePreservedVariantOptions({
-                    previousOptions: baseSizesList,
-                    extraOptions: [effectiveItem.size, item.size],
-                    normalizeKey: normalizeSizeOptionKey,
-                  }) || []
+                ? sortSizeOptions(
+                    mergePreservedVariantOptions({
+                      previousOptions: baseSizesList,
+                      extraOptions: [effectiveItem.size, item.size],
+                      normalizeKey: normalizeSizeOptionKey,
+                    }) || []
+                  )
                 : [];
             const unavailableVariants =
               unavailableVariantsById[item.id] ?? readCachedUnavailableVariants(item.url);
@@ -8588,26 +8604,6 @@ export function ResearchesView({
                       />
                     </div>
                   </div>
-                  <ResearchComponentsEditor
-                    components={editComponents}
-                    onChange={setEditComponents}
-                    onApplyTotalToPrice={(totalEur) =>
-                      setEditPrice(String(totalEur).replace('.', ','))
-                    }
-                    onApplyTotalToPaid={(totalEur) =>
-                      setEditPaidPrice(String(totalEur).replace('.', ','))
-                    }
-                    showApplyToPaid={editStatus === 'acquistato'}
-                    onInspectComponentUrl={async (url) => {
-                      const inspected = await inspectProductLink(url);
-                      return {
-                        title: inspected.title,
-                        imageUrl: inspected.imageUrl,
-                        store: inspected.store,
-                        priceEur: inspected.priceEur,
-                      };
-                    }}
-                  />
                   <div className="space-y-1">
                     <label
                       htmlFor={`researchEditParentProduct_${item.id}`}
@@ -8852,31 +8848,102 @@ export function ResearchesView({
               ) : null;
             };
 
+            const linkedPeripherals = allResearches.filter(
+              (r) =>
+                r.id !== item.id &&
+                sanitizeParentProductId(getEffectiveItem(r).parentProductId) === item.id
+            );
+            const pcComponentsTotalEur = computeProductComponentsTotal(effectiveItem.components);
+            const manualPeripheralsTotalEur = computeProductComponentsTotal(
+              effectiveItem.peripherals
+            );
+            const linkedPeripheralsTotalEur = linkedPeripherals.reduce((acc, rec) => {
+              const effRec = getEffectiveItem(rec);
+              const val =
+                typeof effRec.paidPriceEur === 'number' && Number.isFinite(effRec.paidPriceEur)
+                  ? effRec.paidPriceEur
+                  : typeof effRec.priceEur === 'number' && Number.isFinite(effRec.priceEur)
+                    ? effRec.priceEur
+                    : 0;
+              return acc + val;
+            }, 0);
+            const peripheralsTotalEur =
+              Math.round((manualPeripheralsTotalEur + linkedPeripheralsTotalEur) * 100) / 100;
+            const pcStationTotalEur =
+              Math.round((pcComponentsTotalEur + peripheralsTotalEur) * 100) / 100;
+
             const renderPriceBlock = (alignRightOnDesktop: boolean) => {
               const hasListPrice = typeof effectiveItem.priceEur === 'number';
+              const hasComputedStationPrice = !hasListPrice && pcStationTotalEur > 0;
+              const stationWithListPrice =
+                hasListPrice && peripheralsTotalEur > 0
+                  ? Math.round(
+                      ((pcComponentsTotalEur > 0
+                        ? pcComponentsTotalEur
+                        : effectiveItem.priceEur!) +
+                        peripheralsTotalEur) *
+                        100
+                    ) / 100
+                  : 0;
               const stackAlignClass = alignRightOnDesktop
                 ? 'items-start md:items-end'
                 : 'items-start';
+              const subAlignClass = alignRightOnDesktop ? 'md:text-right' : '';
 
               return (
                 <div className={`flex flex-col ${stackAlignClass} gap-1 min-w-0`}>
                   {hasListPrice ? (
-                    <span
-                      className={`inline-flex items-center gap-1.5 font-mono ${
-                        alignRightOnDesktop
-                          ? 'text-base sm:text-lg md:text-xl'
-                          : 'text-lg sm:text-xl'
-                      } font-bold tabular-nums leading-none ${
-                        isPriceChanged
-                          ? 'px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200 ring-1 ring-amber-400/70'
-                          : 'text-slate-900 dark:text-white'
-                      }`}
-                    >
-                      <span>{formatEuroIt(effectiveItem.priceEur!)}</span>
-                      {lazySizePriceLoadingIds[item.id] && (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600 dark:text-sky-400" />
-                      )}
-                    </span>
+                    <>
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-mono ${
+                          alignRightOnDesktop
+                            ? 'text-base sm:text-lg md:text-xl'
+                            : 'text-lg sm:text-xl'
+                        } font-bold tabular-nums leading-none ${
+                          isPriceChanged
+                            ? 'px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200 ring-1 ring-amber-400/70'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        <span>{formatEuroIt(effectiveItem.priceEur!)}</span>
+                        {lazySizePriceLoadingIds[item.id] && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600 dark:text-sky-400" />
+                        )}
+                      </span>
+                      {stationWithListPrice > 0 &&
+                        stationWithListPrice !== effectiveItem.priceEur && (
+                          <span
+                            className={`text-[10.5px] font-medium tabular-nums text-slate-500 dark:text-slate-400 ${subAlignClass}`}
+                          >
+                            Postazione: {formatEuroIt(stationWithListPrice)}
+                          </span>
+                        )}
+                    </>
+                  ) : hasComputedStationPrice ? (
+                    <>
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-mono ${
+                          alignRightOnDesktop
+                            ? 'text-base sm:text-lg md:text-xl'
+                            : 'text-lg sm:text-xl'
+                        } font-bold tabular-nums leading-none ${
+                          isPriceChanged
+                            ? 'px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200 ring-1 ring-amber-400/70'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        <span>{formatEuroIt(pcStationTotalEur)}</span>
+                      </span>
+                      <span
+                        className={`text-[10.5px] font-medium tabular-nums text-slate-500 dark:text-slate-400 ${subAlignClass}`}
+                      >
+                        {pcComponentsTotalEur > 0 && peripheralsTotalEur > 0
+                          ? `PC ${formatEuroIt(pcComponentsTotalEur)} · Perif. ${formatEuroIt(peripheralsTotalEur)}`
+                          : pcComponentsTotalEur > 0
+                            ? 'Da componenti'
+                            : 'Solo periferiche'}
+                      </span>
+                    </>
                   ) : (
                     <span
                       className={
@@ -9048,18 +9115,11 @@ export function ResearchesView({
                     <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
 
-                  {(linkedFurnitureByResearchId[item.id] || []).map((furn) => (
-                    <button
-                      key={furn.id}
-                      type="button"
-                      onClick={() => onOpenFurnitureOnMap?.(furn.id)}
-                      title={`Mostra "${furn.label}" nella mappa della casa`}
-                      className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:hover:text-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-500/35 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <MapPin className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
-                      <span>Mappa</span>
-                    </button>
-                  ))}
+                  <LinkedFurnitureMapLinks
+                    items={linkedFurnitureByResearchId[item.id] || []}
+                    variant="desktop"
+                    onSelect={(furnitureId) => onOpenFurnitureOnMap?.(furnitureId)}
+                  />
 
                   {inListFooter && (
                     <button
@@ -9125,25 +9185,6 @@ export function ResearchesView({
                             +{linkOnlyDocsCount} link
                           </span>
                         ) : null}
-                      </span>
-                    </button>
-                  )}
-                  {inListFooter && !readOnly && (
-                    <button
-                      type="button"
-                      disabled={isUploadingHere}
-                      onClick={() => triggerCardFileUpload(item)}
-                      title="Allega file"
-                      aria-label="Allega file"
-                      className="inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {isUploadingHere ? (
-                        <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
-                      ) : (
-                        <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {isUploadingHere ? 'Carico...' : 'Allega'}
                       </span>
                     </button>
                   )}
@@ -9645,11 +9686,6 @@ export function ResearchesView({
 
                   {/* 4b. Multi-component current, desired & peripherals lists (e.g., PC builds) */}
                   {(() => {
-                    const linkedPeripherals = allResearches.filter(
-                      (r) =>
-                        r.id !== item.id &&
-                        sanitizeParentProductId(getEffectiveItem(r).parentProductId) === item.id
-                    );
                     const linkablePeripheralCandidates = [...allResearches]
                       .filter(
                         (r) =>
@@ -9688,6 +9724,7 @@ export function ResearchesView({
                       linkablePeripheralCandidates={linkablePeripheralCandidates}
                       compact={!isSpecsExpanded}
                       readOnly={readOnly}
+                      showStationTotalFooter={false}
                       onUpdateComponent={async (componentId, nextComponent) => {
                         if (readOnly) return;
                         const current = sanitizeProductComponents(item.components) || [];
@@ -9709,6 +9746,15 @@ export function ResearchesView({
                             components:
                               nextComponents.length > 0 ? nextComponents : undefined,
                           })
+                        );
+                      }}
+                      onAddComponent={async (nextComponent) => {
+                        if (readOnly) return;
+                        const current = sanitizeProductComponents(item.components) || [];
+                        const nextComponents = [...current, nextComponent].slice(0, 24);
+                        await onUpdateResearch(
+                          item.id,
+                          buildPreservedUpdatePayload(item, { components: nextComponents })
                         );
                       }}
                       onAddDesiredComponent={async (nextComponent) => {

@@ -66,17 +66,21 @@ function parsePriceDraft(raw: string): number | undefined {
 }
 
 function normalizeComponentUrl(raw: string): { valid?: string; error?: string } {
-  const trimmed = raw.trim().slice(0, 1000);
+  const trimmed = raw.replace(/[\r\n\t]+/g, '').trim().slice(0, 1000);
   if (!trimmed) return {};
   const withScheme = /^https?:\/\//i.test(trimmed)
-    ? trimmed
+    ? trimmed.replace(/^https?:\/\//i, (m) => m.toLowerCase())
     : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#]|$)/i.test(trimmed)
       ? `https://${trimmed}`
       : trimmed;
-  if (!/^https?:\/\/\S+\.\S+/i.test(withScheme)) {
+  if (!/^https?:\/\/\S+\.\S+$/i.test(withScheme)) {
     return { error: 'Inserisci un link valido (es. https://www.amazon.it/...)' };
   }
-  return { valid: withScheme.slice(0, 1000) };
+  const finalUrl = withScheme.slice(0, 1000);
+  if (finalUrl.length < 8 || !/^https?:\/\/[^\r\n]+$/.test(finalUrl)) {
+    return { error: 'Inserisci un link valido (es. https://www.amazon.it/...)' };
+  }
+  return { valid: finalUrl };
 }
 
 function formatComponentSaveError(err: unknown): string {
@@ -84,22 +88,29 @@ function formatComponentSaveError(err: unknown): string {
   if (!raw) return 'Salvataggio del componente non riuscito.';
   const lower = raw.toLowerCase();
   if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+    let userId = '';
     let email = '';
     let emailVerified: boolean | undefined;
     let path = '';
+    let writeKeys: string[] = [];
     let ruleIssues: string[] = [];
     try {
       const parsed = JSON.parse(raw) as {
-        authInfo?: { email?: string; emailVerified?: boolean };
+        authInfo?: { userId?: string; email?: string; emailVerified?: boolean };
         path?: string;
+        writeKeys?: string[];
         ruleIssues?: string[];
       };
+      userId = typeof parsed?.authInfo?.userId === 'string' ? parsed.authInfo.userId : '';
       email = String(parsed?.authInfo?.email || '').trim().toLowerCase();
       emailVerified =
         typeof parsed?.authInfo?.emailVerified === 'boolean'
           ? parsed.authInfo.emailVerified
           : undefined;
       path = typeof parsed?.path === 'string' ? parsed.path : '';
+      writeKeys = Array.isArray(parsed?.writeKeys)
+        ? parsed.writeKeys.filter((x) => typeof x === 'string')
+        : [];
       ruleIssues = Array.isArray(parsed?.ruleIssues)
         ? parsed.ruleIssues.filter((x) => typeof x === 'string')
         : [];
@@ -115,14 +126,17 @@ function formatComponentSaveError(err: unknown): string {
     if (ruleIssues.length > 0) {
       return `Scrittura bloccata dalle regole Firestore (${ruleIssues.slice(0, 3).join('; ')}).`;
     }
+    const pathOwnerUid = path.startsWith('users/') ? path.split('/')[1] || '' : '';
     const details = [
       email ? `account: ${email}` : '',
+      userId && pathOwnerUid && userId !== pathOwnerUid ? `uid: ${userId}` : '',
       path ? `doc: ${path}` : '',
+      writeKeys.length > 0 ? `campi: ${writeKeys.join(', ')}` : '',
     ]
       .filter(Boolean)
       .join(', ');
     return details
-      ? `Permessi Firestore insufficienti (${details}). Verifica le regole pubblicate sul database attivo e la console del browser.`
+      ? `Permessi Firestore insufficienti (${details}). Controlla il log della console del browser o le regole pubblicate (pulsante Pubblica).`
       : 'Permessi Firestore insufficienti per salvare: verifica account autorizzato e regole sul database attivo.';
   }
   return raw;
@@ -885,6 +899,8 @@ interface ResearchComponentsListProps {
   linkablePeripheralCandidates?: ProductResearchRecord[];
   compact?: boolean;
   readOnly?: boolean;
+  showStationTotalFooter?: boolean;
+  onAddComponent?: (nextComponent: ProductResearchComponent) => Promise<void> | void;
   onUpdateComponent?: (
     componentId: string,
     nextComponent: ProductResearchComponent
@@ -917,6 +933,8 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   linkablePeripheralCandidates = [],
   compact = false,
   readOnly = true,
+  showStationTotalFooter = true,
+  onAddComponent,
   onUpdateComponent,
   onDeleteComponent,
   onAddDesiredComponent,
@@ -948,6 +966,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     target: ListTarget;
     component: AnySubItem;
   } | null>(null);
+  const [pendingPromote, setPendingPromote] = useState<AnySubItem | null>(null);
   const [editRole, setEditRole] = useState<string>('gpu');
   const [editName, setEditName] = useState('');
   const [editUrl, setEditUrl] = useState('');
@@ -967,8 +986,8 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     promise: Promise<InspectedComponentInfo | null>;
   } | null>(null);
 
-  // Quick-add form state (shared between desired components and peripherals)
-  const [addingTarget, setAddingTarget] = useState<'desired' | 'peripheral' | null>(null);
+  // Quick-add form state (shared between current, desired components and peripherals)
+  const [addingTarget, setAddingTarget] = useState<'current' | 'desired' | 'peripheral' | null>(null);
   const [addRole, setAddRole] = useState<string>('gpu');
   const [addName, setAddName] = useState('');
   const [addUrl, setAddUrl] = useState('');
@@ -1001,6 +1020,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
   const hasLinkedPeripherals = Boolean(linkedPeripherals && linkedPeripherals.length > 0);
   const totalPeripheralsCount = peripherals.length + linkedPeripherals.length;
   const hasPeripherals = hasManualPeripherals || hasLinkedPeripherals;
+  const canAddCurrent = !readOnly && Boolean(onAddComponent);
   const canEditCurrent = !readOnly && Boolean(onUpdateComponent);
   const canAddDesired = !readOnly && Boolean(onAddDesiredComponent);
   const canEditDesired = !readOnly && Boolean(onUpdateDesiredComponent);
@@ -1094,8 +1114,16 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     editFetchInFlightRef.current = null;
   };
 
-  const openAddForm = (target: 'desired' | 'peripheral') => {
-    if (target === 'desired' ? !canAddDesired : !canAddPeripheral) return;
+  const openAddForm = (target: 'current' | 'desired' | 'peripheral') => {
+    if (
+      target === 'current'
+        ? !canAddCurrent
+        : target === 'desired'
+          ? !canAddDesired
+          : !canAddPeripheral
+    ) {
+      return;
+    }
     closeEditor();
     setLinkingOpen(false);
     if (addFetchTimerRef.current !== null) {
@@ -1392,7 +1420,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       setSavingEdit(true);
       setEditError(null);
       const autoInfo = await runFetchPhotoForEdit(urlRes.valid, { silentIfMissing: true });
-      if (autoInfo?.imageUrl) resolvedImageUrl = autoInfo.imageUrl;
+      if (autoInfo?.imageUrl) {
+        const autoImgRes = normalizeComponentUrl(autoInfo.imageUrl);
+        if (autoImgRes.valid) resolvedImageUrl = autoImgRes.valid;
+      }
       if (!resolvedStore && autoInfo?.store) resolvedStore = autoInfo.store.slice(0, 60);
       if (resolvedPrice === undefined && typeof autoInfo?.priceEur === 'number' && autoInfo.priceEur > 0) {
         resolvedPrice = autoInfo.priceEur;
@@ -1458,19 +1489,31 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     }
   };
 
-  const handleCreateItem = async (target: 'desired' | 'peripheral') => {
-    const adder = target === 'peripheral' ? onAddPeripheral : onAddDesiredComponent;
+  const handleCreateItem = async (target: 'current' | 'desired' | 'peripheral') => {
+    const adder =
+      target === 'current'
+        ? onAddComponent
+        : target === 'peripheral'
+          ? onAddPeripheral
+          : onAddDesiredComponent;
     if (!adder || savingAdd) return;
     if (addFetchTimerRef.current !== null) {
       window.clearTimeout(addFetchTimerRef.current);
       addFetchTimerRef.current = null;
     }
-    const existingList = target === 'peripheral' ? peripherals : desiredComponents;
+    const existingList =
+      target === 'current'
+        ? components
+        : target === 'peripheral'
+          ? peripherals
+          : desiredComponents;
     if (existingList.length >= 24) {
       setAddError(
-        target === 'peripheral'
-          ? 'Hai raggiunto il limite massimo di 24 periferiche.'
-          : 'Hai raggiunto il limite massimo di 24 componenti desiderati.'
+        target === 'current'
+          ? 'Hai raggiunto il limite massimo di 24 componenti.'
+          : target === 'peripheral'
+            ? 'Hai raggiunto il limite massimo di 24 periferiche.'
+            : 'Hai raggiunto il limite massimo di 24 componenti desiderati.'
       );
       return;
     }
@@ -1499,7 +1542,10 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
       setAddError(null);
       const autoInfo = await runFetchPhotoForAdd(urlRes.valid, { silentIfMissing: true });
       if (!cleanName && autoInfo?.title) cleanName = autoInfo.title.trim().slice(0, 120);
-      if (autoInfo?.imageUrl) resolvedImageUrl = autoInfo.imageUrl;
+      if (autoInfo?.imageUrl) {
+        const autoImgRes = normalizeComponentUrl(autoInfo.imageUrl);
+        if (autoImgRes.valid) resolvedImageUrl = autoImgRes.valid;
+      }
       if (!resolvedStore && autoInfo?.store) resolvedStore = autoInfo.store.slice(0, 60);
       if (resolvedPrice === undefined && typeof autoInfo?.priceEur === 'number' && autoInfo.priceEur > 0) {
         resolvedPrice = autoInfo.priceEur;
@@ -1508,22 +1554,24 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     if (!cleanName) {
       setSavingAdd(false);
       setAddError(
-        target === 'peripheral'
-          ? 'Inserisci il nome della periferica.'
-          : 'Inserisci il nome del componente desiderato.'
+        target === 'current'
+          ? 'Inserisci il nome del componente.'
+          : target === 'peripheral'
+            ? 'Inserisci il nome della periferica.'
+            : 'Inserisci il nome del componente desiderato.'
       );
       return;
     }
     const cleanNotes = addNotes.trim().slice(0, 200) || undefined;
     const baseFields = {
-      id: `${target === 'peripheral' ? 'per' : 'des'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `${target === 'current' ? 'cmp' : target === 'peripheral' ? 'per' : 'des'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: cleanName,
       ...(typeof resolvedPrice === 'number' ? { priceEur: resolvedPrice } : {}),
       ...(urlRes.valid ? { url: urlRes.valid } : {}),
       ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
       ...(resolvedStore ? { store: resolvedStore } : {}),
       ...(cleanNotes ? { notes: cleanNotes } : {}),
-      ...(target === 'peripheral' ? { purchased: true } : {}),
+      ...(target === 'peripheral' || target === 'current' ? { purchased: true } : {}),
     };
     setSavingAdd(true);
     setAddError(null);
@@ -1534,6 +1582,12 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
           role: addRole as ProductPeripheralRole,
         };
         await onAddPeripheral!(nextPeripheral);
+      } else if (target === 'current') {
+        const nextComponent: ProductResearchComponent = {
+          ...baseFields,
+          role: addRole as ProductComponentRole,
+        };
+        await onAddComponent!(nextComponent);
       } else {
         const nextComponent: ProductResearchComponent = {
           ...baseFields,
@@ -1728,7 +1782,19 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isDesired && !readOnly && onPromoteDesiredComponent && (
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => setPendingPromote(cmp)}
+                title="Installato nel PC · sposta in Configurazione attuale"
+                className="h-7 px-2 rounded-md border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/35 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/45 inline-flex items-center gap-1 disabled:opacity-50"
+              >
+                <ArrowUp className="w-3 h-3" />
+                <span>Sposta in attuale</span>
+              </button>
+            )}
             {canDeleteThis && (
               <button
                 type="button"
@@ -1857,18 +1923,6 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
           </span>
 
           <div className="absolute top-1 right-1 flex items-center gap-0.5">
-            {isDesired && !readOnly && onPromoteDesiredComponent && (
-              <button
-                type="button"
-                onClick={() => void onPromoteDesiredComponent(cmp.id)}
-                title="Installato nel PC · sposta in Configurazione attuale"
-                aria-label={`Sposta ${cmp.name} nella configurazione attuale`}
-                className="w-[18px] h-[18px] rounded border border-emerald-300 dark:border-emerald-500/45 bg-white/95 dark:bg-slate-900/90 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:border-emerald-600 hover:text-white inline-flex items-center justify-center shadow-sm transition-colors"
-              >
-                <ArrowUp className="w-2.5 h-2.5" />
-              </button>
-            )}
-
             {canEditThis && (
               <button
                 type="button"
@@ -1937,25 +1991,34 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
     );
   };
 
-  const renderQuickAddForm = (target: 'desired' | 'peripheral') => {
+  const renderQuickAddForm = (target: 'current' | 'desired' | 'peripheral') => {
+    const isCurrent = target === 'current';
     const isPeripheral = target === 'peripheral';
     const roleOptions = isPeripheral ? PRODUCT_PERIPHERAL_ROLES : PRODUCT_COMPONENT_ROLES;
     const borderClass = isPeripheral
       ? 'border-teal-300 dark:border-teal-500/45 focus:border-teal-500'
-      : 'border-amber-300 dark:border-amber-500/45 focus:border-amber-500';
+      : isCurrent
+        ? 'border-indigo-300 dark:border-indigo-500/45 focus:border-indigo-500'
+        : 'border-amber-300 dark:border-amber-500/45 focus:border-amber-500';
     const accentTextClass = isPeripheral
       ? 'text-teal-700 dark:text-teal-300'
-      : 'text-amber-700 dark:text-amber-300';
+      : isCurrent
+        ? 'text-indigo-700 dark:text-indigo-300'
+        : 'text-amber-700 dark:text-amber-300';
     const saveBtnClass = isPeripheral
       ? 'bg-teal-600 hover:bg-teal-700'
-      : 'bg-amber-600 hover:bg-amber-700';
+      : isCurrent
+        ? 'bg-indigo-600 hover:bg-indigo-700'
+        : 'bg-amber-600 hover:bg-amber-700';
 
     return (
       <div
         className={`p-2.5 bg-white/95 dark:bg-slate-900/95 border-b space-y-2 ${
           isPeripheral
             ? 'border-teal-200/60 dark:border-teal-500/20'
-            : 'border-amber-200/60 dark:border-amber-500/20'
+            : isCurrent
+              ? 'border-indigo-200/60 dark:border-indigo-500/20'
+              : 'border-amber-200/60 dark:border-amber-500/20'
         }`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -1968,7 +2031,13 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
           <select
             value={addRole}
             onChange={(e) => setAddRole(e.target.value)}
-            aria-label={isPeripheral ? 'Tipo periferica' : 'Tipo componente desiderato'}
+            aria-label={
+              isPeripheral
+                ? 'Tipo periferica'
+                : isCurrent
+                  ? 'Tipo componente'
+                  : 'Tipo componente desiderato'
+            }
             className="sm:col-span-3 h-9 sm:h-7 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-base sm:text-xs font-medium text-slate-900 dark:text-slate-100"
           >
             {roleOptions.map((r) => (
@@ -2160,7 +2229,9 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
               ? 'Salvataggio...'
               : isPeripheral
                 ? 'Salva periferica'
-                : 'Salva desiderato'}
+                : isCurrent
+                  ? 'Salva componente'
+                  : 'Salva desiderato'}
           </button>
         </div>
       </div>
@@ -2178,12 +2249,26 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                 Configurazione attuale ({components.length})
               </span>
             </div>
-            {currentTotalEur > 0 && (
-              <span className="text-[11px] font-mono font-bold tabular-nums text-indigo-700 dark:text-indigo-300 shrink-0">
-                {formatEur(currentTotalEur)}
-              </span>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {currentTotalEur > 0 && (
+                <span className="text-[11px] font-mono font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
+                  {formatEur(currentTotalEur)}
+                </span>
+              )}
+              {canAddCurrent && addingTarget !== 'current' && components.length < 24 && (
+                <button
+                  type="button"
+                  onClick={() => openAddForm('current')}
+                  className="h-6 px-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Aggiungi</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {addingTarget === 'current' && renderQuickAddForm('current')}
 
           <div className="p-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5">
             {visibleCurrent.map((cmp) => renderCard('current', cmp))}
@@ -2199,64 +2284,6 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                 ? 'Mostra meno componenti'
                 : `Vedi tutti i ${components.length} componenti`}
             </button>
-          )}
-        </div>
-      )}
-
-      {(hasDesired || canAddDesired) && (
-        <div className="rounded-xl border border-amber-200/85 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/15 overflow-hidden">
-          <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-amber-200/60 dark:border-amber-500/20">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                Configurazione desiderata
-                {hasDesired ? ` (${desiredComponents.length})` : ''}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {desiredTotalEur > 0 && (
-                <span className="text-[11px] font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                  {formatEur(desiredTotalEur)}
-                </span>
-              )}
-              {canAddDesired && addingTarget !== 'desired' && desiredComponents.length < 24 && (
-                <button
-                  type="button"
-                  onClick={() => openAddForm('desired')}
-                  className="h-6 px-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Aggiungi</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {addingTarget === 'desired' && renderQuickAddForm('desired')}
-
-          {hasDesired ? (
-            <>
-              <div className="p-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5">
-                {visibleDesired.map((cmp) => renderCard('desired', cmp))}
-              </div>
-              {compact && desiredComponents.length > 5 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllDesired((v) => !v)}
-                  className="w-full py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 dark:hover:bg-amber-900/30 border-t border-amber-200/60 dark:border-amber-500/20 transition-colors"
-                >
-                  {showAllDesired
-                    ? 'Mostra meno desiderati'
-                    : `Vedi tutti i ${desiredComponents.length} desiderati`}
-                </button>
-              )}
-            </>
-          ) : (
-            addingTarget !== 'desired' && (
-              <div className="px-3 py-2 text-[11px] text-amber-900/70 dark:text-amber-200/70">
-                Nessun upgrade salvato: aggiungi i componenti che vorresti mettere nel PC.
-              </div>
-            )
           )}
         </div>
       )}
@@ -2500,7 +2527,7 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
         </div>
       )}
 
-      {currentTotalEur > 0 && peripheralsTotalEur > 0 && (
+      {showStationTotalFooter && currentTotalEur > 0 && peripheralsTotalEur > 0 && (
         <div className="px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-[11px]">
           <span className="font-medium text-slate-600 dark:text-stone-300">
             Totale postazione (PC + periferiche)
@@ -2508,6 +2535,64 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
           <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
             {formatEur(Math.round((currentTotalEur + peripheralsTotalEur) * 100) / 100)}
           </span>
+        </div>
+      )}
+
+      {(hasDesired || canAddDesired) && (
+        <div className="rounded-xl border border-amber-200/85 dark:border-amber-500/30 bg-amber-50/40 dark:bg-amber-950/15 overflow-hidden">
+          <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-amber-200/60 dark:border-amber-500/20">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                Configurazione desiderata
+                {hasDesired ? ` (${desiredComponents.length})` : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {desiredTotalEur > 0 && (
+                <span className="text-[11px] font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                  {formatEur(desiredTotalEur)}
+                </span>
+              )}
+              {canAddDesired && addingTarget !== 'desired' && desiredComponents.length < 24 && (
+                <button
+                  type="button"
+                  onClick={() => openAddForm('desired')}
+                  className="h-6 px-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Aggiungi</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {addingTarget === 'desired' && renderQuickAddForm('desired')}
+
+          {hasDesired ? (
+            <>
+              <div className="p-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5">
+                {visibleDesired.map((cmp) => renderCard('desired', cmp))}
+              </div>
+              {compact && desiredComponents.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllDesired((v) => !v)}
+                  className="w-full py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 dark:hover:bg-amber-900/30 border-t border-amber-200/60 dark:border-amber-500/20 transition-colors"
+                >
+                  {showAllDesired
+                    ? 'Mostra meno desiderati'
+                    : `Vedi tutti i ${desiredComponents.length} desiderati`}
+                </button>
+              )}
+            </>
+          ) : (
+            addingTarget !== 'desired' && (
+              <div className="px-3 py-2 text-[11px] text-amber-900/70 dark:text-amber-200/70">
+                Nessun upgrade salvato: aggiungi i componenti che vorresti mettere nel PC.
+              </div>
+            )
+          )}
         </div>
       )}
 
@@ -2584,6 +2669,76 @@ export const ResearchComponentsList: React.FC<ResearchComponentsListProps> = ({
                   >
                     <Unlink className="w-3.5 h-3.5" />
                     <span>Scollega</span>
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+      {pendingPromote && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!savingEdit) setPendingPromote(null);
+              }}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <ArrowUp className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
+                      Spostare nella configurazione attuale?
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-stone-300 leading-relaxed break-words">
+                      <span className="font-semibold text-slate-900 dark:text-stone-100">
+                        {pendingPromote.name}
+                      </span>{' '}
+                      verrà rimosso dai desiderati e aggiunto alla configurazione attuale come componente installato.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingEdit}
+                    onClick={() => setPendingPromote(null)}
+                    className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingEdit}
+                    onClick={async () => {
+                      if (!onPromoteDesiredComponent) return;
+                      const cmpId = pendingPromote.id;
+                      setSavingEdit(true);
+                      setEditError(null);
+                      try {
+                        await onPromoteDesiredComponent(cmpId);
+                        setPendingPromote(null);
+                        closeEditor();
+                      } catch (err) {
+                        setPendingPromote(null);
+                        setEditError(formatComponentSaveError(err));
+                      } finally {
+                        setSavingEdit(false);
+                      }
+                    }}
+                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                    <span>{savingEdit ? 'Spostamento...' : 'Sposta in attuale'}</span>
                   </button>
                 </div>
               </div>

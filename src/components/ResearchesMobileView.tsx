@@ -18,7 +18,6 @@ import {
   Link2,
   List,
   Loader2,
-  MapPin,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -61,6 +60,7 @@ import {
 } from '../utils/documentVault';
 import {
   areProductComponentsEqual,
+  computeProductComponentsTotal,
   findColorImageUrl,
   findColorNameForHex,
   findSizePrice,
@@ -96,11 +96,12 @@ import {
   resolveEffectiveFamilyWarranty,
   sanitizeParentProductId,
   SortDirection,
+  sortSizeOptions,
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
+import { LinkedFurnitureMapLinks } from './LinkedFurnitureMapLinks';
 import {
   InspectedComponentInfo,
-  ResearchComponentsEditor,
   ResearchComponentsList,
 } from './ResearchComponentsEditor';
 import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
@@ -535,6 +536,10 @@ export interface ResearchesMobileViewProps {
     docItem: HomeDocumentRecord
   ) => Promise<void> | void;
   onToggleDocPinned?: (docItem: HomeDocumentRecord) => Promise<void> | void;
+  onAddComponent?: (
+    item: ProductResearchRecord,
+    nextComponent: ProductResearchComponent
+  ) => Promise<void> | void;
   onUpdateComponent?: (
     item: ProductResearchRecord,
     componentId: string,
@@ -729,7 +734,7 @@ function MobileSizeFieldInput({
 }) {
   const focusValueRef = useRef(value);
   const cleanOptions = Array.isArray(options)
-    ? options.map((o) => o.trim()).filter(Boolean)
+    ? sortSizeOptions(options.map((o) => o.trim()).filter(Boolean))
     : [];
 
   return (
@@ -917,6 +922,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onDownloadDoc,
   onRetryLinkOnlyDocDownload,
   onToggleDocPinned,
+  onAddComponent,
   onUpdateComponent,
   onDeleteComponent,
   onAddDesiredComponent,
@@ -1550,6 +1556,30 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
     const linkedFurniture = linkedFurnitureByResearchId[item.id] || [];
     const isHighlightedHere = highlightedResearchId === item.id;
+    const pcComponentsTotalEur = computeProductComponentsTotal(effective.components);
+    const manualPeripheralsTotalEur = computeProductComponentsTotal(effective.peripherals);
+    const linkedPeripheralsTotalEur = allResearches.reduce((acc, rec) => {
+      if (
+        rec.id === item.id ||
+        sanitizeParentProductId(getEffectiveItem(rec).parentProductId) !== item.id
+      ) {
+        return acc;
+      }
+      const effRec = getEffectiveItem(rec);
+      const val =
+        typeof effRec.paidPriceEur === 'number' && Number.isFinite(effRec.paidPriceEur)
+          ? effRec.paidPriceEur
+          : typeof effRec.priceEur === 'number' && Number.isFinite(effRec.priceEur)
+            ? effRec.priceEur
+            : 0;
+      return acc + val;
+    }, 0);
+    const peripheralsTotalEur =
+      Math.round((manualPeripheralsTotalEur + linkedPeripheralsTotalEur) * 100) / 100;
+    const pcStationTotalEur =
+      Math.round((pcComponentsTotalEur + peripheralsTotalEur) * 100) / 100;
+    const hasListPrice = typeof effective.priceEur === 'number';
+    const hasComputedStationPrice = !hasListPrice && pcStationTotalEur > 0;
 
     const containerClass = inGroupedRoom
       ? isHighlightedHere
@@ -1646,17 +1676,50 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </h3>
 
             {/* Dominant Price + Paid Price */}
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 mt-2">
-              <span className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums">
-                {typeof effective.priceEur === 'number'
-                  ? formatEuroIt(effective.priceEur)
-                  : 'Prezzo n/d'}
-              </span>
-              {effective.status === 'acquistato' && typeof effective.paidPriceEur === 'number' && (
-                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  Pagato {formatEuroIt(effective.paidPriceEur)}
+            <div className="mt-2">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <span className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums">
+                  {hasListPrice
+                    ? formatEuroIt(effective.priceEur!)
+                    : hasComputedStationPrice
+                      ? formatEuroIt(pcStationTotalEur)
+                      : 'Prezzo n/d'}
                 </span>
+                {effective.status === 'acquistato' && typeof effective.paidPriceEur === 'number' && (
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    Pagato {formatEuroIt(effective.paidPriceEur)}
+                  </span>
+                )}
+              </div>
+              {hasComputedStationPrice && (
+                <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
+                  {pcComponentsTotalEur > 0 && peripheralsTotalEur > 0
+                    ? `PC ${formatEuroIt(pcComponentsTotalEur)} · Perif. ${formatEuroIt(peripheralsTotalEur)}`
+                    : pcComponentsTotalEur > 0
+                      ? 'Da componenti'
+                      : 'Solo periferiche'}
+                </div>
               )}
+              {hasListPrice &&
+                peripheralsTotalEur > 0 &&
+                Math.round(
+                  ((pcComponentsTotalEur > 0 ? pcComponentsTotalEur : effective.priceEur!) +
+                    peripheralsTotalEur) *
+                    100
+                ) /
+                  100 !==
+                  effective.priceEur && (
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
+                    Postazione:{' '}
+                    {formatEuroIt(
+                      Math.round(
+                        ((pcComponentsTotalEur > 0 ? pcComponentsTotalEur : effective.priceEur!) +
+                          peripheralsTotalEur) *
+                          100
+                      ) / 100
+                    )}
+                  </div>
+                )}
             </div>
 
             {/* Quiet Variant Subline */}
@@ -1682,23 +1745,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             )}
 
             {linkedFurniture.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {linkedFurniture.map((furn) => (
-                  <button
-                    key={furn.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerHaptic('selection');
-                      onOpenFurnitureOnMap?.(furn.id);
-                    }}
-                    title={`Mostra "${furn.label}" nella mappa della casa`}
-                    className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/90 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35 text-[11px] font-semibold active:scale-[0.98] transition-all"
-                  >
-                    <MapPin className="w-3 h-3 shrink-0" />
-                    <span>Mappa</span>
-                  </button>
-                ))}
+              <div className="mt-2">
+                <LinkedFurnitureMapLinks
+                  items={linkedFurniture}
+                  variant="mobile-card"
+                  stopPropagation
+                  onSelect={(furnitureId) => {
+                    triggerHaptic('selection');
+                    onOpenFurnitureOnMap?.(furnitureId);
+                  }}
+                />
               </div>
             )}
 
@@ -1877,6 +1933,29 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     const unavailableEntry = unavailableVariantsById[baseItem.id];
     const refreshDiff = siteRefreshDiffById[baseItem.id];
     const isLoadingSizePrice = Boolean(lazySizePriceLoadingIds[baseItem.id]);
+    const linkedPeripherals = allResearches.filter(
+      (r) =>
+        r.id !== baseItem.id &&
+        sanitizeParentProductId(getEffectiveItem(r).parentProductId) === baseItem.id
+    );
+    const pcComponentsTotalEur = computeProductComponentsTotal(effective.components);
+    const manualPeripheralsTotalEur = computeProductComponentsTotal(effective.peripherals);
+    const linkedPeripheralsTotalEur = linkedPeripherals.reduce((acc, rec) => {
+      const effRec = getEffectiveItem(rec);
+      const val =
+        typeof effRec.paidPriceEur === 'number' && Number.isFinite(effRec.paidPriceEur)
+          ? effRec.paidPriceEur
+          : typeof effRec.priceEur === 'number' && Number.isFinite(effRec.priceEur)
+            ? effRec.priceEur
+            : 0;
+      return acc + val;
+    }, 0);
+    const peripheralsTotalEur =
+      Math.round((manualPeripheralsTotalEur + linkedPeripheralsTotalEur) * 100) / 100;
+    const pcStationTotalEur =
+      Math.round((pcComponentsTotalEur + peripheralsTotalEur) * 100) / 100;
+    const hasListPrice = typeof effective.priceEur === 'number';
+    const hasComputedStationPrice = !hasListPrice && pcStationTotalEur > 0;
 
     const effectiveImgUrl =
       effective.imageUrl && brokenImages[baseItem.id] !== effective.imageUrl
@@ -1890,11 +1969,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       baseItem.color,
       normalizeColorOptionKey
     );
-    const allSizes = buildUniqueVariantOptions(
-      effective.availableSizes || baseItem.availableSizes,
-      effective.size,
-      baseItem.size,
-      normalizeSizeOptionKey
+    const allSizes = sortSizeOptions(
+      buildUniqueVariantOptions(
+        effective.availableSizes || baseItem.availableSizes,
+        effective.size,
+        baseItem.size,
+        normalizeSizeOptionKey
+      )
     );
 
     const specEntries = parseResearchSpecLines(effective.specs);
@@ -2077,9 +2158,11 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-2.5 flex-wrap">
                     <span className="text-[26px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums">
-                      {typeof effective.priceEur === 'number'
-                        ? formatEuroIt(effective.priceEur)
-                        : 'Prezzo n/d'}
+                      {hasListPrice
+                        ? formatEuroIt(effective.priceEur!)
+                        : hasComputedStationPrice
+                          ? formatEuroIt(pcStationTotalEur)
+                          : 'Prezzo n/d'}
                     </span>
                     {isLoadingSizePrice && (
                       <span className="inline-flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400">
@@ -2088,6 +2171,37 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                       </span>
                     )}
                   </div>
+                  {hasComputedStationPrice && (
+                    <div className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
+                      {pcComponentsTotalEur > 0 && peripheralsTotalEur > 0
+                        ? `PC ${formatEuroIt(pcComponentsTotalEur)} · Perif. ${formatEuroIt(peripheralsTotalEur)}`
+                        : pcComponentsTotalEur > 0
+                          ? 'Da componenti'
+                          : 'Solo periferiche'}
+                    </div>
+                  )}
+                  {hasListPrice &&
+                    peripheralsTotalEur > 0 &&
+                    Math.round(
+                      ((pcComponentsTotalEur > 0 ? pcComponentsTotalEur : effective.priceEur!) +
+                        peripheralsTotalEur) *
+                        100
+                    ) /
+                      100 !==
+                      effective.priceEur && (
+                      <div className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums mt-0.5">
+                        Postazione:{' '}
+                        {formatEuroIt(
+                          Math.round(
+                            ((pcComponentsTotalEur > 0
+                              ? pcComponentsTotalEur
+                              : effective.priceEur!) +
+                              peripheralsTotalEur) *
+                              100
+                          ) / 100
+                        )}
+                      </div>
+                    )}
                   {effective.status === 'acquistato' &&
                     typeof effective.paidPriceEur === 'number' && (
                       <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
@@ -2108,23 +2222,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </div>
 
               {(linkedFurnitureByResearchId[baseItem.id] || []).length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {(linkedFurnitureByResearchId[baseItem.id] || []).map((furn) => (
-                    <button
-                      key={furn.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setDetailItemId(null);
-                        onOpenFurnitureOnMap?.(furn.id);
-                      }}
-                      title={`Mostra "${furn.label}" nella mappa della casa`}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:text-indigo-200 dark:border-indigo-500/35 text-xs font-semibold transition-colors"
-                    >
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Mappa</span>
-                    </button>
-                  ))}
+                <div className="pt-1">
+                  <LinkedFurnitureMapLinks
+                    items={linkedFurnitureByResearchId[baseItem.id] || []}
+                    variant="mobile-detail"
+                    onSelect={(furnitureId) => {
+                      triggerHaptic('selection');
+                      setDetailItemId(null);
+                      onOpenFurnitureOnMap?.(furnitureId);
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -2490,11 +2597,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
             {/* Multi-component current, desired & peripherals lists (e.g., PC builds) */}
             {(() => {
-              const linkedPeripherals = allResearches.filter(
-                (r) =>
-                  r.id !== baseItem.id &&
-                  sanitizeParentProductId(getEffectiveItem(r).parentProductId) === baseItem.id
-              );
               const linkablePeripheralCandidates = [...allResearches]
                 .filter(
                   (r) =>
@@ -2530,14 +2632,21 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 peripherals={effective.peripherals || []}
                 linkedPeripherals={linkedPeripherals}
                 linkablePeripheralCandidates={linkablePeripheralCandidates}
+                showStationTotalFooter={false}
                 readOnly={
                   readOnly ||
-                  (!onUpdateComponent &&
+                  (!onAddComponent &&
+                    !onUpdateComponent &&
                     !onAddDesiredComponent &&
                     !onUpdateDesiredComponent &&
                     !onAddPeripheral &&
                     !onUpdatePeripheral &&
                     !onLinkPeripheralProduct)
+                }
+                onAddComponent={
+                  onAddComponent
+                    ? (nextComponent) => onAddComponent(baseItem, nextComponent)
+                    : undefined
                 }
                 onUpdateComponent={
                   onUpdateComponent
@@ -5618,19 +5727,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
-
-              <ResearchComponentsEditor
-                components={editForm.components}
-                onChange={editForm.setComponents}
-                onApplyTotalToPrice={(totalEur) =>
-                  editForm.setPrice(String(totalEur).replace('.', ','))
-                }
-                onApplyTotalToPaid={(totalEur) =>
-                  editForm.setPaidPrice(String(totalEur).replace('.', ','))
-                }
-                showApplyToPaid={editForm.status === 'acquistato'}
-                onInspectComponentUrl={onInspectComponentUrl}
-              />
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400 flex items-center gap-1.5">

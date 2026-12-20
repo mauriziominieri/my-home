@@ -57,6 +57,7 @@ import {
   writeLocalMappaConfig,
 } from '../utils/mappaModel';
 import { MappaCameraPreset, MappaCanvas3D } from './MappaCanvas3D';
+import { MappaGroupSwitcher } from './MappaGroupSwitcher';
 import { SwipeableSheet } from './SwipeableSheet';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -674,6 +675,14 @@ export function MappaView({
         ) {
           s += 40;
         }
+        if (
+          activeFurnGroupId === 'group_tende_sole' &&
+          /tend.*sole|cadut|oscurant|schermatur|terrazz|estern/i.test(
+            `${text} ${item.room || ''} ${item.store || ''} ${item.brand || ''}`
+          )
+        ) {
+          s += 40;
+        }
         if (activeFurnKind === 'bed') {
           if (/lett|testier|rete|doghe|matrimon/i.test(text)) s += 30;
           if (/matrimon/i.test(item.room || '')) s += 15;
@@ -754,6 +763,12 @@ export function MappaView({
           if (/maurizio|studio|ufficio|camer/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'monitor') {
           if (/monitor|scherm|display|pollic|ips|oled|curv|lg|samsung|asus|acer|dell|benq|msi|aoc/i.test(text)) s += 30;
+          if (/maurizio|studio|ufficio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'laptop') {
+          if (/laptop|notebook|portatil|pc\s*portatil|hp|elitebook|probook|pavilion|envy|spectre|ultrabook|macbook/i.test(text)) s += 35;
+          if (/maurizio|studio|ufficio|camer/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'smartphone') {
+          if (/iphone|smartphone|cellulare|telefono|apple|pro\s*max|arancion|orange|cosmic/i.test(text)) s += 35;
           if (/maurizio|studio|ufficio|camer/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'bath_vanity') {
           if (/mobile.*bagn|lavabo|lavandino|sottolavab|miscelator|sospes|consoll|rovere/i.test(text)) s += 30;
@@ -3244,25 +3259,39 @@ export function MappaView({
                   const priceEur = linkedProd?.paidPriceEur ?? linkedProd?.priceEur;
                   const linkTargetId =
                     furnGroup &&
-                    (furnGroup.id === 'group_telecamerina' || furnGroup.id === 'group_febal')
+                    (furnGroup.id === 'group_telecamerina' ||
+                      furnGroup.id === 'group_febal' ||
+                      furnGroup.id === 'group_tende_sole')
                       ? furnGroup.primaryFurnitureId
                       : furnGroup && !furn.linkedProductId
                         ? furnGroup.primaryFurnitureId
                         : furn.id;
                   const extraIdsToClear =
                     furnGroup?.id === 'group_telecamerina'
-                      ? ['furn_salone_telecamera', 'furn_mat_telecamera', 'furn_rob_telecamera']
-                      : furnGroup?.id === 'group_febal'
+                      ? [
+                          'furn_salone_telecamera',
+                          'furn_mat_telecamera',
+                          'furn_rob_telecamera',
+                          'furn_mau_telecamera',
+                        ]
+                      : furnGroup?.id === 'group_tende_sole'
                         ? [
-                            'furn_salone_madia',
-                            'furn_salone_cassettoni',
-                            'furn_salone_pensili_tv',
-                            'furn_mat_letto',
-                            'furn_mat_armadio',
+                            'furn_tovest_tenda_1',
+                            'furn_tovest_tenda_2',
+                            'furn_tovest_tenda_3',
+                            'furn_tovest_tenda_4',
                           ]
-                        : furnGroup && linkTargetId === furnGroup.primaryFurnitureId
-                          ? ['furn_cuc_paretina']
-                          : undefined;
+                        : furnGroup?.id === 'group_febal'
+                          ? [
+                              'furn_salone_madia',
+                              'furn_salone_cassettoni',
+                              'furn_salone_pensili_tv',
+                              'furn_mat_letto',
+                              'furn_mat_armadio',
+                            ]
+                          : furnGroup && linkTargetId === furnGroup.primaryFurnitureId
+                            ? ['furn_cuc_paretina']
+                            : undefined;
                   const positionSummary =
                     furn.kind === 'desk'
                       ? `Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
@@ -3270,6 +3299,10 @@ export function MappaView({
                         ? `Davanti scrivania · Lato ${furn.orientation === 'nord' ? 'Nord' : 'Ovest'}`
                         : furn.kind === 'monitor'
                           ? `${furn.id === 'furn_mau_monitor_sx' ? 'Monitor SX' : 'Monitor DX'} · Sopra scrivania`
+                          : furn.kind === 'laptop'
+                            ? 'Portatile HP chiuso · Sopra scrivania'
+                            : furn.kind === 'smartphone'
+                              ? 'Arancione cosmico · Sopra scrivania'
                           : furn.kind === 'sideboard'
                             ? 'Parete Nord-Est'
                         : furn.kind === 'lowboard'
@@ -3278,10 +3311,12 @@ export function MappaView({
                             ? 'Sopra TV · Parete Nord-Ovest'
                             : furn.kind === 'security_camera'
                               ? furn.roomId === 'camera_matrimoniale'
-                                ? 'Sopra comò (stesso modello Salone)'
+                                ? 'Sopra mini-cassettiera sul comò'
                                 : furn.roomId === 'camera_roberta'
-                                  ? 'Sopra tavolino tortora · Camera Roberta'
-                                  : 'Sopra cassettoni bianchi (stesso modello Matr.)'
+                                  ? 'Sopra tavolino tortora accanto alla porta'
+                                  : furn.roomId === 'camera_maurizio'
+                                    ? 'Parete Sud dopo la cyclette · verso la vetrata'
+                                    : 'Sopra i due cassettoni bianchi'
                               : furn.kind === 'tv'
                                 ? furn.roomId === 'camera_roberta'
                                   ? 'Sopra mobiletto alto · angolo NO'
@@ -3390,14 +3425,16 @@ export function MappaView({
 
                   const confirmedAxesCount = getFurnConfirmedAxesCount(furn);
                   return (
-                    <div className="px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-2 max-h-[300px] overflow-y-auto">
+                    <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2.5 max-h-[min(420px,54vh)] overflow-y-auto">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug break-words">
                             {furnGroup
-                              ? furn.id === furnGroup.primaryFurnitureId
-                                ? `${furn.roomName} · ${furnGroup.label} (${groupMembers.length} moduli)`
-                                : `${furn.roomName} · ${furnGroup.label}`
+                              ? furnGroup.id === 'group_telecamerina'
+                                ? `${furn.roomName} · ${positionSummary}`
+                                : furnGroup.id === 'group_tende_sole'
+                                  ? `${furn.roomName} · ${furn.subtitle}`
+                                  : `${furn.roomName} · ${furnGroup.label.replace(/\s*\(×\d+\)\s*$/u, '')}`
                               : `${furn.roomName} · ${positionSummary}`}
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 leading-tight mt-0.5">
@@ -3477,6 +3514,122 @@ export function MappaView({
                               </span>
                             </button>
                           )}
+                          {furn.id === 'furn_cuc_forno' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_forno_anta: !prev.cucina_forno_anta,
+                                }))
+                              }
+                              title="Apri o chiudi lo sportello del forno"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_forno_anta ? 'Chiudi forno' : 'Apri forno'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_microonde' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_microonde_anta: !prev.cucina_microonde_anta,
+                                }))
+                              }
+                              title="Apri o chiudi lo sportello del microonde"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_microonde_anta
+                                  ? 'Chiudi microonde'
+                                  : 'Apri microonde'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_forno_cassettone' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_forno_cassettone: !prev.cucina_forno_cassettone,
+                                }))
+                              }
+                              title="Apri o chiudi il cassettone sotto il forno"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_forno_cassettone
+                                  ? 'Chiudi cassettone'
+                                  : 'Apri cassettone'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_forno_dispensa' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_forno_dispensa: !prev.cucina_forno_dispensa,
+                                }))
+                              }
+                              title="Apri o chiudi l'anta sopra il microonde"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_forno_dispensa ? 'Chiudi anta' : 'Apri anta'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_lavastoviglie' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_lavastoviglie_anta: !prev.cucina_lavastoviglie_anta,
+                                }))
+                              }
+                              title="Apri o chiudi la lavastoviglie"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_lavastoviglie_anta
+                                  ? 'Chiudi lavastoviglie'
+                                  : 'Apri lavastoviglie'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_piano_snack' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_penisola_dispensa: !prev.cucina_penisola_dispensa,
+                                }))
+                              }
+                              title="Apri o chiudi l'anta dispensa sotto il piano snack"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_penisola_dispensa
+                                  ? 'Chiudi dispensa'
+                                  : 'Apri dispensa'}
+                              </span>
+                            </button>
+                          )}
                           {furn.kind === 'curtain' && (
                             <button
                               type="button"
@@ -3505,6 +3658,82 @@ export function MappaView({
                           </button>
                         </div>
                       </div>
+
+                      {furn.id === 'furn_cuc_frigo' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_frigo_sup: !prev.cucina_frigo_sup,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_frigo_sup ? 'Chiudi frigo' : 'Apri frigo'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_frigo_inf: !prev.cucina_frigo_inf,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_frigo_inf
+                                ? 'Chiudi freezer'
+                                : 'Apri freezer'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {furn.id === 'furn_cuc_dispensa' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_dispensa_sup: !prev.cucina_dispensa_sup,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_dispensa_sup
+                                ? 'Chiudi dispensa alta'
+                                : 'Apri dispensa alta'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_dispensa_inf: !prev.cucina_dispensa_inf,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_dispensa_inf
+                                ? 'Chiudi dispensa bassa'
+                                : 'Apri dispensa bassa'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
 
                       {(() => {
                         const isEditorHere =
@@ -3639,39 +3868,14 @@ export function MappaView({
                       })()}
 
                       {furnGroup && groupMembers.length > 0 && (
-                        <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
-                          <div className="text-[11px] font-semibold text-slate-600 dark:text-stone-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                            <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                            <span>{furnGroup.label}</span>
-                          </div>
-                          <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-[220px]">
-                            {groupMembers.map((member) => {
-                              const isMemberSel = member.id === furn.id;
-                              return (
-                                <button
-                                  key={member.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelection({ kind: 'furniture', furniture: member })
-                                  }
-                                  className={`px-2 py-1 rounded-md border text-left transition-colors inline-flex items-baseline gap-1.5 ${
-                                    isMemberSel
-                                      ? 'bg-indigo-600 border-indigo-500 text-white'
-                                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
-                                  }`}
-                                >
-                                  <span className="text-[11px] font-semibold whitespace-nowrap">
-                                    {member.groupRoleLabel ?? member.label}
-                                  </span>
-                                  <span className="text-[10px] font-mono tabular-nums opacity-85 whitespace-nowrap">
-                                    {formatMappaMeasurement(member.widthM)} ×{' '}
-                                    {formatMappaMeasurement(member.depthM)}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
+                        <MappaGroupSwitcher
+                          group={furnGroup}
+                          members={groupMembers}
+                          activeFurnitureId={furn.id}
+                          onSelect={(member) =>
+                            setSelection({ kind: 'furniture', furniture: member })
+                          }
+                        />
                       )}
 
                       {!activeCompositeSegment && (
@@ -3681,7 +3885,7 @@ export function MappaView({
                               <Link2 className="w-3.5 h-3.5 text-indigo-500" />
                               <span>
                                 {furnGroup
-                                  ? `Collegamento pagina Prodotti · ${furnGroup.label}`
+                                  ? `Collegamento pagina Prodotti · ${furnGroup.label.replace(/\s*\(×\d+\)\s*$/u, '')}`
                                   : 'Collegamento pagina Prodotti'}
                               </span>
                             </div>
