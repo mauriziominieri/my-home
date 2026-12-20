@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  findBestFaceForCompositeSpan,
   formatMappaMeasurement,
+  getDisplayCompositeEntries,
   getMappaPhysicalOpeningKey,
   MappaClickableFace,
   MappaCompositeSegment,
@@ -1081,6 +1083,7 @@ export function MappaCanvas3D({
     // Interactive state registries rebuilt on geometry rebuild
     let baseClickableTargets: THREE.Object3D[] = [];
     let compositeFurnitureClickables: THREE.Object3D[] = [];
+    let bareWallClickables: THREE.Object3D[] = [];
     let furnitureClickableTargets: THREE.Object3D[] = [];
     let clickableTargets: THREE.Object3D[] = [];
     const faceVisuals = new Map<
@@ -1771,6 +1774,7 @@ export function MappaCanvas3D({
       furnitureRoot = null;
       baseClickableTargets = [];
       compositeFurnitureClickables = [];
+      bareWallClickables = [];
       furnitureClickableTargets = [];
       clickableTargets = [];
       faceVisuals.clear();
@@ -3792,6 +3796,8 @@ export function MappaCanvas3D({
             mesh.userData.selection = {
               kind: 'furniture',
               furniture: kWinFurn,
+              compositeGroupId: 'composite_cuc_est',
+              compositeSegmentId: 'seg_cuc_est_finestra',
             } satisfies MappaSelection;
             clickableTargets.push(mesh);
           };
@@ -4215,7 +4221,7 @@ export function MappaCanvas3D({
           );
         }
         // Intermediate segment divider ticks & markers
-        const cgHasFurniture = cg.segments.some((s) => s.targetKind === 'furniture');
+        const noFurnEntries = getDisplayCompositeEntries(cg, false);
         const isWallPillBreakdown =
           cg.id === 'composite_ospiti_nord' ||
           cg.id === 'composite_ospiti_est' ||
@@ -4647,7 +4653,10 @@ export function MappaCanvas3D({
                   compositeGroupId: cg.id,
                   compositeSegmentId: seg.id,
                 } satisfies MappaSelection;
-                (cgHasFurniture ? compositeFurnitureClickables : clickableTargets).push(segPlane);
+                const segVisibleWithoutFurniture = noFurnEntries.some(
+                  (e) => !e.isMerged && e.segment.id === seg.id
+                );
+                (segVisibleWithoutFurniture ? clickableTargets : compositeFurnitureClickables).push(segPlane);
               }
             } else if (seg.targetKind === 'opening') {
               const opMatch = openingById.get(seg.targetId);
@@ -4703,7 +4712,10 @@ export function MappaCanvas3D({
               if (segPlane.userData.selection) {
                 segOuterPlane.layers.enable(1);
                 segOuterPlane.userData.selection = segPlane.userData.selection;
-                clickableTargets.push(segOuterPlane);
+                const outerVisibleWithoutFurn =
+                  seg.kind === 'opening' ||
+                  noFurnEntries.some((e) => !e.isMerged && e.segment.id === seg.id);
+                (outerVisibleWithoutFurn ? clickableTargets : compositeFurnitureClickables).push(segOuterPlane);
               }
               modelRoot.add(segOuterPlane);
 
@@ -4918,7 +4930,7 @@ export function MappaCanvas3D({
               } else {
                 segPlane.layers.enable(1);
                 segPlane.userData.selection = bandSel;
-                compositeFurnitureClickables.push(segPlane);
+                (seg.kind === 'furniture' ? compositeFurnitureClickables : clickableTargets).push(segPlane);
               }
             }
           }
@@ -4932,20 +4944,151 @@ export function MappaCanvas3D({
             const tickForward = isMatWardrobeTick ? 0.61 : 0;
             const px = ax + ux * accum + cg.nx * tickForward;
             const pz = az + uz * accum + cg.nz * tickForward;
-            root.add(
-              new THREE.Line(
-                new THREE.BufferGeometry().setFromPoints([
-                  new THREE.Vector3(
-                    px,
-                    isWallPillBreakdown ? 0.04 : cg.heightM + 0.14,
-                    pz
-                  ),
-                  new THREE.Vector3(px, cg.heightM + 0.28, pz),
-                ]),
-                subTickMat
-              )
+            const isInternalMergedTick =
+              noFurnEntries.length === 0 ||
+              noFurnEntries.some((e) => e.isMerged && e.startIdx <= i && i + 1 < e.endIdx);
+            const tickLine = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(
+                  px,
+                  isWallPillBreakdown ? 0.04 : cg.heightM + 0.14,
+                  pz
+                ),
+                new THREE.Vector3(px, cg.heightM + 0.28, pz),
+              ]),
+              subTickMat
             );
+            tickLine.userData.furnitureOnly = isInternalMergedTick;
+            root.add(tickLine);
           }
+        }
+
+        // Merged bare-wall clickable & highlight planes (active ONLY when furniture is hidden)
+        for (const entry of noFurnEntries) {
+          if (!entry.isMerged) continue;
+          const mSeg = entry.segment;
+          const faceMatch = findBestFaceForCompositeSpan(
+            cg,
+            entry.startIdx,
+            entry.endIdx,
+            cur.faces,
+            mSeg.targetKind === 'face' ? mSeg.targetId : undefined
+          );
+          if (!faceMatch) continue;
+          let startSum = 0;
+          for (let k = 0; k < entry.startIdx; k++) startSum += cg.segments[k].lengthM;
+          const segRawLen = Math.max(0.01, mSeg.lengthM * cgSegScale);
+          const segRawMid = (startSum + mSeg.lengthM / 2) * cgSegScale;
+          const baseMidX = cg.x1 + cgUx * segRawMid;
+          const baseMidZ = cg.z1 + cgUz * segRawMid;
+          const segOffset =
+            cg.id === 'composite_terrazza_est'
+              ? 0.215
+              : cg.id === 'composite_terrazza_casa_est'
+                ? 0.02
+                : 0.022;
+          const segH = cg.heightM;
+          const segExact = Boolean(mSeg.isExact);
+          const mPlaneMat = new THREE.MeshStandardMaterial({
+            color: segExact ? 0x4f46e5 : 0x0284c7,
+            emissive: segExact ? 0x4338ca : 0x0369a1,
+            emissiveIntensity: 0.52,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -3,
+            polygonOffsetUnits: -3,
+            side: THREE.DoubleSide,
+          });
+          const mPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(segRawLen, segH),
+            mPlaneMat
+          );
+          mPlane.position.set(
+            baseMidX + cg.nx * segOffset,
+            segH / 2,
+            baseMidZ + cg.nz * segOffset
+          );
+          mPlane.rotation.y = cgYaw;
+          mPlane.renderOrder = 5;
+          mPlane.layers.enable(1);
+          mPlane.userData.selection = {
+            kind: 'face',
+            face: faceMatch,
+            compositeGroupId: cg.id,
+            compositeSegmentId: mSeg.id,
+          } satisfies MappaSelection;
+          modelRoot.add(mPlane);
+          bareWallClickables.push(mPlane);
+
+          const mhw = segRawLen / 2;
+          const mhh = segH / 2;
+          const mOutlineMat = new THREE.LineBasicMaterial({
+            color: segExact ? 0x4f46e5 : 0x0ea5e9,
+            transparent: true,
+            opacity: 0,
+          });
+          const mOutline = new THREE.LineLoop(
+            new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(-mhw, -mhh, cgBorderZSign * 0.004),
+              new THREE.Vector3(mhw, -mhh, cgBorderZSign * 0.004),
+              new THREE.Vector3(mhw, mhh, cgBorderZSign * 0.004),
+              new THREE.Vector3(-mhw, mhh, cgBorderZSign * 0.004),
+            ]),
+            mOutlineMat
+          );
+          mOutline.position.copy(mPlane.position);
+          mOutline.rotation.copy(mPlane.rotation);
+          mOutline.renderOrder = 6;
+          modelRoot.add(mOutline);
+
+          const mTopCapDepth = 0.095;
+          const mTopCapMat = new THREE.MeshStandardMaterial({
+            color: segExact ? 0x4f46e5 : 0x0ea5e9,
+            emissive: segExact ? 0x4338ca : 0x0284c7,
+            emissiveIntensity: 0.65,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          });
+          const mTopCap = new THREE.Mesh(
+            new THREE.PlaneGeometry(segRawLen, mTopCapDepth),
+            mTopCapMat
+          );
+          const mCapDir =
+            isTerraceCg &&
+            cg.id !== 'composite_terrazza_ovest_salone' &&
+            cg.id !== 'composite_terrazza_casa_est' &&
+            cg.id !== 'composite_terrazza_casa_nord' &&
+            cg.id !== 'composite_tovest_casa_nord' &&
+            cg.id !== 'composite_tovest_casa_salone'
+              ? 1
+              : -1;
+          mTopCap.position.set(
+            baseMidX + mCapDir * cg.nx * (mTopCapDepth / 2),
+            segH + 0.006,
+            baseMidZ + mCapDir * cg.nz * (mTopCapDepth / 2)
+          );
+          mTopCap.rotation.order = 'YXZ';
+          mTopCap.rotation.y = cgYaw;
+          mTopCap.rotation.x = -Math.PI / 2;
+          mTopCap.renderOrder = 6;
+          modelRoot.add(mTopCap);
+
+          segmentHighlightVisuals.set(mSeg.id, {
+            planeMat: mPlaneMat,
+            outlineMat: mOutlineMat,
+            topCapMat: mTopCapMat,
+            segment: mSeg,
+            group: cg,
+            midWallLabelPos: new THREE.Vector3(
+              baseMidX + cg.nx * (segOffset + 0.12),
+              Math.min(1.45, segH * 0.54),
+              baseMidZ + cg.nz * (segOffset + 0.12)
+            ),
+          });
         }
 
         const cwExact = cg.segments.every((s) => Boolean(s.isExact));
@@ -16392,7 +16535,7 @@ export function MappaCanvas3D({
       if (kitchenWindowRightCurtainGroup) kitchenWindowRightCurtainGroup.visible = vis;
       clickableTargets = vis
         ? [...baseClickableTargets, ...furnitureClickableTargets]
-        : baseClickableTargets;
+        : [...baseClickableTargets, ...bareWallClickables];
       renderer.shadowMap.needsUpdate = true;
       if (forceVisible === undefined) {
         requestRender();
@@ -16474,8 +16617,18 @@ export function MappaCanvas3D({
       });
 
       compositeVisuals.forEach((entry, id) => {
-        const hasFurn = entry.group.segments.some((s) => s.targetKind === 'furniture');
-        entry.root.visible = id === activeCompositeId && (!hasFurn || showFurnitureRef.current);
+        const showWithoutFurn =
+          entry.group.segments.some((s) => s.kind === 'opening') ||
+          !entry.group.segments.some((s) => s.kind === 'furniture');
+        const rootVis = id === activeCompositeId && (showFurnitureRef.current || showWithoutFurn);
+        entry.root.visible = rootVis;
+        if (rootVis) {
+          for (const child of entry.root.children) {
+            if (child.userData.furnitureOnly) {
+              child.visible = showFurnitureRef.current;
+            }
+          }
+        }
       });
 
       const selectedFurnitureGroupId =

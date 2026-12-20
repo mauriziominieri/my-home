@@ -33,10 +33,14 @@ import {
   areMappaConfigsEqual,
   buildMappaModel,
   DEFAULT_MAPPA_CONFIG,
+  findBestFaceForCompositeSpan,
+  findMatchingCompositeDisplayEntryForFace,
   formatMappaMeasurement,
+  getDisplayCompositeEntries,
   getMappaPhysicalOpeningKey,
   isTerraceGlassSegmentId,
   isVenetaKitchenModuleKind,
+  shouldShowCompositeWallSegments,
   MAPPA_PARAM_META,
   MappaClickableFace,
   MappaCompositeSegment,
@@ -1142,8 +1146,29 @@ export function MappaView({
 
   const activeCompositeSegment: MappaCompositeSegment | null = useMemo(() => {
     if (!activeSegmentId || !activeComposite) return null;
-    return activeComposite.segments.find((s) => s.id === activeSegmentId) || null;
-  }, [activeComposite, activeSegmentId]);
+    const direct = activeComposite.segments.find((s) => s.id === activeSegmentId);
+    if (direct) return direct;
+    if (!showFurniture && activeSegmentId.startsWith('bare:')) {
+      return (
+        getDisplayCompositeEntries(activeComposite, false).find(
+          (e) => e.segment.id === activeSegmentId
+        )?.segment || null
+      );
+    }
+    return null;
+  }, [activeComposite, activeSegmentId, showFurniture]);
+
+  const shouldShowCompositeSegments = (cg: MappaCompositeWallGroup) =>
+    shouldShowCompositeWallSegments(cg, showFurniture);
+
+  const isCompositeSegmentVisible = (cg: MappaCompositeWallGroup, index: number) => {
+    if (showFurniture) return true;
+    const seg = cg.segments[index];
+    if (!seg) return false;
+    return getDisplayCompositeEntries(cg, false).some(
+      (e) => !e.isMerged && e.segment.id === seg.id
+    );
+  };
 
   const handleCanvasSelect = (nextSel: MappaSelection | null) => {
     if (!nextSel) {
@@ -1153,7 +1178,31 @@ export function MappaView({
     let resolved: MappaSelection = nextSel;
     if (!resolved.compositeSegmentId && resolved.kind === 'face') {
       const match = uniqueSegmentByTargetKey.get(`face:${resolved.face.id}`);
-      if (match) {
+      const matchCg = match
+        ? compositeWallsRef.current.find((c) => c.id === match.groupId)
+        : undefined;
+      const matchIdx = matchCg
+        ? matchCg.segments.findIndex((s) => s.id === match?.segmentId)
+        : -1;
+      if (match && matchCg && matchIdx >= 0 && !showFurniture) {
+        const displayEntry = getDisplayCompositeEntries(matchCg, false).find(
+          (e) => matchIdx >= e.startIdx && matchIdx < e.endIdx
+        );
+        if (displayEntry) {
+          resolved = {
+            ...resolved,
+            compositeGroupId: matchCg.id,
+            compositeSegmentId: displayEntry.segment.id,
+          };
+        } else {
+          setSelection({
+            kind: 'composite_wall',
+            compositeWall: matchCg,
+            compositeGroupId: matchCg.id,
+          });
+          return;
+        }
+      } else if (match && (!matchCg || (matchIdx >= 0 && isCompositeSegmentVisible(matchCg, matchIdx)))) {
         resolved = {
           ...resolved,
           compositeGroupId: match.groupId,
@@ -1165,12 +1214,34 @@ export function MappaView({
           ? compositeWallsRef.current.find((c) => c.id === compId)
           : undefined;
         if (compWall) {
-          setSelection({
-            kind: 'composite_wall',
-            compositeWall: compWall,
-            compositeGroupId: compWall.id,
-          });
-          return;
+          if (!showFurniture) {
+            const fallbackEntry = findMatchingCompositeDisplayEntryForFace(
+              compWall,
+              resolved.face,
+              getDisplayCompositeEntries(compWall, false)
+            );
+            if (fallbackEntry) {
+              resolved = {
+                ...resolved,
+                compositeGroupId: compWall.id,
+                compositeSegmentId: fallbackEntry.segment.id,
+              };
+            } else {
+              setSelection({
+                kind: 'composite_wall',
+                compositeWall: compWall,
+                compositeGroupId: compWall.id,
+              });
+              return;
+            }
+          } else {
+            setSelection({
+              kind: 'composite_wall',
+              compositeWall: compWall,
+              compositeGroupId: compWall.id,
+            });
+            return;
+          }
         }
       }
     }
@@ -1199,13 +1270,28 @@ export function MappaView({
   };
 
   useEffect(() => {
-    if (showFurniture) return;
     setSelection((prev) => {
-      if (!prev || !prev.compositeSegmentId || prev.kind === 'opening') return prev;
+      if (!prev || !prev.compositeSegmentId) return prev;
       const cgId = prev.compositeGroupId;
-      if (!cgId) return prev;
-      const cg = compositeWallsRef.current.find((c) => c.id === cgId);
-      if (!cg || !cg.segments.some((s) => s.targetKind === 'furniture')) return prev;
+      const cg = cgId ? compositeWallsRef.current.find((c) => c.id === cgId) : undefined;
+      if (showFurniture) {
+        if (!prev.compositeSegmentId.startsWith('bare:')) return prev;
+        if (!cg) return null;
+        return {
+          kind: 'composite_wall',
+          compositeWall: cg,
+          compositeGroupId: cg.id,
+        };
+      }
+      const isHiddenFurn =
+        prev.kind === 'furniture' && prev.furniture.id !== 'furn_cuc_finestra';
+      const isVisibleDisplaySeg =
+        cg !== undefined &&
+        getDisplayCompositeEntries(cg, false).some(
+          (e) => e.segment.id === prev.compositeSegmentId
+        );
+      if (!isHiddenFurn && (cg === undefined || isVisibleDisplaySeg)) return prev;
+      if (!cg) return null;
       return {
         kind: 'composite_wall',
         compositeWall: cg,
@@ -1219,7 +1305,23 @@ export function MappaView({
     groupId: MappaCompositeWallGroupId
   ) => {
     if (seg.targetKind === 'face') {
-      const f = model.faces.find((x) => x.id === seg.targetId);
+      let f = model.faces.find((x) => x.id === seg.targetId);
+      if (seg.isMergedBareWall) {
+        const cg = model.compositeWalls.find((c) => c.id === groupId);
+        const entry = cg
+          ? getDisplayCompositeEntries(cg, false).find((e) => e.segment.id === seg.id)
+          : undefined;
+        if (cg && entry) {
+          f =
+            findBestFaceForCompositeSpan(
+              cg,
+              entry.startIdx,
+              entry.endIdx,
+              model.faces,
+              seg.targetId
+            ) ?? f;
+        }
+      }
       if (f) {
         setSelection({
           kind: 'face',
@@ -1252,7 +1354,13 @@ export function MappaView({
   };
 
   const renderCompositeBreakdown = (group: MappaCompositeWallGroup) => {
-    if (!showFurniture && group.segments.some((s) => s.targetKind === 'furniture')) {
+    if (!shouldShowCompositeSegments(group)) {
+      return null;
+    }
+    const visibleSegments = getDisplayCompositeEntries(group, showFurniture).map(
+      (e) => e.segment
+    );
+    if (visibleSegments.length === 0) {
       return null;
     }
     const activeTargetId =
@@ -1263,8 +1371,8 @@ export function MappaView({
           : activeSelection?.kind === 'furniture'
             ? activeSelection.furniture.id
             : null;
-    const confirmedSegCount = group.segments.filter((s) => s.isExact).length;
-    const totalSegCount = group.segments.length;
+    const confirmedSegCount = visibleSegments.filter((s) => s.isExact).length;
+    const totalSegCount = visibleSegments.length;
     const allSegsConfirmed = confirmedSegCount === totalSegCount;
 
     return (
@@ -1287,11 +1395,14 @@ export function MappaView({
           </span>
         </div>
 
-        <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
-          {group.segments.map((seg) => {
+        <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+          {visibleSegments.map((seg) => {
             const isUniqueTargetInGroup =
               group.segments.filter(
-                (s) => s.targetKind === seg.targetKind && s.targetId === seg.targetId
+                (s) =>
+                  s.targetKind === seg.targetKind &&
+                  s.targetId === seg.targetId &&
+                  !(s.targetKind === 'opening' && s.id.includes('cornice'))
               ).length === 1;
             const isActive = activeSegmentId
               ? seg.id === activeSegmentId
@@ -1299,29 +1410,27 @@ export function MappaView({
                 seg.targetId === activeTargetId &&
                 !(seg.targetKind === 'opening' && seg.id.includes('cornice'));
             const isConfirmedSeg = Boolean(seg.isExact);
-            const pct = Math.max(12, Math.round((seg.lengthM / group.totalLengthM) * 100));
             return (
               <button
                 key={seg.id}
                 type="button"
                 onClick={() => handleSelectCompositeSegment(seg, group.id)}
                 title={formatSimpleWallTitle(seg.label)}
-                style={{ flexGrow: pct, flexBasis: 0 }}
-                className={`min-w-[74px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
+                className={`px-2 py-1 rounded-md border text-left transition-colors inline-flex items-baseline gap-1.5 whitespace-nowrap shrink-0 ${
                   isActive
                     ? seg.kind === 'opening'
                       ? 'bg-sky-600 border-sky-500 text-white'
                       : seg.kind === 'furniture'
                         ? 'bg-emerald-600 border-emerald-500 text-white'
                         : 'bg-indigo-600 border-indigo-500 text-white'
-                    : seg.kind === 'furniture'
-                      ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
-                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                    : isConfirmedSeg
+                      ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
+                      : 'bg-white dark:bg-white/[0.06] border-slate-200 dark:border-white/15 text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10'
                 }`}
               >
-                <span className="text-[10px] truncate opacity-90 inline-flex items-center gap-0.5 min-w-0">
+                <span className="text-[10px] opacity-90 inline-flex items-center gap-0.5">
                   {isConfirmedSeg && <Check className="w-2.5 h-2.5 shrink-0 opacity-80" />}
-                  <span className="truncate">{seg.shortLabel}</span>
+                  <span>{seg.shortLabel}</span>
                 </span>
                 <span className="text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0">
                   {formatMappaMeasurement(seg.lengthM)}
@@ -2423,7 +2532,9 @@ export function MappaView({
     setShowFurniture((prev) => {
       const next = !prev;
       if (!next) {
-        setSelection((cur) => (cur?.kind === 'furniture' ? null : cur));
+        setSelection((cur) =>
+          cur?.kind === 'furniture' && cur.furniture.id !== 'furn_cuc_finestra' ? null : cur
+        );
       }
       return next;
     });
@@ -2563,9 +2674,11 @@ export function MappaView({
                 isSegmentBarActive
                   ? isGlassSeg
                     ? 'max-w-[560px]'
-                    : activeSelection.kind === 'opening'
-                      ? 'max-w-[580px]'
-                      : 'max-w-[440px]'
+                    : activeComposite && shouldShowCompositeSegments(activeComposite)
+                      ? 'max-w-[660px]'
+                      : activeSelection.kind === 'opening'
+                        ? 'max-w-[580px]'
+                        : 'max-w-[440px]'
                   : activeSelection.kind === 'furniture' || activeSelection.kind === 'opening'
                     ? 'max-w-[700px]'
                     : 'max-w-[660px]'
@@ -2574,9 +2687,10 @@ export function MappaView({
               {isSegmentBarActive && activeCompositeSegment ? (
                 (() => {
                   const seg = activeCompositeSegment;
+                  const isMergedBare = Boolean(seg.isMergedBareWall);
                   const isSegExact = Boolean(seg.isExact);
                   const isSegLocked = isSegLockedByDb(seg);
-                  const canConfirmSeg = !readOnly && !isSegExact;
+                  const canConfirmSeg = !readOnly && !isSegExact && !isMergedBare;
                   const isGlassThickOnly = seg.id === 'seg_terr_sud_vetro_spessore';
                   const glassThicknessM =
                     config.terrazzaGlassThicknessM ??
@@ -2617,12 +2731,18 @@ export function MappaView({
                           {formatSimpleWallTitle(seg.label)}
                         </h3>
                         <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400 truncate mt-0.5">
-                          {secondaryMetric}
+                          {isMergedBare
+                            ? `Tratto libero (arredi nascosti) · ${secondaryMetric}`
+                            : secondaryMetric}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {!readOnly &&
+                        {isMergedBare ? (
+                          <span className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 whitespace-nowrap px-1.5 py-0.5">
+                            {formatMappaMeasurement(seg.lengthM)}
+                          </span>
+                        ) : !readOnly &&
                         !isSegLocked &&
                         editingSegmentMeasure?.segId === seg.id &&
                         editingSegmentMeasure.source === 'bottom' ? (
@@ -2745,7 +2865,7 @@ export function MappaView({
                             <Check className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {!readOnly && isSegExact && !seg.isBuiltinExact && (
+                        {!readOnly && isSegExact && !seg.isBuiltinExact && !isMergedBare && (
                           <button
                             type="button"
                             onClick={() => requestUnconfirmSegment(seg)}
@@ -2969,6 +3089,8 @@ export function MappaView({
                           </div>
                         </div>
                       )}
+
+                      {activeComposite && !isGlassSeg && renderCompositeBreakdown(activeComposite)}
                     </div>
                   );
                 })()
@@ -3386,6 +3508,10 @@ export function MappaView({
                             ))}
                         </div>
                       )}
+
+                      {activeComposite &&
+                        (activeSelection.focusPart === 'upper' || op.kind === 'window') &&
+                        renderCompositeBreakdown(activeComposite)}
                     </div>
                   );
                 })()
@@ -3466,24 +3592,6 @@ export function MappaView({
                               L × H parete
                             </div>
                           </div>
-                          {!readOnly && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                commitConfig({
-                                  ...configRef.current,
-                                  bedWall: configRef.current.bedWall === 'est' ? 'nord' : 'est',
-                                })
-                              }
-                              title="Sposta testiera e carta da parati tra Parete Nord e Parete Est"
-                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              <RotateCw className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">
-                                Parete {config.bedWall === 'est' ? 'Nord' : 'Est'}
-                              </span>
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => setSelection(null)}
@@ -3806,7 +3914,7 @@ export function MappaView({
                                                                                                               ? 'Angolo Sud-Ovest · accanto tenda'
                                                                                                               : furn.kind === 'curtain' || furn.kind === 'terrace_prop' || furn.kind === 'kitchen_module' || furn.kind === 'storage_prop'
                                                                                                                 ? furn.subtitle
-                                                                                                                : `Parete ${config.bedWall === 'est' ? 'Est' : 'Nord'}`;
+                                                                                                                : 'Parete Nord';
 
                   const confirmedAxesCount = getFurnConfirmedAxesCount(furn);
                   return (
@@ -3857,24 +3965,6 @@ export function MappaView({
                             >
                               <RotateCw className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">Ruota 90°</span>
-                            </button>
-                          )}
-                          {!readOnly && furn.kind === 'bed' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                commitConfig({
-                                  ...configRef.current,
-                                  bedWall: configRef.current.bedWall === 'est' ? 'nord' : 'est',
-                                })
-                              }
-                              title="Sposta testiera e carta da parati tra Parete Nord e Parete Est"
-                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              <RotateCw className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">
-                                Parete {config.bedWall === 'est' ? 'Nord' : 'Est'}
-                              </span>
                             </button>
                           )}
                           {(furn.kind === 'laundry_cabinet' ||
@@ -5302,9 +5392,16 @@ export function MappaView({
                         {isSegsSectionOpen && (
                         <div className="border-y border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 bg-white dark:bg-stone-900/90">
                         {roomComposites.map((cg) => {
-                          const cgConfirmed = cg.segments.filter((s) => s.isExact).length;
-                          const cgTotal = cg.segments.length;
-                          const cgAllOk = cgConfirmed === cgTotal;
+                          const visibleCgSegments = shouldShowCompositeSegments(cg)
+                            ? getDisplayCompositeEntries(cg, showFurniture).map((e) => e.segment)
+                            : [];
+                          const countSource =
+                            !showFurniture && visibleCgSegments.length > 0
+                              ? visibleCgSegments
+                              : cg.segments;
+                          const cgConfirmed = countSource.filter((s) => s.isExact).length;
+                          const cgTotal = countSource.length;
+                          const cgAllOk = cgTotal > 0 && cgConfirmed === cgTotal;
                           const isCgActive = activeComposite?.id === cg.id;
                           const isFullWallSelected =
                             activeSelection?.kind === 'composite_wall' &&
@@ -5356,26 +5453,32 @@ export function MappaView({
                                 </span>
                               </button>
 
-                              {(showFurniture ||
-                                !cg.segments.some((s) => s.targetKind === 'furniture')) && (
+                              {(() => {
+                                if (!shouldShowCompositeSegments(cg)) return null;
+                                if (visibleCgSegments.length === 0) return null;
+                                return (
                               <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                                {cg.segments.map((seg) => {
+                                {visibleCgSegments.map((seg) => {
+                                  const isMergedBare = Boolean(seg.isMergedBareWall);
                                   const isSegConfirmed = Boolean(seg.isExact);
                                   const isUniqueTargetInCg =
                                     cg.segments.filter(
                                       (s) =>
                                         s.targetKind === seg.targetKind &&
-                                        s.targetId === seg.targetId
+                                        s.targetId === seg.targetId &&
+                                        !(s.targetKind === 'opening' && s.id.includes('cornice'))
                                     ).length === 1;
                                   const isSegTargetSelected =
                                     !isFullWallSelected &&
                                     (activeSegmentId
                                       ? activeSegmentId === seg.id
-                                      : isUniqueTargetInCg &&
+                                      : !isMergedBare &&
+                                        isUniqueTargetInCg &&
                                         activeSelectionId === seg.targetId &&
                                         !(seg.targetKind === 'opening' && seg.id.includes('cornice')));
-                                  const kindLabel =
-                                    seg.kind === 'furniture'
+                                  const kindLabel = isMergedBare
+                                    ? 'Tratto libero (arredi nascosti)'
+                                    : seg.kind === 'furniture'
                                       ? 'Arredo'
                                       : seg.kind === 'opening'
                                         ? seg.id.includes('cornice_est')
@@ -5431,6 +5534,19 @@ export function MappaView({
                                       <div className="flex items-center gap-1.5 shrink-0">
                                         {(() => {
                                           const isSegLocked = isSegLockedByDb(seg);
+                                          if (isMergedBare) {
+                                            return (
+                                              <span
+                                                className={`text-[11px] font-mono font-bold tabular-nums whitespace-nowrap px-1 py-0.5 ${
+                                                  isSegConfirmed
+                                                    ? 'text-slate-900 dark:text-white'
+                                                    : 'text-amber-700 dark:text-amber-300'
+                                                }`}
+                                              >
+                                                {formatMappaMeasurement(seg.lengthM)}
+                                              </span>
+                                            );
+                                          }
                                           return !readOnly &&
                                             !isSegLocked &&
                                             editingSegmentMeasure?.segId === seg.id &&
@@ -5507,7 +5623,7 @@ export function MappaView({
                                           );
                                         })()}
 
-                                        {!readOnly && !isSegConfirmed && (
+                                        {!readOnly && !isSegConfirmed && !isMergedBare && (
                                           <button
                                             type="button"
                                             onClick={() => toggleSegmentConfirmed(seg)}
@@ -5517,7 +5633,7 @@ export function MappaView({
                                             Conferma
                                           </button>
                                         )}
-                                        {!readOnly && isSegConfirmed && !seg.isBuiltinExact && (
+                                        {!readOnly && isSegConfirmed && !seg.isBuiltinExact && !isMergedBare && (
                                           <button
                                             type="button"
                                             onClick={() => requestUnconfirmSegment(seg)}
@@ -5533,15 +5649,12 @@ export function MappaView({
                                   );
                                 })}
                               </div>
-                              )}
+                                );
+                              })()}
                               {model.wallpapers
                                 .filter((wp) => {
                                   if (wp.roomId !== cg.roomId) return false;
-                                  const targetWallCgId =
-                                    config.bedWall === 'est'
-                                      ? 'composite_mat_est'
-                                      : 'composite_mat_nord';
-                                  return cg.id === targetWallCgId;
+                                  return cg.id === 'composite_mat_nord';
                                 })
                                 .map((wp) => {
                                   const isWpSelected =
