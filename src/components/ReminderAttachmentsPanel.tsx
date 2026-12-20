@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Download,
-  ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -199,25 +198,10 @@ function AttachmentCardView({
                 )}
               </div>
             </div>
-            <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
           </button>
 
-          <div className="px-2 py-1.5 bg-slate-50/90 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1 min-w-0">
-              <button
-                type="button"
-                {...guardProps}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (withMobileLongPressGuard) triggerHaptic('light');
-                  onPreview();
-                }}
-                className="min-h-[38px] px-2.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                <span>Apri</span>
-              </button>
-
+          <div className="px-2.5 py-1.5 bg-slate-50/90 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0 shrink-0">
               {canDownload && onDownload && (
                 <button
                   type="button"
@@ -228,7 +212,7 @@ function AttachmentCardView({
                     if (withMobileLongPressGuard) triggerHaptic('light');
                     onDownload();
                   }}
-                  className="min-h-[38px] px-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all disabled:opacity-50 whitespace-nowrap"
+                  className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {isDownloading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -392,15 +376,6 @@ function AttachmentCardView({
           </button>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onPreview}
-              title="Apri anteprima"
-              aria-label={`Apri ${title}`}
-              className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-sky-600 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
             {canDownload && onDownload && (
               <button
                 type="button"
@@ -419,7 +394,9 @@ function AttachmentCardView({
             )}
             {hasSecondaryActions && (
               <>
-                <span className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-0.5" aria-hidden="true" />
+                {canDownload && onDownload && (
+                  <span className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-0.5" aria-hidden="true" />
+                )}
                 {canToggleStar && onTogglePinned && (
                   <button
                     type="button"

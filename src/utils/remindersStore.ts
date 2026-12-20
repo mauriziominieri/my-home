@@ -104,6 +104,50 @@ export const REMINDER_CATEGORY_META: Record<
   },
 };
 
+export type ReminderKind = 'recurring' | 'once';
+
+/**
+ * Classifies any reminder (including legacy quick reminders with `postponeMonths`
+ * or `repeatDaily`) into one of the two user-facing typologies:
+ * - 'recurring': repeats every X time (renewable cycle, daily repeat, or postpone interval)
+ * - 'once': single one-time alarm/deadline that finishes once completed
+ */
+export function isRecurringReminder(
+  reminder: Pick<HomeReminderRecord, 'renewable' | 'repeatDaily' | 'postponeMonths'>
+): boolean {
+  return Boolean(
+    reminder.renewable ||
+      reminder.repeatDaily ||
+      (typeof reminder.postponeMonths === 'number' && reminder.postponeMonths > 0)
+  );
+}
+
+export function getReminderKind(
+  reminder: Pick<HomeReminderRecord, 'renewable' | 'repeatDaily' | 'postponeMonths'>
+): ReminderKind {
+  return isRecurringReminder(reminder) ? 'recurring' : 'once';
+}
+
+export const REMINDER_KIND_META: Record<
+  ReminderKind,
+  { label: string; shortLabel: string; description: string; badgeClass: string }
+> = {
+  recurring: {
+    label: 'Ricorrenti',
+    shortLabel: 'Ricorrente',
+    description: 'Si ripetono ogni X tempo (es. filtri, bottega, bollo)',
+    badgeClass:
+      'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
+  },
+  once: {
+    label: 'Una tantum',
+    shortLabel: 'Una tantum',
+    description: 'Sveglie singole: una volta fatte finiscono',
+    badgeClass:
+      'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30',
+  },
+};
+
 export const DEFAULT_REMINDER_NOTIFY_CONFIG: ReminderNotificationConfig = {
   defaultEmail: 'mauminieri@gmail.com',
   whatsappPhone: '',
@@ -217,8 +261,42 @@ export function isCarBatteryReminder(
   return /\bbatteria\b.*\bauto\b|\bauto\b.*\bbatteria\b/i.test(titleLower);
 }
 
+export function formatReminderRepeatStepShort(
+  reminder: Pick<
+    HomeReminderRecord,
+    'durationYears' | 'durationMonths' | 'durationDays' | 'postponeMonths' | 'repeatDaily'
+  >
+): string {
+  if (reminder.repeatDaily) return '1g';
+  const y = Math.max(0, Math.round(reminder.durationYears || 0));
+  const m = Math.max(0, Math.round(reminder.durationMonths || 0));
+  const d = Math.max(0, Math.round(reminder.durationDays || 0));
+  if (y > 0 || m > 0 || d > 0) {
+    const parts: string[] = [];
+    if (y > 0) parts.push(`${y}a`);
+    if (m > 0) parts.push(`${m}m`);
+    if (d > 0) parts.push(`${d}g`);
+    return parts.join(' ');
+  }
+  if (typeof reminder.postponeMonths === 'number' && reminder.postponeMonths > 0) {
+    return `${Math.round(reminder.postponeMonths)}m`;
+  }
+  return '';
+}
+
 export function getReminderRenewButtonMeta(
-  reminder: Pick<HomeReminderRecord, 'title' | 'category' | 'notes' | 'sourceCarDeadlineKey'>
+  reminder: Pick<
+    HomeReminderRecord,
+    | 'title'
+    | 'category'
+    | 'notes'
+    | 'sourceCarDeadlineKey'
+    | 'durationYears'
+    | 'durationMonths'
+    | 'durationDays'
+    | 'postponeMonths'
+    | 'repeatDaily'
+  >
 ): {
   shortLabel: string;
   desktopListLabel: string;
@@ -228,12 +306,14 @@ export function getReminderRenewButtonMeta(
   actionPastLabel: string;
   tooltip: string;
 } {
+  const step = formatReminderRepeatStepShort(reminder);
+  const doneLabel = step ? `Fatto +${step}` : 'Fatto';
   if (isCarInsuranceReminder(reminder)) {
     return {
-      shortLabel: 'Rinnovata',
-      desktopListLabel: 'Rinnovata',
-      gridLabel: 'Rinnovata',
-      sheetLabel: 'Rinnovata (nuovo ciclo)...',
+      shortLabel: doneLabel,
+      desktopListLabel: doneLabel,
+      gridLabel: doneLabel,
+      sheetLabel: step ? `Fatto +${step} (nuovo ciclo)...` : 'Fatto (nuovo ciclo)...',
       counterWord: 'Rinnovata',
       actionPastLabel: 'rinnovata',
       tooltip: 'Conferma rinnovo assicurazione e inserisci importo/quietanza',
@@ -241,23 +321,23 @@ export function getReminderRenewButtonMeta(
   }
   if (reminder.category === 'auto_manutenzione' || isCarBatteryReminder(reminder)) {
     return {
-      shortLabel: 'Sostituita',
-      desktopListLabel: 'Sostituita',
-      gridLabel: 'Sostituita (nuovo ciclo)',
-      sheetLabel: 'Sostituita oggi (nuovo ciclo)',
+      shortLabel: doneLabel,
+      desktopListLabel: doneLabel,
+      gridLabel: doneLabel,
+      sheetLabel: step ? `Fatto +${step} (nuovo ciclo)` : 'Fatto (nuovo ciclo)',
       counterWord: 'Sostituita',
       actionPastLabel: 'sostituita',
-      tooltip: 'Segna sostituita oggi e avvia nuovo ciclo',
+      tooltip: 'Segna effettuata oggi e avvia nuovo ciclo',
     };
   }
   return {
-    shortLabel: 'Rinnova',
-    desktopListLabel: 'Rinnovato oggi',
-    gridLabel: 'Effettuato oggi (nuovo ciclo)',
-    sheetLabel: 'Effettuato oggi (nuovo ciclo)',
+    shortLabel: doneLabel,
+    desktopListLabel: doneLabel,
+    gridLabel: doneLabel,
+    sheetLabel: step ? `Fatto +${step} (nuovo ciclo)` : 'Fatto (nuovo ciclo)',
     counterWord: 'Rinnovato',
-    actionPastLabel: 'rinnovato',
-    tooltip: 'Segna effettuato oggi e avvia nuovo ciclo',
+    actionPastLabel: step ? `spostato +${step}` : 'rinnovato',
+    tooltip: 'Segna fatto oggi e avvia nuovo ciclo',
   };
 }
 
@@ -440,16 +520,19 @@ export function formatDurationLabel(
 ): string {
   const postponeTag =
     typeof r.postponeMonths === 'number' && r.postponeMonths > 0
-      ? ` · posticipabile +${Math.round(r.postponeMonths)}m`
+      ? ` · ogni ${Math.round(r.postponeMonths)} ${Math.round(r.postponeMonths) === 1 ? 'mese' : 'mesi'}`
       : '';
   if (r.isQuick) {
     const timePart = normalizeTimeHHMM(r.dueTime);
     if (r.repeatDaily) {
-      return `${timePart ? `Ogni giorno · ${timePart}` : 'Ripetizione giornaliera'}${postponeTag}`;
+      return `${timePart ? `Ogni giorno · ${timePart}` : 'Ogni giorno'}${postponeTag}`;
     }
-    return `${timePart ? `Rapido · ore ${timePart}` : 'Promemoria rapido'}${postponeTag}`;
+    if (typeof r.postponeMonths === 'number' && r.postponeMonths > 0) {
+      return `Ogni ${Math.round(r.postponeMonths)} ${Math.round(r.postponeMonths) === 1 ? 'mese' : 'mesi'}${timePart ? ` · ${timePart}` : ''}`;
+    }
+    return timePart ? `Una tantum · ore ${timePart}` : 'Una tantum';
   }
-  if (r.customEndDate) return `Scadenza fissa ${formatIsoToItDate(r.customEndDate)}`;
+  if (r.customEndDate) return `Scadenza ${formatIsoToItDate(r.customEndDate)}`;
   const y = r.durationYears || 0;
   const m = r.durationMonths || 0;
   const d = r.durationDays || 0;
@@ -542,6 +625,85 @@ export function formatRemainingDaysHuman(days: number): string {
   return days < 0 ? `Scaduto da ${text}` : `Mancano ${text}`;
 }
 
+function isAnnualReminderHint(reminder: HomeReminderRecord): boolean {
+  if (reminder.category === 'auto_pagamento' || reminder.category === 'auto_manutenzione') {
+    return true;
+  }
+  const text = `${reminder.title || ''} ${reminder.notes || ''}`.toLowerCase();
+  return /\b(bollo|assicurazion|rca|polizza|revisione|patente|tagliando|canone|abbonamento\s+annuale)\b/i.test(
+    text
+  );
+}
+
+function resolveProgressWindowDays(
+  reminder: HomeReminderRecord,
+  dueDt: Date,
+  remainingDays: number
+): number {
+  const isAnnualHint = isAnnualReminderHint(reminder);
+  const years = Math.max(0, reminder.durationYears || 0);
+  const months = Math.max(0, reminder.durationMonths || 0);
+  const days = Math.max(0, reminder.durationDays || 0);
+  if (years > 0 || months > 0 || days > 0) {
+    const windowStartDt = addDurationToDate(dueDt, -years, -months, -days);
+    const explicitWindow = Math.max(1, diffDays(windowStartDt, dueDt));
+    if (isAnnualHint && explicitWindow < 365 && remainingDays >= explicitWindow) {
+      return 365;
+    }
+    return explicitWindow;
+  }
+  if (typeof reminder.postponeMonths === 'number' && reminder.postponeMonths > 0) {
+    const windowStartDt = addDurationToDate(dueDt, 0, -Math.round(reminder.postponeMonths), 0);
+    const postponeWindow = Math.max(1, diffDays(windowStartDt, dueDt));
+    if (isAnnualHint && postponeWindow < 365 && remainingDays >= postponeWindow) {
+      return 365;
+    }
+    return postponeWindow;
+  }
+  if (reminder.repeatDaily) {
+    return 1;
+  }
+  // Scadenze annuali / auto senza durata esplicita: finestra annuale di 365 giorni.
+  if (isAnnualHint) {
+    return 365;
+  }
+  // Una tantum senza durata esplicita: finestra fissa di 30 giorni dalla scadenza.
+  return 30;
+}
+
+function computeDueDateProgressPct(
+  remainingDays: number,
+  windowDays: number,
+  options?: {
+    completed?: boolean;
+    isQuickTriggered?: boolean;
+    repeatDaily?: boolean;
+    targetAtMs?: number;
+    nowMs?: number;
+  }
+): number {
+  if (options?.completed || options?.isQuickTriggered || remainingDays < 0) {
+    return 100;
+  }
+  if (remainingDays === 0) {
+    return options?.targetAtMs !== undefined ? 99.5 : 100;
+  }
+  if (
+    options?.repeatDaily &&
+    typeof options.targetAtMs === 'number' &&
+    typeof options.nowMs === 'number'
+  ) {
+    const remainingMs = Math.max(0, options.targetAtMs - options.nowMs);
+    if (remainingMs <= 86_400_000) {
+      return Math.min(99, Math.max(0, ((86_400_000 - remainingMs) / 86_400_000) * 100));
+    }
+    return 0;
+  }
+  const safeWindow = Math.max(1, windowDays);
+  const ratioPct = ((safeWindow - remainingDays) / safeWindow) * 100;
+  return Math.min(99, Math.max(0, ratioPct));
+}
+
 export function computeReminderLifecycle(
   reminder: HomeReminderRecord,
   todayIso: string,
@@ -564,32 +726,21 @@ export function computeReminderLifecycle(
         ? reminder.targetAtMs
         : computeLocalTargetMs(alertStartIso, dueTime || '09:00');
 
-    const totalDays = Math.max(1, diffDays(startDt, dueDt));
-    const elapsedDays = Math.max(0, diffDays(startDt, todayDt));
     const remainingDays = diffDays(todayDt, dueDt);
+    const totalDays = resolveProgressWindowDays(reminder, dueDt, remainingDays);
+    const elapsedDays = Math.min(totalDays, Math.max(0, totalDays - Math.max(0, remainingDays)));
 
     const hasStartedDate = todayIso >= alertStartIso;
     const isHourReached = typeof targetAtMs !== 'number' || nowMs >= targetAtMs;
     const isQuickTriggered = !reminder.completed && hasStartedDate && isHourReached;
 
-    const elapsedRatioPct = Math.min(
-      84,
-      Math.max(0, (elapsedDays / totalDays) * 84)
-    );
-    let timeProgressPct = 0;
-    if (reminder.completed || isQuickTriggered || remainingDays < 0) {
-      timeProgressPct = 100;
-    } else if (remainingDays === 0) {
-      timeProgressPct = 99.5;
-    } else if (remainingDays === 1) {
-      timeProgressPct = 99;
-    } else if (remainingDays === 2) {
-      timeProgressPct = Math.max(elapsedRatioPct, 92);
-    } else if (remainingDays === 3) {
-      timeProgressPct = Math.max(elapsedRatioPct, 85);
-    } else {
-      timeProgressPct = elapsedRatioPct;
-    }
+    const timeProgressPct = computeDueDateProgressPct(remainingDays, totalDays, {
+      completed: reminder.completed,
+      isQuickTriggered,
+      repeatDaily: reminder.repeatDaily,
+      targetAtMs,
+      nowMs,
+    });
 
     const isInWarningWindow = isQuickTriggered && reminder.notifyEnabled;
     const isOverdue = isQuickTriggered && !reminder.repeatDaily;
@@ -646,20 +797,12 @@ export function computeReminderLifecycle(
       reminder.durationDays || 0
     );
 
-  const totalDays = Math.max(1, diffDays(startDt, dueDt));
-  const elapsedDays = Math.max(0, diffDays(startDt, todayDt));
   const remainingDays = diffDays(todayDt, dueDt);
-  const rawElapsedPct = Math.min(100, Math.max(0, (elapsedDays / totalDays) * 100));
-  const timeProgressPct =
-    reminder.completed || remainingDays <= 0
-      ? 100
-      : remainingDays === 1
-        ? Math.max(rawElapsedPct, 99)
-        : remainingDays === 2
-          ? Math.max(rawElapsedPct, 92)
-          : remainingDays === 3
-            ? Math.max(rawElapsedPct, 85)
-            : rawElapsedPct;
+  const totalDays = resolveProgressWindowDays(reminder, dueDt, remainingDays);
+  const elapsedDays = Math.min(totalDays, Math.max(0, totalDays - Math.max(0, remainingDays)));
+  const timeProgressPct = computeDueDateProgressPct(remainingDays, totalDays, {
+    completed: reminder.completed,
+  });
 
   const warningStartDt = addDurationToDate(
     dueDt,
@@ -787,6 +930,10 @@ export function articleToReminderConfig(
         typeof parsed.whatsappBotLastErrorHttp === 'number' &&
         Number.isFinite(parsed.whatsappBotLastErrorHttp)
           ? parsed.whatsappBotLastErrorHttp
+          : undefined,
+      preferredViewMode:
+        parsed.preferredViewMode === 'list' || parsed.preferredViewMode === 'grid'
+          ? parsed.preferredViewMode
           : undefined,
     };
   } catch {

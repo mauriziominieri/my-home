@@ -767,6 +767,7 @@ export interface ReminderNotificationConfig {
   whatsappBotResumePhone?: string;
   whatsappBotLastCheckedAt?: number;
   whatsappBotLastErrorHttp?: number;
+  preferredViewMode?: 'grid' | 'list';
 }
 
 export type VintedItemCategory =
