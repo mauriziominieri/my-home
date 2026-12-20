@@ -608,48 +608,50 @@ service cloud.firestore {
             && articleId != 'spesa_push_subscriptions_state'));
     }
 
-    function isValidResearchComponent(c) {
-      return c is map
-        && c.keys().hasAll(['id', 'role', 'name'])
-        && c.keys().hasOnly(['id', 'role', 'name', 'priceEur', 'url', 'imageUrl', 'store', 'notes', 'purchased'])
+    function isValidResearchUrl(u) {
+      return u is string && u.size() >= 8 && u.size() <= 1000 && u.matches('^https?://.+');
+    }
+
+    function isValidResearchSubItem(c, allowedRoles) {
+      let ks = c.keys();
+      return ks.hasAll(['id', 'role', 'name'])
+        && ks.hasOnly(['id', 'role', 'name', 'priceEur', 'url', 'imageUrl', 'store', 'notes', 'purchased'])
         && c.id is string && c.id.size() >= 1 && c.id.size() <= 64 && c.id.matches('^[a-zA-Z0-9_\\-]+$')
-        && c.role is string && c.role in ['cpu', 'gpu', 'motherboard', 'ram', 'storage', 'psu', 'cooler', 'case', 'fan', 'other']
+        && c.role is string && c.role in allowedRoles
         && c.name is string && c.name.size() >= 1 && c.name.size() <= 120
         && (!('priceEur' in c) || (c.priceEur is number && c.priceEur >= 0 && c.priceEur <= 1000000))
-        && (!('url' in c) || (c.url is string && c.url.size() >= 8 && c.url.size() <= 1000 && c.url.matches('^https?://.+')))
-        && (!('imageUrl' in c) || (c.imageUrl is string && c.imageUrl.size() >= 8 && c.imageUrl.size() <= 1000 && c.imageUrl.matches('^https?://.+')))
+        && (!('url' in c) || isValidResearchUrl(c.url))
+        && (!('imageUrl' in c) || isValidResearchUrl(c.imageUrl))
         && (!('store' in c) || (c.store is string && c.store.size() <= 60))
         && (!('notes' in c) || (c.notes is string && c.notes.size() <= 200))
-        && (!('purchased' in c) || (c.purchased is bool));
+        && (!('purchased' in c) || c.purchased is bool);
+    }
+
+    function isValidResearchComponent(c) {
+      return c is map && isValidResearchSubItem(c, [
+        'cpu', 'gpu', 'motherboard', 'ram', 'storage', 'psu', 'cooler', 'case', 'fan', 'other'
+      ]);
     }
 
     function isValidResearchPeripheral(c) {
-      return c is map
-        && c.keys().hasAll(['id', 'role', 'name'])
-        && c.keys().hasOnly(['id', 'role', 'name', 'priceEur', 'url', 'imageUrl', 'store', 'notes', 'purchased'])
-        && c.id is string && c.id.size() >= 1 && c.id.size() <= 64 && c.id.matches('^[a-zA-Z0-9_\\-]+$')
-        && c.role is string && c.role in ['monitor', 'controller', 'keyboard', 'mouse', 'audio', 'webcam', 'mic', 'dock', 'desk_mat', 'other']
-        && c.name is string && c.name.size() >= 1 && c.name.size() <= 120
-        && (!('priceEur' in c) || (c.priceEur is number && c.priceEur >= 0 && c.priceEur <= 1000000))
-        && (!('url' in c) || (c.url is string && c.url.size() >= 8 && c.url.size() <= 1000 && c.url.matches('^https?://.+')))
-        && (!('imageUrl' in c) || (c.imageUrl is string && c.imageUrl.size() >= 8 && c.imageUrl.size() <= 1000 && c.imageUrl.matches('^https?://.+')))
-        && (!('store' in c) || (c.store is string && c.store.size() <= 60))
-        && (!('notes' in c) || (c.notes is string && c.notes.size() <= 200))
-        && (!('purchased' in c) || (c.purchased is bool));
+      return c is map && isValidResearchSubItem(c, [
+        'monitor', 'controller', 'keyboard', 'mouse', 'audio', 'webcam', 'mic', 'dock', 'desk_mat', 'other'
+      ]);
     }
 
-    function isValidProductResearch(data, userId) {
-      return data.keys().hasAll([
+    function isValidProductResearchBase(data, userId) {
+      let ks = data.keys();
+      return ks.hasAll([
           'ownerId', 'url', 'title', 'store', 'category', 'status', 'createdAt'
         ])
-        && data.keys().hasOnly([
+        && ks.hasOnly([
           'ownerId', 'url', 'title', 'store', 'category', 'status', 'room',
           'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
           'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
           'desiredComponents', 'peripherals', 'parentProductId', 'familyWarranty', 'createdAt'
         ])
         && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
-        && data.url is string && data.url.size() >= 8 && data.url.size() <= 1000 && data.url.matches('^https?://.+')
+        && isValidResearchUrl(data.url)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.store is string && data.store.size() >= 1 && data.store.size() <= 60
         && data.category is string && data.category.size() <= 32
@@ -663,7 +665,7 @@ service cloud.firestore {
         ))
         && (!('priceEur' in data) || (data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 1000000))
         && (!('paidPriceEur' in data) || (data.paidPriceEur is number && data.paidPriceEur >= 0 && data.paidPriceEur <= 1000000))
-        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000 && data.imageUrl.matches('^https?://.+')))
+        && (!('imageUrl' in data) || isValidResearchUrl(data.imageUrl))
         && (!('brand' in data) || (data.brand is string && data.brand.size() <= 60))
         && (!('color' in data) || (data.color is string && data.color.size() <= 60))
         && (!('availableColors' in data) || (
@@ -689,35 +691,82 @@ service cloud.firestore {
         && (!('model' in data) || (data.model is string && data.model.size() <= 80))
         && (!('specs' in data) || (data.specs is string && data.specs.size() <= 2000))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
-        && (!('components' in data) || (
-          data.components is list
-          && data.components.size() >= 1
-          && data.components.size() <= 24
-          && isValidResearchComponent(data.components[0])
-          && (data.components.size() < 2 || isValidResearchComponent(data.components[data.components.size() - 1]))
-        ))
-        && (!('desiredComponents' in data) || (
-          data.desiredComponents is list
-          && data.desiredComponents.size() >= 1
-          && data.desiredComponents.size() <= 24
-          && isValidResearchComponent(data.desiredComponents[0])
-          && (data.desiredComponents.size() < 2 || isValidResearchComponent(data.desiredComponents[data.desiredComponents.size() - 1]))
-        ))
-        && (!('peripherals' in data) || (
-          data.peripherals is list
-          && data.peripherals.size() >= 1
-          && data.peripherals.size() <= 24
-          && isValidResearchPeripheral(data.peripherals[0])
-          && (data.peripherals.size() < 2 || isValidResearchPeripheral(data.peripherals[data.peripherals.size() - 1]))
-        ))
         && (!('parentProductId' in data) || (
           data.parentProductId is string
           && data.parentProductId.size() >= 1
           && data.parentProductId.size() <= 80
           && data.parentProductId.matches('^[a-zA-Z0-9_\\-]+$')
         ))
-        && (!('familyWarranty' in data) || (data.familyWarranty is bool))
+        && (!('familyWarranty' in data) || data.familyWarranty is bool)
         && data.createdAt is timestamp;
+    }
+
+    function isValidComponentList(list) {
+      return list is list
+        && list.size() >= 1
+        && list.size() <= 24
+        && isValidResearchComponent(list[0])
+        && (list.size() < 2 || isValidResearchComponent(list[list.size() - 1]));
+    }
+
+    function isValidPeripheralList(list) {
+      return list is list
+        && list.size() >= 1
+        && list.size() <= 24
+        && isValidResearchPeripheral(list[0])
+        && (list.size() < 2 || isValidResearchPeripheral(list[list.size() - 1]));
+    }
+
+    function isValidProductResearch(data, userId) {
+      return isValidProductResearchBase(data, userId)
+        && (!('components' in data) || isValidComponentList(data.components))
+        && (!('desiredComponents' in data) || isValidComponentList(data.desiredComponents))
+        && (!('peripherals' in data) || isValidPeripheralList(data.peripherals));
+    }
+
+    function isValidProductResearchUpdate(data, prev, userId) {
+      let ks = data.keys();
+      let changed = data.diff(prev).affectedKeys();
+      return ks.hasAll([
+          'ownerId', 'url', 'title', 'store', 'category', 'status', 'createdAt'
+        ])
+        && ks.hasOnly([
+          'ownerId', 'url', 'title', 'store', 'category', 'status', 'room',
+          'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
+          'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
+          'desiredComponents', 'peripherals', 'parentProductId', 'familyWarranty', 'createdAt'
+        ])
+        && changed.hasOnly([
+          'url', 'title', 'store', 'category', 'status', 'room',
+          'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
+          'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
+          'desiredComponents', 'peripherals', 'parentProductId', 'familyWarranty', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && (!changed.hasAny(['url']) || isValidResearchUrl(data.url))
+        && (!changed.hasAny(['title']) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 160))
+        && (!changed.hasAny(['store']) || (data.store is string && data.store.size() >= 1 && data.store.size() <= 60))
+        && (!changed.hasAny(['category']) || (data.category is string && data.category.size() <= 32 && data.category in ['elettrodomestici', 'elettronica', 'casa_arredo', 'fai_da_te', 'auto', 'abbigliamento', 'altro']))
+        && (!changed.hasAny(['status']) || (data.status is string && data.status.size() <= 24 && data.status in ['da_valutare', 'da_acquistare', 'acquistato']))
+        && (!changed.hasAny(['room']) || !('room' in data) || (data.room is string && data.room.size() <= 40 && data.room in ['salone', 'cucina', 'bagno1', 'bagno2', 'stanza_maurizio', 'stanza_roberta', 'stanza_matrimoniale', 'terrazza_ovest', 'terrazza_est']))
+        && (!changed.hasAny(['priceEur']) || !('priceEur' in data) || (data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 1000000))
+        && (!changed.hasAny(['paidPriceEur']) || !('paidPriceEur' in data) || (data.paidPriceEur is number && data.paidPriceEur >= 0 && data.paidPriceEur <= 1000000))
+        && (!changed.hasAny(['imageUrl']) || !('imageUrl' in data) || isValidResearchUrl(data.imageUrl))
+        && (!changed.hasAny(['brand']) || !('brand' in data) || (data.brand is string && data.brand.size() <= 60))
+        && (!changed.hasAny(['color']) || !('color' in data) || (data.color is string && data.color.size() <= 60))
+        && (!changed.hasAny(['availableColors']) || !('availableColors' in data) || (data.availableColors is list && data.availableColors.size() >= 1 && data.availableColors.size() <= 24 && data.availableColors[0] is string && data.availableColors[0].size() <= 60))
+        && (!changed.hasAny(['colorImages']) || !('colorImages' in data) || (data.colorImages is map && data.colorImages.size() >= 1 && data.colorImages.size() <= 24))
+        && (!changed.hasAny(['size']) || !('size' in data) || (data.size is string && data.size.size() <= 60))
+        && (!changed.hasAny(['availableSizes']) || !('availableSizes' in data) || (data.availableSizes is list && data.availableSizes.size() >= 1 && data.availableSizes.size() <= 24 && data.availableSizes[0] is string && data.availableSizes[0].size() <= 60))
+        && (!changed.hasAny(['model']) || !('model' in data) || (data.model is string && data.model.size() <= 80))
+        && (!changed.hasAny(['specs']) || !('specs' in data) || (data.specs is string && data.specs.size() <= 2000))
+        && (!changed.hasAny(['notes']) || !('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && (!changed.hasAny(['parentProductId']) || !('parentProductId' in data) || (data.parentProductId is string && data.parentProductId.size() >= 1 && data.parentProductId.size() <= 80 && data.parentProductId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!changed.hasAny(['familyWarranty']) || !('familyWarranty' in data) || data.familyWarranty is bool)
+        && (!changed.hasAny(['components']) || !('components' in data) || isValidComponentList(data.components))
+        && (!changed.hasAny(['desiredComponents']) || !('desiredComponents' in data) || isValidComponentList(data.desiredComponents))
+        && (!changed.hasAny(['peripherals']) || !('peripherals' in data) || isValidPeripheralList(data.peripherals));
     }
 
     match /users/{userId}/productResearches/{researchId} {
@@ -731,15 +780,9 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if canManageHouse(userId)
         && isValidId(researchId)
-        && isValidProductResearch(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && (incoming().createdAt == existing().createdAt || incoming().createdAt == request.time)
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'url', 'title', 'store', 'category', 'status', 'room',
-          'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
-          'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'components',
-          'desiredComponents', 'peripherals', 'parentProductId', 'familyWarranty', 'createdAt'
-        ]);
+        && isValidProductResearchUpdate(incoming(), existing(), userId);
       allow delete: if canManageHouse(userId) && isValidId(researchId);
     }
 
