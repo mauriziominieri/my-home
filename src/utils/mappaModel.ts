@@ -589,6 +589,8 @@ export type MappaFurnitureId =
   | 'furn_rip_cassetta_alta'
   | 'furn_rip_ripetitore_wifi'
   | 'furn_rip_ganci_cappotti'
+  | 'furn_rip_pannelli_derivazione'
+  | 'furn_corr_grata_deumidificatore'
   | 'furn_rip_plafoniera'
   | 'furn_tovest_scaffale_piante'
   | 'furn_tovest_sdraio_blu'
@@ -1247,6 +1249,8 @@ export const ALWAYS_VISIBLE_FURNITURE_IDS = new Set<string>([
   'furn_tovest_cassetta_muro',
   'furn_rip_quadro_elettrico',
   'furn_rip_termostato',
+  'furn_rip_pannelli_derivazione',
+  'furn_corr_grata_deumidificatore',
   'furn_mau_scatola_derivazione',
 ]);
 
@@ -2373,9 +2377,26 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   // 1. STRUCTURAL WALL BLOCKS
   // =========================================================================
 
-  // North Exterior Wall (Matrimoniale + Camera Maurizio with Vetrata opening)
+  // North Exterior Wall (Matrimoniale + Camera Maurizio with recessed boiler/VMC niche + Vetrata opening)
   pushWall('wb_mat_nord', matWestX - tExt, matEastX, -tExt, 0, 0, H, confirmedIdSet.has('face_mat_nord'), true);
-  pushWall('wb_mau_nord_ovest', matEastX, mNorthWestWall, -tExt, 0, 0, H, confirmedAny('face_mau_nord_ovest'), true);
+  {
+    const nicheX1 = 0.09;
+    const nicheX2 = r3(mNorthWestWall - 0.09);
+    const nicheBaseY = 0.12;
+    const nicheTopY = 2.2;
+    const backWallT = r3(Math.min(0.05, tExt * 0.25));
+    const nicheBackZ = r3(-backWallT);
+    const mauNordOvestExact = confirmedAny('face_mau_nord_ovest');
+    if (nicheX2 - nicheX1 > 0.45 && tExt >= 0.12) {
+      pushWall('wb_mau_nord_ovest_spalla_o', matEastX, nicheX1, -tExt, 0, 0, H, mauNordOvestExact, true);
+      pushWall('wb_mau_nord_ovest_spalla_e', nicheX2, mNorthWestWall, -tExt, 0, 0, H, mauNordOvestExact, true);
+      pushWall('wb_mau_nord_ovest_fondo', nicheX1, nicheX2, nicheBackZ, 0, 0, H, mauNordOvestExact, true);
+      pushWall('wb_mau_nord_ovest_zoccolo', nicheX1, nicheX2, -tExt, nicheBackZ, 0, nicheBaseY, mauNordOvestExact, true);
+      pushWall('wb_mau_nord_ovest_architrave', nicheX1, nicheX2, -tExt, nicheBackZ, nicheTopY, H, mauNordOvestExact, true);
+    } else {
+      pushWall('wb_mau_nord_ovest', matEastX, mNorthWestWall, -tExt, 0, 0, H, mauNordOvestExact, true);
+    }
+  }
   pushWall(
     'wb_mau_nord_architrave',
     mNorthWestWall,
@@ -5306,7 +5327,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     isExact: false,
     parentWallTotalM: r3(mOuterEastX - terraceNorthArmWestX),
     parentWallDescription:
-      'Muro/vano caldaia + vetrata nord Camera Maurizio + tratto est lato terrazza',
+      'Muro/vano caldaia e VMC + vetrata nord Camera Maurizio + tratto est lato terrazza',
     editableThicknessKey: 'exteriorWallThicknessM',
     compositeGroupId: 'composite_terrazza_casa_nord',
   });
@@ -9939,8 +9960,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                       },
                       {
                         id: 'seg_terr_casa_nord_caldaia',
-                        label: `Sportelli vano caldaia (${formatMappaMeasurement(utilSpan)})`,
-                        shortLabel: 'Caldaia',
+                        label: `Sportelli vano caldaia e VMC (${formatMappaMeasurement(utilSpan)})`,
+                        shortLabel: 'Caldaia / VMC',
                         lengthM: utilSpan,
                         kind: 'wall',
                         targetKind: 'face',
@@ -13115,6 +13136,46 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           orientation: 'nord' as const,
           colorHex: '#f1f5f9',
           linkedProductId: links.furn_rip_scarpiera_bassa,
+        },
+        {
+          id: 'furn_rip_pannelli_derivazione' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'ripostiglio' as const,
+          roomName: 'Ripostiglio',
+          label: 'Pannelli di Derivazione Radiante (2 sportelli con viti)',
+          subtitle:
+            'Parete Nord in basso · chiusura bianca a 4 viti; svitandoli si vedono collettore, flussimetri, testine e tubi riscaldamento/raffrescamento a pavimento',
+          widthM: 0.77,
+          depthM: 0.024,
+          heightM: 0.42,
+          baseY: 0.14,
+          spanX: 0.77,
+          spanZ: 0.024,
+          cx: r3(ripWallLeftX + 0.03 + 0.77 / 2),
+          cz: r3(ripZ1 + 0.012),
+          orientation: 'nord' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_rip_pannelli_derivazione,
+        },
+        {
+          id: 'furn_corr_grata_deumidificatore' as const,
+          kind: 'storage_prop' as const,
+          roomId: 'corridoio' as const,
+          roomName: 'Corridoio',
+          label: 'Grata Deumidificatore (apribile)',
+          subtitle:
+            'Parete Ovest oltre cornice Roberta · grata a lamelle bianche; aprendola si vedono filtro aria, batteria alettata, vaschetta condensa, tubi isolati e ventola',
+          widthM: 0.62,
+          depthM: 0.026,
+          heightM: 0.42,
+          baseY: 1.48,
+          spanX: 0.026,
+          spanZ: 0.62,
+          cx: 0.013,
+          cz: 6.24,
+          orientation: 'ovest' as const,
+          colorHex: '#f8fafc',
+          linkedProductId: links.furn_corr_grata_deumidificatore,
         },
         {
           id: 'furn_rip_mensola_est' as const,

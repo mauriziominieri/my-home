@@ -2610,6 +2610,12 @@ export function MappaView({
           selection={activeSelection}
           onSelect={handleCanvasSelect}
           doorOpenByKey={doorOpenByKey}
+          onToggleDoorKey={(key) =>
+            setDoorOpenByKey((prev) => ({
+              ...prev,
+              [key]: !prev[key],
+            }))
+          }
           vetrataOpenByKey={vetrataOpenByKey}
           curtainOpenByKey={curtainOpenByKey}
           showRoomLabels={showRoomLabels}
@@ -2880,6 +2886,24 @@ export function MappaView({
                               );
                             })()
                           ))}
+                        {seg.id === 'seg_terr_casa_nord_caldaia' && (() => {
+                          const isBoilerOpen = Boolean(doorOpenByKey.terrazza_caldaia_sportelli);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  terrazza_caldaia_sportelli: !prev.terrazza_caldaia_sportelli,
+                                }))
+                              }
+                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>{isBoilerOpen ? 'Chiudi sportelli' : 'Apri sportelli'}</span>
+                            </button>
+                          );
+                        })()}
                         {canConfirmSeg && (
                           <button
                             type="button"
@@ -2912,6 +2936,18 @@ export function MappaView({
                       </div>
                       </div>
 
+                      {seg.id === 'seg_terr_casa_nord_caldaia' &&
+                        Boolean(doorOpenByKey.terrazza_caldaia_sportelli) && (
+                          <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-600 dark:text-stone-300">
+                            <span><strong className="text-fuchsia-700 dark:text-fuchsia-300 font-semibold">VMC</strong> · Filtri G4 e F7</span>
+                            <span><strong className="text-slate-800 dark:text-stone-100 font-semibold">Collettore</strong> · Radiante pavimento</span>
+                            <span><strong className="text-sky-700 dark:text-sky-300 font-semibold">Idronico</strong> · Pompa di calore Ariston</span>
+                            <span>Defangatore</span>
+                            <span>Vaso espansione</span>
+                            <span>Sifone condensa</span>
+                            <span>Scatola filtri ricambio</span>
+                          </div>
+                        )}
                       {isGlassSeg && (
                         <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10">
                           <div
@@ -4314,6 +4350,48 @@ export function MappaView({
                               </span>
                             </button>
                           )}
+                          {furn.id === 'furn_rip_pannelli_derivazione' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  ripostiglio_pannelli_derivazione:
+                                    !prev.ripostiglio_pannelli_derivazione,
+                                }))
+                              }
+                              title="Svita le viti e apri i pannelli di derivazione del riscaldamento/raffrescamento a pavimento"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.ripostiglio_pannelli_derivazione
+                                  ? 'Riavvita pannelli'
+                                  : 'Svita pannelli'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_corr_grata_deumidificatore' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  corridoio_grata_deumidificatore:
+                                    !prev.corridoio_grata_deumidificatore,
+                                }))
+                              }
+                              title="Apri o chiudi la grata del deumidificatore sulla parete ovest del corridoio"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.corridoio_grata_deumidificatore
+                                  ? 'Chiudi grata'
+                                  : 'Apri grata'}
+                              </span>
+                            </button>
+                          )}
                           {furn.id === 'furn_cuc_forno_cassettone' && (
                             <button
                               type="button"
@@ -4421,6 +4499,47 @@ export function MappaView({
                         </div>
                       </div>
 
+                      {furn.id === 'furn_rip_pannelli_derivazione' &&
+                        Boolean(doorOpenByKey.ripostiglio_pannelli_derivazione) && (
+                          <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-600 dark:text-stone-300">
+                            <span>
+                              <strong className="text-amber-700 dark:text-amber-300 font-semibold">
+                                Collettore
+                              </strong>{' '}
+                              · Mandata/ritorno radiante
+                            </span>
+                            <span>Flussimetri</span>
+                            <span>Testine elettrotermiche</span>
+                            <span>
+                              <strong className="text-red-600 dark:text-red-400 font-semibold">
+                                Tubi
+                              </strong>{' '}
+                              <strong className="text-blue-600 dark:text-blue-400 font-semibold">
+                                PEX
+                              </strong>
+                            </span>
+                            <span>Defangatore magnetico</span>
+                            <span>Morsettiera zone</span>
+                          </div>
+                        )}
+
+                      {furn.id === 'furn_corr_grata_deumidificatore' &&
+                        Boolean(doorOpenByKey.corridoio_grata_deumidificatore) && (
+                          <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-600 dark:text-stone-300">
+                            <span>
+                              <strong className="text-sky-700 dark:text-sky-300 font-semibold">
+                                Filtro aria
+                              </strong>{' '}
+                              · Lavabile
+                            </span>
+                            <span>Batteria alettata</span>
+                            <span>Vaschetta e sifone condensa</span>
+                            <span>Tubi acqua refrigerata</span>
+                            <span>Ventola radiale</span>
+                            <span>Centralina UR</span>
+                          </div>
+                        )}
+
                       {furn.id === 'furn_cuc_frigo' && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
@@ -4441,10 +4560,20 @@ export function MappaView({
                           <button
                             type="button"
                             onClick={() =>
-                              setDoorOpenByKey((prev) => ({
-                                ...prev,
-                                cucina_frigo_inf: !prev.cucina_frigo_inf,
-                              }))
+                              setDoorOpenByKey((prev) => {
+                                const nextOpen = !prev.cucina_frigo_inf;
+                                return {
+                                  ...prev,
+                                  cucina_frigo_inf: nextOpen,
+                                  ...(nextOpen
+                                    ? {}
+                                    : {
+                                        cucina_freezer_cassetto_1: false,
+                                        cucina_freezer_cassetto_2: false,
+                                        cucina_freezer_cassetto_3: false,
+                                      }),
+                                };
+                              })
                             }
                             className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
@@ -4455,6 +4584,38 @@ export function MappaView({
                                 : 'Apri freezer'}
                             </span>
                           </button>
+                          {(
+                            [
+                              ['cucina_freezer_cassetto_1', 'Cassetto 1 · Gelati'],
+                              ['cucina_freezer_cassetto_2', 'Cassetto 2 · Pizze'],
+                              ['cucina_freezer_cassetto_3', 'Cassetto 3 · Carne'],
+                            ] as const
+                          ).map(([key, label]) => {
+                            const isOpen = Boolean(doorOpenByKey[key]);
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() =>
+                                  setDoorOpenByKey((prev) => {
+                                    const nextOpen = !prev[key];
+                                    return {
+                                      ...prev,
+                                      cucina_frigo_inf: nextOpen ? true : prev.cucina_frigo_inf,
+                                      [key]: nextOpen,
+                                    };
+                                  })
+                                }
+                                className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap ${
+                                  isOpen
+                                    ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-400/50 dark:bg-sky-500/15 dark:text-sky-200'
+                                    : 'border-slate-300 dark:border-white/20 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                                }`}
+                              >
+                                <span>{isOpen ? `Chiudi ${label}` : label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
 
@@ -4492,6 +4653,70 @@ export function MappaView({
                               {doorOpenByKey.cucina_dispensa_inf
                                 ? 'Chiudi dispensa bassa'
                                 : 'Apri dispensa bassa'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {furn.id === 'furn_cuc_cassettoni_induzione' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => {
+                                const nextOpen = !prev.cucina_induzione_sup;
+                                return {
+                                  ...prev,
+                                  cucina_induzione_sup: nextOpen,
+                                  ...(nextOpen ? {} : { cucina_induzione_posate: false }),
+                                };
+                              })
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_induzione_sup
+                                ? 'Chiudi sopra (posate/tovaglie)'
+                                : 'Apri sopra (posate/tovaglie)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_induzione_sup: true,
+                                cucina_induzione_posate: !prev.cucina_induzione_posate,
+                              }))
+                            }
+                            className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap ${
+                              doorOpenByKey.cucina_induzione_posate
+                                ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-400/50 dark:bg-amber-500/15 dark:text-amber-200'
+                                : 'border-slate-300 dark:border-white/20 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                            }`}
+                          >
+                            <span>
+                              {doorOpenByKey.cucina_induzione_posate
+                                ? 'Arretra posate (tovaglie)'
+                                : 'Avanza cassettino posate'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_induzione_inf: !prev.cucina_induzione_inf,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_induzione_inf
+                                ? 'Chiudi sotto (pentole)'
+                                : 'Apri sotto (pentole)'}
                             </span>
                           </button>
                         </div>
@@ -5613,6 +5838,32 @@ export function MappaView({
                                           </div>
                                         </div>
                                       </button>
+                                      {seg.id === 'seg_terr_casa_nord_caldaia' && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setDoorOpenByKey((prev) => ({
+                                              ...prev,
+                                              terrazza_caldaia_sportelli:
+                                                !prev.terrazza_caldaia_sportelli,
+                                            }));
+                                          }}
+                                          title={
+                                            doorOpenByKey.terrazza_caldaia_sportelli
+                                              ? 'Chiudi gli sportelli del vano caldaia'
+                                              : 'Apri gli sportelli del vano caldaia'
+                                          }
+                                          className="h-6 px-2 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-stone-900 text-[10px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                        >
+                                          <DoorOpen className="w-3 h-3" />
+                                          <span>
+                                            {doorOpenByKey.terrazza_caldaia_sportelli
+                                              ? 'Chiudi'
+                                              : 'Apri'}
+                                          </span>
+                                        </button>
+                                      )}
 
                                       <div className="flex items-center gap-1.5 shrink-0">
                                         {(() => {
