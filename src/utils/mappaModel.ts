@@ -847,6 +847,12 @@ export type MappaSelection =
       compositeWall: MappaCompositeWallGroup;
       compositeGroupId?: MappaCompositeWallGroupId;
       compositeSegmentId?: string;
+    }
+  | {
+      kind: 'wallpaper';
+      wallpaper: MappaWallpaperItem;
+      compositeGroupId?: MappaCompositeWallGroupId;
+      compositeSegmentId?: string;
     };
 
 export interface MappaModelState {

@@ -22,7 +22,8 @@ export type MappaCameraPreset =
   | { type: 'top'; nonce: number }
   | { type: 'door'; nonce: number }
   | { type: 'room'; roomId: MappaRoomId; nonce: number }
-  | { type: 'furniture'; furnitureId: string; nonce: number };
+  | { type: 'furniture'; furnitureId: string; nonce: number }
+  | { type: 'wallpaper'; wallpaperId: string; nonce: number };
 
 interface MappaCanvas3DProps {
   model: MappaModelState;
@@ -1079,6 +1080,7 @@ export function MappaCanvas3D({
 
     // Interactive state registries rebuilt on geometry rebuild
     let baseClickableTargets: THREE.Object3D[] = [];
+    let compositeFurnitureClickables: THREE.Object3D[] = [];
     let furnitureClickableTargets: THREE.Object3D[] = [];
     let clickableTargets: THREE.Object3D[] = [];
     const faceVisuals = new Map<
@@ -1113,6 +1115,14 @@ export function MappaCanvas3D({
         topCapMat: THREE.MeshStandardMaterial;
         group: MappaCompositeWallGroup;
         midWallLabelPos: THREE.Vector3;
+      }
+    >();
+    const wallpaperVisuals = new Map<
+      string,
+      {
+        planeMat: THREE.MeshStandardMaterial;
+        outlineMat: THREE.LineBasicMaterial;
+        labelWorldPos: THREE.Vector3;
       }
     >();
     const openingVisuals = new Map<
@@ -1286,7 +1296,7 @@ export function MappaCanvas3D({
               items.push({
                 id: `sel:${curSel.face.id}`,
                 label: formatMappaMeasurement(curSel.face.lengthM),
-                sublabel: `${curSel.face.roomName} · ${curSel.face.label}`,
+                sublabel: `${curSel.face.roomName} · ${formatSimpleLabel(curSel.face.label)}`,
                 x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 84, w - 84),
                 y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
                 visible: true,
@@ -1420,12 +1430,34 @@ export function MappaCanvas3D({
             items.push({
               id: `sel:${curSel.compositeWall.id}`,
               label: formatMappaMeasurement(curSel.compositeWall.totalLengthM),
-              sublabel: curSel.compositeWall.title,
+              sublabel: formatSimpleLabel(curSel.compositeWall.title),
               x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 84, w - 84),
               y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
               visible: true,
               kind: 'measure',
               isExact: curSel.compositeWall.segments.every((s) => Boolean(s.isExact)),
+            });
+          }
+        }
+      } else if (curSel?.kind === 'wallpaper') {
+        const wpEntry = wallpaperVisuals.get(curSel.wallpaper.id);
+        if (wpEntry) {
+          _vec3.copy(wpEntry.labelWorldPos).project(camera);
+          if (_vec3.z >= -1 && _vec3.z <= 1) {
+            const linkedTitle = curSel.wallpaper.linkedProductId
+              ? linkedProductTitlesRef.current[curSel.wallpaper.linkedProductId]
+              : undefined;
+            items.push({
+              id: `sel:${curSel.wallpaper.id}`,
+              label: `${formatMappaMeasurement(curSel.wallpaper.widthM)} × ${formatMappaMeasurement(curSel.wallpaper.heightM)}`,
+              sublabel: [curSel.wallpaper.label, linkedTitle ?? curSel.wallpaper.wallLabel]
+                .filter(Boolean)
+                .join(' · '),
+              x: THREE.MathUtils.clamp(((_vec3.x + 1) / 2) * w, 96, w - 96),
+              y: THREE.MathUtils.clamp(((-_vec3.y + 1) / 2) * h, 48, h - 72),
+              visible: true,
+              kind: 'measure',
+              isExact: Boolean(curSel.wallpaper.linkedProductId),
             });
           }
         }
@@ -1738,11 +1770,13 @@ export function MappaCanvas3D({
       spotlightsRoot = null;
       furnitureRoot = null;
       baseClickableTargets = [];
+      compositeFurnitureClickables = [];
       furnitureClickableTargets = [];
       clickableTargets = [];
       faceVisuals.clear();
       segmentHighlightVisuals.clear();
       compositeWallHighlightVisuals.clear();
+      wallpaperVisuals.clear();
       openingVisuals.clear();
       compositeVisuals.clear();
       furnitureVisuals.clear();
@@ -4181,6 +4215,7 @@ export function MappaCanvas3D({
           );
         }
         // Intermediate segment divider ticks & markers
+        const cgHasFurniture = cg.segments.some((s) => s.targetKind === 'furniture');
         const isWallPillBreakdown =
           cg.id === 'composite_ospiti_nord' ||
           cg.id === 'composite_ospiti_est' ||
@@ -4612,7 +4647,7 @@ export function MappaCanvas3D({
                   compositeGroupId: cg.id,
                   compositeSegmentId: seg.id,
                 } satisfies MappaSelection;
-                clickableTargets.push(segPlane);
+                (cgHasFurniture ? compositeFurnitureClickables : clickableTargets).push(segPlane);
               }
             } else if (seg.targetKind === 'opening') {
               const opMatch = openingById.get(seg.targetId);
@@ -4844,37 +4879,28 @@ export function MappaCanvas3D({
                 ),
               });
 
-              const wallBands: Array<{ yMid: number; h: number }> = [];
-              if (cg.heightM - furnTopY > 0.05) {
-                const bandH = cg.heightM - furnTopY;
-                wallBands.push({ yMid: furnTopY + bandH / 2, h: bandH });
-              }
-              if (furnBotY > 0.35) {
-                wallBands.push({ yMid: furnBotY / 2, h: furnBotY });
-              }
               const bandSel: MappaSelection = {
                 kind: 'furniture',
                 furniture: furnMatch,
                 compositeGroupId: cg.id,
                 compositeSegmentId: seg.id,
               };
-              for (const band of wallBands) {
-                const bandProxy = new THREE.Mesh(
-                  new THREE.PlaneGeometry(segRawLen, band.h),
+              if (isMatWardrobeSeg) {
+                const wallHitProxy = new THREE.Mesh(
+                  new THREE.PlaneGeometry(segRawLen, cg.heightM),
                   new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide })
                 );
-                bandProxy.position.set(
-                  baseMidX + cg.nx * (isMatWardrobeSeg ? 0.022 : segOffset),
-                  band.yMid,
-                  baseMidZ + cg.nz * (isMatWardrobeSeg ? 0.022 : segOffset)
+                wallHitProxy.position.set(
+                  baseMidX + cg.nx * 0.022,
+                  cg.heightM / 2,
+                  baseMidZ + cg.nz * 0.022
                 );
-                bandProxy.rotation.y = cgYaw;
-                bandProxy.layers.enable(1);
-                bandProxy.userData.selection = bandSel;
-                modelRoot.add(bandProxy);
-                clickableTargets.push(bandProxy);
-              }
-              if (isMatWardrobeSeg) {
+                wallHitProxy.rotation.y = cgYaw;
+                wallHitProxy.layers.enable(1);
+                wallHitProxy.userData.selection = bandSel;
+                modelRoot.add(wallHitProxy);
+                compositeFurnitureClickables.push(wallHitProxy);
+
                 const frontProxy = new THREE.Mesh(
                   new THREE.PlaneGeometry(segRawLen, segH),
                   new THREE.MeshBasicMaterial({ visible: false, side: THREE.FrontSide })
@@ -4888,7 +4914,11 @@ export function MappaCanvas3D({
                 frontProxy.layers.enable(1);
                 frontProxy.userData.selection = bandSel;
                 modelRoot.add(frontProxy);
-                clickableTargets.push(frontProxy);
+                compositeFurnitureClickables.push(frontProxy);
+              } else {
+                segPlane.layers.enable(1);
+                segPlane.userData.selection = bandSel;
+                compositeFurnitureClickables.push(segPlane);
               }
             }
           }
@@ -5064,7 +5094,70 @@ export function MappaCanvas3D({
         wpMesh.rotation.y = yaw;
         wpMesh.receiveShadow = true;
         wpMesh.renderOrder = 2;
+        wpMesh.layers.enable(1);
+        wpMesh.userData.selection = {
+          kind: 'wallpaper',
+          wallpaper: wp,
+        } satisfies MappaSelection;
+        baseClickableTargets.push(wpMesh);
         modelRoot.add(wpMesh);
+
+        const wpHlMat = new THREE.MeshStandardMaterial({
+          color: 0x4f46e5,
+          emissive: 0x4338ca,
+          emissiveIntensity: 0.4,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          side: THREE.DoubleSide,
+        });
+        const wpHlPlane = new THREE.Mesh(new THREE.PlaneGeometry(len, wp.heightM), wpHlMat);
+        wpHlPlane.position.set(
+          (wp.x1 + wp.x2) / 2 + wp.nx * 0.006,
+          wp.heightM / 2,
+          (wp.z1 + wp.z2) / 2 + wp.nz * 0.006
+        );
+        wpHlPlane.rotation.y = yaw;
+        wpHlPlane.renderOrder = 6;
+        modelRoot.add(wpHlPlane);
+
+        const wpOutlineMat = new THREE.LineBasicMaterial({
+          color: 0x6366f1,
+          transparent: true,
+          opacity: 0,
+        });
+        const wpHw = len / 2;
+        const wpHh = wp.heightM / 2;
+        const wpOutline = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(-wpHw, -wpHh, 0.004),
+            new THREE.Vector3(wpHw, -wpHh, 0.004),
+            new THREE.Vector3(wpHw, wpHh, 0.004),
+            new THREE.Vector3(-wpHw, wpHh, 0.004),
+          ]),
+          wpOutlineMat
+        );
+        wpOutline.position.set(
+          (wp.x1 + wp.x2) / 2 + wp.nx * 0.008,
+          wp.heightM / 2,
+          (wp.z1 + wp.z2) / 2 + wp.nz * 0.008
+        );
+        wpOutline.rotation.y = yaw;
+        wpOutline.renderOrder = 7;
+        modelRoot.add(wpOutline);
+
+        wallpaperVisuals.set(wp.id, {
+          planeMat: wpHlMat,
+          outlineMat: wpOutlineMat,
+          labelWorldPos: new THREE.Vector3(
+            (wp.x1 + wp.x2) / 2 + wp.nx * 0.12,
+            Math.max(1.5, wp.heightM * 0.72),
+            (wp.z1 + wp.z2) / 2 + wp.nz * 0.12
+          ),
+        });
 
         // White baseboard along wallpaper base (7.5 cm H x 1 cm D, skip if wall face already has baseboard)
         const wpWallFaceConfirmed = cur.faces.some(
@@ -16071,7 +16164,10 @@ export function MappaCanvas3D({
           }
         }
       }
-      furnitureClickableTargets = clickableTargets.slice(baseClickableTargets.length);
+      furnitureClickableTargets = [
+        ...clickableTargets.slice(baseClickableTargets.length),
+        ...compositeFurnitureClickables,
+      ];
       baseClickableTargets.push(...alwaysVisibleFurnClickables);
 
       openingVisuals.forEach((ov) => {
@@ -16322,6 +16418,7 @@ export function MappaCanvas3D({
           ? sel.opening.id
           : null;
       const selectedFurnitureId = sel?.kind === 'furniture' ? sel.furniture.id : null;
+      const selectedWallpaperId = sel?.kind === 'wallpaper' ? sel.wallpaper.id : null;
       const activeCompositeId =
         sel?.kind === 'composite_wall'
           ? sel.compositeWall.id
@@ -16339,6 +16436,12 @@ export function MappaCanvas3D({
         entry.planeMat.opacity = isSel ? (allExact ? 0.38 : 0.42) : 0;
         entry.outlineMat.opacity = isSel ? 0.98 : 0;
         entry.topCapMat.opacity = isSel ? 0.85 : 0;
+      });
+
+      wallpaperVisuals.forEach((entry, id) => {
+        const isSel = id === selectedWallpaperId;
+        entry.planeMat.opacity = isSel ? 0.28 : 0;
+        entry.outlineMat.opacity = isSel ? 0.95 : 0;
       });
 
       segmentHighlightVisuals.forEach((entry, id) => {
@@ -16371,7 +16474,8 @@ export function MappaCanvas3D({
       });
 
       compositeVisuals.forEach((entry, id) => {
-        entry.root.visible = id === activeCompositeId;
+        const hasFurn = entry.group.segments.some((s) => s.targetKind === 'furniture');
+        entry.root.visible = id === activeCompositeId && (!hasFurn || showFurnitureRef.current);
       });
 
       const selectedFurnitureGroupId =
@@ -16638,6 +16742,7 @@ export function MappaCanvas3D({
   // Instantaneous furniture toggle without rebuilding 3D geometry
   useEffect(() => {
     sceneHandlesRef.current?.syncFurnitureVisibility();
+    sceneHandlesRef.current?.syncSelectionVisuals();
   }, [showFurniture]);
 
   useEffect(() => {
@@ -16876,6 +16981,28 @@ export function MappaCanvas3D({
           _targetVec
         );
       }
+    } else if (cameraRequest.type === 'wallpaper') {
+      const wp = curModel.wallpapers.find((w) => w.id === cameraRequest.wallpaperId);
+      if (wp) {
+        const midX = (wp.x1 + wp.x2) / 2;
+        const midZ = (wp.z1 + wp.z2) / 2;
+        const targetY = Math.max(0.95, wp.heightM * 0.52);
+        const rm = curModel.rooms.find((r) => r.id === wp.roomId);
+        const dist = rm
+          ? Math.min(3.4, Math.max(2.2, Math.hypot(rm.centerX - midX, rm.centerZ - midZ) * 1.35))
+          : 2.7;
+        const tx = -wp.nz;
+        const tz = wp.nx;
+        _targetVec.set(midX, targetY, midZ);
+        handles.applyCameraTarget(
+          new THREE.Vector3(
+            midX + wp.nx * dist + tx * 0.35,
+            Math.max(2.4, wp.heightM * 0.95),
+            midZ + wp.nz * dist + tz * 0.35
+          ),
+          _targetVec
+        );
+      }
     }
   }, [cameraRequest]);
 
@@ -16914,14 +17041,12 @@ export function MappaCanvas3D({
           }
 
           if (item.kind === 'segment') {
-            const isConfirmedSeg = item.isExact !== false;
-            const segStyle = !isConfirmedSeg
-              ? 'bg-amber-950/90 border-dashed border-amber-400 text-amber-100'
-              : item.segmentKind === 'opening'
+            const segStyle =
+              item.segmentKind === 'opening'
                 ? 'bg-sky-600/95 border-sky-300 text-white'
                 : item.segmentKind === 'furniture' || item.isFurnSegment
                   ? 'bg-emerald-600/95 border-emerald-300 text-white'
-                  : 'bg-slate-900/90 border-amber-400/80 text-amber-100';
+                  : 'bg-slate-900/90 border-slate-400/70 text-slate-100';
             return (
               <div
                 key={item.id}
@@ -16931,7 +17056,7 @@ export function MappaCanvas3D({
                 className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border shadow-sm text-center whitespace-nowrap ${segStyle}`}
               >
                 <div className="text-[10px] font-mono font-bold tabular-nums leading-tight">
-                  {!isConfirmedSeg ? `? ${item.label}` : item.label}
+                  {item.label}
                 </div>
               </div>
             );

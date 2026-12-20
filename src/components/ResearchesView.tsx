@@ -90,7 +90,6 @@ import {
   computeMissingLiveOptions,
   computeProductComponentsTotal,
   DEFAULT_RESEARCH_ROOM_ORDER,
-  EXTRA_FAMILY_COVERAGE_INFO,
   findColorImageUrl,
   findColorNameForHex,
   findSizePrice,
@@ -145,7 +144,7 @@ import { HomeWorkDraftPreset, HomeWorksSection } from './HomeWorksSection';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
-import { LinkedFurnitureMapLinks } from './LinkedFurnitureMapLinks';
+import { LinkedFurnitureMapLinks, MappaLinkableTarget } from './LinkedFurnitureMapLinks';
 import { ResearchComponentsList } from './ResearchComponentsEditor';
 import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
@@ -181,14 +180,13 @@ import {
   parseResearchQueueDiffDetails,
   ResearchSiteRefreshDiff,
 } from '../utils/researchDiff';
-import { MappaFurnitureItem } from '../utils/mappaModel';
 
 interface ResearchesViewProps {
   researches: ProductResearchRecord[];
   researchDocuments: HomeDocumentRecord[];
   readOnly?: boolean;
   onSignIn?: () => void;
-  linkedFurnitureByResearchId?: Record<string, MappaFurnitureItem[]>;
+  linkedFurnitureByResearchId?: Record<string, MappaLinkableTarget[]>;
   onOpenFurnitureOnMap?: (furnitureId: string) => void;
   focusResearchRequest?: { researchId: string; nonce: number } | null;
   onConsumeFocusResearch?: () => void;
@@ -1410,6 +1408,7 @@ export function ResearchesView({
     useState<ArticleAttachmentType>('scontrino_fattura');
 
   // Filters, sorting & layout mode (grid vs list)
+  const [activePageTab, setActivePageTab] = useState<'prodotti' | 'lavori'>('prodotti');
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ProductResearchStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProductResearchCategory>('all');
@@ -1552,6 +1551,7 @@ export function ResearchesView({
     const targetId = focusResearchRequest.researchId;
     const target = allResearches.find((r) => r.id === targetId);
     if (target) {
+      setActivePageTab(isHomeWorkCategory(getEffectiveItem(target).category) ? 'lavori' : 'prodotti');
       setSearchText('');
       setStatusFilter('all');
       setCategoryFilter('all');
@@ -6024,11 +6024,8 @@ export function ResearchesView({
   }, [visibleLavoriItems, pendingCardEdits]);
 
   const displayedProductResearches = useMemo(() => {
-    if (categoryFilter === 'all' && !searchText.trim() && !onlyExtraFamily) {
-      return filteredResearches.filter((r) => !isHomeWorkCategory(getEffectiveItem(r).category));
-    }
-    return filteredResearches;
-  }, [filteredResearches, categoryFilter, searchText, onlyExtraFamily, pendingCardEdits]);
+    return filteredResearches.filter((r) => !isHomeWorkCategory(getEffectiveItem(r).category));
+  }, [filteredResearches, pendingCardEdits]);
 
   const lavoriAttachmentCountById = useMemo(() => {
     const map: Record<string, number> = {};
@@ -6347,6 +6344,13 @@ export function ResearchesView({
           lavoriTotals={lavoriTotals}
           displayedProductResearches={displayedProductResearches}
           lavoriAttachmentCountById={lavoriAttachmentCountById}
+          activePageTab={activePageTab}
+          onChangePageTab={(tab) => {
+            setActivePageTab(tab);
+            if (tab === 'prodotti' && categoryFilter === 'lavori_casa') {
+              setCategoryFilter('all');
+            }
+          }}
           onAddHomeWork={handleOpenHomeWorkDraft}
           availableBrands={availableBrands}
           hasUnbranded={hasUnbranded}
@@ -6702,92 +6706,9 @@ export function ResearchesView({
         />
       </div>
 
-      {/* Desktop Experience (>= 768px, unchanged) */}
+      {/* Desktop Experience (>= 768px) */}
       <div className="hidden md:block space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
-        <div className="min-w-0">
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
-            <ShoppingBag className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span>Prodotti &amp; Link Online</span>
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Incolla un link da Amazon, MediaWorld, Electrolux, IKEA o qualsiasi negozio: estrae foto, prezzo, colore, modello e specifiche tecniche del sito e ti permette di allegare PDF, link, fatture o immagini su Firestore.
-          </p>
-        </div>
-      </div>
-
-      <AccessUnlockBanner
-        isSignedIn={!readOnly}
-        onSignIn={onSignIn}
-        pageName="Prodotti"
-        unlockedFeatures={[
-          'Incolla link per ottenere scheda completa con foto, prezzo, colore e specifiche',
-          'Allega file PDF, link diretti, ricevute, garanzie o foto direttamente a ciascun prodotto',
-          'Segna e filtra i dispositivi coperti da Assicurazione Extra Family direttamente in elenco',
-        ]}
-      />
-
-      {/* ==================== ASSICURAZIONE EXTRA FAMILY ==================== */}
-      <section className="rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
-            <ShieldCheck className="w-4 h-4" />
-          </div>
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                {EXTRA_FAMILY_COVERAGE_INFO.title}
-              </h3>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300/80 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/40 tabular-nums">
-                {extraFamilyCount} / {allResearches.length}{' '}
-                {extraFamilyCount === 1 ? 'prodotto assicurato' : 'prodotti assicurati'}
-              </span>
-            </div>
-            <p className="text-[11px] text-emerald-800/85 dark:text-emerald-200/80 leading-relaxed">
-              {EXTRA_FAMILY_COVERAGE_INFO.description}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setOnlyExtraFamily((prev) => !prev)}
-          aria-pressed={onlyExtraFamily}
-          className={`w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors shrink-0 whitespace-nowrap ${
-            onlyExtraFamily
-              ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-500 dark:hover:bg-emerald-400'
-              : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100/70 dark:bg-slate-900 dark:text-emerald-200 dark:border-emerald-500/40 dark:hover:bg-emerald-500/20'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>
-            {onlyExtraFamily
-              ? `Mostra tutti (${allResearches.length})`
-              : `Solo Extra Family (${extraFamilyCount})`}
-          </span>
-        </button>
-      </section>
-
-      {/* ==================== LAVORI & FINITURE ==================== */}
-      {(categoryFilter === 'all' || categoryFilter === 'lavori_casa') && !onlyExtraFamily && (
-        <HomeWorksSection
-          items={visibleLavoriItems}
-          allLavoriItems={allLavoriItems}
-          getEffectiveItem={getEffectiveItem}
-          attachmentCountById={lavoriAttachmentCountById}
-          readOnly={readOnly}
-          isFilteredToLavori={categoryFilter === 'lavori_casa'}
-          onToggleFilterToLavori={() =>
-            setCategoryFilter((prev) => (prev === 'lavori_casa' ? 'all' : 'lavori_casa'))
-          }
-          onAddHomeWork={handleOpenHomeWorkDraft}
-          onEditItem={startEditItem}
-          onDeleteItem={(item) => setPendingDelete(item)}
-          hideItemsList={categoryFilter === 'lavori_casa'}
-        />
-      )}
-
-      {/* ==================== AGGIUNGI O AGGIORNA DA LINK ==================== */}
+      {/* ==================== AGGIUNGI O AGGIORNA DA LINK (TOP PRIORITY) ==================== */}
       <section className="relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-brand-950/25 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30">
         <div
           className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500"
@@ -7264,23 +7185,6 @@ export function ResearchesView({
                   className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
-
-              <div className="sm:col-span-2 lg:col-span-3 pt-1">
-                <label
-                  htmlFor="researchDraftFamilyWarranty"
-                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center gap-2.5 px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-xl sm:rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
-                >
-                  <input
-                    id="researchDraftFamilyWarranty"
-                    type="checkbox"
-                    checked={draftFamilyWarranty}
-                    onChange={(e) => setDraftFamilyWarranty(e.target.checked)}
-                    className="w-5 h-5 sm:w-4 sm:h-4 accent-emerald-600 rounded cursor-pointer"
-                  />
-                  <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="font-medium">Coperto da Assicurazione Extra Family</span>
-                </label>
-              </div>
             </div>
 
             {/* Draft Attachments Queue & Detected Official Documents */}
@@ -7459,6 +7363,90 @@ export function ResearchesView({
         )}
       </section>
 
+      <AccessUnlockBanner
+        isSignedIn={!readOnly}
+        onSignIn={onSignIn}
+        pageName="Prodotti"
+        unlockedFeatures={[
+          'Incolla link per ottenere scheda completa con foto, prezzo, colore e specifiche',
+          'Allega file PDF, link diretti, ricevute, garanzie o foto direttamente a ciascun prodotto',
+        ]}
+      />
+
+      {/* ==================== SCHEDE: PRODOTTI | LAVORI E FINITURE ==================== */}
+      <div
+        role="tablist"
+        aria-label="Sezioni pagina Prodotti"
+        className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePageTab === 'prodotti'}
+          onClick={() => {
+            setActivePageTab('prodotti');
+            if (categoryFilter === 'lavori_casa') setCategoryFilter('all');
+          }}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
+            activePageTab === 'prodotti'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+          }`}
+        >
+          <ShoppingBag className="w-4 h-4 shrink-0" />
+          <span>Prodotti</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono tabular-nums ${
+              activePageTab === 'prodotti'
+                ? 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200'
+                : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+            }`}
+          >
+            {allResearches.length - allLavoriItems.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePageTab === 'lavori'}
+          onClick={() => setActivePageTab('lavori')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
+            activePageTab === 'lavori'
+              ? 'bg-white dark:bg-slate-800 text-amber-800 dark:text-amber-200 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+          }`}
+        >
+          <Paintbrush className="w-4 h-4 shrink-0" />
+          <span>Lavori e finiture</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono tabular-nums ${
+              activePageTab === 'lavori'
+                ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+            }`}
+          >
+            {allLavoriItems.length}
+          </span>
+        </button>
+      </div>
+
+      {activePageTab === 'lavori' ? (
+        <HomeWorksSection
+          items={allLavoriItems}
+          allLavoriItems={allLavoriItems}
+          getEffectiveItem={getEffectiveItem}
+          attachmentCountById={lavoriAttachmentCountById}
+          readOnly={readOnly}
+          isFilteredToLavori={false}
+          onToggleFilterToLavori={() => setActivePageTab('prodotti')}
+          onAddHomeWork={handleOpenHomeWorkDraft}
+          onEditItem={startEditItem}
+          onDeleteItem={(item) => setPendingDelete(item)}
+          hideItemsList={false}
+          linkedFurnitureByResearchId={linkedFurnitureByResearchId}
+          onOpenFurnitureOnMap={onOpenFurnitureOnMap}
+        />
+      ) : (
       <div className="space-y-4 sm:space-y-6">
         {/* Summary Header, Rooms Bar, Filters & View Mode Switcher */}
         {(() => {
@@ -7476,8 +7464,7 @@ export function ResearchesView({
           (selectedRooms.length > 0 ? 1 : 0) +
           (categoryFilter !== 'all' ? 1 : 0) +
           (brandFilter !== 'all' ? 1 : 0) +
-          (storeFilter !== 'all' ? 1 : 0) +
-          (onlyExtraFamily ? 1 : 0);
+          (storeFilter !== 'all' ? 1 : 0);
         const hasActiveFilters = activeFilterCount > 0;
 
         const resetAllFilters = () => {
@@ -7533,13 +7520,6 @@ export function ResearchesView({
             key: 'status',
             label: `Stato: ${getStatusMeta(statusFilter).label}`,
             onClear: () => setStatusFilter('all'),
-          });
-        }
-        if (onlyExtraFamily) {
-          activeChips.push({
-            key: 'extraFamily',
-            label: 'Solo Assicurazione Extra Family',
-            onClear: () => setOnlyExtraFamily(false),
           });
         }
 
@@ -8808,22 +8788,6 @@ export function ResearchesView({
                       className="w-full px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                     />
                   </div>
-                  <div>
-                    <label
-                      htmlFor={`researchEditFamilyWarranty_${item.id}`}
-                      className="inline-flex w-full sm:w-auto min-h-[44px] sm:min-h-0 items-center gap-2.5 sm:gap-2 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-xs text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
-                    >
-                      <input
-                        id={`researchEditFamilyWarranty_${item.id}`}
-                        type="checkbox"
-                        checked={editFamilyWarranty}
-                        onChange={(e) => setEditFamilyWarranty(e.target.checked)}
-                        className="w-5 h-5 sm:w-3.5 sm:h-3.5 accent-emerald-600 rounded cursor-pointer"
-                      />
-                      <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span className="font-medium">Coperto da Assicurazione Extra Family</span>
-                    </label>
-                  </div>
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
@@ -9162,58 +9126,21 @@ export function ResearchesView({
               );
 
             const renderExtraFamilyControl = (compact = false) =>
-              readOnly ? (
-                effectiveFamilyWarranty ? (
-                  <span
-                    title="Coperto da Assicurazione Extra Family"
-                    className={`inline-flex items-center gap-1 ${
-                      compact
-                        ? 'px-2 py-1 sm:px-2 sm:py-0.5 text-[11px]'
-                        : 'px-2 py-0.5 text-[11px]'
-                    } font-semibold rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35 whitespace-nowrap ${
-                      isExtraFamilyChanged ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80' : ''
-                    }`}
-                  >
-                    <ShieldCheck className="w-3 h-3 shrink-0" />
-                    <span>Extra Family</span>
-                  </span>
-                ) : null
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleQuickExtraFamilyToggle(item)}
-                  aria-pressed={effectiveFamilyWarranty}
-                  title={
-                    effectiveFamilyWarranty
-                      ? 'Assicurazione Extra Family attiva — clicca per disattivare'
-                      : 'Attiva Assicurazione Extra Family su questo prodotto'
-                  }
+              effectiveFamilyWarranty ? (
+                <span
+                  title="Coperto da Assicurazione Extra Family"
                   className={`inline-flex items-center gap-1 ${
                     compact
-                      ? 'min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-xs sm:text-[11px]'
-                      : 'min-h-[40px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px]'
-                  } font-semibold rounded-lg sm:rounded-md border transition-colors whitespace-nowrap ${
-                    effectiveFamilyWarranty
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/45 dark:hover:bg-emerald-500/25'
-                      : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-emerald-700 hover:border-emerald-300 dark:bg-slate-950/70 dark:text-slate-400 dark:border-slate-800 dark:hover:text-emerald-300 dark:hover:border-emerald-500/40'
-                  } ${
-                    isExtraFamilyChanged
-                      ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80'
-                      : isExtraFamilyStaged
-                        ? 'ring-2 ring-sky-400/85 dark:ring-sky-400/80'
-                        : ''
+                      ? 'px-2 py-1 sm:px-2 sm:py-0.5 text-[11px]'
+                      : 'px-2 py-0.5 text-[11px]'
+                  } font-semibold rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35 whitespace-nowrap ${
+                    isExtraFamilyChanged ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80' : ''
                   }`}
                 >
-                  <ShieldCheck
-                    className={`w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0 ${
-                      effectiveFamilyWarranty
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-400 dark:text-slate-500'
-                    }`}
-                  />
-                  <span>{effectiveFamilyWarranty ? 'Extra Family' : '+ Extra Family'}</span>
-                </button>
-              );
+                  <ShieldCheck className="w-3 h-3 shrink-0" />
+                  <span>Extra Family</span>
+                </span>
+              ) : null;
 
             const renderCardActionButtons = (inListFooter: boolean) => (
               <div
@@ -11496,6 +11423,7 @@ export function ResearchesView({
         );
       })()}
       </div>
+      )}
       </div>
 
       {shareItem && (

@@ -19,6 +19,7 @@ import {
   List,
   Loader2,
   MoreHorizontal,
+  Paintbrush,
   Paperclip,
   Pencil,
   Plus,
@@ -102,7 +103,7 @@ import {
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
 import { HomeWorkDraftPreset, HomeWorksSection } from './HomeWorksSection';
-import { LinkedFurnitureMapLinks } from './LinkedFurnitureMapLinks';
+import { LinkedFurnitureMapLinks, MappaLinkableTarget } from './LinkedFurnitureMapLinks';
 import {
   InspectedComponentInfo,
   ResearchComponentsList,
@@ -114,7 +115,6 @@ import {
   updateAppSettings,
 } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
-import { MappaFurnitureItem } from '../utils/mappaModel';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
@@ -390,7 +390,7 @@ export interface ResearchesMobileViewProps {
   readOnly: boolean;
   writesDisabled: boolean;
   onSignIn?: () => void;
-  linkedFurnitureByResearchId?: Record<string, MappaFurnitureItem[]>;
+  linkedFurnitureByResearchId?: Record<string, MappaLinkableTarget[]>;
   onOpenFurnitureOnMap?: (furnitureId: string) => void;
   highlightedResearchId?: string | null;
   getEffectiveItem: (item: ProductResearchRecord) => ProductResearchRecord;
@@ -417,6 +417,8 @@ export interface ResearchesMobileViewProps {
   };
   displayedProductResearches: ProductResearchRecord[];
   lavoriAttachmentCountById: Record<string, number>;
+  activePageTab: 'prodotti' | 'lavori';
+  onChangePageTab: (tab: 'prodotti' | 'lavori') => void;
   onAddHomeWork: (preset?: HomeWorkDraftPreset) => void;
   availableBrands: string[];
   hasUnbranded: boolean;
@@ -846,6 +848,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   lavoriTotals,
   displayedProductResearches,
   lavoriAttachmentCountById,
+  activePageTab,
+  onChangePageTab,
   onAddHomeWork,
   availableBrands,
   hasUnbranded,
@@ -1368,7 +1372,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
     (categoryFilter !== 'all' ? 1 : 0) +
-    (onlyExtraFamily ? 1 : 0) +
     selectedRooms.length +
     (brandFilter !== 'all' ? 1 : 0) +
     (storeFilter !== 'all' ? 1 : 0);
@@ -1377,7 +1380,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
   const activeFilterSummaryTokens = useMemo(() => {
     const tokens: string[] = [];
-    if (onlyExtraFamily) tokens.push('Extra Family');
     if (statusFilter !== 'all') tokens.push(getResearchStatusMeta(statusFilter).label);
     if (selectedRooms.length === 1) {
       tokens.push(
@@ -1463,28 +1465,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 ? 'all'
                 : 'acquistato'
           );
-        },
-      },
-      {
-        id: 'extra',
-        art: 'extra' as ResearchArtKind,
-        cornerLabel: onlyExtraFamily ? 'Attivo' : 'Polizza',
-        cornerClass: onlyExtraFamily
-          ? 'border-emerald-300/80 bg-emerald-100/90 text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-500/20 dark:text-emerald-200'
-          : 'border-slate-200 bg-slate-100/90 text-slate-700 dark:border-spesa-border dark:bg-spesa-subtle dark:text-stone-300',
-        surfaceClass: onlyExtraFamily ? CARD_SURFACE_EMERALD : CARD_SURFACE_NEUTRAL,
-        title: 'Extra Family',
-        value: `${extraFamilyCount} coperti`,
-        subtitle:
-          allResearches.length > 0
-            ? `su ${allResearches.length} articoli`
-            : 'Nessun articolo',
-        subToneClass: onlyExtraFamily
-          ? 'text-emerald-700 dark:text-emerald-300 font-medium'
-          : 'text-slate-600 dark:text-stone-300',
-        onTap: () => {
-          triggerHaptic('selection');
-          setOnlyExtraFamily((prev) => !prev);
         },
       },
       {
@@ -2425,43 +2405,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     ))}
                   </select>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    onQuickExtraFamilyToggle(baseItem);
-                  }}
-                  aria-pressed={hasExtraFamily}
-                  className="w-full min-h-[50px] px-4 py-2 flex items-center justify-between gap-3 text-left disabled:opacity-60"
-                >
-                  <span className="inline-flex items-center gap-2.5 min-w-0">
-                    <ShieldCheck
-                      className={`w-4.5 h-4.5 shrink-0 ${
-                        hasExtraFamily
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-slate-400 dark:text-stone-400'
-                      }`}
-                    />
-                    <span className="text-sm font-medium text-slate-800 dark:text-stone-200 truncate">
-                      Assicurazione Extra Family
-                    </span>
-                  </span>
-                  <span
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                      hasExtraFamily
-                        ? 'bg-emerald-600 dark:bg-emerald-500'
-                        : 'bg-slate-300 dark:bg-spesa-strong'
-                    }`}
-                  >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                        hasExtraFamily ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </span>
-                </button>
               </div>
             </div>
 
@@ -3589,21 +3532,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                             );
                           }
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            setOnlyExtraFamily((prev) => !prev);
-                          }}
-                          className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                            onlyExtraFamily
-                              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
-                              : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-emerald-700 dark:text-emerald-300'
-                          }`}
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Extra Family ({extraFamilyCount})</span>
-                        </button>
                       </div>
                     </div>
 
@@ -3834,28 +3762,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           </h2>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setOnlyExtraFamily((prev) => !prev);
-              }}
-              aria-pressed={onlyExtraFamily}
-              title={`Extra Family (${extraFamilyCount}/${allResearches.length})`}
-              aria-label={`Filtra Assicurazione Extra Family (${extraFamilyCount})`}
-              className={`relative w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-all active:scale-[0.97] ${
-                onlyExtraFamily
-                  ? 'bg-emerald-600 border-emerald-600 text-white dark:bg-emerald-500 dark:border-emerald-500 dark:text-stone-950'
-                  : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border-strong text-emerald-700 dark:text-emerald-400'
-              }`}
-            >
-              <ShieldCheck className="w-[18px] h-[18px]" />
-              {extraFamilyCount > 0 && !onlyExtraFamily && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold flex items-center justify-center tabular-nums leading-none">
-                  {extraFamilyCount}
-                </span>
-              )}
-            </button>
 
             <button
               type="button"
@@ -3960,9 +3866,76 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         unlockedFeatures={[
           'Incolla link per ottenere scheda completa con foto, prezzo, colore e specifiche',
           'Allega file PDF, link diretti, ricevute, garanzie o foto direttamente a ciascun prodotto',
-          'Segna e filtra i dispositivi coperti da Assicurazione Extra Family direttamente in elenco',
         ]}
       />
+
+      {/* Page Tabs: Prodotti | Lavori e finiture */}
+      <div
+        role="tablist"
+        aria-label="Sezioni pagina Prodotti"
+        className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-spesa-subtle border border-slate-200/80 dark:border-spesa-border"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePageTab === 'prodotti'}
+          onClick={() => {
+            triggerHaptic('selection');
+            onChangePageTab('prodotti');
+          }}
+          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+            activePageTab === 'prodotti'
+              ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 shadow-xs'
+              : 'text-slate-600 dark:text-stone-400'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Prodotti</span>
+          <span className="text-[11px] font-mono tabular-nums opacity-70">
+            {allResearches.length - allLavoriItems.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePageTab === 'lavori'}
+          onClick={() => {
+            triggerHaptic('selection');
+            onChangePageTab('lavori');
+          }}
+          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+            activePageTab === 'lavori'
+              ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 shadow-xs'
+              : 'text-slate-600 dark:text-stone-400'
+          }`}
+        >
+          <Paintbrush className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Lavori e finiture</span>
+          <span className="text-[11px] font-mono tabular-nums opacity-70">
+            {allLavoriItems.length}
+          </span>
+        </button>
+      </div>
+
+      {activePageTab === 'lavori' ? (
+        <HomeWorksSection
+          compact
+          items={allLavoriItems}
+          allLavoriItems={allLavoriItems}
+          getEffectiveItem={getEffectiveItem}
+          attachmentCountById={lavoriAttachmentCountById}
+          readOnly={readOnly}
+          isFilteredToLavori={false}
+          onToggleFilterToLavori={() => onChangePageTab('prodotti')}
+          onAddHomeWork={onAddHomeWork}
+          onEditItem={onStartEdit}
+          onDeleteItem={onRequestDelete}
+          hideItemsList={false}
+          linkedFurnitureByResearchId={linkedFurnitureByResearchId}
+          onOpenFurnitureOnMap={onOpenFurnitureOnMap}
+        />
+      ) : (
+      <>
 
       {/* Beveled Hero KPI Bento */}
       {showKpis && (
@@ -4036,25 +4009,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </section>
       )}
 
-      {/* Lavori & Finiture (non-product home expenses) */}
-      {(categoryFilter === 'all' || categoryFilter === 'lavori_casa') && !onlyExtraFamily && (
-        <HomeWorksSection
-          compact
-          items={visibleLavoriItems}
-          allLavoriItems={allLavoriItems}
-          getEffectiveItem={getEffectiveItem}
-          attachmentCountById={lavoriAttachmentCountById}
-          readOnly={readOnly}
-          isFilteredToLavori={categoryFilter === 'lavori_casa'}
-          onToggleFilterToLavori={() =>
-            setCategoryFilter(categoryFilter === 'lavori_casa' ? 'all' : 'lavori_casa')
-          }
-          onAddHomeWork={onAddHomeWork}
-          onEditItem={onStartEdit}
-          onDeleteItem={onRequestDelete}
-          hideItemsList={categoryFilter === 'lavori_casa'}
-        />
-      )}
+
 
       {/* Active Filter Summary Strip (only shown when filters/search active) */}
       {hasAnyActiveFilter && (
@@ -4203,6 +4158,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         <div className="space-y-3">
           {displayedProductResearches.map((item) => renderMobileProductItem(item, false))}
         </div>
+      )}
+      </>
       )}
 
       {dockNode}
@@ -4418,38 +4375,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   <span
                     className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
                       groupByRoom ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setOnlyExtraFamily((prev) => !prev);
-                }}
-                aria-pressed={onlyExtraFamily}
-                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
-                  onlyExtraFamily
-                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas/65 dark:border-spesa-border dark:text-stone-200'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5 text-sm font-medium">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Solo Assicurazione Extra Family ({extraFamilyCount})</span>
-                </span>
-                <span
-                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    onlyExtraFamily
-                      ? 'bg-emerald-600 dark:bg-emerald-500'
-                      : 'bg-slate-300 dark:bg-spesa-strong'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                      onlyExtraFamily ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </span>
@@ -5308,28 +5233,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => draftForm.setFamilyWarranty(!draftForm.familyWarranty)}
-              aria-pressed={draftForm.familyWarranty}
-              className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
-                draftForm.familyWarranty
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Coperto da Assicurazione Extra Family</span>
-              </span>
-              <input
-                type="checkbox"
-                readOnly
-                checked={draftForm.familyWarranty}
-                className="w-5 h-5 accent-emerald-600 pointer-events-none"
-              />
-            </button>
-
             {/* Draft Attachments & Found Documents */}
             <div className="pt-2 border-t border-slate-200 dark:border-spesa-border space-y-2.5">
               <div className="text-xs font-semibold text-slate-700 dark:text-stone-300">
@@ -5837,28 +5740,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
-
-              <button
-                type="button"
-                onClick={() => editForm.setFamilyWarranty(!editForm.familyWarranty)}
-                aria-pressed={editForm.familyWarranty}
-                className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
-                  editForm.familyWarranty
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas dark:border-spesa-border-strong dark:text-stone-300'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Coperto da Assicurazione Extra Family</span>
-                </span>
-                <input
-                  type="checkbox"
-                  readOnly
-                  checked={editForm.familyWarranty}
-                  className="w-5 h-5 accent-emerald-600 pointer-events-none"
-                />
-              </button>
             </div>
 
             <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center gap-2 shrink-0">

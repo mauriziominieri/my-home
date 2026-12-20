@@ -238,6 +238,20 @@ export function MappaView({
       }
     | null
   >(null);
+  const [pendingUnconfirm, setPendingUnconfirm] = useState<
+    | {
+        kind: 'segment';
+        seg: MappaCompositeSegment;
+        hasCustomLen: boolean;
+      }
+    | {
+        kind: 'face';
+        id: string;
+        label: string;
+        hasCustomLen: boolean;
+      }
+    | null
+  >(null);
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -497,11 +511,17 @@ export function MappaView({
     selection?.kind === 'furniture'
       ? model.furniture.find((f) => f.id === selection.furniture.id) ?? selection.furniture
       : undefined;
+  const activeWallpaper =
+    selection?.kind === 'wallpaper'
+      ? model.wallpapers.find((w) => w.id === selection.wallpaper.id) ?? selection.wallpaper
+      : undefined;
   const activeFurnKind = activeFurn?.kind;
   const activeFurnGroupId = activeFurn?.groupId;
   const activeFurnLinkedId = activeFurn
     ? resolveFurnitureEffectiveLinkedProductId(activeFurn, model.furniture).productId
-    : config.deskLinkedProductId;
+    : activeWallpaper
+      ? activeWallpaper.linkedProductId
+      : config.deskLinkedProductId;
 
   const linkedMapProductIds = useMemo(() => {
     const ids = new Set<string>();
@@ -648,15 +668,24 @@ export function MappaView({
     };
   }, [model.compositeWalls]);
 
+  const isWallpaperSelected = selection?.kind === 'wallpaper';
+
   const purchasedResearchesCount = useMemo(
-    () => researches.filter((r) => r.status === 'acquistato').length,
-    [researches]
+    () =>
+      researches.filter(
+        (r) =>
+          r.status === 'acquistato' ||
+          (isWallpaperSelected && r.category === 'lavori_casa')
+      ).length,
+    [isWallpaperSelected, researches]
   );
 
   const sortedFilteredResearches = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     const list = researches.filter((r) => {
-      if (r.status !== 'acquistato') {
+      if (isWallpaperSelected) {
+        if (r.status !== 'acquistato' && r.category !== 'lavori_casa') return false;
+      } else if (r.status !== 'acquistato') {
         return false;
       }
       if (linkedMapProductIds.has(r.id) && r.id !== activeFurnLinkedId) {
@@ -672,6 +701,11 @@ export function MappaView({
         let s = 0;
         if (activeFurnLinkedId && item.id === activeFurnLinkedId) s += 100;
         const text = `${item.title} ${item.notes || ''}`;
+        if (isWallpaperSelected) {
+          if (/parat|carta\s*da\s*parat|tappezzer|wallpaper/i.test(text)) s += 60;
+          if (/matrimon/i.test(`${text} ${item.room || ''}`)) s += 20;
+          if (item.category === 'lavori_casa') s += 15;
+        }
         if (
           activeFurnGroupId === 'group_febal' &&
           /febal/i.test(`${text} ${item.store || ''} ${item.brand || ''}`)
@@ -844,7 +878,7 @@ export function MappaView({
       };
       return score(b) - score(a) || a.title.localeCompare(b.title, 'it');
     });
-  }, [activeFurnGroupId, activeFurnKind, activeFurnLinkedId, linkedMapProductIds, productSearch, researches]);
+  }, [activeFurnGroupId, activeFurnKind, activeFurnLinkedId, isWallpaperSelected, linkedMapProductIds, productSearch, researches]);
 
   const uniqueSegmentByTargetKey = useMemo(() => {
     const counts = new Map<string, { segmentId: string; groupId: MappaCompositeWallGroupId } | 'multi'>();
@@ -900,6 +934,15 @@ export function MappaView({
           }
         : null;
     }
+    if (selection.kind === 'wallpaper') {
+      const updatedWp = model.wallpapers.find((w) => w.id === selection.wallpaper.id);
+      return updatedWp
+        ? {
+            kind: 'wallpaper',
+            wallpaper: updatedWp,
+          }
+        : null;
+    }
     const updatedOp = model.openings.find((o) => o.id === selection.opening.id);
     return updatedOp
       ? {
@@ -917,6 +960,7 @@ export function MappaView({
     if (activeSelection.kind === 'face') return activeSelection.face.id;
     if (activeSelection.kind === 'opening') return activeSelection.opening.id;
     if (activeSelection.kind === 'composite_wall') return activeSelection.compositeWall.id;
+    if (activeSelection.kind === 'wallpaper') return activeSelection.wallpaper.id;
     return activeSelection.furniture.id;
   }, [activeSelection]);
 
@@ -945,7 +989,9 @@ export function MappaView({
           ? selection.opening.roomId
           : selection.kind === 'composite_wall'
             ? selection.compositeWall.roomId
-            : selection.furniture.roomId);
+            : selection.kind === 'wallpaper'
+              ? selection.wallpaper.roomId
+              : selection.furniture.roomId);
     const targetItemId =
       selection.kind === 'face'
         ? selection.face.id
@@ -953,7 +999,9 @@ export function MappaView({
           ? selection.opening.id
           : selection.kind === 'composite_wall'
             ? selection.compositeWall.id
-            : selection.furniture.id;
+            : selection.kind === 'wallpaper'
+              ? selection.wallpaper.id
+              : selection.furniture.id;
 
     pendingScrollRef.current = {
       roomId: targetRoomId,
@@ -974,6 +1022,7 @@ export function MappaView({
       selection.kind === 'composite_wall' ||
       selection.kind === 'face' ||
       selection.kind === 'opening' ||
+      selection.kind === 'wallpaper' ||
       Boolean(selection.compositeSegmentId)
     ) {
       setExpandedSegSections((prev) =>
@@ -1061,9 +1110,16 @@ export function MappaView({
       setShowFurniture(true);
       setSelection({ kind: 'furniture', furniture: match });
       setCameraRequest({ type: 'furniture', furnitureId: match.id, nonce: Date.now() });
+    } else {
+      const wpMatch = model.wallpapers.find((w) => w.id === focusFurnitureRequest.furnitureId);
+      if (wpMatch) {
+        setShowFurniture(true);
+        setSelection({ kind: 'wallpaper', wallpaper: wpMatch });
+        setCameraRequest({ type: 'wallpaper', wallpaperId: wpMatch.id, nonce: Date.now() });
+      }
     }
     onConsumeFocusFurniture?.();
-  }, [focusFurnitureRequest, model.furniture, onConsumeFocusFurniture]);
+  }, [focusFurnitureRequest, model.furniture, model.wallpapers, onConsumeFocusFurniture]);
 
   const activeComposite: MappaCompositeWallGroup | null = useMemo(() => {
     if (!activeSelection) return null;
@@ -1073,6 +1129,7 @@ export function MappaView({
         activeSelection.compositeWall
       );
     }
+    if (activeSelection.kind === 'wallpaper') return null;
     const compId =
       activeSelection.kind === 'face'
         ? (activeSelection.compositeGroupId ?? activeSelection.face.compositeGroupId)
@@ -1093,21 +1150,69 @@ export function MappaView({
       setSelection(null);
       return;
     }
-    if (!nextSel.compositeSegmentId) {
-      if (nextSel.kind === 'face') {
-        const match = uniqueSegmentByTargetKey.get(`face:${nextSel.face.id}`);
-        if (match) {
+    let resolved: MappaSelection = nextSel;
+    if (!resolved.compositeSegmentId && resolved.kind === 'face') {
+      const match = uniqueSegmentByTargetKey.get(`face:${resolved.face.id}`);
+      if (match) {
+        resolved = {
+          ...resolved,
+          compositeGroupId: match.groupId,
+          compositeSegmentId: match.segmentId,
+        };
+      } else {
+        const compId = resolved.compositeGroupId ?? resolved.face.compositeGroupId;
+        const compWall = compId
+          ? compositeWallsRef.current.find((c) => c.id === compId)
+          : undefined;
+        if (compWall) {
           setSelection({
-            ...nextSel,
-            compositeGroupId: match.groupId,
-            compositeSegmentId: match.segmentId,
+            kind: 'composite_wall',
+            compositeWall: compWall,
+            compositeGroupId: compWall.id,
           });
           return;
         }
       }
     }
-    setSelection(nextSel);
+
+    setSelection((prev) => {
+      if (
+        prev &&
+        prev.kind !== 'composite_wall' &&
+        resolved.compositeSegmentId &&
+        prev.compositeSegmentId === resolved.compositeSegmentId
+      ) {
+        const compId = resolved.compositeGroupId ?? prev.compositeGroupId;
+        const compWall = compId
+          ? compositeWallsRef.current.find((c) => c.id === compId)
+          : undefined;
+        if (compWall) {
+          return {
+            kind: 'composite_wall',
+            compositeWall: compWall,
+            compositeGroupId: compWall.id,
+          };
+        }
+      }
+      return resolved;
+    });
   };
+
+  useEffect(() => {
+    if (showFurniture) return;
+    setSelection((prev) => {
+      if (!prev || !prev.compositeSegmentId || prev.kind === 'opening') return prev;
+      const cgId = prev.compositeGroupId;
+      if (!cgId) return prev;
+      const cg = compositeWallsRef.current.find((c) => c.id === cgId);
+      if (!cg || !cg.segments.some((s) => s.targetKind === 'furniture')) return prev;
+      return {
+        kind: 'composite_wall',
+        compositeWall: cg,
+        compositeGroupId: cg.id,
+      };
+    });
+  }, [showFurniture]);
 
   const handleSelectCompositeSegment = (
     seg: MappaCompositeSegment,
@@ -1147,6 +1252,9 @@ export function MappaView({
   };
 
   const renderCompositeBreakdown = (group: MappaCompositeWallGroup) => {
+    if (!showFurniture && group.segments.some((s) => s.targetKind === 'furniture')) {
+      return null;
+    }
     const activeTargetId =
       activeSelection?.kind === 'face'
         ? activeSelection.face.id
@@ -1158,23 +1266,13 @@ export function MappaView({
     const confirmedSegCount = group.segments.filter((s) => s.isExact).length;
     const totalSegCount = group.segments.length;
     const allSegsConfirmed = confirmedSegCount === totalSegCount;
-    const activeUnconfirmedSeg =
-      (activeSegmentId
-        ? group.segments.find((s) => s.id === activeSegmentId && !s.isExact)
-        : undefined) ??
-      group.segments.find(
-        (s) =>
-          s.targetId === activeTargetId &&
-          !(s.targetKind === 'opening' && s.id.includes('cornice')) &&
-          !s.isExact
-      );
 
     return (
       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
         <div className="text-[11px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap shrink-0 flex items-center gap-1.5">
           <span>
             Totale parete{' '}
-            <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+            <span className="font-mono font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
               {formatMappaMeasurement(group.totalLengthM)}
             </span>
           </span>
@@ -1182,7 +1280,7 @@ export function MappaView({
             className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
               allSegsConfirmed
                 ? 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                : 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                : 'bg-slate-100 text-slate-700 dark:bg-white/[0.08] dark:text-stone-300'
             }`}
           >
             {confirmedSegCount}/{totalSegCount}
@@ -1191,9 +1289,14 @@ export function MappaView({
 
         <div className="flex flex-1 flex-wrap items-center gap-1 min-w-[240px]">
           {group.segments.map((seg) => {
+            const isUniqueTargetInGroup =
+              group.segments.filter(
+                (s) => s.targetKind === seg.targetKind && s.targetId === seg.targetId
+              ).length === 1;
             const isActive = activeSegmentId
               ? seg.id === activeSegmentId
-              : seg.targetId === activeTargetId &&
+              : isUniqueTargetInGroup &&
+                seg.targetId === activeTargetId &&
                 !(seg.targetKind === 'opening' && seg.id.includes('cornice'));
             const isConfirmedSeg = Boolean(seg.isExact);
             const pct = Math.max(12, Math.round((seg.lengthM / group.totalLengthM) * 100));
@@ -1202,7 +1305,7 @@ export function MappaView({
                 key={seg.id}
                 type="button"
                 onClick={() => handleSelectCompositeSegment(seg, group.id)}
-                title={`${formatSimpleWallTitle(seg.label)} · ${isConfirmedSeg ? 'Confermato' : 'Da confermare'}`}
+                title={formatSimpleWallTitle(seg.label)}
                 style={{ flexGrow: pct, flexBasis: 0 }}
                 className={`min-w-[74px] px-1.5 py-1 rounded-md border text-left transition-colors flex items-baseline justify-between gap-1 ${
                   isActive
@@ -1211,19 +1314,13 @@ export function MappaView({
                       : seg.kind === 'furniture'
                         ? 'bg-emerald-600 border-emerald-500 text-white'
                         : 'bg-indigo-600 border-indigo-500 text-white'
-                    : !isConfirmedSeg
-                      ? 'border-dashed border-amber-400/90 dark:border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/45'
-                      : seg.kind === 'furniture'
-                        ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
-                        : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                    : seg.kind === 'furniture'
+                      ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/25 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/45'
+                      : 'bg-slate-100/85 dark:bg-white/[0.05] border-slate-200 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
                 }`}
               >
                 <span className="text-[10px] truncate opacity-90 inline-flex items-center gap-0.5 min-w-0">
-                  {isConfirmedSeg ? (
-                    <Check className="w-2.5 h-2.5 shrink-0 opacity-80" />
-                  ) : (
-                    <span className="font-sans font-bold shrink-0">?</span>
-                  )}
+                  {isConfirmedSeg && <Check className="w-2.5 h-2.5 shrink-0 opacity-80" />}
                   <span className="truncate">{seg.shortLabel}</span>
                 </span>
                 <span className="text-[11px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0">
@@ -1233,17 +1330,6 @@ export function MappaView({
             );
           })}
         </div>
-
-        {!readOnly && activeUnconfirmedSeg && (
-          <button
-            type="button"
-            onClick={() => toggleSegmentConfirmed(activeUnconfirmedSeg)}
-            className="h-6 px-2 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-          >
-            <Check className="w-3 h-3" />
-            <span>Conferma {activeUnconfirmedSeg.shortLabel}</span>
-          </button>
-        )}
       </div>
     );
   };
@@ -1382,17 +1468,18 @@ export function MappaView({
   }, [handleUndo, readOnly]);
 
   useEffect(() => {
-    if (!pendingUnlockMeasure) return;
+    if (!pendingUnlockMeasure && !pendingUnconfirm) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setPendingUnlockMeasure(null);
+        if (pendingUnconfirm) setPendingUnconfirm(null);
+        else setPendingUnlockMeasure(null);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [pendingUnlockMeasure]);
+  }, [pendingUnlockMeasure, pendingUnconfirm]);
 
   const persistConfigToDb = async (targetRaw: MappaDimensionsConfig) => {
     if (readOnly) return;
@@ -1410,6 +1497,7 @@ export function MappaView({
       setUndoStack([]);
       setSessionUnlockedMeasureKeys(new Set());
       setPendingUnlockMeasure(null);
+      setPendingUnconfirm(null);
       setOptimisticSavedConfig(clean);
       if (areMappaConfigsEqual(configRef.current, clean)) {
         configRef.current = clean;
@@ -1455,6 +1543,7 @@ export function MappaView({
     setEditingSegmentMeasure(null);
     setSessionUnlockedMeasureKeys(new Set());
     setPendingUnlockMeasure(null);
+    setPendingUnconfirm(null);
     const restored = sanitizeMappaConfig(savedDbConfig);
     setUndoStack([]);
     userEditedSinceMountRef.current = false;
@@ -1536,6 +1625,100 @@ export function MappaView({
       ...baseCfg,
       confirmedSegmentIds: nextSegIds,
       confirmedFaceIds: nextFaceIds,
+    };
+    commitConfig(nextCfg);
+    void persistConfigToDb(nextCfg);
+  };
+
+  const getUniqueLinkedSegmentsForFace = (targetId: string) => {
+    const matches: MappaCompositeSegment[] = [];
+    for (const cg of model.compositeWalls) {
+      for (const s of cg.segments) {
+        if (
+          s.targetId === targetId &&
+          (s.targetKind === 'face' || (s.targetKind === 'opening' && !s.id.includes('cornice')))
+        ) {
+          matches.push(s);
+        }
+      }
+    }
+    return matches.length === 1 ? matches : [];
+  };
+
+  const requestUnconfirmSegment = (seg: MappaCompositeSegment) => {
+    if (readOnly || seg.isBuiltinExact || !seg.isExact) return;
+    const hasCustomLen =
+      typeof configRef.current.segmentMeasureOverrides?.[seg.id] === 'number';
+    setPendingUnconfirm({ kind: 'segment', seg, hasCustomLen });
+  };
+
+  const requestUnconfirmFace = (id: string, label: string) => {
+    if (readOnly) return;
+    const confirmedFaceIds = configRef.current.confirmedFaceIds || [];
+    const linkedSegs = getUniqueLinkedSegmentsForFace(id);
+    const hasCustomSegLen = linkedSegs.some(
+      (s) => typeof configRef.current.segmentMeasureOverrides?.[s.id] === 'number'
+    );
+    if (!confirmedFaceIds.includes(id) && linkedSegs.length === 0) return;
+    setPendingUnconfirm({ kind: 'face', id, label, hasCustomLen: hasCustomSegLen });
+  };
+
+  const handleConfirmRemoveConfirmation = () => {
+    const pending = pendingUnconfirm;
+    setPendingUnconfirm(null);
+    if (!pending || readOnly) return;
+
+    const baseCfg = configRef.current;
+    const prevSegIds = baseCfg.confirmedSegmentIds || [];
+    const prevFaceIds = baseCfg.confirmedFaceIds || [];
+    const nextOverrides = { ...(baseCfg.segmentMeasureOverrides || {}) };
+    let nextSegIds = prevSegIds;
+    let nextFaceIds = prevFaceIds;
+
+    if (pending.kind === 'segment') {
+      const seg = pending.seg;
+      nextSegIds = prevSegIds.filter((sid) => sid !== seg.id);
+      if (seg.id in nextOverrides) {
+        delete nextOverrides[seg.id];
+      }
+      const isSyncableUniqueOpening =
+        seg.targetKind === 'opening' && !seg.id.includes('cornice');
+      const isUniqueTarget =
+        (seg.targetKind === 'face' || isSyncableUniqueOpening) &&
+        model.compositeWalls.reduce(
+          (cnt, cg) =>
+            cnt +
+            cg.segments.filter(
+              (s) =>
+                s.targetKind === seg.targetKind &&
+                s.targetId === seg.targetId &&
+                (seg.targetKind === 'face' || !s.id.includes('cornice'))
+            ).length,
+          0
+        ) === 1;
+      if (isUniqueTarget) {
+        nextFaceIds = prevFaceIds.filter((fid) => fid !== seg.targetId);
+      }
+      if (editingSegmentMeasure?.segId === seg.id) {
+        setEditingSegmentMeasure(null);
+      }
+    } else {
+      nextFaceIds = prevFaceIds.filter((fid) => fid !== pending.id);
+      const linkedSegs = getUniqueLinkedSegmentsForFace(pending.id);
+      if (linkedSegs.length > 0) {
+        const linkedIds = new Set(linkedSegs.map((s) => s.id));
+        nextSegIds = prevSegIds.filter((sid) => !linkedIds.has(sid));
+        for (const sid of linkedIds) {
+          if (sid in nextOverrides) delete nextOverrides[sid];
+        }
+      }
+    }
+
+    const nextCfg: MappaDimensionsConfig = {
+      ...baseCfg,
+      confirmedSegmentIds: nextSegIds,
+      confirmedFaceIds: nextFaceIds,
+      segmentMeasureOverrides: nextOverrides,
     };
     commitConfig(nextCfg);
     void persistConfigToDb(nextCfg);
@@ -1908,8 +2091,7 @@ export function MappaView({
     (op.confirmedAxes?.w ? 1 : 0) +
     (op.confirmedAxes?.h ? 1 : 0) +
     (op.confirmedAxes?.wall ? 1 : 0) +
-    (op.confirmedAxes?.leaf ? 1 : 0) +
-    (op.confirmedAxes?.cornice ? 1 : 0);
+    (op.confirmedAxes?.leaf ? 1 : 0);
 
   const isOpeningAxisConfirmedLocked = (op: MappaOpening, axis: MappaOpeningAxis): boolean => {
     const physKey = getMappaPhysicalOpeningKey(op);
@@ -2423,7 +2605,9 @@ export function MappaView({
                           : `H ${formatMappaMeasurement(activeSelection.opening.heightM)}`
                         : activeSelection.kind === 'furniture'
                           ? `H ${formatMappaMeasurement(activeSelection.furniture.heightM)}`
-                          : `H ${formatMappaMeasurement(activeSelection.compositeWall.heightM)}`;
+                          : activeSelection.kind === 'wallpaper'
+                            ? `H ${formatMappaMeasurement(activeSelection.wallpaper.heightM)}`
+                            : `H ${formatMappaMeasurement(activeSelection.compositeWall.heightM)}`;
 
                   return (
                     <div className="px-3.5 py-2.5 space-y-2">
@@ -2559,6 +2743,17 @@ export function MappaView({
                             className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shrink-0"
                           >
                             <Check className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!readOnly && isSegExact && !seg.isBuiltinExact && (
+                          <button
+                            type="button"
+                            onClick={() => requestUnconfirmSegment(seg)}
+                            title="Rimuovi conferma"
+                            aria-label="Rimuovi conferma misura"
+                            className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
@@ -2779,7 +2974,7 @@ export function MappaView({
                 })()
               ) : activeSelection.kind === 'face' ? (
                 (() => {
-                  const displayTitle = activeSelection.face.label;
+                  const displayTitle = formatSimpleWallTitle(activeSelection.face.label);
                   const displayLengthM = activeSelection.face.lengthM;
                   const isDisplayExact = activeSelection.face.isExact;
                   const canToggleConfirm = !activeSelection.face.isExact;
@@ -2812,6 +3007,22 @@ export function MappaView({
                               <span>Conferma</span>
                             </button>
                           )}
+                          {!readOnly &&
+                            isDisplayExact &&
+                            Boolean(config.confirmedFaceIds?.includes(activeSelection.face.id)) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  requestUnconfirmFace(activeSelection.face.id, displayTitle)
+                                }
+                                title="Rimuovi conferma"
+                                aria-label="Rimuovi conferma parete"
+                                className="h-7 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Rimuovi conferma</span>
+                              </button>
+                            )}
                           <div className="text-right">
                             <div className="text-base sm:text-lg font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none">
                               {formatMappaMeasurement(displayLengthM)}
@@ -2833,36 +3044,6 @@ export function MappaView({
                   </div>
 
                   {activeComposite && renderCompositeBreakdown(activeComposite)}
-
-                  {activeSelection.face.roomId === 'camera_matrimoniale' &&
-                    ((config.bedWall !== 'est' && activeSelection.face.id === 'face_mat_nord') ||
-                      (config.bedWall === 'est' &&
-                        activeSelection.face.id.startsWith('face_mat_est'))) && (
-                      <div className="rounded-lg border border-rose-900/25 dark:border-rose-400/30 bg-rose-950/10 dark:bg-rose-950/30 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-3.5 h-3.5 rounded-sm border border-white/25 shrink-0"
-                            style={{ backgroundColor: '#411519' }}
-                          />
-                          <span className="font-medium text-slate-800 dark:text-stone-200 truncate">
-                            Carta da parati botanica bordeaux dietro il letto
-                          </span>
-                        </div>
-                        {(() => {
-                          const bed = model.furniture.find((f) => f.id === 'furn_mat_letto');
-                          if (!bed) return null;
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => setSelection({ kind: 'furniture', furniture: bed })}
-                              className="px-2 py-1 rounded-md bg-white dark:bg-stone-800 border border-slate-200 dark:border-white/15 text-[11px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 whitespace-nowrap shrink-0"
-                            >
-                              Seleziona Letto
-                            </button>
-                          );
-                        })()}
-                      </div>
-                    )}
 
                   {activeSelection.face.editableParamKey &&
                     !readOnly &&
@@ -2939,7 +3120,7 @@ export function MappaView({
                   const isOpConfirmed = op.isExact;
                   const canToggleOpConfirm = !op.isExact;
                   const confirmedAxesCount = getOpeningConfirmedAxesCount(op);
-                  const openingAxes: MappaOpeningAxis[] = ['w', 'h', 'wall', 'leaf', 'cornice'];
+                  const openingAxes: MappaOpeningAxis[] = ['w', 'h', 'wall', 'leaf'];
                   const isEditorHere =
                     editingOpeningAxis?.physKey === physKey &&
                     editingOpeningAxis.source === 'bottom';
@@ -2964,12 +3145,12 @@ export function MappaView({
                             </div>
                             <div
                               className={`text-[10.5px] font-medium tabular-nums mt-0.5 whitespace-nowrap ${
-                                confirmedAxesCount === 5 || isOpConfirmed
+                                confirmedAxesCount === 4 || isOpConfirmed
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-amber-600 dark:text-amber-400'
                               }`}
                             >
-                              {confirmedAxesCount}/5 confermate
+                              {confirmedAxesCount}/4 confermate
                             </div>
                           </div>
                           {op.kind === 'door' ? (
@@ -3031,6 +3212,19 @@ export function MappaView({
                               <Check className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          {!readOnly &&
+                            isOpConfirmed &&
+                            Boolean(config.confirmedFaceIds?.includes(op.id)) && (
+                              <button
+                                type="button"
+                                onClick={() => requestUnconfirmFace(op.id, displayOpTitle)}
+                                title="Rimuovi conferma"
+                                aria-label="Rimuovi conferma apertura"
+                                className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => setSelection(null)}
@@ -3044,7 +3238,7 @@ export function MappaView({
 
                       {/* Furniture-style inline-editable axis grid */}
                       <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10">
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                           {openingAxes.map((axis) => {
                             const isConfirmed = Boolean(op.confirmedAxes?.[axis]);
                             const isAxisLocked = isOpeningAxisLockedByDb(op, axis);
@@ -3167,14 +3361,12 @@ export function MappaView({
                       {op.vetrataSpec && (
                         <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap gap-1 text-[10px] tabular-nums">
                           {[
-                            { lbl: 'Corn. vet.', val: op.vetrataSpec.outerStartM, glass: false },
                             { lbl: 'Interna', val: op.vetrataSpec.innerStartM, glass: false },
                             { lbl: 'Telaio N', val: op.vetrataSpec.stileStartM, glass: false },
                             { lbl: 'Vetro 1', val: op.vetrataSpec.pane1WidthM, glass: true },
                             { lbl: 'Centro', val: op.vetrataSpec.centerMullionM, glass: false },
                             { lbl: 'Vetro 2', val: op.vetrataSpec.pane2WidthM, glass: true },
                             { lbl: 'Telaio S', val: op.vetrataSpec.stileEndM, glass: false },
-                            { lbl: 'Corn. muro', val: op.vetrataSpec.outerEndM, glass: false },
                           ]
                             .filter((part) => part.val > 0.001)
                             .map((part) => (
@@ -3202,14 +3394,12 @@ export function MappaView({
                   const cg = activeSelection.compositeWall;
                   const cgRoomName =
                     model.rooms.find((r) => r.id === cg.roomId)?.name ?? cg.roomId;
-                  const cgConfirmed = cg.segments.filter((s) => s.isExact).length;
-                  const cgTotal = cg.segments.length;
                   return (
                     <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
-                            {cgRoomName} · Intera parete ({cgConfirmed}/{cgTotal} tratti confermati)
+                            {cgRoomName} · Intera parete
                           </div>
                           <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                             {formatSimpleWallTitle(cg.title)}
@@ -3237,6 +3427,198 @@ export function MappaView({
                       </div>
 
                       {renderCompositeBreakdown(cg)}
+                    </div>
+                  );
+                })()
+              ) : activeSelection.kind === 'wallpaper' ? (
+                (() => {
+                  const wp = activeSelection.wallpaper;
+                  const linkedProd = wp.linkedProductId
+                    ? researches.find((r) => r.id === wp.linkedProductId)
+                    : undefined;
+                  const priceEur = linkedProd?.paidPriceEur ?? linkedProd?.priceEur;
+
+                  return (
+                    <div className="p-3 sm:px-4 sm:py-3 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs text-slate-500 dark:text-stone-400 flex items-center gap-1.5 truncate">
+                            <span
+                              className="w-3 h-3 rounded-sm border border-white/25 shrink-0"
+                              style={{ backgroundColor: '#411519' }}
+                            />
+                            <span className="truncate">
+                              {wp.roomName} · {wp.wallLabel}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
+                            {wp.label}
+                          </h3>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            <div className="text-sm sm:text-base font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none whitespace-nowrap">
+                              {formatMappaMeasurement(wp.widthM)} ×{' '}
+                              {formatMappaMeasurement(wp.heightM)}
+                            </div>
+                            <div className="text-[10.5px] font-medium text-slate-500 dark:text-stone-400 mt-0.5 whitespace-nowrap">
+                              L × H parete
+                            </div>
+                          </div>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                commitConfig({
+                                  ...configRef.current,
+                                  bedWall: configRef.current.bedWall === 'est' ? 'nord' : 'est',
+                                })
+                              }
+                              title="Sposta testiera e carta da parati tra Parete Nord e Parete Est"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <RotateCw className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">
+                                Parete {config.bedWall === 'est' ? 'Nord' : 'Est'}
+                              </span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelection(null)}
+                            aria-label="Chiudi selezione carta da parati"
+                            className="w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200">
+                            <Link2 className="w-3.5 h-3.5 text-indigo-500" />
+                            <span>Collegamento pagina Prodotti / Lavori</span>
+                          </div>
+                          {!readOnly && !wp.linkedProductId && purchasedResearchesCount > 0 && (
+                            <div className="relative flex-1 max-w-[240px] min-w-[160px]">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="text"
+                                value={productSearch}
+                                data-allow-native-undo="true"
+                                onChange={(e) => setProductSearch(e.target.value)}
+                                placeholder="Filtra parato o lavori..."
+                                className="w-full h-7 pl-7 pr-2 rounded-md border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {wp.linkedProductId ? (
+                          <div className="flex items-center justify-between gap-2.5 p-2 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-950/30">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {linkedProd?.imageUrl && (
+                                <img
+                                  src={linkedProd.imageUrl}
+                                  alt={linkedProd.title}
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                  className="w-10 h-10 rounded-md object-cover bg-white shrink-0 border border-slate-200 dark:border-white/10"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {linkedProd ? linkedProd.title : 'Voce collegata non trovata'}
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-stone-300 font-mono tabular-nums truncate">
+                                  {linkedProd
+                                    ? [
+                                        linkedProd.store || linkedProd.brand,
+                                        typeof priceEur === 'number'
+                                          ? `€ ${priceEur.toFixed(2).replace('.', ',')}`
+                                          : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ') || 'Salvato in Prodotti / Lavori'
+                                    : `ID: ${wp.linkedProductId}`}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {!readOnly && (hasUnsavedChanges || isSavingDb) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveToDb()}
+                                  disabled={isSavingDb}
+                                  className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <Save className="w-3 h-3" />
+                                  <span>{isSavingDb ? 'Salvo...' : 'Salva su DB'}</span>
+                                </button>
+                              )}
+                              {linkedProd && onOpenProductResearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProductResearch(linkedProd.id)}
+                                  className="h-7 px-2.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <span>Apri in Lavori</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </button>
+                              )}
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => commitFurnitureLink(wp.id, undefined)}
+                                  title="Rimuovi collegamento"
+                                  className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/20 text-slate-600 hover:text-rose-600 dark:text-stone-300 dark:hover:text-rose-400 text-xs inline-flex items-center gap-1"
+                                >
+                                  <Unlink className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Scollega</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : readOnly ? (
+                          <div className="text-xs text-slate-500 dark:text-stone-400">
+                            Nessun prodotto o lavoro collegato al parato.
+                          </div>
+                        ) : sortedFilteredResearches.length === 0 ? (
+                          <div className="text-xs text-slate-500 dark:text-stone-400">
+                            {productSearch.trim()
+                              ? 'Nessuna voce disponibile corrisponde al filtro.'
+                              : 'Aggiungi il parato nella scheda Lavori e finiture (o tra i prodotti acquistati) per collegarlo qui.'}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                            {sortedFilteredResearches.slice(0, 24).map((prod) => {
+                              const pVal = prod.paidPriceEur ?? prod.priceEur;
+                              return (
+                                <button
+                                  key={prod.id}
+                                  type="button"
+                                  onClick={() => commitFurnitureLink(wp.id, prod.id)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left shrink-0 max-w-[200px] transition-colors"
+                                >
+                                  <div className="text-xs font-semibold truncate">
+                                    {prod.title}
+                                  </div>
+                                  <div className="text-[10px] font-mono tabular-nums truncate text-slate-500 dark:text-stone-400">
+                                    {prod.store || prod.category}
+                                    {typeof pVal === 'number'
+                                      ? ` · € ${pVal.toFixed(0)}`
+                                      : ''}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })()
@@ -4266,30 +4648,50 @@ export function MappaView({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 text-right">
-              <div>
-                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
-                  {segmentTotals.confirmed}/{segmentTotals.total}
+            <div className="flex items-center gap-1 shrink-0 text-right">
+              <div
+                title="Prodotti: misure confermate · collegati"
+                className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-white/75 dark:bg-white/[0.05] ring-1 ring-inset ring-slate-200/80 dark:ring-white/10"
+              >
+                <div>
+                  <div className="text-xs font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-stone-100">
+                    {furnitureMeasureTotals.confirmedItems}/{furnitureMeasureTotals.totalItems}
+                  </div>
+                  <div className="text-[10px] leading-tight text-slate-500 dark:text-stone-400">
+                    misure
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-stone-400">tratti</div>
+                <span className="w-px h-5 bg-slate-200/90 dark:bg-white/10 shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-xs font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-stone-100">
+                    {furnitureTotals.linked}/{furnitureTotals.total}
+                  </div>
+                  <div className="text-[10px] leading-tight text-slate-500 dark:text-stone-400">
+                    collegati
+                  </div>
+                </div>
               </div>
-              <div>
-                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
-                  {furnitureMeasureTotals.confirmedItems}/{furnitureMeasureTotals.totalItems}
+              <div
+                title="Struttura: tratti · pareti confermate"
+                className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-white/75 dark:bg-white/[0.05] ring-1 ring-inset ring-slate-200/80 dark:ring-white/10"
+              >
+                <div>
+                  <div className="text-xs font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-stone-100">
+                    {segmentTotals.confirmed}/{segmentTotals.total}
+                  </div>
+                  <div className="text-[10px] leading-tight text-slate-500 dark:text-stone-400">
+                    tratti
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-stone-400">arredi</div>
-              </div>
-              <div>
-                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
-                  {furnitureTotals.linked}/{furnitureTotals.total}
+                <span className="w-px h-5 bg-slate-200/90 dark:bg-white/10 shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-xs font-mono font-bold tabular-nums leading-tight text-slate-900 dark:text-stone-100">
+                    {houseTotals.confirmed}/{houseTotals.total}
+                  </div>
+                  <div className="text-[10px] leading-tight text-slate-500 dark:text-stone-400">
+                    pareti
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-500 dark:text-stone-400">prodotti</div>
-              </div>
-              <div>
-                <div className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100">
-                  {houseTotals.confirmed}/{houseTotals.total}
-                </div>
-                <div className="text-[10px] text-slate-500 dark:text-stone-400">pareti</div>
               </div>
             </div>
           </div>
@@ -4435,80 +4837,86 @@ export function MappaView({
                       </div>
                     </button>
 
-                    <div className="text-right shrink-0 flex items-center gap-1.5">
-                      {roomProd.total > 0 && (
-                        <span
-                          title={`${roomProd.linked} prodotti collegati su ${roomProd.total}`}
-                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
-                            isAllProdLinked
+                    <div className="text-right shrink-0 flex items-center gap-1">
+                      {(roomFurnMeasures.totalItems > 0 || roomProd.total > 0) && (
+                        <div className="inline-flex items-center gap-1 px-1 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.06] ring-1 ring-inset ring-slate-200/75 dark:ring-white/10">
+                          {roomFurnMeasures.totalItems > 0 && (
+                            <span
+                              title={`${roomFurnMeasures.confirmedItems} prodotti con misure confermate su ${roomFurnMeasures.totalItems}`}
+                              className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
+                                isAllFurnMeasured
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : isPartialFurnMeasured
+                                    ? 'text-indigo-600 dark:text-indigo-400'
+                                    : 'text-slate-400 dark:text-stone-500'
+                              }`}
+                            >
+                              <Sofa className="w-3 h-3 shrink-0" />
+                              <span>
+                                {roomFurnMeasures.confirmedItems}/{roomFurnMeasures.totalItems}
+                              </span>
+                            </span>
+                          )}
+                          {roomProd.total > 0 && (
+                            <span
+                              title={`${roomProd.linked} prodotti collegati su ${roomProd.total}`}
+                              className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
+                                isAllProdLinked
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : isPartialProdLinked
+                                    ? 'text-indigo-600 dark:text-indigo-400'
+                                    : 'text-slate-400 dark:text-stone-500'
+                              }`}
+                            >
+                              <Link2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                {roomProd.linked}/{roomProd.total}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="inline-flex items-center gap-1 px-1 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.06] ring-1 ring-inset ring-slate-200/75 dark:ring-white/10">
+                        {roomSegs.total > 0 && (
+                          <span
+                            title={`${roomSegs.confirmed} segmenti confermati su ${roomSegs.total}`}
+                            className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
+                              isAllSegsConfirmed
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : isPartialSegsConfirmed
+                                  ? 'text-indigo-600 dark:text-indigo-400'
+                                  : 'text-slate-400 dark:text-stone-500'
+                            }`}
+                          >
+                            <Layers className="w-3 h-3 shrink-0" />
+                            <span>
+                              {roomSegs.confirmed}/{roomSegs.total}
+                            </span>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            rm.id === 'camera_maurizio'
+                              ? triggerPreset({ type: 'maurizio' })
+                              : focusRoom(rm.id)
+                          }
+                          title={`${summary.confirmedCount} pareti confermate su ${summary.totalCount} · Clicca per inquadrare ${rm.name} nel 3D`}
+                          aria-label={`Inquadra ${rm.name} nel 3D (${summary.confirmedCount} pareti confermate su ${summary.totalCount})`}
+                          className={`inline-flex items-center gap-0.5 -my-0.5 py-0.5 -mr-1 pr-1 pl-0.5 rounded-r-md text-[11px] leading-none font-mono font-semibold tabular-nums transition-colors cursor-pointer hover:bg-white hover:text-indigo-600 dark:hover:bg-white/10 dark:hover:text-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                            isAllConfirmed
                               ? 'text-emerald-600 dark:text-emerald-400'
-                              : isPartialProdLinked
+                              : isPartialConfirmed
                                 ? 'text-indigo-600 dark:text-indigo-400'
                                 : 'text-slate-400 dark:text-stone-500'
                           }`}
                         >
-                          <Link2 className="w-3 h-3 shrink-0" />
+                          <Ruler className="w-3 h-3 shrink-0" />
                           <span>
-                            {roomProd.linked}/{roomProd.total}
+                            {summary.confirmedCount}/{summary.totalCount}
                           </span>
-                        </span>
-                      )}
-                      {roomFurnMeasures.totalItems > 0 && (
-                        <span
-                          title={`${roomFurnMeasures.confirmedItems} prodotti con misure confermate su ${roomFurnMeasures.totalItems}`}
-                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
-                            isAllFurnMeasured
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : isPartialFurnMeasured
-                                ? 'text-indigo-600 dark:text-indigo-400'
-                                : 'text-slate-400 dark:text-stone-500'
-                          }`}
-                        >
-                          <Sofa className="w-3 h-3 shrink-0" />
-                          <span>
-                            {roomFurnMeasures.confirmedItems}/{roomFurnMeasures.totalItems}
-                          </span>
-                        </span>
-                      )}
-                      {roomSegs.total > 0 && (
-                        <span
-                          title={`${roomSegs.confirmed} segmenti confermati su ${roomSegs.total}`}
-                          className={`inline-flex items-center gap-0.5 text-[11px] leading-none font-mono font-semibold tabular-nums ${
-                            isAllSegsConfirmed
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : isPartialSegsConfirmed
-                                ? 'text-indigo-600 dark:text-indigo-400'
-                                : 'text-slate-400 dark:text-stone-500'
-                          }`}
-                        >
-                          <Layers className="w-3 h-3 shrink-0" />
-                          <span>
-                            {roomSegs.confirmed}/{roomSegs.total}
-                          </span>
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          rm.id === 'camera_maurizio'
-                            ? triggerPreset({ type: 'maurizio' })
-                            : focusRoom(rm.id)
-                        }
-                        title={`${summary.confirmedCount} pareti confermate su ${summary.totalCount} · Clicca per inquadrare ${rm.name} nel 3D`}
-                        aria-label={`Inquadra ${rm.name} nel 3D (${summary.confirmedCount} pareti confermate su ${summary.totalCount})`}
-                        className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md text-[11px] leading-none font-mono font-semibold tabular-nums transition-colors cursor-pointer hover:bg-white hover:text-indigo-600 dark:hover:bg-white/10 dark:hover:text-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                          isAllConfirmed
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : isPartialConfirmed
-                              ? 'text-indigo-600 dark:text-indigo-400'
-                              : 'text-slate-400 dark:text-stone-500'
-                        }`}
-                      >
-                        <Ruler className="w-3 h-3 shrink-0" />
-                        <span>
-                          {summary.confirmedCount}/{summary.totalCount}
-                        </span>
-                      </button>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -4948,14 +5356,23 @@ export function MappaView({
                                 </span>
                               </button>
 
+                              {(showFurniture ||
+                                !cg.segments.some((s) => s.targetKind === 'furniture')) && (
                               <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                                 {cg.segments.map((seg) => {
                                   const isSegConfirmed = Boolean(seg.isExact);
+                                  const isUniqueTargetInCg =
+                                    cg.segments.filter(
+                                      (s) =>
+                                        s.targetKind === seg.targetKind &&
+                                        s.targetId === seg.targetId
+                                    ).length === 1;
                                   const isSegTargetSelected =
                                     !isFullWallSelected &&
                                     (activeSegmentId
                                       ? activeSegmentId === seg.id
-                                      : activeSelectionId === seg.targetId &&
+                                      : isUniqueTargetInCg &&
+                                        activeSelectionId === seg.targetId &&
                                         !(seg.targetKind === 'opening' && seg.id.includes('cornice')));
                                   const kindLabel =
                                     seg.kind === 'furniture'
@@ -5100,11 +5517,77 @@ export function MappaView({
                                             Conferma
                                           </button>
                                         )}
+                                        {!readOnly && isSegConfirmed && !seg.isBuiltinExact && (
+                                          <button
+                                            type="button"
+                                            onClick={() => requestUnconfirmSegment(seg)}
+                                            title="Rimuovi conferma"
+                                            aria-label={`Rimuovi conferma ${formatSimpleWallTitle(seg.label)}`}
+                                            className="w-5 h-5 rounded inline-flex items-center justify-center border border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-400 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                                          >
+                                            <RotateCcw className="w-3 h-3" />
+                                          </button>
+                                        )}
                                       </div>
                                     </div>
                                   );
                                 })}
                               </div>
+                              )}
+                              {model.wallpapers
+                                .filter((wp) => {
+                                  if (wp.roomId !== cg.roomId) return false;
+                                  const targetWallCgId =
+                                    config.bedWall === 'est'
+                                      ? 'composite_mat_est'
+                                      : 'composite_mat_nord';
+                                  return cg.id === targetWallCgId;
+                                })
+                                .map((wp) => {
+                                  const isWpSelected =
+                                    activeSelection?.kind === 'wallpaper' &&
+                                    activeSelection.wallpaper.id === wp.id;
+                                  return (
+                                    <button
+                                      key={wp.id}
+                                      type="button"
+                                      data-measure-row={wp.id}
+                                      onClick={() =>
+                                        setSelection({ kind: 'wallpaper', wallpaper: wp })
+                                      }
+                                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left border-t transition-colors ${
+                                        isWpSelected
+                                          ? 'bg-indigo-50 dark:bg-indigo-950/55 border-indigo-400/70 dark:border-indigo-500/45 ring-1 ring-inset ring-indigo-500/50'
+                                          : 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-500/20 hover:bg-rose-100/60 dark:hover:bg-rose-950/35'
+                                      }`}
+                                    >
+                                      <span className="inline-flex items-center gap-2 min-w-0">
+                                        <span
+                                          className="w-3.5 h-3.5 rounded-sm border border-rose-950/25 dark:border-white/25 shrink-0"
+                                          style={{ backgroundColor: '#411519' }}
+                                        />
+                                        <span className="min-w-0">
+                                          <span className="block text-[11px] font-semibold text-slate-900 dark:text-stone-100 truncate">
+                                            {wp.label}
+                                          </span>
+                                          <span className="block text-[10px] text-rose-900/75 dark:text-rose-200/75 truncate">
+                                            Rivestimento parete
+                                            {wp.linkedProductId ? ' · Collegato' : ' · Da collegare'}
+                                          </span>
+                                        </span>
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 shrink-0 text-[10.5px] font-mono font-semibold tabular-nums text-slate-700 dark:text-stone-200">
+                                        {wp.linkedProductId && (
+                                          <Link2 className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                        )}
+                                        <span>
+                                          {formatMappaMeasurement(wp.widthM)} ×{' '}
+                                          {formatMappaMeasurement(wp.heightM)}
+                                        </span>
+                                      </span>
+                                    </button>
+                                  );
+                                })}
                             </div>
                           );
                         })}
@@ -5235,6 +5718,19 @@ export function MappaView({
                                       Conferma
                                     </button>
                                   )}
+                                  {!readOnly &&
+                                    item.isExact &&
+                                    Boolean(config.confirmedFaceIds?.includes(item.id)) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => requestUnconfirmFace(item.id, item.label)}
+                                        title="Rimuovi conferma"
+                                        aria-label={`Rimuovi conferma ${item.label}`}
+                                        className="w-5 h-5 rounded inline-flex items-center justify-center border border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-400 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                      </button>
+                                    )}
                                 </div>
                               </div>
                             </div>
@@ -5568,6 +6064,63 @@ export function MappaView({
                 className="h-8 px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-xs font-semibold text-white transition-colors"
               >
                 Sì, modifica
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {pendingUnconfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+          onClick={() => setPendingUnconfirm(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unconfirm-measure-dialog-title"
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-stone-900 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="unconfirm-measure-dialog-title"
+                  className="text-sm font-bold text-slate-900 dark:text-stone-100"
+                >
+                  Rimuovere la conferma?
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-stone-300">
+                  Sei sicuro di voler riportare{' '}
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {pendingUnconfirm.kind === 'segment'
+                      ? formatSimpleWallTitle(pendingUnconfirm.seg.label)
+                      : pendingUnconfirm.label}
+                  </span>{' '}
+                  tra le misure da confermare?
+                  {pendingUnconfirm.hasCustomLen
+                    ? ' Anche la misura personalizzata salvata per questo tratto verrà rimossa e ripristinata alla stima.'
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingUnconfirm(null)}
+                className="h-8 px-3.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-950 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRemoveConfirmation}
+                autoFocus
+                className="h-8 px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-xs font-semibold text-white transition-colors"
+              >
+                Sì, rimuovi conferma
               </button>
             </div>
           </div>

@@ -1,6 +1,15 @@
 import React from 'react';
 import { MapPin } from 'lucide-react';
-import type { MappaFurnitureItem } from '../utils/mappaModel';
+import type { MappaRoomId } from '../utils/mappaModel';
+
+export interface MappaLinkableTarget {
+  id: string;
+  label: string;
+  roomId: MappaRoomId;
+  roomName: string;
+  groupId?: string;
+  groupRoleLabel?: string;
+}
 
 const CAMERA_ORDER: Record<string, { order: number; shortLabel: string }> = {
   furn_salone_telecamera: { order: 0, shortLabel: 'Salone' },
@@ -17,18 +26,18 @@ const AWNING_ORDER: Record<string, { order: number; shortLabel: string }> = {
 };
 
 function formatShortMapItemLabel(
-  furn: MappaFurnitureItem,
+  item: MappaLinkableTarget,
   idx: number,
   allNumeric: boolean
 ): string {
   if (allNumeric) return String(idx + 1);
-  if (CAMERA_ORDER[furn.id]) return CAMERA_ORDER[furn.id].shortLabel;
-  if (AWNING_ORDER[furn.id]) return AWNING_ORDER[furn.id].shortLabel;
-  return furn.groupRoleLabel || furn.roomName || String(idx + 1);
+  if (CAMERA_ORDER[item.id]) return CAMERA_ORDER[item.id].shortLabel;
+  if (AWNING_ORDER[item.id]) return AWNING_ORDER[item.id].shortLabel;
+  return item.groupRoleLabel || item.roomName || String(idx + 1);
 }
 
-function sortLinkedFurnitureItems(items: MappaFurnitureItem[]): {
-  sorted: MappaFurnitureItem[];
+function sortLinkedFurnitureItems(items: MappaLinkableTarget[]): {
+  sorted: MappaLinkableTarget[];
   allNumeric: boolean;
 } {
   if (items.length <= 1) return { sorted: items, allNumeric: false };
@@ -58,7 +67,7 @@ function sortLinkedFurnitureItems(items: MappaFurnitureItem[]): {
 }
 
 interface LinkedFurnitureMapLinksProps {
-  items: MappaFurnitureItem[];
+  items: MappaLinkableTarget[];
   onSelect: (furnitureId: string) => void;
   variant?: 'desktop' | 'mobile-card' | 'mobile-detail';
   stopPropagation?: boolean;

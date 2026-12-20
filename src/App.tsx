@@ -1087,13 +1087,13 @@ import {
   MAPPA_DOC_ID,
   MappaDimensionsConfig,
   mappaConfigToArticlePayload,
-  MappaFurnitureItem,
   parseMappaConfigFromArticles,
   readLocalMappaConfig,
   sanitizeMappaConfig,
   SYSTEM_ROOM_MAPPA,
   writeLocalMappaConfig,
 } from './utils/mappaModel';
+import type { MappaLinkableTarget } from './components/LinkedFurnitureMapLinks';
 import { SettingsView } from './components/SettingsView';
 import {
   SimulatedOpsQueueList,
@@ -2535,24 +2535,29 @@ export default function App() {
   const effectiveMappaArticlesLoaded = Boolean(
     dataOwnerUid ? homeArticlesLoaded : publicMappaLoaded
   );
-  const resolvedMappaFurniture = useMemo(() => {
+  const resolvedMappaModel = useMemo(() => {
     const fromCloud = parseMappaConfigFromArticles(effectiveMappaArticles);
     const cfg =
       fromCloud ??
       (effectiveMappaArticlesLoaded
         ? DEFAULT_MAPPA_CONFIG
         : (readLocalMappaConfig() ?? DEFAULT_MAPPA_CONFIG));
-    return buildMappaModel(cfg).furniture;
+    return buildMappaModel(cfg);
   }, [effectiveMappaArticles, effectiveMappaArticlesLoaded]);
   const linkedFurnitureByResearchId = useMemo(() => {
-    const map: Record<string, MappaFurnitureItem[]> = {};
-    for (const furn of resolvedMappaFurniture) {
+    const map: Record<string, MappaLinkableTarget[]> = {};
+    for (const furn of resolvedMappaModel.furniture) {
       if (!furn.linkedProductId) continue;
       if (!map[furn.linkedProductId]) map[furn.linkedProductId] = [];
       map[furn.linkedProductId].push(furn);
     }
+    for (const wp of resolvedMappaModel.wallpapers) {
+      if (!wp.linkedProductId) continue;
+      if (!map[wp.linkedProductId]) map[wp.linkedProductId] = [];
+      map[wp.linkedProductId].push(wp);
+    }
     return map;
-  }, [resolvedMappaFurniture]);
+  }, [resolvedMappaModel]);
   const canEdit = isHouseOwner;
   const spesaOwnerUid = dataOwnerUid || publicOwnerUid;
   const canEditSpesa = Boolean(

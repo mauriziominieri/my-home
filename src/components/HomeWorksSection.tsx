@@ -19,6 +19,7 @@ import {
   isNoLinkResearchUrl,
   ResearchRoomId,
 } from '../utils/researchHelpers';
+import { LinkedFurnitureMapLinks, MappaLinkableTarget } from './LinkedFurnitureMapLinks';
 
 export interface HomeWorkDraftPreset {
   title: string;
@@ -68,6 +69,8 @@ export interface HomeWorksSectionProps {
   onDeleteItem: (item: ProductResearchRecord) => void;
   compact?: boolean;
   hideItemsList?: boolean;
+  linkedFurnitureByResearchId?: Record<string, MappaLinkableTarget[]>;
+  onOpenFurnitureOnMap?: (furnitureId: string) => void;
 }
 
 export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
@@ -83,6 +86,8 @@ export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
   onDeleteItem,
   compact = false,
   hideItemsList = false,
+  linkedFurnitureByResearchId,
+  onOpenFurnitureOnMap,
 }) => {
   const [expanded, setExpanded] = useState(true);
 
@@ -285,7 +290,14 @@ export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
                           )}
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {linkedFurnitureByResearchId?.[raw.id]?.length ? (
+                          <LinkedFurnitureMapLinks
+                            items={linkedFurnitureByResearchId[raw.id]}
+                            variant={compact ? 'mobile-card' : 'desktop'}
+                            onSelect={(targetId) => onOpenFurnitureOnMap?.(targetId)}
+                          />
+                        ) : null}
                         {hasRealUrl && (
                           <a
                             href={eff.url}
