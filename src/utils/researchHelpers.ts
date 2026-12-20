@@ -987,10 +987,24 @@ export function getResearchAttachmentTypeMeta(docType?: ArticleAttachmentType) {
   );
 }
 
+export const INTERNAL_HOME_WORK_URL = 'https://spesa.invalid/lavoro-casa';
+
+export function isNoLinkResearchUrl(url?: string | null): boolean {
+  if (!url) return true;
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed) return true;
+  return /^https?:\/\/(spesa\.invalid|lavoro\.local)(\/|$)/i.test(trimmed);
+}
+
+export function isHomeWorkCategory(cat?: ProductResearchCategory | string | null): boolean {
+  return cat === 'lavori_casa';
+}
+
 export const RESEARCH_CATEGORY_OPTIONS: { value: ProductResearchCategory; label: string }[] = [
   { value: 'elettrodomestici', label: 'Elettrodomestici' },
   { value: 'elettronica', label: 'Elettronica & Tech' },
   { value: 'casa_arredo', label: 'Casa & Arredo' },
+  { value: 'lavori_casa', label: 'Lavori & Finiture' },
   { value: 'fai_da_te', label: 'Fai da te & Giardino' },
   { value: 'auto', label: 'Auto & Accessori' },
   { value: 'abbigliamento', label: 'Abbigliamento' },

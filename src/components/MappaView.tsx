@@ -14,6 +14,7 @@ import {
   Layers,
   Link2,
   Lock,
+  Music,
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
@@ -59,6 +60,7 @@ import {
 import { MappaCameraPreset, MappaCanvas3D } from './MappaCanvas3D';
 import { MappaGroupSwitcher } from './MappaGroupSwitcher';
 import { SwipeableSheet } from './SwipeableSheet';
+import { PianoKeyboardBar } from './PianoKeyboardBar';
 import { triggerHaptic } from '../utils/haptics';
 
 interface MappaViewProps {
@@ -167,6 +169,7 @@ export function MappaView({
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [pianoOpen, setPianoOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [expandedRooms, setExpandedRooms] = useState<Record<string, boolean>>({});
   const [expandedFurnSections, setExpandedFurnSections] = useState<Record<string, boolean>>({});
@@ -3514,6 +3517,157 @@ export function MappaView({
                               </span>
                             </button>
                           )}
+                          {furn.id === 'furn_salone_madia' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  salone_madia_ante: !prev.salone_madia_ante,
+                                }))
+                              }
+                              title="Apri o chiudi le 2 ante push-pull della madia"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.salone_madia_ante ? 'Chiudi ante' : 'Apri ante'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_mat_armadio' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  matrimoniale_armadio_ante: !prev.matrimoniale_armadio_ante,
+                                }))
+                              }
+                              title="Apri o chiudi le 7 ante dell'armadio"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.matrimoniale_armadio_ante
+                                  ? 'Chiudi ante'
+                                  : 'Apri ante'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_mat_letto' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  matrimoniale_letto_contenitore:
+                                    !prev.matrimoniale_letto_contenitore,
+                                }))
+                              }
+                              title="Solleva o chiudi il contenitore del letto"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.matrimoniale_letto_contenitore
+                                  ? 'Chiudi contenitore'
+                                  : 'Apri contenitore'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.kind === 'nightstand' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const key = `comodino_${furn.id}`;
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  [key]: !prev[key],
+                                }));
+                              }}
+                              title="Apri o chiudi i cassetti del comodino"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey[`comodino_${furn.id}`]
+                                  ? 'Chiudi cassetti'
+                                  : 'Apri cassetti'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_mat_como' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  matrimoniale_como_cassetti: !prev.matrimoniale_como_cassetti,
+                                }))
+                              }
+                              title="Apri o chiudi i 3 cassetti del comò"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.matrimoniale_como_cassetti
+                                  ? 'Chiudi cassetti'
+                                  : 'Apri cassetti'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_bagno_mobile' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  bagno_principale_mobile: !prev.bagno_principale_mobile,
+                                }))
+                              }
+                              title="Apri o chiudi i cassetti del mobile lavabo"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.bagno_principale_mobile
+                                  ? 'Chiudi cassetti'
+                                  : 'Apri cassetti'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_ospiti_mobile' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  bagno_ospiti_mobile: !prev.bagno_ospiti_mobile,
+                                }))
+                              }
+                              title="Apri o chiudi i cassetti del mobile lavabo"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.bagno_ospiti_mobile
+                                  ? 'Chiudi cassetti'
+                                  : 'Apri cassetti'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_salone_pianoforte' && (
+                            <button
+                              type="button"
+                              onClick={() => setPianoOpen((prev) => !prev)}
+                              title="Apri o chiudi la tastiera del pianoforte"
+                              className="h-8 px-2.5 rounded-lg border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-400/30 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <Music className="w-3.5 h-3.5" />
+                              <span>{pianoOpen ? 'Chiudi piano' : 'Suona piano'}</span>
+                            </button>
+                          )}
                           {furn.id === 'furn_cuc_forno' && (
                             <button
                               type="button"
@@ -3549,6 +3703,66 @@ export function MappaView({
                                 {doorOpenByKey.cucina_microonde_anta
                                   ? 'Chiudi microonde'
                                   : 'Apri microonde'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_pensile_cappa' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_pensile_cappa: !prev.cucina_pensile_cappa,
+                                }))
+                              }
+                              title="Apri o chiudi il pensile cappa verso l'alto"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_pensile_cappa
+                                  ? 'Chiudi pensile'
+                                  : 'Apri pensile'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_pensile_sud' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_pensile_sud: !prev.cucina_pensile_sud,
+                                }))
+                              }
+                              title="Apri o chiudi il pensile sud verso l'alto"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_pensile_sud
+                                  ? 'Chiudi pensile'
+                                  : 'Apri pensile'}
+                              </span>
+                            </button>
+                          )}
+                          {furn.id === 'furn_cuc_finestra' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_finestra: !prev.cucina_finestra,
+                                }))
+                              }
+                              title="Apri o chiudi la finestra cucina verso l'interno"
+                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>
+                                {doorOpenByKey.cucina_finestra
+                                  ? 'Chiudi finestra'
+                                  : 'Apri finestra'}
                               </span>
                             </button>
                           )}
@@ -5641,6 +5855,7 @@ export function MappaView({
           </div>
         </SwipeableSheet>
       )}
+      {pianoOpen && <PianoKeyboardBar onClose={() => setPianoOpen(false)} />}
     </div>
   );
 }

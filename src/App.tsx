@@ -172,6 +172,7 @@ const RESEARCH_CATEGORY_LABELS: Record<ProductResearchCategory, string> = {
   elettrodomestici: 'Elettrodomestici',
   elettronica: 'Elettronica & Tech',
   casa_arredo: 'Casa & Arredo',
+  lavori_casa: 'Lavori & Finiture',
   fai_da_te: 'Fai da te & Giardino',
   auto: 'Auto & Accessori',
   abbigliamento: 'Abbigliamento',
@@ -422,7 +423,7 @@ const ALLOWED_RESEARCH_ROOMS = new Set([
   'stanza_roberta', 'stanza_matrimoniale', 'terrazza_ovest', 'terrazza_est',
 ]);
 const ALLOWED_RESEARCH_CATEGORIES = new Set([
-  'elettrodomestici', 'elettronica', 'casa_arredo', 'fai_da_te', 'auto', 'abbigliamento', 'altro',
+  'elettrodomestici', 'elettronica', 'casa_arredo', 'lavori_casa', 'fai_da_te', 'auto', 'abbigliamento', 'altro',
 ]);
 const ALLOWED_RESEARCH_STATUSES = new Set(['da_valutare', 'da_acquistare', 'acquistato']);
 const ALLOWED_COMPONENT_ROLES = new Set([

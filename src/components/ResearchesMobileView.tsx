@@ -71,7 +71,9 @@ import {
   getResearchStatusMeta,
   inferProductBrand,
   InspectedDocumentLink,
+  isHomeWorkCategory,
   isLocalResearchDraftId,
+  isNoLinkResearchUrl,
   joinResearchSpecsAndInfo,
   LocalQueueChangeEntry,
   normalizeColorOptionKey,
@@ -99,6 +101,7 @@ import {
   sortSizeOptions,
   splitResearchSpecsAndInfo,
 } from '../utils/researchHelpers';
+import { HomeWorkDraftPreset, HomeWorksSection } from './HomeWorksSection';
 import { LinkedFurnitureMapLinks } from './LinkedFurnitureMapLinks';
 import {
   InspectedComponentInfo,
@@ -404,6 +407,17 @@ export interface ResearchesMobileViewProps {
   };
   statusCounts: Record<ProductResearchStatus, number>;
   categoryCounts: Partial<Record<ProductResearchCategory, number>>;
+  allLavoriItems: ProductResearchRecord[];
+  visibleLavoriItems: ProductResearchRecord[];
+  lavoriTotals: {
+    listTotal: number;
+    paidTotal: number;
+    paidCount: number;
+    itemCount: number;
+  };
+  displayedProductResearches: ProductResearchRecord[];
+  lavoriAttachmentCountById: Record<string, number>;
+  onAddHomeWork: (preset?: HomeWorkDraftPreset) => void;
   availableBrands: string[];
   hasUnbranded: boolean;
   availableStores: string[];
@@ -827,6 +841,12 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   roomStats,
   statusCounts,
   categoryCounts,
+  allLavoriItems,
+  visibleLavoriItems,
+  lavoriTotals,
+  displayedProductResearches,
+  lavoriAttachmentCountById,
+  onAddHomeWork,
   availableBrands,
   hasUnbranded,
   availableStores,
@@ -1815,16 +1835,22 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               <span className="whitespace-nowrap">{attachmentLabel}</span>
             </button>
 
-            <a
-              href={effective.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Apri ${effective.store} per ${effective.title}`}
-              className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors"
-            >
-              <span>Sito</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            </a>
+            {!isNoLinkResearchUrl(effective.url) ? (
+              <a
+                href={effective.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Apri ${effective.store} per ${effective.title}`}
+                className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors"
+              >
+                <span>Sito</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </a>
+            ) : (
+              <span className="min-h-[40px] px-2 inline-flex items-center text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Senza link
+              </span>
+            )}
 
             <button
               type="button"
@@ -2210,15 +2236,21 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     )}
                 </div>
 
-                <a
-                  href={effective.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-950 text-white hover:bg-slate-800 dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-stone-200 text-xs font-semibold shadow-sm shrink-0 transition-colors"
-                >
-                  <span>Apri {effective.store}</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                </a>
+                {!isNoLinkResearchUrl(effective.url) ? (
+                  <a
+                    href={effective.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-950 text-white hover:bg-slate-800 dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-stone-200 text-xs font-semibold shadow-sm shrink-0 transition-colors"
+                  >
+                    <span>Apri {effective.store}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-500/35 text-xs font-semibold shrink-0">
+                    Senza link
+                  </span>
+                )}
               </div>
 
               {(linkedFurnitureByResearchId[baseItem.id] || []).length > 0 && (
@@ -3437,7 +3469,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <Trash2 className="w-4 h-4" />
                 <span>Elimina</span>
               </button>
-            ) : (
+            ) : !isNoLinkResearchUrl(effective.url) ? (
               <button
                 type="button"
                 onClick={() => void onCopyUrl(effective)}
@@ -3446,7 +3478,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <Copy className="w-4 h-4" />
                 <span>{copiedId === baseItem.id ? 'Copiato' : 'Copia link'}</span>
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </>
@@ -3909,6 +3941,14 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               </span>
             </>
           )}
+          {lavoriTotals.itemCount > 0 && categoryFilter === 'all' && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-amber-700 dark:text-amber-300">
+                incl. {formatEuroIt(lavoriTotals.listTotal)} Lavori
+              </span>
+            </>
+          )}
         </div>
       </header>
 
@@ -3996,6 +4036,26 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </section>
       )}
 
+      {/* Lavori & Finiture (non-product home expenses) */}
+      {(categoryFilter === 'all' || categoryFilter === 'lavori_casa') && !onlyExtraFamily && (
+        <HomeWorksSection
+          compact
+          items={visibleLavoriItems}
+          allLavoriItems={allLavoriItems}
+          getEffectiveItem={getEffectiveItem}
+          attachmentCountById={lavoriAttachmentCountById}
+          readOnly={readOnly}
+          isFilteredToLavori={categoryFilter === 'lavori_casa'}
+          onToggleFilterToLavori={() =>
+            setCategoryFilter(categoryFilter === 'lavori_casa' ? 'all' : 'lavori_casa')
+          }
+          onAddHomeWork={onAddHomeWork}
+          onEditItem={onStartEdit}
+          onDeleteItem={onRequestDelete}
+          hideItemsList={categoryFilter === 'lavori_casa'}
+        />
+      )}
+
       {/* Active Filter Summary Strip (only shown when filters/search active) */}
       {hasAnyActiveFilter && (
         <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35">
@@ -4047,7 +4107,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       )}
 
       {/* Main Product Feed */}
-      {filteredResearches.length === 0 ? (
+      {displayedProductResearches.length === 0 ? (
+        allResearches.length > 0 && visibleLavoriItems.length > 0 && categoryFilter === 'all' ? null : (
         <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card/95 px-5 py-10 text-center space-y-3">
           <ShoppingBag className="w-8 h-8 text-slate-400 dark:text-stone-400 mx-auto" />
           <p className="text-sm text-slate-600 dark:text-stone-400">
@@ -4074,6 +4135,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </button>
           ) : null}
         </div>
+        )
       ) : groupByRoom ? (
         <div className="space-y-3.5">
           {orderedGroupedRooms.map((group) => {
@@ -4139,7 +4201,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredResearches.map((item) => renderMobileProductItem(item, false))}
+          {displayedProductResearches.map((item) => renderMobileProductItem(item, false))}
         </div>
       )}
 
@@ -4841,16 +4903,18 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <span>Apri scheda completa &amp; allegati</span>
               </button>
 
-              <a
-                href={eff.url}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setActionItemId(null)}
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
-              >
-                <ExternalLink className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>Apri sito {eff.store}</span>
-              </a>
+              {!isNoLinkResearchUrl(eff.url) && (
+                <a
+                  href={eff.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setActionItemId(null)}
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-canvas/55 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-stone-200"
+                >
+                  <ExternalLink className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Apri sito {eff.store}</span>
+                </a>
+              )}
 
               {!readOnly && (
                 <button
@@ -4990,7 +5054,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
-                  Negozio *
+                  {isHomeWorkCategory(draftForm.category) ? 'Fornitore / Impresa *' : 'Negozio *'}
                 </label>
                 <input
                   type="text"
@@ -4998,7 +5062,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   maxLength={60}
                   value={draftForm.store}
                   onChange={(e) => draftForm.setStore(e.target.value)}
-                  placeholder="Amazon, IKEA..."
+                  placeholder={isHomeWorkCategory(draftForm.category) ? 'Imbianchino, Negozio parati...' : 'Amazon, IKEA...'}
                   className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>
@@ -5041,16 +5105,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
-                Link URL *
+                {isHomeWorkCategory(draftForm.category) ? 'Link URL (opzionale per lavori)' : 'Link URL *'}
               </label>
               <input
                 type="text"
                 inputMode="url"
-                required
+                required={!isHomeWorkCategory(draftForm.category)}
                 maxLength={1000}
                 value={draftForm.url}
                 onChange={(e) => draftForm.setUrl(e.target.value)}
-                placeholder="https://..."
+                placeholder={isHomeWorkCategory(draftForm.category) ? 'Opzionale (preventivo / scheda)' : 'https://...'}
                 className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
               />
             </div>
@@ -5491,15 +5555,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
-                  Link URL *
+                  {isHomeWorkCategory(editForm.category) ? 'Link URL (opzionale)' : 'Link URL *'}
                 </label>
                 <input
-                  type="url"
+                  type={isHomeWorkCategory(editForm.category) ? 'text' : 'url'}
                   inputMode="url"
-                  required
+                  required={!isHomeWorkCategory(editForm.category)}
                   maxLength={1000}
-                  value={editForm.url}
+                  value={isNoLinkResearchUrl(editForm.url) && isHomeWorkCategory(editForm.category) ? '' : editForm.url}
                   onChange={(e) => editForm.setUrl(e.target.value)}
+                  placeholder={isHomeWorkCategory(editForm.category) ? 'Opzionale per lavori / finiture' : 'https://...'}
                   className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100"
                 />
               </div>

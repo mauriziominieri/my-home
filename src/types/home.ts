@@ -589,6 +589,7 @@ export type ProductResearchCategory =
   | 'elettrodomestici'
   | 'elettronica'
   | 'casa_arredo'
+  | 'lavori_casa'
   | 'fai_da_te'
   | 'auto'
   | 'abbigliamento'

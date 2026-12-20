@@ -655,7 +655,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.store is string && data.store.size() >= 1 && data.store.size() <= 60
         && data.category is string && data.category.size() <= 32
-        && data.category in ['elettrodomestici', 'elettronica', 'casa_arredo', 'fai_da_te', 'auto', 'abbigliamento', 'altro']
+        && data.category in ['elettrodomestici', 'elettronica', 'casa_arredo', 'lavori_casa', 'fai_da_te', 'auto', 'abbigliamento', 'altro']
         && data.status is string && data.status.size() <= 24
         && data.status in ['da_valutare', 'da_acquistare', 'acquistato']
         && (!('room' in data) || (
@@ -747,7 +747,7 @@ service cloud.firestore {
         && (!changed.hasAny(['url']) || isValidResearchUrl(data.url))
         && (!changed.hasAny(['title']) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 160))
         && (!changed.hasAny(['store']) || (data.store is string && data.store.size() >= 1 && data.store.size() <= 60))
-        && (!changed.hasAny(['category']) || (data.category is string && data.category.size() <= 32 && data.category in ['elettrodomestici', 'elettronica', 'casa_arredo', 'fai_da_te', 'auto', 'abbigliamento', 'altro']))
+        && (!changed.hasAny(['category']) || (data.category is string && data.category.size() <= 32 && data.category in ['elettrodomestici', 'elettronica', 'casa_arredo', 'lavori_casa', 'fai_da_te', 'auto', 'abbigliamento', 'altro']))
         && (!changed.hasAny(['status']) || (data.status is string && data.status.size() <= 24 && data.status in ['da_valutare', 'da_acquistare', 'acquistato']))
         && (!changed.hasAny(['room']) || !('room' in data) || (data.room is string && data.room.size() <= 40 && data.room in ['salone', 'cucina', 'bagno1', 'bagno2', 'stanza_maurizio', 'stanza_roberta', 'stanza_matrimoniale', 'terrazza_ovest', 'terrazza_est']))
         && (!changed.hasAny(['priceEur']) || !('priceEur' in data) || (data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 1000000))

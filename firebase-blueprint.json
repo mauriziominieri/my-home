@@ -232,7 +232,7 @@
         "store": { "type": "string", "maxLength": 60 },
         "category": {
           "type": "string",
-          "enum": ["elettrodomestici", "elettronica", "casa_arredo", "fai_da_te", "auto", "abbigliamento", "altro"],
+          "enum": ["elettrodomestici", "elettronica", "casa_arredo", "lavori_casa", "fai_da_te", "auto", "abbigliamento", "altro"],
           "maxLength": 32
         },
         "status": {

@@ -18,6 +18,7 @@ import {
   Link2,
   List,
   Loader2,
+  Paintbrush,
   Paperclip,
   Pencil,
   Pin,
@@ -101,8 +102,11 @@ import {
   inferProductBrand,
   inferResearchRoom,
   InspectedDocumentLink,
+  INTERNAL_HOME_WORK_URL,
   isDefaultExtraFamilyProduct,
+  isHomeWorkCategory,
   isLocalResearchDraftId as isLocalDraftId,
+  isNoLinkResearchUrl,
   joinResearchSpecsAndInfo as joinSpecsAndInfo,
   LOCAL_RESEARCH_DRAFT_PREFIX as LOCAL_DRAFT_PREFIX,
   LocalQueueChangeEntry,
@@ -137,6 +141,7 @@ import {
   sortSizeOptions,
   splitResearchSpecsAndInfo as splitSpecsAndInfo,
 } from '../utils/researchHelpers';
+import { HomeWorkDraftPreset, HomeWorksSection } from './HomeWorksSection';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
@@ -785,6 +790,9 @@ function hasResearchPayloadChanges(
 
 function inferCategoryFromText(text: string): ProductResearchCategory {
   const low = text.toLowerCase();
+  if (/(pittura|tinteggiat|imbianc|imbianchino|antimuffa|carta\s*da\s*parati|\bparato\b|posa\s*in\s*opera|manodopera|ristruttur|murator|idraulic|elettricist|finitur|stucco|cartongesso|piastrell|parquet|resina|decoratore)/.test(low)) {
+    return 'lavori_casa';
+  }
   if (/(forno|frigo|frigorifero|lavatrice|asciugatrice|lavastoviglie|induzione|piano\s*cottura|microonde|aspirapolvere|dyson|cappa|electrolux|\baeg\b|whirlpool|miele|hotpoint|indesit|beko|smeg|candy|haier|\bpnc\b)/.test(low)) {
     return 'elettrodomestici';
   }
@@ -3262,15 +3270,24 @@ export function ResearchesView({
     e.preventDefault();
     if (readOnly) return;
     setLinkError(null);
-    const validUrl = normalizeUrlInput(draftUrl);
+    const rawDraftUrl = draftUrl.trim();
+    const validUrl = rawDraftUrl
+      ? normalizeUrlInput(rawDraftUrl)
+      : isHomeWorkCategory(draftCategory)
+        ? INTERNAL_HOME_WORK_URL
+        : null;
     if (!validUrl) {
-      setLinkError('Inserisci un link http(s) valido.');
+      setLinkError(
+        isHomeWorkCategory(draftCategory)
+          ? 'Se inserisci un link deve essere un URL http(s) valido, altrimenti lascia vuoto.'
+          : 'Inserisci un link http(s) valido.'
+      );
       return;
     }
     const cleanTitle = draftTitle.trim();
     const cleanStore = draftStore.trim();
     if (!cleanTitle || !cleanStore) {
-      setLinkError('Titolo prodotto e negozio sono obbligatori.');
+      setLinkError('Titolo e negozio / fornitore sono obbligatori.');
       return;
     }
     const validPrice = parseOptionalPriceInput(draftPrice);
@@ -3444,15 +3461,24 @@ export function ResearchesView({
     setLinkError(null);
     setLinkNotice(null);
     setFeedback(null);
-    const validUrl = normalizeUrlInput(editUrl);
+    const rawEditUrl = editUrl.trim();
+    const validUrl = rawEditUrl
+      ? normalizeUrlInput(rawEditUrl)
+      : isHomeWorkCategory(editCategory)
+        ? INTERNAL_HOME_WORK_URL
+        : null;
     if (!validUrl) {
-      setLinkError('Inserisci un link URL valido (es. https://...) prima di salvare.');
+      setLinkError(
+        isHomeWorkCategory(editCategory)
+          ? 'Se inserisci un link deve essere un URL http(s) valido, altrimenti lascia vuoto.'
+          : 'Inserisci un link URL valido (es. https://...) prima di salvare.'
+      );
       return;
     }
     const cleanTitle = editTitle.trim();
     const cleanStore = editStore.trim();
     if (!cleanTitle || !cleanStore) {
-      setLinkError('Titolo prodotto e negozio sono obbligatori.');
+      setLinkError('Titolo e negozio / fornitore sono obbligatori.');
       return;
     }
     const validPrice = parseOptionalPriceInput(editPrice);
@@ -5967,9 +5993,96 @@ export function ResearchesView({
     };
   }, [filteredResearches, pendingCardEdits, lazyColorImages, lazySizePrices]);
 
+  const allLavoriItems = useMemo(
+    () => allResearches.filter((r) => isHomeWorkCategory(getEffectiveItem(r).category)),
+    [allResearches, pendingCardEdits]
+  );
+
+  const visibleLavoriItems = useMemo(
+    () => filteredResearches.filter((r) => isHomeWorkCategory(getEffectiveItem(r).category)),
+    [filteredResearches, pendingCardEdits]
+  );
+
+  const lavoriTotals = useMemo(() => {
+    let listTotal = 0;
+    let paidTotal = 0;
+    let paidCount = 0;
+    for (const rawItem of visibleLavoriItems) {
+      const item = getEffectiveItem(rawItem);
+      if (typeof item.priceEur === 'number') listTotal += item.priceEur;
+      if (item.status === 'acquistato' && typeof item.paidPriceEur === 'number') {
+        paidTotal += item.paidPriceEur;
+        paidCount += 1;
+      }
+    }
+    return {
+      listTotal,
+      paidTotal,
+      paidCount,
+      itemCount: visibleLavoriItems.length,
+    };
+  }, [visibleLavoriItems, pendingCardEdits]);
+
+  const displayedProductResearches = useMemo(() => {
+    if (categoryFilter === 'all' && !searchText.trim() && !onlyExtraFamily) {
+      return filteredResearches.filter((r) => !isHomeWorkCategory(getEffectiveItem(r).category));
+    }
+    return filteredResearches;
+  }, [filteredResearches, categoryFilter, searchText, onlyExtraFamily, pendingCardEdits]);
+
+  const lavoriAttachmentCountById = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of allLavoriItems) {
+      if (isLocalDraftId(item.id)) continue;
+      map[item.id] = getDocumentsForResearch(
+        researchDocuments,
+        item.id,
+        getEffectiveItem(item).title
+      ).length;
+    }
+    return map;
+  }, [allLavoriItems, researchDocuments, pendingCardEdits]);
+
+  const handleOpenHomeWorkDraft = (preset?: HomeWorkDraftPreset) => {
+    if (readOnly) return;
+    setLinkError(null);
+    setLinkNotice(null);
+    setFeedback(null);
+    setLinkInput('');
+    setDraftUrl('');
+    setDraftTitle(preset?.title || '');
+    setDraftStore(preset?.store || '');
+    setDraftBrand('');
+    setDraftColor(preset?.color || '');
+    setDraftAvailableColors([]);
+    setDraftColorImages(undefined);
+    setDraftSize('');
+    setDraftAvailableSizes([]);
+    setDraftSizePrices(undefined);
+    setDraftModel('');
+    setDraftCategory('lavori_casa');
+    setDraftStatus('acquistato');
+    setDraftRoom(preset?.room || '');
+    setDraftPrice(typeof preset?.priceEur === 'number' ? String(preset.priceEur) : '');
+    setDraftPaidPrice(typeof preset?.paidPriceEur === 'number' ? String(preset.paidPriceEur) : '');
+    setDraftImageUrl('');
+    setDraftTechSpecs('');
+    setDraftInfoText('');
+    setDraftNotes(preset?.notes || '');
+    setDraftFamilyWarranty(false);
+    setDraftAttachments([]);
+    setDraftFoundDocuments([]);
+    setDraftOpen(true);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('research-draft-form')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
   const groupedByRoom = useMemo(() => {
     const byRoomMap = new Map<'none' | ResearchRoomId, ProductResearchRecord[]>();
-    for (const item of filteredResearches) {
+    for (const item of displayedProductResearches) {
       const effectiveRoom = getEffectiveItem(item).room;
       const key = normalizeResearchRoom(effectiveRoom) || 'none';
       const existing = byRoomMap.get(key);
@@ -6016,7 +6129,7 @@ export function ResearchesView({
     }
 
     return groups;
-  }, [filteredResearches, pendingCardEdits, lazyColorImages, lazySizePrices]);
+  }, [displayedProductResearches, pendingCardEdits, lazyColorImages, lazySizePrices]);
 
   async function handleCopyFilteredList() {
     if (filteredResearches.length === 0) return;
@@ -6035,7 +6148,9 @@ export function ResearchesView({
       const meta = [brand, effective.store, room !== 'Nessuna stanza' ? room : '', priceStr]
         .filter(Boolean)
         .join(' · ');
-      return `${idx + 1}. ${effective.title} (${meta}${paidStr})\n   ${effective.url}`;
+      return isNoLinkResearchUrl(effective.url)
+        ? `${idx + 1}. ${effective.title} (${meta}${paidStr})`
+        : `${idx + 1}. ${effective.title} (${meta}${paidStr})\n   ${effective.url}`;
     });
     const header = `Prodotti (${filteredResearches.length} articoli · Totale: ${formatEuroIt(
       pageTotals.listTotal
@@ -6227,6 +6342,12 @@ export function ResearchesView({
           roomStats={roomStats}
           statusCounts={statusCounts}
           categoryCounts={categoryCounts}
+          allLavoriItems={allLavoriItems}
+          visibleLavoriItems={visibleLavoriItems}
+          lavoriTotals={lavoriTotals}
+          displayedProductResearches={displayedProductResearches}
+          lavoriAttachmentCountById={lavoriAttachmentCountById}
+          onAddHomeWork={handleOpenHomeWorkDraft}
           availableBrands={availableBrands}
           hasUnbranded={hasUnbranded}
           availableStores={availableStores}
@@ -6647,6 +6768,25 @@ export function ResearchesView({
         </button>
       </section>
 
+      {/* ==================== LAVORI & FINITURE ==================== */}
+      {(categoryFilter === 'all' || categoryFilter === 'lavori_casa') && !onlyExtraFamily && (
+        <HomeWorksSection
+          items={visibleLavoriItems}
+          allLavoriItems={allLavoriItems}
+          getEffectiveItem={getEffectiveItem}
+          attachmentCountById={lavoriAttachmentCountById}
+          readOnly={readOnly}
+          isFilteredToLavori={categoryFilter === 'lavori_casa'}
+          onToggleFilterToLavori={() =>
+            setCategoryFilter((prev) => (prev === 'lavori_casa' ? 'all' : 'lavori_casa'))
+          }
+          onAddHomeWork={handleOpenHomeWorkDraft}
+          onEditItem={startEditItem}
+          onDeleteItem={(item) => setPendingDelete(item)}
+          hideItemsList={categoryFilter === 'lavori_casa'}
+        />
+      )}
+
       {/* ==================== AGGIUNGI O AGGIORNA DA LINK ==================== */}
       <section className="relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-brand-950/25 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30">
         <div
@@ -6811,13 +6951,18 @@ export function ResearchesView({
         {/* Optional Draft Review Form */}
         {draftOpen && !readOnly && (
           <form
+            id="research-draft-form"
             onSubmit={handleSaveDraft}
             className="mt-3 bg-slate-50 dark:bg-slate-950/90 border border-sky-300 dark:border-sky-500/30 rounded-2xl sm:rounded-xl p-4 space-y-3.5 text-xs"
           >
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
               <span className="font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Anteprima &amp; Dettagli prodotto prima del salvataggio</span>
+                <span>
+                  {isHomeWorkCategory(draftCategory)
+                    ? 'Nuova voce Lavori & Finiture'
+                    : 'Anteprima & Dettagli prodotto prima del salvataggio'}
+                </span>
               </span>
               <button
                 type="button"
@@ -6913,28 +7058,32 @@ export function ResearchesView({
               )}
 
               <div className="sm:col-span-2 lg:col-span-2 space-y-1">
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Link URL prodotto *</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  {isHomeWorkCategory(draftCategory) ? 'Link URL (opzionale per lavori)' : 'Link URL prodotto *'}
+                </label>
                 <input
                   type="text"
                   inputMode="url"
-                  required
+                  required={!isHomeWorkCategory(draftCategory)}
                   maxLength={1000}
                   value={draftUrl}
                   onChange={(e) => setDraftUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder={isHomeWorkCategory(draftCategory) ? 'Opzionale (es. link preventivo o scheda)' : 'https://...'}
                   className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Negozio / Sito *</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  {isHomeWorkCategory(draftCategory) ? 'Fornitore / Impresa *' : 'Negozio / Sito *'}
+                </label>
                 <input
                   type="text"
                   required
                   maxLength={60}
                   value={draftStore}
                   onChange={(e) => setDraftStore(e.target.value)}
-                  placeholder="Es. Amazon, MediaWorld"
+                  placeholder={isHomeWorkCategory(draftCategory) ? 'Es. Imbianchino, Negozio parati' : 'Es. Amazon, MediaWorld'}
                   className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -7463,6 +7612,11 @@ export function ResearchesView({
                       <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-tight mt-0.5 whitespace-nowrap">
                         {formatEuroIt(pageTotals.listTotal)}
                       </div>
+                      {lavoriTotals.itemCount > 0 && categoryFilter === 'all' && (
+                        <div className="text-[10.5px] text-amber-700 dark:text-amber-300 tabular-nums mt-0.5 whitespace-nowrap">
+                          incl. {formatEuroIt(lavoriTotals.listTotal)} Lavori
+                        </div>
+                      )}
                     </div>
 
                     <div className="w-px h-10 bg-slate-200 dark:bg-slate-800 self-center shrink-0" aria-hidden="true" />
@@ -7984,7 +8138,8 @@ export function ResearchesView({
             </section>
 
             {/* Product Grid / List */}
-            {filteredResearches.length === 0 ? (
+            {displayedProductResearches.length === 0 ? (
+              allResearches.length > 0 && visibleLavoriItems.length > 0 && categoryFilter === 'all' ? null : (
               <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-2xl sm:rounded-xl p-8 text-center space-y-3">
                 <ShoppingBag className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
                 <div className="space-y-1">
@@ -8010,6 +8165,7 @@ export function ResearchesView({
                   </button>
                 )}
               </div>
+              )
             ) : (() => {
               const renderResearchCard = (item: ProductResearchRecord) => {
             const isLocalDraft = isLocalDraftId(item.id);
@@ -8392,14 +8548,17 @@ export function ResearchesView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs text-slate-600 dark:text-slate-400">Link URL *</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">
+                      {isHomeWorkCategory(editCategory) ? 'Link URL (opzionale)' : 'Link URL *'}
+                    </label>
                     <input
-                      type="url"
+                      type={isHomeWorkCategory(editCategory) ? 'text' : 'url'}
                       inputMode="url"
-                      required
+                      required={!isHomeWorkCategory(editCategory)}
                       maxLength={1000}
-                      value={editUrl}
+                      value={isNoLinkResearchUrl(editUrl) && isHomeWorkCategory(editCategory) ? '' : editUrl}
                       onChange={(e) => setEditUrl(e.target.value)}
+                      placeholder={isHomeWorkCategory(editCategory) ? 'Opzionale per lavori / finiture' : 'https://...'}
                       className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                     />
                   </div>
@@ -9065,46 +9224,54 @@ export function ResearchesView({
                 }
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`inline-flex items-center justify-center gap-1.5 ${
-                      inListFooter
-                        ? 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
-                        : 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
-                    } text-xs sm:text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap`}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                    {inListFooter ? (
-                      <>
-                        <span className="sm:hidden">Apri</span>
-                        <span className="hidden sm:inline">Apri pagina</span>
-                      </>
-                    ) : (
-                      <span>Apri pagina</span>
-                    )}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyUrl(item)}
-                    title="Copia link"
-                    aria-label="Copia link"
-                    className={`inline-flex items-center justify-center gap-1 ${
-                      inListFooter
-                        ? 'min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-2 sm:py-1.5'
-                        : 'min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5'
-                    } text-xs sm:text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap`}
-                  >
-                    {copiedId === item.id ? (
-                      <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                    )}
-                    <span className={inListFooter ? 'hidden sm:inline' : ''}>
-                      {copiedId === item.id ? 'Copiato' : 'Copia'}
+                  {!isNoLinkResearchUrl(item.url) ? (
+                    <>
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`inline-flex items-center justify-center gap-1.5 ${
+                          inListFooter
+                            ? 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
+                            : 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
+                        } text-xs sm:text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap`}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                        {inListFooter ? (
+                          <>
+                            <span className="sm:hidden">Apri</span>
+                            <span className="hidden sm:inline">Apri pagina</span>
+                          </>
+                        ) : (
+                          <span>Apri pagina</span>
+                        )}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyUrl(item)}
+                        title="Copia link"
+                        aria-label="Copia link"
+                        className={`inline-flex items-center justify-center gap-1 ${
+                          inListFooter
+                            ? 'min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-2 sm:py-1.5'
+                            : 'min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5'
+                        } text-xs sm:text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap`}
+                      >
+                        {copiedId === item.id ? (
+                          <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                        )}
+                        <span className={inListFooter ? 'hidden sm:inline' : ''}>
+                          {copiedId === item.id ? 'Copiato' : 'Copia'}
+                        </span>
+                      </button>
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/30 text-[11px] font-medium whitespace-nowrap">
+                      Senza link
                     </span>
-                  </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShareItem(buildResearchSharePayload(effectiveItem))}
@@ -9252,41 +9419,76 @@ export function ResearchesView({
                 <div className={isList ? 'flex flex-row items-start flex-1 min-w-0' : 'flex flex-col flex-1 min-w-0'}>
                   {/* Product Media Showcase */}
                   {displayThumb ? (
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={
-                        isList
-                          ? `group relative w-24 h-24 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-white border flex items-center justify-center p-1.5 overflow-hidden shrink-0 ${
-                              isImageChanged
-                                ? 'border-amber-400 dark:border-amber-400 ring-2 ring-amber-400/75'
-                                : 'border-slate-200 dark:border-slate-800/80'
-                            }`
-                          : `group relative h-52 sm:h-56 w-full bg-white border-b flex items-center justify-center p-2.5 overflow-hidden shrink-0 ${
-                              isImageChanged
-                                ? 'border-amber-400 dark:border-amber-400 ring-2 ring-inset ring-amber-400/65'
-                                : 'border-slate-200 dark:border-slate-800/80'
-                            }`
-                      }
-                    >
-                      <img
-                        src={displayThumb}
-                        alt={effectiveItem.title}
-                        referrerPolicy="no-referrer"
-                        onError={() => {
-                          if (hasExternal && effectiveItem.imageUrl) {
-                            setBrokenImages((prev) => ({ ...prev, [item.id]: effectiveItem.imageUrl! }));
-                          }
-                        }}
-                        className="w-full h-full object-contain transition-transform duration-200 group-hover:scale-[1.03]"
-                      />
-                      {isImageChanged && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-white dark:text-slate-950 text-[9px] font-bold shadow-xs">
-                          Foto
-                        </span>
-                      )}
-                    </a>
+                    isNoLinkResearchUrl(item.url) ? (
+                      <div
+                        className={
+                          isList
+                            ? `group relative w-24 h-24 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-white border flex items-center justify-center p-1.5 overflow-hidden shrink-0 ${
+                                isImageChanged
+                                  ? 'border-amber-400 dark:border-amber-400 ring-2 ring-amber-400/75'
+                                  : 'border-slate-200 dark:border-slate-800/80'
+                              }`
+                            : `group relative h-52 sm:h-56 w-full bg-white border-b flex items-center justify-center p-2.5 overflow-hidden shrink-0 ${
+                                isImageChanged
+                                  ? 'border-amber-400 dark:border-amber-400 ring-2 ring-inset ring-amber-400/65'
+                                  : 'border-slate-200 dark:border-slate-800/80'
+                              }`
+                        }
+                      >
+                        <img
+                          src={displayThumb}
+                          alt={effectiveItem.title}
+                          referrerPolicy="no-referrer"
+                          onError={() => {
+                            if (hasExternal && effectiveItem.imageUrl) {
+                              setBrokenImages((prev) => ({ ...prev, [item.id]: effectiveItem.imageUrl! }));
+                            }
+                          }}
+                          className="w-full h-full object-contain"
+                        />
+                        {isImageChanged && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-white dark:text-slate-950 text-[9px] font-bold shadow-xs">
+                            Foto
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={
+                          isList
+                            ? `group relative w-24 h-24 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-white border flex items-center justify-center p-1.5 overflow-hidden shrink-0 ${
+                                isImageChanged
+                                  ? 'border-amber-400 dark:border-amber-400 ring-2 ring-amber-400/75'
+                                  : 'border-slate-200 dark:border-slate-800/80'
+                              }`
+                            : `group relative h-52 sm:h-56 w-full bg-white border-b flex items-center justify-center p-2.5 overflow-hidden shrink-0 ${
+                                isImageChanged
+                                  ? 'border-amber-400 dark:border-amber-400 ring-2 ring-inset ring-amber-400/65'
+                                  : 'border-slate-200 dark:border-slate-800/80'
+                              }`
+                        }
+                      >
+                        <img
+                          src={displayThumb}
+                          alt={effectiveItem.title}
+                          referrerPolicy="no-referrer"
+                          onError={() => {
+                            if (hasExternal && effectiveItem.imageUrl) {
+                              setBrokenImages((prev) => ({ ...prev, [item.id]: effectiveItem.imageUrl! }));
+                            }
+                          }}
+                          className="w-full h-full object-contain transition-transform duration-200 group-hover:scale-[1.03]"
+                        />
+                        {isImageChanged && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-white dark:text-slate-950 text-[9px] font-bold shadow-xs">
+                            Foto
+                          </span>
+                        )}
+                      </a>
+                    )
                   ) : (
                     <div
                       className={
@@ -9295,26 +9497,38 @@ export function ResearchesView({
                           : 'relative h-52 sm:h-56 w-full bg-gradient-to-b from-slate-100 to-slate-200/70 dark:from-slate-800/40 dark:to-slate-950/90 border-b border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-2.5 p-4 text-center shrink-0'
                       }
                     >
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex flex-col items-center gap-0.5 sm:gap-1 text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-300 transition-colors"
-                      >
-                        {effectiveItem.imageUrl ? (
-                          <ImageOff className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
-                        ) : (
-                          <ShoppingBag className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
-                        )}
-                        <span className={isList ? 'text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 truncate max-w-full' : 'text-xs font-semibold text-slate-700 dark:text-slate-300'}>
-                          {item.store}
-                        </span>
-                        <span className={isList ? 'hidden sm:inline text-[10px] text-slate-500 leading-tight' : 'text-[10px] text-slate-500 leading-tight'}>
-                          {effectiveItem.imageUrl
-                            ? 'Immagine non disponibile'
-                            : 'Anteprima foto non disponibile'}
-                        </span>
-                      </a>
+                      {isNoLinkResearchUrl(item.url) ? (
+                        <div className="flex flex-col items-center gap-0.5 sm:gap-1 text-amber-700 dark:text-amber-300">
+                          <Paintbrush className={isList ? 'w-5 h-5 sm:w-6 sm:h-6' : 'w-8 h-8'} />
+                          <span className={isList ? 'text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 truncate max-w-full' : 'text-xs font-semibold text-slate-700 dark:text-slate-300'}>
+                            {item.store}
+                          </span>
+                          <span className={isList ? 'hidden sm:inline text-[10px] text-amber-700/80 dark:text-amber-300/80 leading-tight' : 'text-[10px] text-amber-700/80 dark:text-amber-300/80 leading-tight'}>
+                            Lavoro / finitura
+                          </span>
+                        </div>
+                      ) : (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex flex-col items-center gap-0.5 sm:gap-1 text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-300 transition-colors"
+                        >
+                          {effectiveItem.imageUrl ? (
+                            <ImageOff className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
+                          ) : (
+                            <ShoppingBag className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
+                          )}
+                          <span className={isList ? 'text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 truncate max-w-full' : 'text-xs font-semibold text-slate-700 dark:text-slate-300'}>
+                            {item.store}
+                          </span>
+                          <span className={isList ? 'hidden sm:inline text-[10px] text-slate-500 leading-tight' : 'text-[10px] text-slate-500 leading-tight'}>
+                            {effectiveItem.imageUrl
+                              ? 'Immagine non disponibile'
+                              : 'Anteprima foto non disponibile'}
+                          </span>
+                        </a>
+                      )}
                       {!readOnly && (
                         <button
                           type="button"
@@ -9402,18 +9616,30 @@ export function ResearchesView({
                           </div>
                         </div>
 
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words line-clamp-2 sm:line-clamp-none ${
-                            isTitleChanged
-                              ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
-                              : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
-                          }`}
-                        >
-                          {effectiveItem.title}
-                        </a>
+                        {isNoLinkResearchUrl(item.url) ? (
+                          <div
+                            className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words line-clamp-2 sm:line-clamp-none ${
+                              isTitleChanged
+                                ? 'pl-2 border-l-2 border-amber-400 text-amber-900 dark:text-amber-200'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {effectiveItem.title}
+                          </div>
+                        ) : (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words line-clamp-2 sm:line-clamp-none ${
+                              isTitleChanged
+                                ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
+                                : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
+                            }`}
+                          >
+                            {effectiveItem.title}
+                          </a>
+                        )}
                       </div>
 
                       <div className="flex flex-col items-start md:items-end justify-center shrink-0 md:border-l md:border-slate-200 dark:md:border-slate-800/80 md:pl-3">
@@ -9469,18 +9695,30 @@ export function ResearchesView({
                         {renderRoomControl()}
                       </div>
 
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words ${
-                          isTitleChanged
-                            ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
-                            : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
-                        }`}
-                      >
-                        {effectiveItem.title}
-                      </a>
+                      {isNoLinkResearchUrl(item.url) ? (
+                        <div
+                          className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words ${
+                            isTitleChanged
+                              ? 'pl-2 border-l-2 border-amber-400 text-amber-900 dark:text-amber-200'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {effectiveItem.title}
+                        </div>
+                      ) : (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words ${
+                            isTitleChanged
+                              ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
+                              : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
+                          }`}
+                        >
+                          {effectiveItem.title}
+                        </a>
+                      )}
                     </>
                   )}
 
@@ -11250,7 +11488,7 @@ export function ResearchesView({
 
               return (
                 <div className={listOrGridClass}>
-                  {filteredResearches.map((item) => renderResearchCard(item))}
+                  {displayedProductResearches.map((item) => renderResearchCard(item))}
                 </div>
               );
             })()}

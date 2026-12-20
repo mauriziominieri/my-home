@@ -46,6 +46,7 @@ try {
   initializedDb = initializeFirestore(
     app,
     {
+      experimentalAutoDetectLongPolling: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
@@ -53,7 +54,17 @@ try {
     firebaseConfig.firestoreDatabaseId
   );
 } catch {
-  initializedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  try {
+    initializedDb = initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    initializedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
 }
 
 export const db = initializedDb;

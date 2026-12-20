@@ -1517,7 +1517,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const robEstNorthCorniceLenM = r3(Math.max(0, robDoorStartZ - robDoorNorthCorniceEdgeZ));
   const robEstSouthCorniceLenM = r3(Math.max(0, robDoorSouthCorniceEdgeZ - robDoorEndZ));
 
-  // Vetrata Ovest Camera Matrimoniale (apertura interna doppia anta, come Camera Maurizio: 141.5 x 240 cm, cornici 6 + 5 cm)
+  // Vetrata Ovest Camera Matrimoniale (scorrevole verso Nord: 141.5 x 240 cm, cornici 6 + 5 cm)
   const matVetrataWidth = r3(Math.min(mVetrataWidth, Math.max(0.8, matEndZ - 0.6)));
   const matVetrataHeightM = r3(Math.min(2.4, Math.max(1.8, H - 0.2)));
   const matVetrataStartZ = r3(Math.max(0.2, (matEndZ - matVetrataWidth) / 2));
@@ -1526,7 +1526,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const matVetrataSouthWallM = r3(Math.max(0, matEndZ - matVetrataEndZ));
   const matVetGlassW = r3(Math.max(0.2, matVetrataWidth - 0.06 * 2 - 0.05 * 2));
 
-  // Vetrata Ovest Camera Roberta (scorrevole verso Nord: 141.5 x 240 cm, cornici 6 + 5 cm)
+  // Vetrata Ovest Camera Roberta (apertura interna doppia anta: 141.5 x 240 cm, cornici 6 + 5 cm)
   const robVetrataWidth = r3(Math.min(mVetrataWidth, Math.max(0.8, cfg.robertaLenM - 0.6)));
   const robVetrataHeightM = r3(Math.min(2.4, Math.max(1.8, H - 0.2)));
   const robVetrataStartZ = r3(robStartZ + Math.max(0.2, (cfg.robertaLenM - robVetrataWidth) / 2));
@@ -2293,13 +2293,84 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     true,
     true
   );
+  // Cucina East Exterior Wall with exact window opening matching furn_cuc_finestra
+  const cucWinHoodStartRel = 0.725;
+  const cucWinHoodOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_cappa;
+  const cucWinRpOv = cfg.furnitureMeasureOverrides?.furn_cuc_pensile_sud;
+  const cucWinHoodW =
+    cucWinHoodOv?.widthM && cucWinHoodOv.widthM > 0
+      ? r3(
+          Math.min(
+            Math.max(0.4, cucWinHoodOv.widthM),
+            Math.max(0.4, cucRunLenM - cucWinHoodStartRel - 0.8)
+          )
+        )
+      : r3(Math.min(0.88, Math.max(0.75, cucRunLenM * 0.25)));
+  const cucWinRpW =
+    cucWinRpOv?.widthM && cucWinRpOv.widthM > 0
+      ? r3(
+          Math.min(
+            Math.max(0.35, cucWinRpOv.widthM),
+            Math.max(0.35, cucRunLenM - cucWinHoodStartRel - cucWinHoodW - 0.5)
+          )
+        )
+      : r3(Math.min(0.72, Math.max(0.55, cucRunLenM * 0.2)));
+  const cucWinStartRel = cucWinHoodStartRel + cucWinHoodW + 0.04;
+  const cucWinEndRel = cucRunLenM - 0.03 - cucWinRpW - 0.04;
+  const cucWinMaxW = r3(Math.max(0.86, cucWinEndRel - cucWinStartRel));
+  const cucWinOv = cfg.furnitureMeasureOverrides?.furn_cuc_finestra;
+  const cucWinCutW =
+    cucWinOv?.widthM && cucWinOv.widthM > 0
+      ? r3(Math.min(Math.max(0.5, cucWinOv.widthM), cucWinMaxW))
+      : cucWinMaxW;
+  const cucWinCutH =
+    cucWinOv?.heightM && cucWinOv.heightM > 0 ? r3(Math.max(0.4, cucWinOv.heightM)) : 1.06;
+  const cucWinCutCenterZ = r3(saloneEndZ + cucWinStartRel + cucWinMaxW / 2);
+  const cucWinCutZ1 = r3(Math.max(saloneEndZ + 0.02, cucWinCutCenterZ - cucWinCutW / 2));
+  const cucWinCutZ2 = r3(Math.min(cucEndZ - 0.02, cucWinCutCenterZ + cucWinCutW / 2));
+  const cucWinCutY1 = r3(cucBaseHeightM + 0.16);
+  const cucWinCutY2 = r3(Math.min(H - 0.05, cucWinCutY1 + cucWinCutH));
+
   pushWall(
-    'wb_cucina_est',
+    'wb_cucina_est_nord',
     cucEastX,
     cucEastX + tExt,
     saloneEndZ,
+    cucWinCutZ1,
+    0,
+    H,
+    true,
+    true
+  );
+  pushWall(
+    'wb_cucina_est_sud',
+    cucEastX,
+    cucEastX + tExt,
+    cucWinCutZ2,
     cucEndZ + tExt,
     0,
+    H,
+    true,
+    true
+  );
+  pushWall(
+    'wb_cucina_est_sottopiano',
+    cucEastX,
+    cucEastX + tExt,
+    cucWinCutZ1,
+    cucWinCutZ2,
+    0,
+    cucWinCutY1,
+    true,
+    true
+  );
+  pushWall(
+    'wb_cucina_est_architrave',
+    cucEastX,
+    cucEastX + tExt,
+    cucWinCutZ1,
+    cucWinCutZ2,
+    cucWinCutY2,
     H,
     true,
     true
@@ -2877,7 +2948,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     compositeGroupId: 'composite_mau_nord',
   });
 
-  // Vetrata Ovest Camera Matrimoniale (doppia anta ad apertura interna, come Camera Maurizio)
+  // Vetrata Ovest Camera Matrimoniale (scorrevole verso Nord)
   openings.push({
     id: 'op_vetrata_matrimoniale',
     kind: 'vetrata',
@@ -2894,16 +2965,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     wallThicknessM: tExt,
     corniceSideM: 0.06,
     corniceTopM: 0.06,
-    inwardNormalX: 1, // opens East inward into Camera Matrimoniale
+    inwardNormalX: 1, // faces East inward into Camera Matrimoniale
     inwardNormalZ: 0,
     hingeAtStart: true,
+    doorStyle: 'sliding',
+    slideDirection: -1, // scorrevole verso Nord (-Z world = -X local)
     colorHex: '#c2a586',
-    openingNote: 'Arriva al pavimento · cornici 6cm · apertura interna',
+    openingNote: 'Arriva al pavimento · cornici 6cm · scorrevole verso nord',
     isExact: false,
     compositeGroupId: 'composite_mat_ovest',
   });
 
-  // Vetrata Ovest Camera Roberta (scorrevole verso Nord)
+  // Vetrata Ovest Camera Roberta (doppia anta ad apertura interna, come Camera Maurizio)
   openings.push({
     id: 'op_vetrata_roberta',
     kind: 'vetrata',
@@ -2920,13 +2993,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     wallThicknessM: tExt,
     corniceSideM: 0.06,
     corniceTopM: 0.06,
-    inwardNormalX: 1, // faces East inward into Camera Roberta
+    inwardNormalX: 1, // opens East inward into Camera Roberta
     inwardNormalZ: 0,
     hingeAtStart: true,
-    doorStyle: 'sliding',
-    slideDirection: -1, // scorrevole verso Nord (-Z world = -X local)
     colorHex: '#c2a586',
-    openingNote: 'Arriva al pavimento · cornici 6cm · scorrevole verso nord',
+    openingNote: 'Arriva al pavimento · cornici 6cm · apertura interna',
     isExact: false,
     compositeGroupId: 'composite_rob_ovest',
   });
@@ -7456,7 +7527,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               },
               {
                 id: 'seg_mat_ovest_vetrata',
-                label: `Vetrata Camera Matrimoniale (apertura interna · ${formatMappaMeasurement(matVetGlassW)})`,
+                label: `Vetrata Camera Matrimoniale (scorrevole verso nord · ${formatMappaMeasurement(matVetGlassW)})`,
                 shortLabel: 'Vetrata',
                 lengthM: matVetGlassW,
                 kind: 'opening' as const,
@@ -7839,7 +7910,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
               },
               {
                 id: 'seg_rob_ovest_vetrata',
-                label: `Vetrata Camera Roberta (scorrevole verso nord · ${formatMappaMeasurement(robVetGlassW)})`,
+                label: `Vetrata Camera Roberta (apertura interna · ${formatMappaMeasurement(robVetGlassW)})`,
                 shortLabel: 'Vetrata',
                 lengthM: robVetGlassW,
                 kind: 'opening' as const,
@@ -11369,7 +11440,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Pensile Cappa',
-          subtitle: 'Pensile bianco opaco sopra piano a induzione (misure stimate)',
+          subtitle: 'Pensile bianco opaco push-pull con apertura verso l’alto sopra piano a induzione (misure stimate)',
           widthM: hoodW,
           depthM: hoodD,
           heightM: hoodH,
@@ -11392,8 +11463,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           kind: 'kitchen_module' as const,
           roomId: 'cucina' as const,
           roomName: 'Cucina',
-          label: 'Pensile Sud (2 ante)',
-          subtitle: 'Pensile bianco opaco 2 ante a destra della finestra (misure stimate)',
+          label: 'Pensile Sud',
+          subtitle: 'Pensile bianco opaco push-pull con apertura verso l’alto a destra della finestra (misure stimate)',
           widthM: rpW,
           depthM: rpD,
           heightM: rpH,
@@ -11417,7 +11488,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Finestra Cucina',
-          subtitle: 'Finestra sopra il lavello con telaio beige a 2 ante (misure stimate)',
+          subtitle: 'Finestra sopra il lavello con telaio beige a 2 ante apribili verso l’interno (misure stimate)',
           widthM: winW,
           depthM: winD,
           heightM: winH,
@@ -12867,6 +12938,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       borderWidthM: 0.027,
       skipLeftBorder: true,
       skipRightBorder: true,
+      cutoutZ: {
+        z1: cucWinCutZ1,
+        z2: cucWinCutZ2,
+        yBottom: cucWinCutY1,
+        yTop: cucWinCutY2,
+      },
     },
     {
       id: 'wf_cuc_sud_pesca',
