@@ -25,6 +25,14 @@ const AWNING_ORDER: Record<string, { order: number; shortLabel: string }> = {
   furn_tovest_tenda_4: { order: 3, shortLabel: '4' },
 };
 
+const FEBAL_ORDER: Record<string, { order: number; shortLabel: string }> = {
+  furn_salone_madia: { order: 0, shortLabel: 'Madia' },
+  furn_salone_cassettoni: { order: 1, shortLabel: 'Cassettoni' },
+  furn_salone_pensili_tv: { order: 2, shortLabel: 'Pensili TV' },
+  furn_mat_letto: { order: 3, shortLabel: 'Letto' },
+  furn_mat_armadio: { order: 4, shortLabel: 'Armadio' },
+};
+
 function formatShortMapItemLabel(
   item: MappaLinkableTarget,
   idx: number,
@@ -33,6 +41,7 @@ function formatShortMapItemLabel(
   if (allNumeric) return String(idx + 1);
   if (CAMERA_ORDER[item.id]) return CAMERA_ORDER[item.id].shortLabel;
   if (AWNING_ORDER[item.id]) return AWNING_ORDER[item.id].shortLabel;
+  if (FEBAL_ORDER[item.id]) return FEBAL_ORDER[item.id].shortLabel;
   return item.groupRoleLabel || item.roomName || String(idx + 1);
 }
 
@@ -57,6 +66,15 @@ function sortLinkedFurnitureItems(items: MappaLinkableTarget[]): {
         (a, b) => (AWNING_ORDER[a.id]?.order ?? 99) - (AWNING_ORDER[b.id]?.order ?? 99)
       ),
       allNumeric: true,
+    };
+  }
+  const allFebal = items.every((i) => i.groupId === 'group_febal' || i.id in FEBAL_ORDER);
+  if (allFebal) {
+    return {
+      sorted: [...items].sort(
+        (a, b) => (FEBAL_ORDER[a.id]?.order ?? 99) - (FEBAL_ORDER[b.id]?.order ?? 99)
+      ),
+      allNumeric: false,
     };
   }
   const uniqueRooms = new Set(items.map((i) => i.roomId));

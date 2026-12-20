@@ -74,6 +74,7 @@ import {
   formatIsoToItDate,
   formatReminderLinkDisplay,
   formatReminderPaidEur,
+  formatReminderProgressPct,
   formatTimeHHMM,
   getAvailableReminderPresets,
   getFeaturedReminderPresets,
@@ -729,6 +730,8 @@ export function RemindersView({
   const [qNotifyEmail, setQNotifyEmail] = useState(false);
   const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(true);
   const [qSaving, setQSaving] = useState(false);
+  const [showQuickForm, setShowQuickForm] = useState(false);
+  const [showPresetsStrip, setShowPresetsStrip] = useState(false);
 
   const qTitleInputRef = useRef<HTMLInputElement | null>(null);
   const qNotesInputRef = useRef<HTMLInputElement | null>(null);
@@ -2757,7 +2760,7 @@ export function RemindersView({
       return lines.join('\n');
     }
     const status = lifecycle.isOverdue ? 'SCADUTO' : lifecycle.isInWarningWindow ? 'IN SCADENZA' : 'ATTIVO';
-    const pct = Math.round(lifecycle.effectiveProgressPct);
+    const pct = formatReminderProgressPct(lifecycle, reminder.completed);
     const lines = [
       `*My Home — Promemoria (${status})*`,
       `${reminder.title}`,
@@ -2889,26 +2892,85 @@ export function RemindersView({
       <div className="hidden md:block space-y-5">
       {/* ==================== HEADER & PRIMARY TOUCH ACTIONS ==================== */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 min-w-0">
           <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <BellRing className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
-            <span>Promemoria &amp; Barre di Vita</span>
+            <span>Promemoria</span>
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Scadenze auto, resi e piani a lungo termine con avvisi Email e WhatsApp.
-          </p>
+          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              {activeCount} attivi
+            </span>
+            <span aria-hidden="true">·</span>
+            <span
+              className={
+                warningItems.length > 0
+                  ? 'font-semibold text-amber-700 dark:text-amber-300'
+                  : undefined
+              }
+            >
+              {warningItems.length} in scadenza
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{completedCount} completati</span>
+            {carProfile.currentKm ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-sky-700 dark:text-sky-300">
+                  {carProfile.currentKm.toLocaleString('it-IT')} km
+                </span>
+              </>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!readOnly && (
-            <button
-              type="button"
-              onClick={() => openNewForm()}
-              className="flex-1 sm:flex-initial min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Nuovo promemoria</span>
-            </button>
+            <>
+              <button
+                type="button"
+                aria-expanded={showQuickForm}
+                onClick={() => {
+                  setShowQuickForm((v) => !v);
+                  if (!showQuickForm) {
+                    setTimeout(() => qTitleInputRef.current?.focus(), 60);
+                  }
+                }}
+                className={`min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  showQuickForm
+                    ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+                <span>Rapido</span>
+              </button>
+
+              {availablePresets.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={showPresetsStrip}
+                  onClick={() => setShowPresetsStrip((v) => !v)}
+                  className={`min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                    showPresetsStrip
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-500/40'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Modelli</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openNewForm()}
+                className="flex-1 sm:flex-initial min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Nuovo</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -3109,8 +3171,8 @@ export function RemindersView({
         </section>
       )}
 
-      {/* ==================== PROMEMORIA RAPIDO ==================== */}
-      {!readOnly && (
+      {/* ==================== PROMEMORIA RAPIDO (su richiesta) ==================== */}
+      {!readOnly && showQuickForm && (
         <section>
           <form
             onSubmit={handleSubmitQuickReminder}
@@ -3413,67 +3475,8 @@ export function RemindersView({
         </section>
       )}
 
-      {/* ==================== RIEPILOGO SCADENZE & ODOMETRO ==================== */}
-      <section className="space-y-2">
-        <div className="flex items-center gap-1.5 px-0.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Riepilogo scadenze &amp; odometro
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Promemoria attivi
-            </div>
-            <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-              {activeCount}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-              {lifeOnlyCount} nessun avviso
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              In finestra avviso
-            </div>
-            <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-300 mt-0.5">
-              {warningItems.length}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-              {dueTodayItems.length} da notificare oggi
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Odometro collegato
-            </div>
-            <div className="text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
-              {(carProfile.currentKm || 150000).toLocaleString('it-IT')} km
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-              {carProfile.brand} · {carProfile.plate}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Completati
-            </div>
-            <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-              {completedCount}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-              Archivio senza avvisi
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ==================== MODELLI SCADENZE PRONTI ==================== */}
-      {!readOnly && availablePresets.length > 0 && (() => {
+      {/* ==================== MODELLI SCADENZE PRONTI (su richiesta) ==================== */}
+      {!readOnly && showPresetsStrip && availablePresets.length > 0 && (() => {
         const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
         const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
           availablePresets.some((p) => p.group === grp)
@@ -3711,7 +3714,7 @@ export function RemindersView({
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
                   const renewMeta = getReminderRenewButtonMeta(reminder);
-                  const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+                  const pctRounded = formatReminderProgressPct(lifecycle, reminder.completed);
                   const isBattery = /\bbatteria\b/i.test(reminder.title);
                   const capPct =
                     typeof reminder.capacityPct === 'number'
@@ -4298,7 +4301,7 @@ export function RemindersView({
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
                   const renewMeta = getReminderRenewButtonMeta(reminder);
-                  const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+                  const pctRounded = formatReminderProgressPct(lifecycle, reminder.completed);
                   const isBattery = /\bbatteria\b/i.test(reminder.title);
                   const capPct =
                     typeof reminder.capacityPct === 'number'

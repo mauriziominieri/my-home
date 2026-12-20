@@ -11,6 +11,62 @@ import { parseArticleDocumentRef } from './carGroceryStore';
 
 export const SYSTEM_ROOM_REMINDERS = '__promemoria__';
 export const REMINDERS_CONFIG_DOC_ID = 'rem_notify_config';
+export const BUTCHER_ORDER_REMINDER_ID = 'rem_butcher_order';
+
+/**
+ * Deduplicates auto-synced butcher reorder reminders created by legacy random-ID races
+ * without mutating Firestore. Prefers the deterministic ID, then active records with
+ * the newest start/renewal date and richest metadata.
+ */
+export function dedupeButcherReminders(
+  reminders: HomeReminderRecord[],
+  butcherDocId: string
+): HomeReminderRecord[] {
+  const butcherCandidates = reminders.filter((r) => r.sourceDocId === butcherDocId);
+  if (butcherCandidates.length <= 1) return reminders;
+
+  const scoreCandidate = (r: HomeReminderRecord): number => {
+    let s = 0;
+    if (r.id === BUTCHER_ORDER_REMINDER_ID) s += 1000;
+    if (!r.completed) s += 200;
+    if (r.notifyEnabled) s += 50;
+    if (r.renewalCount && r.renewalCount > 0) s += Math.min(20, r.renewalCount);
+    if (r.quietanzaDocId) s += 15;
+    if (r.notes && r.notes.trim()) s += 5;
+    return s;
+  };
+
+  const best = [...butcherCandidates].sort((a, b) => {
+    const scoreDiff = scoreCandidate(b) - scoreCandidate(a);
+    if (scoreDiff !== 0) return scoreDiff;
+    const dateDiff = (b.lastRenewalDate || b.startDate || '').localeCompare(
+      a.lastRenewalDate || a.startDate || ''
+    );
+    if (dateDiff !== 0) return dateDiff;
+    return a.id.localeCompare(b.id);
+  })[0];
+
+  return reminders.filter((r) => r.sourceDocId !== butcherDocId || r.id === best.id);
+}
+
+/**
+ * Returns a clean integer percentage (0–100) for display so a reminder that is
+ * not yet due/overdue/completed never prematurely rounds from 99.x% to 100%.
+ */
+export function formatReminderProgressPct(
+  lifecycle: Pick<
+    ReminderLifecycleInfo,
+    'effectiveProgressPct' | 'isOverdue' | 'isQuickTriggered' | 'remainingDays'
+  >,
+  completed = false
+): number {
+  if (completed || lifecycle.isOverdue || lifecycle.isQuickTriggered) return 100;
+  const raw = lifecycle.effectiveProgressPct;
+  if (!Number.isFinite(raw)) return 0;
+  if (raw >= 100 && lifecycle.remainingDays <= 0 && !lifecycle.isQuickTriggered) return 100;
+  if (raw >= 99) return 99;
+  return Math.max(0, Math.round(raw));
+}
 
 export const REMINDER_CATEGORY_META: Record<
   ReminderCategory,
@@ -516,26 +572,23 @@ export function computeReminderLifecycle(
     const isHourReached = typeof targetAtMs !== 'number' || nowMs >= targetAtMs;
     const isQuickTriggered = !reminder.completed && hasStartedDate && isHourReached;
 
+    const elapsedRatioPct = Math.min(
+      84,
+      Math.max(0, (elapsedDays / totalDays) * 84)
+    );
     let timeProgressPct = 0;
-    if (reminder.completed || isQuickTriggered) {
+    if (reminder.completed || isQuickTriggered || remainingDays < 0) {
       timeProgressPct = 100;
-    } else if (typeof targetAtMs === 'number') {
-      const remainingMs = Math.max(0, targetAtMs - nowMs);
-      const QUICK_PRIMARY_WINDOW_MS = 24 * 60 * 60 * 1000;
-      const QUICK_MAX_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
-      if (remainingMs <= QUICK_PRIMARY_WINDOW_MS) {
-        timeProgressPct = Math.min(
-          100,
-          Math.max(15, 15 + (1 - remainingMs / QUICK_PRIMARY_WINDOW_MS) * 85)
-        );
-      } else {
-        const extraRatio = Math.min(
-          1,
-          (remainingMs - QUICK_PRIMARY_WINDOW_MS) /
-            (QUICK_MAX_HORIZON_MS - QUICK_PRIMARY_WINDOW_MS)
-        );
-        timeProgressPct = Math.max(0, (1 - extraRatio) * 15);
-      }
+    } else if (remainingDays === 0) {
+      timeProgressPct = 99.5;
+    } else if (remainingDays === 1) {
+      timeProgressPct = 99;
+    } else if (remainingDays === 2) {
+      timeProgressPct = Math.max(elapsedRatioPct, 92);
+    } else if (remainingDays === 3) {
+      timeProgressPct = Math.max(elapsedRatioPct, 85);
+    } else {
+      timeProgressPct = elapsedRatioPct;
     }
 
     const isInWarningWindow = isQuickTriggered && reminder.notifyEnabled;
@@ -596,7 +649,17 @@ export function computeReminderLifecycle(
   const totalDays = Math.max(1, diffDays(startDt, dueDt));
   const elapsedDays = Math.max(0, diffDays(startDt, todayDt));
   const remainingDays = diffDays(todayDt, dueDt);
-  const timeProgressPct = Math.min(100, Math.max(0, (elapsedDays / totalDays) * 100));
+  const rawElapsedPct = Math.min(100, Math.max(0, (elapsedDays / totalDays) * 100));
+  const timeProgressPct =
+    reminder.completed || remainingDays <= 0
+      ? 100
+      : remainingDays === 1
+        ? Math.max(rawElapsedPct, 99)
+        : remainingDays === 2
+          ? Math.max(rawElapsedPct, 92)
+          : remainingDays === 3
+            ? Math.max(rawElapsedPct, 85)
+            : rawElapsedPct;
 
   const warningStartDt = addDurationToDate(
     dueDt,
@@ -2065,7 +2128,7 @@ export function buildDailyReminderDigestText(
       );
     } else {
       const statusTag = lifecycle.isOverdue ? 'SCADUTO' : 'IN SCADENZA';
-      const pct = Math.round(lifecycle.effectiveProgressPct);
+      const pct = formatReminderProgressPct(lifecycle, reminder.completed);
       lines.push(
         `${idx + 1}. [${statusTag}] ${reminder.title}`,
         `   Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)} · ${lifecycle.remainingHumanLabel} · Avanzamento: ${pct}%`

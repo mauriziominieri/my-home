@@ -65,57 +65,39 @@ function makeLabelTexture(
   return tex;
 }
 
-function makePizzaBoxTexture(title: string, maxAniso: number): THREE.CanvasTexture {
+function makeFrozenPackTexture(
+  title: string,
+  subtitle: string,
+  bgHex: string,
+  bandHex: string,
+  textHex: string,
+  maxAniso: number
+): THREE.CanvasTexture {
   const w = 256;
-  const h = 256;
+  const h = 192;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#fef2f2';
+    ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, w, h);
-    // Italian flag stripe
-    ctx.fillStyle = '#16a34a';
-    ctx.fillRect(0, 0, w / 3, 24);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(w / 3, 0, w / 3, 24);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect((w * 2) / 3, 0, w / 3, 24);
+    ctx.fillStyle = bandHex;
+    ctx.fillRect(0, 0, w, 40);
+    ctx.fillRect(0, h - 18, w, 18);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
 
-    // Pizza illustration circle
-    ctx.fillStyle = '#eab308';
-    ctx.beginPath();
-    ctx.arc(w / 2, h * 0.56, 74, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.arc(w / 2, h * 0.56, 62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(w / 2, h * 0.56, 52, 0, Math.PI * 2);
-    ctx.fill();
-    // Basil leaves & mozzarella dots
-    for (const [bx, by, c] of [
-      [-20, -14, '#ffffff'],
-      [18, -18, '#ffffff'],
-      [16, 16, '#ffffff'],
-      [-22, 18, '#ffffff'],
-      [0, 0, '#16a34a'],
-      [26, -2, '#16a34a'],
-      [-28, -4, '#16a34a'],
-    ] as const) {
-      ctx.fillStyle = c;
-      ctx.beginPath();
-      ctx.arc(w / 2 + bx, h * 0.56 + by, 8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#991b1b';
-    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 16px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(title, w / 2, 56);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`❄ ${subtitle}`, w / 2, 20);
+
+    ctx.fillStyle = textHex;
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText(title, w / 2, h * 0.56);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -981,7 +963,7 @@ export function buildFridgeAndFreezer3D(
   const drawerD = innerDepthFull - 0.055; // ~0.51 m deep!
   const drawerBaseZ = innerBackZ + 0.026 + drawerD / 2;
 
-  const drawerLabels = ['CARNE · SCORTE', 'PIZZE · VERDURE', 'GELATI · GHIACCIO'];
+  const drawerLabels = ['CONTORNI', 'PESCE', 'CARNE'];
 
   for (let i = 0; i < drawerCount; i++) {
     // Index 0 = bottom drawer, 1 = middle drawer, 2 = top drawer
@@ -1070,129 +1052,202 @@ export function buildFridgeAndFreezer3D(
     // ---- STOCK EACH FREEZER DRAWER WITH RECOGNIZABLE FROZEN FOODS ----
     const floorItemY = dWallT;
     if (i === 2) {
-      // TOP DRAWER (3): Ice trays, gelato tubs, ice cream bars, berries
-      // Two ice cube trays with pale glistening cubes
-      for (const tx of [-0.21, -0.07]) {
-        const tray = new THREE.Mesh(
-          new THREE.BoxGeometry(0.115, 0.032, 0.22),
-          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 })
-        );
-        tray.position.set(tx, floorItemY + 0.016, drawerBaseZ + 0.04);
-        drawerPivot.add(tray);
-
-        for (let r = 0; r < 4; r++) {
-          for (let c = 0; c < 2; c++) {
-            const cube = new THREE.Mesh(
-              new THREE.BoxGeometry(0.026, 0.022, 0.028),
-              new THREE.MeshStandardMaterial({
-                color: 0xe0f2fe,
-                roughness: 0.1,
-                transparent: true,
-                opacity: 0.85,
-              })
-            );
-            cube.position.set(
-              tx - 0.02 + c * 0.04,
-              floorItemY + 0.034,
-              drawerBaseZ - 0.04 + r * 0.048
-            );
-            drawerPivot.add(cube);
-          }
-        }
-      }
-
-      // Gelato tubs (pistachio, chocolate, strawberry)
-      for (const [gx, gz, col] of [
-        [0.09, drawerBaseZ + 0.08, 0x86efac], // Pistacchio
-        [0.22, drawerBaseZ + 0.08, 0x78350f], // Cioccolato
-        [0.15, drawerBaseZ - 0.08, 0xf472b6], // Fragola
-      ] as const) {
-        const tub = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.056, 0.048, 0.085, 14),
-          new THREE.MeshStandardMaterial({ color: col, roughness: 0.38 })
-        );
-        tub.position.set(gx, floorItemY + 0.0425, gz);
-        drawerPivot.add(tub);
-        const tubLid = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.058, 0.058, 0.01, 14),
-          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32 })
-        );
-        tubLid.position.set(gx, floorItemY + 0.089, gz);
-        drawerPivot.add(tubLid);
-      }
-
-      // Ice cream bar box & frozen berry bag
-      const barBox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.068, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.48 })
+      // TOP DRAWER (1): Carne (bistecche, pollo, hamburger, macinato, salsicce, lonza)
+      const steakTex = makeFrozenPackTexture(
+        'BISTECCA',
+        'MANZO',
+        '#fee2e2',
+        '#991b1b',
+        '#7f1d1d',
+        maxAnisotropy
       );
-      barBox.position.set(-0.15, floorItemY + 0.034, drawerBaseZ - 0.14);
-      drawerPivot.add(barBox);
-
-      const berryBag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.15, 0.06, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x6b21a8, roughness: 0.56 })
+      const chickenTex = makeFrozenPackTexture(
+        'POLLO',
+        'PETTO',
+        '#fff1f2',
+        '#e11d48',
+        '#9f1239',
+        maxAnisotropy
       );
-      berryBag.position.set(0.02, floorItemY + 0.03, drawerBaseZ - 0.14);
-      drawerPivot.add(berryBag);
-    } else if (i === 1) {
-      // MIDDLE DRAWER (2): Stacked frozen pizzas, peas, spinach, fries, fish
-      const p1Tex = makePizzaBoxTexture('MARGHERITA', maxAnisotropy);
-      const p2Tex = makePizzaBoxTexture('DIAVOLA', maxAnisotropy);
-      for (const [py, tex] of [
-        [floorItemY + 0.022, p1Tex],
-        [floorItemY + 0.068, p2Tex],
-      ] as const) {
-        const box = new THREE.Mesh(
-          new THREE.BoxGeometry(0.28, 0.042, 0.28),
-          [
-            new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.55 }),
-            new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.55 }),
-            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }),
-            new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.55 }),
-            new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.52 }),
-            new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.52 }),
-          ]
-        );
-        box.position.set(-0.13, py, drawerBaseZ + 0.04);
-        drawerPivot.add(box);
-      }
 
-      // Frozen veggies & fries bags
-      const vegBags: Array<[number, number, number, number, number, number]> = [
-        [0.16, 0.065, drawerBaseZ + 0.1, 0.16, 0.065, 0x16a34a], // Piselli
-        [0.18, 0.065, drawerBaseZ - 0.03, 0.15, 0.065, 0x15803d], // Spinaci
-        [0.17, 0.072, drawerBaseZ - 0.15, 0.17, 0.07, 0xeab308], // Patatine
-        [-0.14, 0.058, drawerBaseZ - 0.15, 0.22, 0.065, 0x0284c7], // Filetti pesce
+      const steakTray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.068, 0.19),
+        [
+          new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ map: steakTex, roughness: 0.36 }),
+          new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.42 }),
+          new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.42 }),
+        ]
+      );
+      steakTray.position.set(-0.16, floorItemY + 0.034, drawerBaseZ + 0.09);
+      drawerPivot.add(steakTray);
+
+      const chickenTray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.23, 0.064, 0.18),
+        [
+          new THREE.MeshStandardMaterial({ color: 0xfff1f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0xfff1f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ map: chickenTex, roughness: 0.36 }),
+          new THREE.MeshStandardMaterial({ color: 0xfff1f2, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.44 }),
+          new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.44 }),
+        ]
+      );
+      chickenTray.position.set(0.14, floorItemY + 0.032, drawerBaseZ + 0.09);
+      drawerPivot.add(chickenTray);
+
+      const meatPacks: Array<[number, number, number, number, number, number]> = [
+        [-0.19, 0.072, drawerBaseZ - 0.11, 0.19, 0.16, 0x7f1d1d], // Hamburger / polpette
+        [0.02, 0.062, drawerBaseZ - 0.11, 0.18, 0.15, 0xdc2626], // Macinato sottovuoto
+        [0.21, 0.066, drawerBaseZ - 0.1, 0.15, 0.17, 0xb45309], // Salsicce / arrosticini
+        [0.0, 0.056, drawerBaseZ + 0.11, 0.075, 0.16, 0xfecdd3], // Lonza / braciole
       ];
-      for (const [bx, bh, bz, bw, bd, col] of vegBags) {
+      for (const [px, ph, pz, pw, pd, col] of meatPacks) {
+        const pack = new THREE.Mesh(
+          new THREE.BoxGeometry(pw, ph, pd),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.48, metalness: 0.04 })
+        );
+        pack.position.set(px, floorItemY + ph / 2, pz);
+        drawerPivot.add(pack);
+      }
+    } else if (i === 1) {
+      // MIDDLE DRAWER (2): Pesce (merluzzo, bastoncini, salmone, gamberi, calamari, misto scoglio)
+      const codTex = makeFrozenPackTexture(
+        'MERLUZZO',
+        'FILETTI',
+        '#e0f2fe',
+        '#0369a1',
+        '#0c4a6e',
+        maxAnisotropy
+      );
+      const sticksTex = makeFrozenPackTexture(
+        'BASTONCINI',
+        'DI PESCE',
+        '#fef9c3',
+        '#1d4ed8',
+        '#1e3a8a',
+        maxAnisotropy
+      );
+
+      const codBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.064, 0.19),
+        [
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ map: codTex, roughness: 0.4 }),
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.46 }),
+        ]
+      );
+      codBox.position.set(-0.16, floorItemY + 0.032, drawerBaseZ + 0.09);
+      drawerPivot.add(codBox);
+
+      const sticksBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.062, 0.18),
+        [
+          new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ map: sticksTex, roughness: 0.4 }),
+          new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.48 }),
+          new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.46 }),
+          new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.46 }),
+        ]
+      );
+      sticksBox.position.set(0.14, floorItemY + 0.031, drawerBaseZ + 0.09);
+      drawerPivot.add(sticksBox);
+
+      // Salmon fillets tray (pale coral strips inside icy tray)
+      const salmonTray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, 0.048, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.25, transparent: true, opacity: 0.85 })
+      );
+      salmonTray.position.set(-0.18, floorItemY + 0.024, drawerBaseZ - 0.11);
+      drawerPivot.add(salmonTray);
+      for (const sx of [-0.045, 0.045]) {
+        const fillet = new THREE.Mesh(
+          new THREE.BoxGeometry(0.072, 0.028, 0.13),
+          new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.4 })
+        );
+        fillet.position.set(-0.18 + sx, floorItemY + 0.048, drawerBaseZ - 0.11);
+        drawerPivot.add(fillet);
+      }
+
+      const fishBags: Array<[number, number, number, number, number, number]> = [
+        [0.03, 0.062, drawerBaseZ - 0.11, 0.17, 0.15, 0xfda4af], // Gamberi
+        [0.21, 0.068, drawerBaseZ - 0.11, 0.15, 0.16, 0x1e3a8a], // Misto scoglio / cozze
+        [0.0, 0.046, drawerBaseZ + 0.11, 0.075, 0.16, 0x38bdf8], // Calamari / totani
+      ];
+      for (const [bx, bh, bz, bw, bd, col] of fishBags) {
         const bag = new THREE.Mesh(
-          new THREE.BoxGeometry(bw, bh, bd * 1.4),
-          new THREE.MeshStandardMaterial({ color: col, roughness: 0.52 })
+          new THREE.BoxGeometry(bw, bh, bd),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.48 })
         );
         bag.position.set(bx, floorItemY + bh / 2, bz);
         drawerPivot.add(bag);
       }
     } else {
-      // BOTTOM DRAWER (1): Vacuum-packed meat, chicken, bread loaves, lasagna tray, blue ice pack
-      const packs: Array<[number, number, number, number, number, number]> = [
-        [-0.18, 0.068, drawerBaseZ + 0.09, 0.2, 0.16, 0x991b1b], // Carne / bistecche
-        [0.08, 0.068, drawerBaseZ + 0.09, 0.18, 0.16, 0xfda4af], // Petto di pollo
-        [-0.15, 0.09, drawerBaseZ - 0.1, 0.24, 0.18, 0xd4d4d8], // Teglia lasagne / alluminio
-        [0.12, 0.085, drawerBaseZ - 0.09, 0.2, 0.16, 0xd97706], // Pane surgelato
-        [0.24, 0.04, drawerBaseZ + 0.08, 0.09, 0.15, 0x2563eb], // Siberino / ghiaccio blu
+      // BOTTOM DRAWER (3): Contorni (patatine, piselli, spinaci, verdure grigliate, fagiolini, minestrone)
+      const friesTex = makeFrozenPackTexture(
+        'PATATINE',
+        'CROCCANTI',
+        '#fef9c3',
+        '#ca8a04',
+        '#854d0e',
+        maxAnisotropy
+      );
+      const peasTex = makeFrozenPackTexture(
+        'PISELLI',
+        'FINISSIMI',
+        '#dcfce7',
+        '#15803d',
+        '#14532d',
+        maxAnisotropy
+      );
+
+      const friesBag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.072, 0.19),
+        [
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ map: friesTex, roughness: 0.44 }),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.52 }),
+        ]
+      );
+      friesBag.position.set(-0.16, floorItemY + 0.036, drawerBaseZ + 0.09);
+      drawerPivot.add(friesBag);
+
+      const peasBag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.23, 0.066, 0.18),
+        [
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ map: peasTex, roughness: 0.44 }),
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.52 }),
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.52 }),
+        ]
+      );
+      peasBag.position.set(0.14, floorItemY + 0.033, drawerBaseZ + 0.09);
+      drawerPivot.add(peasBag);
+
+      const vegBags: Array<[number, number, number, number, number, number]> = [
+        [-0.19, 0.068, drawerBaseZ - 0.11, 0.19, 0.16, 0x15803d], // Spinaci
+        [0.02, 0.064, drawerBaseZ - 0.11, 0.18, 0.15, 0xea580c], // Verdure grigliate / peperoni
+        [0.21, 0.066, drawerBaseZ - 0.1, 0.15, 0.17, 0x65a30d], // Minestrone / zucchine
+        [0.0, 0.052, drawerBaseZ + 0.11, 0.075, 0.16, 0x22c55e], // Fagiolini / broccoli
       ];
-      for (const [px, ph, pz, pw, pd, col] of packs) {
-        const pack = new THREE.Mesh(
-          new THREE.BoxGeometry(pw, ph, pd),
-          new THREE.MeshStandardMaterial({
-            color: col,
-            roughness: col === 0xd4d4d8 ? 0.3 : 0.52,
-            metalness: col === 0xd4d4d8 ? 0.78 : 0.04,
-          })
+      for (const [bx, bh, bz, bw, bd, col] of vegBags) {
+        const bag = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, bh, bd),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.52 })
         );
-        pack.position.set(px, floorItemY + ph / 2, pz);
-        drawerPivot.add(pack);
+        bag.position.set(bx, floorItemY + bh / 2, bz);
+        drawerPivot.add(bag);
       }
     }
 

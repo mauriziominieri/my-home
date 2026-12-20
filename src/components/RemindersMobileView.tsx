@@ -56,6 +56,7 @@ import {
   formatIsoToItDate,
   formatReminderLinkDisplay,
   formatReminderPaidEur,
+  formatReminderProgressPct,
   formatTimeHHMM,
   getAvailableReminderPresets,
   getFeaturedReminderPresets,
@@ -1330,7 +1331,7 @@ export function RemindersMobileView({
     const { reminder, lifecycle } = entry;
     const cardKey = `rem-grid-${reminder.id}`;
     const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
-    const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+    const pctRounded = formatReminderProgressPct(lifecycle, reminder.completed);
     const isOverdue = !reminder.completed && (lifecycle.isOverdue || Boolean(lifecycle.isQuickTriggered));
     const isWarning = !reminder.completed && !isOverdue && lifecycle.isInWarningWindow;
     const isBattery = /\bbatteria\b/i.test(reminder.title);
@@ -1515,7 +1516,7 @@ export function RemindersMobileView({
     const { reminder, lifecycle } = entry;
     const cardKey = `rem-card-${reminder.id}`;
     const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
-    const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+    const pctRounded = formatReminderProgressPct(lifecycle, reminder.completed);
     const isOverdue = !reminder.completed && (lifecycle.isOverdue || Boolean(lifecycle.isQuickTriggered));
     const isWarning = !reminder.completed && !isOverdue && lifecycle.isInWarningWindow;
     const isBattery = /\bbatteria\b/i.test(reminder.title);

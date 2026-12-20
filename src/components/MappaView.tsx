@@ -77,6 +77,7 @@ interface MappaViewProps {
   onOpenProductResearch?: (researchId: string) => void;
   focusFurnitureRequest?: { furnitureId: string; nonce: number } | null;
   onConsumeFocusFurniture?: () => void;
+  isActive?: boolean;
 }
 
 const ORDERED_ESTIMATE_KEYS: MappaEditableParamKey[] = [
@@ -140,6 +141,7 @@ export function MappaView({
   onOpenProductResearch,
   focusFurnitureRequest,
   onConsumeFocusFurniture,
+  isActive = true,
 }: MappaViewProps) {
   const cloudConfig = useMemo(
     () => parseMappaConfigFromArticles(articles),
@@ -172,7 +174,7 @@ export function MappaView({
   const [vetrataOpenByKey, setVetrataOpenByKey] = useState<Record<string, boolean>>({});
   const [curtainOpenByKey, setCurtainOpenByKey] = useState<Record<string, boolean>>({});
   const [showRoomLabels, setShowRoomLabels] = useState(false);
-  const [showFurniture, setShowFurniture] = useState(false);
+  const [showFurniture, setShowFurniture] = useState(() => Boolean(focusFurnitureRequest));
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [pianoOpen, setPianoOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
@@ -761,6 +763,12 @@ export function MappaView({
         } else if (activeFurnKind === 'security_camera') {
           if (/camerin|telecamer|videocamer|ip\s*cam|wi-?fi|sorveglianz|ezviz|tapo|xiaomi|reolink|imou|eufy|blink|ring/i.test(text)) s += 30;
           if (/salone|soggiorno|matrimon|ingresso|sicurezz/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'table_lamp') {
+          if (/lampad|abat|pigna|ceramica|bordeaux|ross|tavol|paralume|luce/i.test(text)) s += 30;
+          if (/salone|soggiorno|camera/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'smart_speaker') {
+          if (/alexa|echo|dot|amazon|smart\s*speaker|altoparlant|assistent|vocale|bianc/i.test(text)) s += 30;
+          if (/salone|soggiorno|camera|cucina/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind === 'tv') {
           if (/\btv\b|tcl|televis|pollic|75|qled|miniled|oled|schermo/i.test(text)) s += 30;
           if (/salone|soggiorno/i.test(item.room || '')) s += 15;
@@ -1126,13 +1134,23 @@ export function MappaView({
     if (match) {
       setShowFurniture(true);
       setSelection({ kind: 'furniture', furniture: match });
-      setCameraRequest({ type: 'furniture', furnitureId: match.id, nonce: Date.now() });
+      setCameraRequest({
+        type: 'furniture',
+        furnitureId: match.id,
+        nonce: Date.now(),
+        instant: true,
+      });
     } else {
       const wpMatch = model.wallpapers.find((w) => w.id === focusFurnitureRequest.furnitureId);
       if (wpMatch) {
         setShowFurniture(true);
         setSelection({ kind: 'wallpaper', wallpaper: wpMatch });
-        setCameraRequest({ type: 'wallpaper', wallpaperId: wpMatch.id, nonce: Date.now() });
+        setCameraRequest({
+          type: 'wallpaper',
+          wallpaperId: wpMatch.id,
+          nonce: Date.now(),
+          instant: true,
+        });
       }
     }
     onConsumeFocusFurniture?.();
@@ -1584,7 +1602,7 @@ export function MappaView({
   }, [readOnly]);
 
   useEffect(() => {
-    if (readOnly) return;
+    if (readOnly || !isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
         const target = e.target as HTMLElement | null;
@@ -1595,7 +1613,7 @@ export function MappaView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, readOnly]);
+  }, [handleUndo, readOnly, isActive]);
 
   useEffect(() => {
     if (!pendingUnlockMeasure && !pendingUnconfirm) return;
@@ -2610,19 +2628,71 @@ export function MappaView({
           selection={activeSelection}
           onSelect={handleCanvasSelect}
           doorOpenByKey={doorOpenByKey}
-          onToggleDoorKey={(key) =>
-            setDoorOpenByKey((prev) => ({
-              ...prev,
-              [key]: !prev[key],
-            }))
+          onToggleDoorKey={(key, defaultOpen = false) =>
+            setDoorOpenByKey((prev) => {
+              const nextOpen = !(prev[key] ?? defaultOpen);
+              if (key === 'cucina_frigo_inf' && !nextOpen) {
+                return {
+                  ...prev,
+                  cucina_frigo_inf: false,
+                  cucina_freezer_cassetto_1: false,
+                  cucina_freezer_cassetto_2: false,
+                  cucina_freezer_cassetto_3: false,
+                };
+              }
+              if (
+                nextOpen &&
+                (key === 'cucina_freezer_cassetto_1' ||
+                  key === 'cucina_freezer_cassetto_2' ||
+                  key === 'cucina_freezer_cassetto_3')
+              ) {
+                return {
+                  ...prev,
+                  cucina_frigo_inf: true,
+                  [key]: true,
+                };
+              }
+              if (key === 'cucina_induzione_sup' && !nextOpen) {
+                return {
+                  ...prev,
+                  cucina_induzione_sup: false,
+                  cucina_induzione_posate: false,
+                };
+              }
+              if (key === 'cucina_induzione_posate' && nextOpen) {
+                return {
+                  ...prev,
+                  cucina_induzione_sup: true,
+                  cucina_induzione_posate: true,
+                };
+              }
+              return {
+                ...prev,
+                [key]: nextOpen,
+              };
+            })
           }
           vetrataOpenByKey={vetrataOpenByKey}
+          onToggleVetrataKey={(key) =>
+            setVetrataOpenByKey((prev) => ({
+              ...prev,
+              [key]: !(prev[key] ?? false),
+            }))
+          }
           curtainOpenByKey={curtainOpenByKey}
+          onToggleCurtainKey={(key) =>
+            setCurtainOpenByKey((prev) => ({
+              ...prev,
+              [key]: !(prev[key] ?? true),
+            }))
+          }
+          onOpenPiano={() => setPianoOpen(true)}
           showRoomLabels={showRoomLabels}
           showFurniture={showFurniture}
           isDark={isDark}
           cameraRequest={cameraRequest}
           linkedProductTitles={linkedProductTitles}
+          isActive={isActive}
         />
 
         {/* Mobile-only compact top-right settings button (plus save pill only when unsaved) */}
@@ -3864,9 +3934,11 @@ export function MappaView({
                         : furn.kind === 'monitor'
                           ? `${furn.id === 'furn_mau_monitor_sx' ? 'Monitor SX' : 'Monitor DX'} · Sopra scrivania`
                           : furn.kind === 'laptop'
-                            ? 'Portatile HP chiuso · Sopra scrivania'
+                            ? furn.id === 'furn_mau_macbook'
+                              ? 'Grigio siderale · Lato sinistro scrivania'
+                              : 'Portatile HP chiuso · Sopra scrivania'
                             : furn.kind === 'smartphone'
-                              ? 'Arancione cosmico · Sopra scrivania'
+                              ? 'Arancione cosmico · Lato destro scrivania'
                           : furn.kind === 'sideboard'
                             ? 'Parete Nord-Est'
                         : furn.kind === 'lowboard'
@@ -3881,7 +3953,11 @@ export function MappaView({
                                   : furn.roomId === 'camera_maurizio'
                                     ? 'Parete Sud dopo la cyclette · verso la vetrata'
                                     : 'Sopra i due cassettoni bianchi'
-                              : furn.kind === 'tv'
+                              : furn.kind === 'table_lamp'
+                                ? 'Sopra i due cassettoni bianchi · lato sinistro'
+                                : furn.kind === 'smart_speaker'
+                                  ? 'Sopra i due cassettoni bianchi · vicino alla TV'
+                                  : furn.kind === 'tv'
                                 ? furn.roomId === 'camera_roberta'
                                   ? 'Sopra mobiletto alto · angolo NO'
                                   : 'Sopra cassettone dx'
@@ -3989,10 +4065,13 @@ export function MappaView({
 
                   const confirmedAxesCount = getFurnConfirmedAxesCount(furn);
                   return (
-                    <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2.5 max-h-[min(420px,54vh)] overflow-y-auto">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug break-words">
+                    <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 space-y-1.5 max-h-[min(360px,46vh)] overflow-y-auto">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
+                          <h3 className="text-[13px] font-bold text-slate-900 dark:text-stone-100 leading-tight truncate">
+                            {furn.id === 'furn_mau_scrivania' ? `${furn.label} 120×60` : furn.label}
+                          </h3>
+                          <span className="text-[10.5px] text-slate-500 dark:text-stone-400 leading-tight truncate">
                             {furnGroup
                               ? furnGroup.id === 'group_telecamerina'
                                 ? `${furn.roomName} · ${positionSummary}`
@@ -4000,27 +4079,24 @@ export function MappaView({
                                   ? `${furn.roomName} · ${furn.subtitle}`
                                   : `${furn.roomName} · ${furnGroup.label.replace(/\s*\(×\d+\)\s*$/u, '')}`
                               : `${furn.roomName} · ${positionSummary}`}
-                          </div>
-                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 leading-tight mt-0.5">
-                            {furn.id === 'furn_mau_scrivania' ? `${furn.label} 120×60` : furn.label}
-                          </h3>
+                          </span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="text-right">
-                            <div className="text-sm sm:text-base font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-[13px] font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none whitespace-nowrap">
                               {formatMappaMeasurement(furn.widthM)} ×{' '}
                               {formatMappaMeasurement(furn.depthM)}
-                            </div>
-                            <div
-                              className={`text-[10.5px] font-medium tabular-nums mt-0.5 whitespace-nowrap ${
+                            </span>
+                            <span
+                              className={`text-[10px] font-medium tabular-nums leading-none whitespace-nowrap ${
                                 confirmedAxesCount === 3
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-amber-600 dark:text-amber-400'
                               }`}
                             >
-                              {confirmedAxesCount}/3 confermate
-                            </div>
+                              {confirmedAxesCount}/3
+                            </span>
                           </div>
                           {!readOnly && furn.id === 'furn_mau_scrivania' && (
                             <button
@@ -4070,13 +4146,93 @@ export function MappaView({
                                 }))
                               }
                               title="Apri o chiudi le 2 ante push-pull della madia"
-                              className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                              className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/20 text-[11px] font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
                             >
-                              <DoorOpen className="w-3.5 h-3.5" />
+                              <DoorOpen className="w-3 h-3" />
                               <span>
                                 {doorOpenByKey.salone_madia_ante ? 'Chiudi ante' : 'Apri ante'}
                               </span>
                             </button>
+                          )}
+                          {furn.id === 'furn_salone_cassettoni' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDoorOpenByKey((prev) => ({
+                                    ...prev,
+                                    salone_tv_cassetto_sx: !prev.salone_tv_cassetto_sx,
+                                  }))
+                                }
+                                title="Apri o chiudi il cassettone sinistro (medicine e altro)"
+                                className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <DoorOpen className="w-3.5 h-3.5" />
+                                <span>
+                                  {doorOpenByKey.salone_tv_cassetto_sx
+                                    ? 'Chiudi sx · Medicine'
+                                    : 'Apri sx · Medicine'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDoorOpenByKey((prev) => ({
+                                    ...prev,
+                                    salone_tv_cassetto_dx: !prev.salone_tv_cassetto_dx,
+                                  }))
+                                }
+                                title="Apri o chiudi il cassettone destro (buste e bustine)"
+                                className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <DoorOpen className="w-3.5 h-3.5" />
+                                <span>
+                                  {doorOpenByKey.salone_tv_cassetto_dx
+                                    ? 'Chiudi dx · Buste'
+                                    : 'Apri dx · Buste'}
+                                </span>
+                              </button>
+                            </>
+                          )}
+                          {furn.id === 'furn_salone_pensili_tv' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDoorOpenByKey((prev) => ({
+                                    ...prev,
+                                    salone_tv_pensile_sx: !prev.salone_tv_pensile_sx,
+                                  }))
+                                }
+                                title="Apri o chiudi il pensile sinistro sopra la TV"
+                                className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <DoorOpen className="w-3.5 h-3.5" />
+                                <span>
+                                  {doorOpenByKey.salone_tv_pensile_sx
+                                    ? 'Chiudi pensile sx'
+                                    : 'Apri pensile sx'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDoorOpenByKey((prev) => ({
+                                    ...prev,
+                                    salone_tv_pensile_dx: !prev.salone_tv_pensile_dx,
+                                  }))
+                                }
+                                title="Apri o chiudi il pensile destro sopra la TV"
+                                className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <DoorOpen className="w-3.5 h-3.5" />
+                                <span>
+                                  {doorOpenByKey.salone_tv_pensile_dx
+                                    ? 'Chiudi pensile dx'
+                                    : 'Apri pensile dx'}
+                                </span>
+                              </button>
+                            </>
                           )}
                           {furn.id === 'furn_mat_armadio' && (
                             <button
@@ -4586,9 +4742,9 @@ export function MappaView({
                           </button>
                           {(
                             [
-                              ['cucina_freezer_cassetto_1', 'Cassetto 1 · Gelati'],
-                              ['cucina_freezer_cassetto_2', 'Cassetto 2 · Pizze'],
-                              ['cucina_freezer_cassetto_3', 'Cassetto 3 · Carne'],
+                              ['cucina_freezer_cassetto_1', 'Cassetto 1 · Carne'],
+                              ['cucina_freezer_cassetto_2', 'Cassetto 2 · Pesce'],
+                              ['cucina_freezer_cassetto_3', 'Cassetto 3 · Contorni'],
                             ] as const
                           ).map(([key, label]) => {
                             const isOpen = Boolean(doorOpenByKey[key]);
@@ -4722,13 +4878,52 @@ export function MappaView({
                         </div>
                       )}
 
+                      {furn.id === 'furn_cuc_cassettoni_sud' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_sud_cassetto_sup: !prev.cucina_sud_cassetto_sup,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_sud_cassetto_sup
+                                ? 'Chiudi sopra (barattoli)'
+                                : 'Apri sopra (barattoli)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_sud_cassetto_inf: !prev.cucina_sud_cassetto_inf,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_sud_cassetto_inf
+                                ? 'Chiudi sotto (carta forno/alluminio)'
+                                : 'Apri sotto (carta forno/alluminio)'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
                       {(() => {
                         const isEditorHere =
                           editingFurnAxis?.furnId === furn.id &&
                           editingFurnAxis.source === 'bottom';
                         return (
-                          <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10">
-                            <div className="grid grid-cols-3 gap-2">
+                          <div className="pt-1 border-t border-slate-200/80 dark:border-white/10">
+                            <div className="grid grid-cols-3 gap-1.5">
                               {(['w', 'd', 'h'] as const).map((axis) => {
                                 const isConfirmed = Boolean(furn.confirmedAxes?.[axis]);
                                 const isAxisLocked = isFurnAxisLockedByDb(furn, axis);
@@ -4741,15 +4936,15 @@ export function MappaView({
                                   return (
                                     <div
                                       key={axis}
-                                      className="min-w-0 px-2.5 py-1.5 rounded-lg border border-indigo-500 bg-white dark:bg-stone-950 ring-2 ring-indigo-500/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5"
+                                      className="min-w-0 px-2 py-1 rounded-md border border-indigo-500 bg-white dark:bg-stone-950 ring-2 ring-indigo-500/20 flex items-center justify-between gap-1"
                                     >
-                                      <span className="flex items-center gap-1.5 min-w-0">
+                                      <span className="flex items-center gap-1 min-w-0">
                                         {isConfirmed ? (
-                                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                         ) : (
                                           <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
                                         )}
-                                        <span className="text-[11px] font-medium truncate text-indigo-700 dark:text-indigo-300">
+                                        <span className="text-[10.5px] font-medium truncate text-indigo-700 dark:text-indigo-300">
                                           {getFurnAxisLabel(axis)}
                                         </span>
                                       </span>
@@ -4790,9 +4985,9 @@ export function MappaView({
                                               setEditingFurnAxis(null);
                                             }
                                           }}
-                                          className="w-16 sm:w-14 bg-transparent text-right text-[13px] font-mono font-bold tabular-nums tracking-tight leading-none text-slate-900 dark:text-white focus:outline-none"
+                                          className="w-14 sm:w-12 bg-transparent text-right text-xs font-mono font-bold tabular-nums tracking-tight leading-none text-slate-900 dark:text-white focus:outline-none"
                                         />
-                                        <span className="text-[11px] font-mono text-slate-400 dark:text-stone-500 leading-none">
+                                        <span className="text-[10px] font-mono text-slate-400 dark:text-stone-500 leading-none">
                                           cm
                                         </span>
                                       </div>
@@ -4814,7 +5009,7 @@ export function MappaView({
                                             ? `${getFurnAxisLabel(axis)} in bozza · clicca per modificare`
                                             : `${getFurnAxisLabel(axis)} da misurare/confermare · clicca per inserire`
                                     }
-                                    className={`group min-w-0 px-2.5 py-1.5 rounded-lg border text-left transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 ${
+                                    className={`group min-w-0 px-2 py-1 rounded-md border text-left transition-all flex items-center justify-between gap-1 ${
                                       readOnly
                                         ? 'cursor-default'
                                         : isAxisLocked
@@ -4826,14 +5021,14 @@ export function MappaView({
                                         : 'border-amber-200/90 dark:border-amber-500/30 bg-amber-50/45 dark:bg-amber-950/20 text-slate-900 dark:text-stone-100 hover:border-amber-400/80 dark:hover:border-amber-400/50'
                                     }`}
                                   >
-                                    <span className="flex items-center gap-1.5 min-w-0">
+                                    <span className="flex items-center gap-1 min-w-0">
                                       {isConfirmed ? (
-                                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                        <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                       ) : (
                                         <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
                                       )}
                                       <span
-                                        className={`text-[11px] font-medium truncate ${
+                                        className={`text-[10.5px] font-medium truncate ${
                                           isConfirmed
                                             ? 'text-emerald-700 dark:text-emerald-300'
                                             : 'text-amber-700 dark:text-amber-300'
@@ -4843,7 +5038,7 @@ export function MappaView({
                                       </span>
                                     </span>
 
-                                    <span className="text-[13px] font-mono font-bold tabular-nums tracking-tight leading-none whitespace-nowrap shrink-0">
+                                    <span className="text-xs font-mono font-bold tabular-nums tracking-tight leading-none whitespace-nowrap shrink-0">
                                       {formatMappaMeasurement(getFurnAxisValueM(furn, axis))}
                                     </span>
                                   </button>
@@ -4866,34 +5061,36 @@ export function MappaView({
                       )}
 
                       {!activeCompositeSegment && (
-                        <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200">
-                              <Link2 className="w-3.5 h-3.5 text-indigo-500" />
-                              <span>
-                                {furnGroup
-                                  ? `Collegamento pagina Prodotti · ${furnGroup.label.replace(/\s*\(×\d+\)\s*$/u, '')}`
-                                  : 'Collegamento pagina Prodotti'}
-                              </span>
-                            </div>
-                            {!readOnly && !effectiveProductId && purchasedResearchesCount > 0 && (
-                              <div className="relative flex-1 max-w-[240px] min-w-[160px]">
-                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                <input
-                                  type="text"
-                                  value={productSearch}
-                                  data-allow-native-undo="true"
-                                  onChange={(e) => setProductSearch(e.target.value)}
-                                  placeholder="Filtra prodotti..."
-                                  className="w-full h-7 pl-7 pr-2 rounded-md border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
-                                />
+                        <div className="pt-1 border-t border-slate-200/80 dark:border-white/10 space-y-1">
+                          {!effectiveProductId && (
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-stone-200">
+                                <Link2 className="w-3 h-3 text-indigo-500" />
+                                <span>
+                                  {furnGroup
+                                    ? `Collegamento Prodotti · ${furnGroup.label.replace(/\s*\(×\d+\)\s*$/u, '')}`
+                                    : 'Collegamento Prodotti'}
+                                </span>
                               </div>
-                            )}
-                          </div>
+                              {!readOnly && purchasedResearchesCount > 0 && (
+                                <div className="relative flex-1 max-w-[220px] min-w-[140px]">
+                                  <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={productSearch}
+                                    data-allow-native-undo="true"
+                                    onChange={(e) => setProductSearch(e.target.value)}
+                                    placeholder="Filtra prodotti..."
+                                    className="w-full h-6 pl-6 pr-2 rounded-md border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-stone-950 text-[11px] text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {effectiveProductId ? (
-                            <div className="flex items-center justify-between gap-2.5 p-2 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-950/30">
-                              <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/70 dark:bg-indigo-950/30">
+                              <div className="flex items-center gap-2 min-w-0">
                                 {linkedProd?.imageUrl && (
                                   <img
                                     src={linkedProd.imageUrl}
@@ -4901,19 +5098,16 @@ export function MappaView({
                                     onError={(e) => {
                                       e.currentTarget.style.display = 'none';
                                     }}
-                                    className="w-10 h-10 rounded-md object-cover bg-white shrink-0 border border-slate-200 dark:border-white/10"
+                                    className="w-7 h-7 rounded object-cover bg-white shrink-0 border border-slate-200 dark:border-white/10"
                                   />
                                 )}
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                <div className="min-w-0 flex flex-wrap items-baseline gap-x-1.5">
+                                  <span className="text-[11.5px] font-bold text-slate-900 dark:text-white truncate">
                                     {linkedProd ? linkedProd.title : 'Prodotto collegato non trovato'}
-                                  </div>
-                                  <div className="text-[11px] text-slate-600 dark:text-stone-300 font-mono tabular-nums truncate">
+                                  </span>
+                                  <span className="text-[10.5px] text-slate-600 dark:text-stone-300 font-mono tabular-nums truncate">
                                     {linkedProd
                                       ? [
-                                          effectiveLink.inheritedFrom
-                                            ? `Composizione ${effectiveLink.inheritedFrom.label}`
-                                            : null,
                                           linkedProd.store || linkedProd.brand,
                                           typeof priceEur === 'number'
                                             ? `€ ${priceEur.toFixed(2).replace('.', ',')}`
@@ -4922,30 +5116,30 @@ export function MappaView({
                                           .filter(Boolean)
                                           .join(' · ') || 'Salvato in Prodotti'
                                       : `ID: ${effectiveProductId}`}
-                                  </div>
+                                  </span>
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
                                 {!readOnly && (hasUnsavedChanges || isSavingDb) && (
                                   <button
                                     type="button"
                                     onClick={() => void handleSaveToDb()}
                                     disabled={isSavingDb}
-                                    className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                    className="h-6 px-2 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                   >
                                     <Save className="w-3 h-3" />
-                                    <span>{isSavingDb ? 'Salvo...' : 'Salva su DB'}</span>
+                                    <span>{isSavingDb ? 'Salvo...' : 'Salva'}</span>
                                   </button>
                                 )}
                                 {linkedProd && onOpenProductResearch && (
                                   <button
                                     type="button"
                                     onClick={() => onOpenProductResearch(linkedProd.id)}
-                                    className="h-7 px-2.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                    className="h-6 px-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                                   >
-                                    <span>Apri in Prodotti</span>
-                                    <ExternalLink className="w-3 h-3" />
+                                    <span>Prodotti</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
                                   </button>
                                 )}
                                 {!readOnly && (
@@ -4955,10 +5149,9 @@ export function MappaView({
                                       commitFurnitureLink(linkTargetId, undefined, extraIdsToClear)
                                     }
                                     title="Rimuovi collegamento"
-                                    className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/20 text-slate-600 hover:text-rose-600 dark:text-stone-300 dark:hover:text-rose-400 text-xs inline-flex items-center gap-1"
+                                    className="h-6 px-1.5 rounded border border-slate-300 dark:border-white/20 text-slate-600 hover:text-rose-600 dark:text-stone-300 dark:hover:text-rose-400 text-[11px] inline-flex items-center gap-1"
                                   >
                                     <Unlink className="w-3 h-3" />
-                                    <span className="hidden sm:inline">Scollega</span>
                                   </button>
                                 )}
                               </div>

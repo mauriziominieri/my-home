@@ -54,22 +54,22 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
     );
 
     return (
-      <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Layers className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-stone-200 truncate">
+      <div className="pt-1 border-t border-slate-200/80 dark:border-white/10 space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <Layers className="w-3 h-3 text-indigo-500 shrink-0" />
+            <span className="text-[10.5px] font-semibold text-slate-700 dark:text-stone-200 truncate">
               {cleanTitle}
             </span>
-            <span aria-hidden="true" className="text-slate-300 dark:text-stone-600 text-[11px]">
+            <span aria-hidden="true" className="text-slate-300 dark:text-stone-600 text-[10.5px]">
               ·
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
+            <span className="text-[10.5px] text-slate-500 dark:text-stone-400 whitespace-nowrap">
               {ordered.length} stanze · Sud → Nord
             </span>
           </div>
           {allSameSize && (
-            <span className="text-[10.5px] font-mono tabular-nums text-slate-400 dark:text-stone-500 whitespace-nowrap shrink-0">
+            <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-stone-500 whitespace-nowrap shrink-0">
               {formatMappaMeasurement(sample.widthM)} × {formatMappaMeasurement(sample.depthM)}
             </span>
           )}
@@ -78,7 +78,7 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
         <div
           role="group"
           aria-label={`Seleziona posizione ${cleanTitle}`}
-          className="grid grid-cols-2 sm:grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-slate-100/90 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-0.5 p-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10"
         >
           {ordered.map((member) => {
             const isSel = member.id === activeFurnitureId;
@@ -90,7 +90,7 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
                 aria-pressed={isSel}
                 onClick={() => onSelect(member)}
                 title={`${member.label} · ${member.roomName}`}
-                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-md text-[11.5px] font-medium transition-colors duration-150 whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                className={`min-h-[26px] px-2 py-0.5 rounded text-[11px] font-medium transition-colors duration-150 whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
                   isSel
                     ? 'bg-indigo-600 text-white font-semibold shadow-sm'
                     : 'text-slate-700 dark:text-stone-300 hover:bg-white/80 dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white'
@@ -189,40 +189,40 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
   };
 
   return (
-    <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+    <div className="pt-1 border-t border-slate-200/80 dark:border-white/10 space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Layers className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-stone-200 truncate">
+        <div className="flex items-center gap-1 min-w-0">
+          <Layers className="w-3 h-3 text-indigo-500 shrink-0" />
+          <span className="text-[10.5px] font-semibold text-slate-700 dark:text-stone-200 truncate">
             {cleanTitle}
           </span>
-          <span aria-hidden="true" className="text-slate-300 dark:text-stone-600 text-[11px]">
+          <span aria-hidden="true" className="text-slate-300 dark:text-stone-600 text-[10.5px]">
             ·
           </span>
-          <span className="text-[11px] text-slate-500 dark:text-stone-400 tabular-nums whitespace-nowrap shrink-0">
-            {activeIdx + 1} / {members.length} moduli
+          <span className="text-[10.5px] text-slate-500 dark:text-stone-400 tabular-nums whitespace-nowrap shrink-0">
+            {activeIdx + 1}/{members.length}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.04] overflow-hidden">
+          <div className="inline-flex items-center rounded border border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.04] overflow-hidden">
             <button
               type="button"
               onClick={goPrev}
               aria-label="Modulo precedente"
               title="Modulo precedente"
-              className="w-7 h-6 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60"
+              className="w-6 h-5 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-3 h-3" />
             </button>
             <button
               type="button"
               onClick={goNext}
               aria-label="Modulo successivo"
               title="Modulo successivo"
-              className="w-7 h-6 border-l border-slate-200 dark:border-white/10 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60"
+              className="w-6 h-5 border-l border-slate-200 dark:border-white/10 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/60"
             >
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3 h-3" />
             </button>
           </div>
 
@@ -230,11 +230,11 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
             type="button"
             onClick={toggleExpanded}
             aria-expanded={isExpanded}
-            className="h-6 px-2 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.04] hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-medium text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
+            className="h-5 px-1.5 rounded border border-slate-200 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.04] hover:bg-slate-200/70 dark:hover:bg-white/10 text-[10.5px] font-medium text-slate-700 dark:text-stone-200 inline-flex items-center gap-0.5 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
           >
-            <span>{isExpanded ? 'Chiudi' : 'Tutti i moduli'}</span>
+            <span>{isExpanded ? 'Chiudi' : 'Tutti'}</span>
             <ChevronDown
-              className={`w-3 h-3 transition-transform duration-150 ${
+              className={`w-2.5 h-2.5 transition-transform duration-150 ${
                 isExpanded ? 'rotate-180' : ''
               }`}
             />
@@ -246,11 +246,26 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
         <div
           role="group"
           aria-label={`Moduli di ${cleanTitle}`}
-          className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-[156px] overflow-y-auto pr-0.5"
+          className={
+            members.length <= 5
+              ? 'flex flex-nowrap sm:grid sm:grid-cols-5 gap-0.5 p-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 overflow-x-auto'
+              : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1 max-h-[112px] overflow-y-auto pr-0.5'
+          }
         >
           {members.map((member) => {
             const isSel = member.id === activeFurnitureId;
-            const label = member.groupRoleLabel ?? member.label;
+            const label =
+              member.id === 'furn_salone_madia'
+                ? 'Madia'
+                : member.id === 'furn_salone_cassettoni'
+                  ? 'Cassettoni'
+                  : member.id === 'furn_salone_pensili_tv'
+                    ? 'Pensili TV'
+                    : member.id === 'furn_mat_letto'
+                      ? 'Letto'
+                      : member.id === 'furn_mat_armadio'
+                        ? 'Armadio'
+                        : (member.groupRoleLabel ?? member.label);
             return (
               <button
                 key={member.id}
@@ -258,21 +273,22 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
                 aria-pressed={isSel}
                 onClick={() => onSelect(member)}
                 title={`${member.label} · ${formatMappaMeasurement(member.widthM)} × ${formatMappaMeasurement(member.depthM)}`}
-                className={`min-h-[32px] px-2.5 py-1.5 rounded-lg border text-left transition-colors duration-150 flex items-center justify-between gap-2 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
-                  isSel
-                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-50/90 dark:bg-white/[0.04] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:border-slate-300 dark:hover:border-white/20'
-                }`}
+                className={
+                  members.length <= 5
+                    ? `flex-1 min-w-fit min-h-[25px] px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors duration-150 whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                        isSel
+                          ? 'bg-indigo-600 text-white font-semibold shadow-sm'
+                          : 'text-slate-700 dark:text-stone-300 hover:bg-white/80 dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white'
+                      }`
+                    : `min-h-[24px] px-1.5 py-0.5 rounded border text-center transition-colors duration-150 flex items-center justify-center min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                        isSel
+                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                          : 'bg-slate-50/90 dark:bg-white/[0.04] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:border-slate-300 dark:hover:border-white/20'
+                      }`
+                }
               >
-                <span className={`text-[11px] truncate min-w-0 ${isSel ? 'font-semibold' : 'font-medium'}`}>
+                <span className={`text-[10.5px] truncate min-w-0 ${isSel ? 'font-semibold' : 'font-medium'}`}>
                   {label}
-                </span>
-                <span
-                  className={`text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
-                    isSel ? 'text-indigo-100' : 'text-slate-400 dark:text-stone-500'
-                  }`}
-                >
-                  {formatMappaMeasurement(member.widthM)}×{formatMappaMeasurement(member.depthM)}
                 </span>
               </button>
             );

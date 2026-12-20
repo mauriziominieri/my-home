@@ -39,6 +39,17 @@ import {
   buildOvenUpperPantryContents,
   buildPantryCabinet3D,
 } from '../utils/kitchenInteriors3D';
+import {
+  buildKitchenSouthDrawers3D,
+  buildMadiaInterior3D,
+  buildPensileCappaInterior3D,
+  buildPensileSudInterior3D,
+  buildTvLeftAlexa3D,
+  buildTvLeftDecor3D,
+  buildTvLeftPignaLamp3D,
+  buildTvLowboardDrawerContents3D,
+  buildTvWallUnitUpperContents3D,
+} from '../utils/saloneInteriors3D';
 
 export type MappaCameraPreset =
   | { type: 'maurizio'; nonce: number }
@@ -46,22 +57,26 @@ export type MappaCameraPreset =
   | { type: 'top'; nonce: number }
   | { type: 'door'; nonce: number }
   | { type: 'room'; roomId: MappaRoomId; nonce: number }
-  | { type: 'furniture'; furnitureId: string; nonce: number }
-  | { type: 'wallpaper'; wallpaperId: string; nonce: number };
+  | { type: 'furniture'; furnitureId: string; nonce: number; instant?: boolean }
+  | { type: 'wallpaper'; wallpaperId: string; nonce: number; instant?: boolean };
 
 interface MappaCanvas3DProps {
   model: MappaModelState;
   selection: MappaSelection | null;
   onSelect: (sel: MappaSelection | null) => void;
   doorOpenByKey: Record<string, boolean>;
-  onToggleDoorKey?: (key: string) => void;
+  onToggleDoorKey?: (key: string, defaultOpen?: boolean) => void;
   vetrataOpenByKey: Record<string, boolean>;
+  onToggleVetrataKey?: (key: string) => void;
   curtainOpenByKey?: Record<string, boolean>;
+  onToggleCurtainKey?: (key: string) => void;
+  onOpenPiano?: () => void;
   showRoomLabels: boolean;
   showFurniture?: boolean;
   isDark: boolean;
   cameraRequest: MappaCameraPreset | null;
   linkedProductTitles?: Record<string, string>;
+  isActive?: boolean;
 }
 
 interface ProjectedOverlayItem {
@@ -897,9 +912,20 @@ function disposeObjectSubtree(
 
   materials.forEach((m) => {
     const std = m as THREE.MeshStandardMaterial;
-    if (std.map && !protectedTextures?.has(std.map)) textures.add(std.map);
-    if (std.normalMap && !protectedTextures?.has(std.normalMap)) textures.add(std.normalMap);
-    if (std.roughnessMap && !protectedTextures?.has(std.roughnessMap)) textures.add(std.roughnessMap);
+    const maps = [
+      std.map,
+      std.normalMap,
+      std.roughnessMap,
+      std.metalnessMap,
+      std.emissiveMap,
+      std.aoMap,
+      std.bumpMap,
+      std.alphaMap,
+      std.lightMap,
+    ];
+    for (const tex of maps) {
+      if (tex && !protectedTextures?.has(tex)) textures.add(tex);
+    }
     m.dispose();
   });
   textures.forEach((t) => t.dispose());
@@ -913,12 +939,16 @@ export function MappaCanvas3D({
   doorOpenByKey,
   onToggleDoorKey,
   vetrataOpenByKey,
+  onToggleVetrataKey,
   curtainOpenByKey = {},
+  onToggleCurtainKey,
+  onOpenPiano,
   showRoomLabels,
   showFurniture = false,
   isDark,
   cameraRequest,
   linkedProductTitles,
+  isActive = true,
 }: MappaCanvas3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -937,8 +967,14 @@ export function MappaCanvas3D({
   onToggleDoorKeyRef.current = onToggleDoorKey;
   const vetrataOpenByKeyRef = useRef(vetrataOpenByKey);
   vetrataOpenByKeyRef.current = vetrataOpenByKey;
+  const onToggleVetrataKeyRef = useRef(onToggleVetrataKey);
+  onToggleVetrataKeyRef.current = onToggleVetrataKey;
   const curtainOpenByKeyRef = useRef(curtainOpenByKey);
   curtainOpenByKeyRef.current = curtainOpenByKey;
+  const onToggleCurtainKeyRef = useRef(onToggleCurtainKey);
+  onToggleCurtainKeyRef.current = onToggleCurtainKey;
+  const onOpenPianoRef = useRef(onOpenPiano);
+  onOpenPianoRef.current = onOpenPiano;
   const showLabelsRef = useRef(showRoomLabels);
   showLabelsRef.current = showRoomLabels;
   const showFurnitureRef = useRef(showFurniture);
@@ -947,6 +983,8 @@ export function MappaCanvas3D({
   isDarkRef.current = isDark;
   const linkedProductTitlesRef = useRef<Record<string, string>>(linkedProductTitles || {});
   linkedProductTitlesRef.current = linkedProductTitles || {};
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
 
   const didInitialBuildRef = useRef(false);
 
@@ -957,7 +995,8 @@ export function MappaCanvas3D({
     syncSelectionVisuals: () => void;
     syncFurnitureVisibility: () => void;
     syncTheme: () => void;
-    applyCameraTarget: (pos: THREE.Vector3, target: THREE.Vector3) => void;
+    applyCameraTarget: (pos: THREE.Vector3, target: THREE.Vector3, instant?: boolean) => void;
+    handleResize: () => void;
     triggerAnimationStep: () => void;
     requestRender: () => void;
   } | null>(null);
@@ -978,7 +1017,8 @@ export function MappaCanvas3D({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = isSoftwareGl ? 1 : isMobileGpu ? 1.25 : 1.5;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -1253,6 +1293,12 @@ export function MappaCanvas3D({
     let kitchenWindowRightCurtainGroup: THREE.Object3D | null = null;
     let sideboardLeftDoorPivot: THREE.Group | null = null;
     let sideboardRightDoorPivot: THREE.Group | null = null;
+    let tvLowboardLeftDrawerSlide: THREE.Group | null = null;
+    let tvLowboardRightDrawerSlide: THREE.Group | null = null;
+    let tvWallLeftFlapPivot: THREE.Group | null = null;
+    let tvWallRightFlapPivot: THREE.Group | null = null;
+    let kitchenSouthTopDrawerSlide: THREE.Group | null = null;
+    let kitchenSouthBotDrawerSlide: THREE.Group | null = null;
     let wardrobeDoorPivots: Array<{ pivot: THREE.Group; side: 'left' | 'right' }> = [];
     let ripostiglioHookPivots: THREE.Group[] = [];
     let mauJunctionCoverGroup: THREE.Group | null = null;
@@ -1507,7 +1553,28 @@ export function MappaCanvas3D({
         }
       }
 
-      setOverlays(items);
+      setOverlays((prev) => {
+        if (prev.length === 0 && items.length === 0) return prev;
+        if (prev.length === items.length) {
+          let same = true;
+          for (let i = 0; i < prev.length; i++) {
+            const a = prev[i];
+            const b = items[i];
+            if (
+              a.id !== b.id ||
+              Math.abs(a.x - b.x) > 0.5 ||
+              Math.abs(a.y - b.y) > 0.5 ||
+              a.label !== b.label ||
+              a.sublabel !== b.sublabel
+            ) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return prev;
+        }
+        return items;
+      });
     }
 
     function afterDraw(cb: () => void) {
@@ -1533,14 +1600,18 @@ export function MappaCanvas3D({
     }
 
     function requestRender() {
-      if (disposed) return;
+      if (disposed || !isActiveRef.current) return;
       if (renderBusy) {
         renderDirty = true;
         return;
       }
       renderBusy = true;
       frameId = window.requestAnimationFrame(() => {
-        if (disposed) return;
+        if (disposed || !isActiveRef.current) {
+          renderBusy = false;
+          renderDirty = false;
+          return;
+        }
         renderDirty = false;
         const now = performance.now();
         const delta = Math.min(0.1, Math.max(0.001, (now - lastTickMs) / 1000));
@@ -1759,6 +1830,24 @@ export function MappaCanvas3D({
           if (sideboardLeftDoorPivot) sideboardLeftDoorPivot.rotation.y = -r * (Math.PI * 0.56);
           if (sideboardRightDoorPivot) sideboardRightDoorPivot.rotation.y = r * (Math.PI * 0.56);
         });
+        animateKitchenPivot('salone_tv_cassetto_sx', tvLowboardLeftDrawerSlide, (r) => {
+          if (tvLowboardLeftDrawerSlide) tvLowboardLeftDrawerSlide.position.z = r * 0.34;
+        });
+        animateKitchenPivot('salone_tv_cassetto_dx', tvLowboardRightDrawerSlide, (r) => {
+          if (tvLowboardRightDrawerSlide) tvLowboardRightDrawerSlide.position.z = r * 0.34;
+        });
+        animateKitchenPivot('salone_tv_pensile_sx', tvWallLeftFlapPivot, (r) => {
+          if (tvWallLeftFlapPivot) tvWallLeftFlapPivot.rotation.x = -r * (Math.PI * 0.48);
+        });
+        animateKitchenPivot('salone_tv_pensile_dx', tvWallRightFlapPivot, (r) => {
+          if (tvWallRightFlapPivot) tvWallRightFlapPivot.rotation.x = -r * (Math.PI * 0.48);
+        });
+        animateKitchenPivot('cucina_sud_cassetto_sup', kitchenSouthTopDrawerSlide, (r) => {
+          if (kitchenSouthTopDrawerSlide) kitchenSouthTopDrawerSlide.position.z = r * 0.36;
+        });
+        animateKitchenPivot('cucina_sud_cassetto_inf', kitchenSouthBotDrawerSlide, (r) => {
+          if (kitchenSouthBotDrawerSlide) kitchenSouthBotDrawerSlide.position.z = r * 0.36;
+        });
         animateKitchenPivot(
           'matrimoniale_armadio_ante',
           wardrobeDoorPivots[0]?.pivot ?? null,
@@ -1912,6 +2001,7 @@ export function MappaCanvas3D({
         modelRoot.remove(child);
         disposeObjectSubtree(child, protectedTextures);
       }
+      renderer.renderLists.dispose();
       spotlightsRoot = null;
       furnitureRoot = null;
       kitchenSouthPaintingGroup = null;
@@ -1955,6 +2045,12 @@ export function MappaCanvas3D({
       kitchenWindowRightCurtainGroup = null;
       sideboardLeftDoorPivot = null;
       sideboardRightDoorPivot = null;
+      tvLowboardLeftDrawerSlide = null;
+      tvLowboardRightDrawerSlide = null;
+      tvWallLeftFlapPivot = null;
+      tvWallRightFlapPivot = null;
+      kitchenSouthTopDrawerSlide = null;
+      kitchenSouthBotDrawerSlide = null;
       wardrobeDoorPivots = [];
       ripostiglioHookPivots = [];
       mauJunctionCoverGroup = null;
@@ -2221,16 +2317,12 @@ export function MappaCanvas3D({
         roughness: 0.34,
         metalness: 0.14,
       });
-      const glassPaneMat = new THREE.MeshPhysicalMaterial({
+      const glassPaneMat = new THREE.MeshStandardMaterial({
         color: 0xdbeafe,
-        metalness: 0,
+        metalness: 0.14,
         roughness: 0.08,
-        transmission: isLowCostGlass ? 0 : 0.72,
         transparent: true,
-        opacity: isLowCostGlass ? 0.36 : 1,
-        ior: 1.5,
-        thickness: 0.03,
-        clearcoat: 1.0,
+        opacity: isLowCostGlass ? 0.34 : 0.38,
       });
       const swingArcMat = new THREE.LineBasicMaterial({
         color: dark ? 0x94a3b8 : 0x64748b,
@@ -5998,13 +6090,10 @@ export function MappaCanvas3D({
             color: dark ? 0x89d6f8 : 0xafe0f7,
             emissive: dark ? 0x0c4a6e : 0xbae6fd,
             emissiveIntensity: dark ? 0.14 : 0.1,
-            roughness: 0.42,
-            metalness: 0.02,
-            transmission: isLowCostGlass ? 0 : 0.22,
+            roughness: 0.32,
+            metalness: 0.08,
             transparent: true,
-            opacity: 0.86,
-            ior: 1.5,
-            thickness: 0.02,
+            opacity: 0.78,
           });
           const drainMetalMat = new THREE.MeshStandardMaterial({
             color: 0x94a3b8,
@@ -6543,13 +6632,10 @@ export function MappaCanvas3D({
             color: dark ? 0x89d6f8 : 0xafe0f7,
             emissive: dark ? 0x0c4a6e : 0xbae6fd,
             emissiveIntensity: dark ? 0.14 : 0.1,
-            roughness: 0.42,
-            metalness: 0.02,
-            transmission: isLowCostGlass ? 0 : 0.22,
+            roughness: 0.32,
+            metalness: 0.08,
             transparent: true,
-            opacity: 0.86,
-            ior: 1.5,
-            thickness: 0.02,
+            opacity: 0.78,
           });
           const tovSeamMat = new THREE.LineBasicMaterial({
             color: dark ? 0xe0f2fe : 0x7dd3fc,
@@ -7214,51 +7300,259 @@ export function MappaCanvas3D({
           mouseMesh.position.set(0.24, furn.heightM + 0.014, 0.11);
           deskSetup.add(mouseMesh);
 
-          const sunsetFrameMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.5 });
-          const sunsetSkyMat = new THREE.MeshStandardMaterial({
-            color: 0x991b1b,
-            emissive: 0x7c2d12,
-            emissiveIntensity: 0.24,
-          });
-          const sunsetSunMat = new THREE.MeshStandardMaterial({
-            color: 0xf59e0b,
-            emissive: 0xd97706,
-            emissiveIntensity: 0.34,
-          });
-          const sunsetDarkMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.78 });
-          const sunsetHutWallMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.8 });
-
+          const sunsetFrameMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.44, metalness: 0.08 });
           const wallLocalZ = -(furn.orientation === 'ovest' ? furn.cx : furn.cz);
-          const artZ = wallLocalZ + 0.011;
-          const pFrame = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.54, 0.02), sunsetFrameMat);
-          pFrame.position.set(0, 1.62, artZ);
-          pFrame.castShadow = !isSoftwareGl;
-          deskSetup.add(pFrame);
-          const pSky = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.52, 0.004), sunsetSkyMat);
-          pSky.position.set(0, 1.62, artZ + 0.011);
-          deskSetup.add(pSky);
-          const pHorizon = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.19, 0.004), sunsetSunMat);
-          pHorizon.position.set(0, 1.54, artZ + 0.012);
-          deskSetup.add(pHorizon);
-          const pGround = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 0.004), sunsetDarkMat);
-          pGround.position.set(0, 1.4, artZ + 0.013);
-          deskSetup.add(pGround);
-          // Acacia tree & huts silhouette
-          const acaciaTrunk = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.004), sunsetDarkMat);
-          acaciaTrunk.position.set(0.08, 1.56, artZ + 0.014);
-          deskSetup.add(acaciaTrunk);
-          const acaciaCanopy = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.004), sunsetDarkMat);
-          acaciaCanopy.position.set(0.08, 1.69, artZ + 0.014);
-          deskSetup.add(acaciaCanopy);
-          for (const hx of [-0.36, 0.37]) {
-            const hutBase = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.004), sunsetHutWallMat);
-            hutBase.position.set(hx, 1.46, artZ + 0.014);
-            deskSetup.add(hutBase);
-            const hutRoof = new THREE.Mesh(new THREE.CylinderGeometry(0, 0.078, 0.065, 4), sunsetDarkMat);
-            hutRoof.rotation.y = Math.PI / 4;
-            hutRoof.position.set(hx, 1.535, artZ + 0.014);
-            deskSetup.add(hutRoof);
+          const artW = 1.04;
+          const artH = 0.54;
+          const artFrameT = 0.022;
+          const artFrameD = 0.02;
+          const artCenterY = 1.62;
+          const artZ = wallLocalZ + artFrameD / 2;
+
+          // Flat framed Tanzanian canvas (no protruding elements)
+          const tanzCanvas = document.createElement('canvas');
+          tanzCanvas.width = 1024;
+          tanzCanvas.height = 512;
+          const tCtx = tanzCanvas.getContext('2d');
+          if (tCtx) {
+            // Rich African sunset sky gradient
+            const skyGrad = tCtx.createLinearGradient(0, 0, 0, 420);
+            skyGrad.addColorStop(0, '#5b1315');
+            skyGrad.addColorStop(0.28, '#9b231b');
+            skyGrad.addColorStop(0.56, '#d9531e');
+            skyGrad.addColorStop(0.8, '#f59e0b');
+            skyGrad.addColorStop(1, '#fde047');
+            tCtx.fillStyle = skyGrad;
+            tCtx.fillRect(0, 0, 1024, 512);
+
+            // Glowing low setting sun
+            const sunGlow = tCtx.createRadialGradient(470, 315, 22, 470, 315, 220);
+            sunGlow.addColorStop(0, 'rgba(255, 248, 196, 0.96)');
+            sunGlow.addColorStop(0.25, 'rgba(254, 215, 102, 0.72)');
+            sunGlow.addColorStop(0.55, 'rgba(249, 115, 22, 0.25)');
+            sunGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+            tCtx.fillStyle = sunGlow;
+            tCtx.fillRect(0, 0, 1024, 512);
+
+            tCtx.fillStyle = '#fef3c7';
+            tCtx.beginPath();
+            tCtx.arc(470, 326, 62, 0, Math.PI * 2);
+            tCtx.fill();
+
+            // Distant Kilimanjaro-inspired ridge silhouette
+            tCtx.fillStyle = 'rgba(87, 25, 16, 0.55)';
+            tCtx.beginPath();
+            tCtx.moveTo(0, 412);
+            tCtx.quadraticCurveTo(140, 360, 260, 376);
+            tCtx.quadraticCurveTo(370, 342, 455, 368);
+            tCtx.quadraticCurveTo(560, 355, 650, 328);
+            tCtx.quadraticCurveTo(730, 318, 815, 364);
+            tCtx.quadraticCurveTo(920, 352, 1024, 378);
+            tCtx.lineTo(1024, 512);
+            tCtx.lineTo(0, 512);
+            tCtx.closePath();
+            tCtx.fill();
+
+            // Subtle sunlit snow cap hint on the far peak
+            tCtx.fillStyle = 'rgba(254, 215, 170, 0.24)';
+            tCtx.beginPath();
+            tCtx.moveTo(680, 331);
+            tCtx.quadraticCurveTo(726, 318, 764, 336);
+            tCtx.lineTo(738, 346);
+            tCtx.lineTo(712, 340);
+            tCtx.closePath();
+            tCtx.fill();
+
+            // Savanna painterly ground band
+            const gGrad = tCtx.createLinearGradient(0, 395, 0, 512);
+            gGrad.addColorStop(0, '#3a1a0d');
+            gGrad.addColorStop(0.45, '#1f120b');
+            gGrad.addColorStop(1, '#120a07');
+            tCtx.fillStyle = gGrad;
+            tCtx.fillRect(0, 404, 1024, 108);
+
+            // Warm sunlit rim streaks along the horizon
+            tCtx.strokeStyle = 'rgba(245, 158, 11, 0.26)';
+            tCtx.lineWidth = 3;
+            for (const [sx, sy, sw] of [
+              [80, 412, 180],
+              [340, 416, 260],
+              [690, 410, 210],
+            ]) {
+              tCtx.beginPath();
+              tCtx.moveTo(sx, sy);
+              tCtx.lineTo(sx + sw, sy);
+              tCtx.stroke();
+            }
+
+            // Iconic flat-topped African Acacia tree (center-right)
+            tCtx.fillStyle = '#140c08';
+            tCtx.strokeStyle = '#140c08';
+            tCtx.lineCap = 'round';
+            // Trunk
+            tCtx.beginPath();
+            tCtx.moveTo(568, 424);
+            tCtx.quadraticCurveTo(558, 330, 578, 250);
+            tCtx.quadraticCurveTo(584, 218, 594, 198);
+            tCtx.lineTo(604, 200);
+            tCtx.quadraticCurveTo(596, 232, 594, 265);
+            tCtx.quadraticCurveTo(588, 338, 608, 424);
+            tCtx.closePath();
+            tCtx.fill();
+
+            // Main spreading branches
+            const drawBranch = (
+              x0: number,
+              y0: number,
+              cx: number,
+              cy: number,
+              x1: number,
+              y1: number,
+              w: number
+            ) => {
+              tCtx.lineWidth = w;
+              tCtx.beginPath();
+              tCtx.moveTo(x0, y0);
+              tCtx.quadraticCurveTo(cx, cy, x1, y1);
+              tCtx.stroke();
+            };
+            drawBranch(584, 254, 520, 218, 430, 178, 10);
+            drawBranch(588, 240, 560, 205, 520, 168, 7);
+            drawBranch(596, 246, 650, 204, 738, 172, 10);
+            drawBranch(592, 224, 628, 190, 668, 152, 7);
+            drawBranch(496, 204, 466, 176, 405, 162, 5);
+            drawBranch(682, 190, 725, 168, 780, 158, 5);
+
+            // Layered flat acacia canopy puffs
+            const canopy = [
+              [592, 146, 165, 22],
+              [485, 166, 118, 19],
+              [708, 162, 126, 20],
+              [412, 176, 78, 14],
+              [782, 172, 74, 14],
+              [568, 126, 112, 16],
+              [642, 134, 96, 15],
+            ];
+            for (const [ex, ey, rx, ry] of canopy) {
+              tCtx.beginPath();
+              tCtx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+              tCtx.fill();
+            }
+
+            // Two traditional Tanzanian thatched round huts (painted flat)
+            const drawHut = (hx: number, hy: number, hw: number, hh: number) => {
+              // Warm earth/plaster wall
+              const wallGrad = tCtx.createLinearGradient(hx - hw / 2, hy, hx + hw / 2, hy);
+              wallGrad.addColorStop(0, '#c29b70');
+              wallGrad.addColorStop(0.55, '#dfd0b8');
+              wallGrad.addColorStop(1, '#7c5334');
+              tCtx.fillStyle = wallGrad;
+              tCtx.fillRect(hx - hw / 2, hy - hh, hw, hh);
+              // Doorway
+              tCtx.fillStyle = '#1c100a';
+              tCtx.beginPath();
+              tCtx.roundRect(hx - 12, hy - hh * 0.62, 24, hh * 0.62, [8, 8, 0, 0]);
+              tCtx.fill();
+              // Conical makuti thatched roof
+              tCtx.fillStyle = '#1a0f09';
+              tCtx.beginPath();
+              tCtx.moveTo(hx - hw * 0.72, hy - hh + 6);
+              tCtx.lineTo(hx, hy - hh - hh * 0.88);
+              tCtx.lineTo(hx + hw * 0.72, hy - hh + 6);
+              tCtx.closePath();
+              tCtx.fill();
+              // Warm rim highlight along sunward roof edge
+              tCtx.strokeStyle = 'rgba(245, 158, 11, 0.32)';
+              tCtx.lineWidth = 2.5;
+              tCtx.beginPath();
+              tCtx.moveTo(hx, hy - hh - hh * 0.88);
+              tCtx.lineTo(hx + hw * 0.68, hy - hh + 4);
+              tCtx.stroke();
+            };
+            drawHut(186, 424, 98, 64);
+            drawHut(848, 428, 108, 70);
+
+            // Tiny silhouette birds in flight
+            tCtx.strokeStyle = '#1c0f0a';
+            tCtx.lineWidth = 2.4;
+            for (const [bx, by, bs] of [
+              [224, 154, 14],
+              [256, 138, 10],
+              [282, 162, 9],
+              [826, 112, 11],
+              [854, 96, 8],
+            ]) {
+              tCtx.beginPath();
+              tCtx.moveTo(bx - bs, by + 2);
+              tCtx.quadraticCurveTo(bx - bs * 0.4, by - bs * 0.45, bx, by);
+              tCtx.quadraticCurveTo(bx + bs * 0.4, by - bs * 0.45, bx + bs, by + 2);
+              tCtx.stroke();
+            }
+
+            // Tall savanna grass blades along bottom foreground
+            tCtx.strokeStyle = '#0e0704';
+            tCtx.lineWidth = 2;
+            for (let gx = 10; gx < 1018; gx += 18) {
+              const gh = 16 + ((gx * 37) % 34);
+              const lean = ((gx * 13) % 14) - 7;
+              tCtx.beginPath();
+              tCtx.moveTo(gx, 512);
+              tCtx.quadraticCurveTo(gx + lean * 0.4, 512 - gh * 0.6, gx + lean, 512 - gh);
+              tCtx.stroke();
+            }
+
+            // Subtle woven linen canvas grain overlay
+            tCtx.strokeStyle = 'rgba(255, 240, 210, 0.035)';
+            tCtx.lineWidth = 1;
+            for (let ly = 0; ly < 512; ly += 4) {
+              tCtx.beginPath();
+              tCtx.moveTo(0, ly);
+              tCtx.lineTo(1024, ly);
+              tCtx.stroke();
+            }
+            for (let lx = 0; lx < 1024; lx += 5) {
+              tCtx.beginPath();
+              tCtx.moveTo(lx, 0);
+              tCtx.lineTo(lx, 512);
+              tCtx.stroke();
+            }
           }
+          const tanzTex = new THREE.CanvasTexture(tanzCanvas);
+          tanzTex.colorSpace = THREE.SRGBColorSpace;
+
+          // Backboard + crisp thin frame molding added around the flat canvas
+          const pBacking = new THREE.Mesh(
+            new THREE.BoxGeometry(artW, artH, artFrameD - 0.004),
+            sunsetFrameMat
+          );
+          pBacking.position.set(0, artCenterY, artZ - 0.002);
+          pBacking.castShadow = !isSoftwareGl;
+          deskSetup.add(pBacking);
+
+          const pCanvasPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(artW - artFrameT * 2, artH - artFrameT * 2),
+            new THREE.MeshStandardMaterial({
+              map: tanzTex,
+              roughness: 0.88,
+              metalness: 0.02,
+            })
+          );
+          pCanvasPlane.position.set(0, artCenterY, artZ + artFrameD / 2 - 0.003);
+          deskSetup.add(pCanvasPlane);
+
+          // Four slim flush frame rails around the canvas edge
+          const railTop = new THREE.Mesh(new THREE.BoxGeometry(artW, artFrameT, artFrameD), sunsetFrameMat);
+          railTop.position.set(0, artCenterY + artH / 2 - artFrameT / 2, artZ);
+          deskSetup.add(railTop);
+          const railBot = new THREE.Mesh(new THREE.BoxGeometry(artW, artFrameT, artFrameD), sunsetFrameMat);
+          railBot.position.set(0, artCenterY - artH / 2 + artFrameT / 2, artZ);
+          deskSetup.add(railBot);
+          const railLeft = new THREE.Mesh(new THREE.BoxGeometry(artFrameT, artH - artFrameT * 2, artFrameD), sunsetFrameMat);
+          railLeft.position.set(-artW / 2 + artFrameT / 2, artCenterY, artZ);
+          deskSetup.add(railLeft);
+          const railRight = new THREE.Mesh(new THREE.BoxGeometry(artFrameT, artH - artFrameT * 2, artFrameD), sunsetFrameMat);
+          railRight.position.set(artW / 2 - artFrameT / 2, artCenterY, artZ);
+          deskSetup.add(railRight);
           }
         } else if (furn.kind === 'monitor') {
           const monBodyMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35 });
@@ -7327,92 +7621,171 @@ export function MappaCanvas3D({
           monSub.add(mGlow);
           customTopGlowMats.push(mGlowMat);
         } else if (furn.kind === 'laptop') {
+          const isMacBook = furn.id === 'furn_mau_macbook';
+          const lapW = isMacBook ? 0.356 : 0.32;
+          const lapD = isMacBook ? 0.248 : 0.22;
           const lapSub = new THREE.Group();
           lapSub.rotation.y = furn.orientation === 'ovest' ? Math.PI / 2 : 0;
           furnGroup.add(lapSub);
 
           const lapBaseMat = new THREE.MeshStandardMaterial({
-            color: 0xcbd0d6,
-            roughness: 0.34,
-            metalness: 0.68,
+            color: isMacBook ? 0x5c6066 : 0xcbd0d6,
+            roughness: isMacBook ? 0.28 : 0.34,
+            metalness: isMacBook ? 0.78 : 0.68,
           });
           const lapLidMat = new THREE.MeshStandardMaterial({
-            color: 0xdce0e5,
-            roughness: 0.26,
-            metalness: 0.72,
+            color: isMacBook ? 0x62676e : 0xdce0e5,
+            roughness: isMacBook ? 0.25 : 0.26,
+            metalness: isMacBook ? 0.8 : 0.72,
           });
           const lapSeamMat = new THREE.MeshStandardMaterial({
-            color: 0x1e293b,
-            roughness: 0.55,
+            color: 0x18181b,
+            roughness: 0.52,
           });
           const lapHingeMat = new THREE.MeshStandardMaterial({
-            color: 0x27272a,
+            color: 0x1f2024,
             roughness: 0.42,
-            metalness: 0.5,
+            metalness: 0.48,
           });
 
           // Lower chassis + dark lid seam + top aluminum lid
-          const lapBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.009, 0.22), lapBaseMat);
-          lapBase.position.set(0, 0.0045, 0);
+          const lapBase = new THREE.Mesh(
+            new THREE.BoxGeometry(lapW, isMacBook ? 0.0096 : 0.009, lapD),
+            lapBaseMat
+          );
+          lapBase.position.set(0, isMacBook ? 0.0048 : 0.0045, 0);
           lapBase.castShadow = !isSoftwareGl;
           lapBase.receiveShadow = true;
           lapSub.add(lapBase);
 
-          const lapSeam = new THREE.Mesh(new THREE.BoxGeometry(0.316, 0.0018, 0.216), lapSeamMat);
-          lapSeam.position.set(0, 0.0095, 0);
+          const lapSeam = new THREE.Mesh(
+            new THREE.BoxGeometry(lapW - 0.003, 0.0016, lapD - 0.003),
+            lapSeamMat
+          );
+          lapSeam.position.set(0, isMacBook ? 0.01 : 0.0095, 0);
           lapSub.add(lapSeam);
 
-          const lapLid = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.0076, 0.22), lapLidMat);
-          lapLid.position.set(0, 0.0142, 0);
+          const lapLid = new THREE.Mesh(
+            new THREE.BoxGeometry(lapW, isMacBook ? 0.0066 : 0.0076, lapD),
+            lapLidMat
+          );
+          lapLid.position.set(0, isMacBook ? 0.0138 : 0.0142, 0);
           lapLid.castShadow = !isSoftwareGl;
           lapLid.receiveShadow = true;
           lapSub.add(lapLid);
 
-          const lapHinge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.0085, 0.015), lapHingeMat);
-          lapHinge.position.set(0, 0.01, -0.105);
+          const lapHinge = new THREE.Mesh(
+            new THREE.BoxGeometry(isMacBook ? 0.275 : 0.24, 0.0085, 0.015),
+            lapHingeMat
+          );
+          lapHinge.position.set(0, isMacBook ? 0.0102 : 0.01, -lapD / 2 + 0.005);
           lapSub.add(lapHinge);
 
-          const lapNotch = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.0028, 0.005), lapHingeMat);
-          lapNotch.position.set(0, 0.0095, 0.109);
+          const lapNotch = new THREE.Mesh(
+            new THREE.BoxGeometry(isMacBook ? 0.068 : 0.056, 0.0028, 0.005),
+            lapHingeMat
+          );
+          lapNotch.position.set(0, isMacBook ? 0.01 : 0.0095, lapD / 2 - 0.001);
           lapSub.add(lapNotch);
 
-          // Metallic HP logo badge on top center of the closed lid
-          const hpCanvas = document.createElement('canvas');
-          hpCanvas.width = 128;
-          hpCanvas.height = 128;
-          const hpCtx = hpCanvas.getContext('2d');
-          if (hpCtx) {
-            hpCtx.clearRect(0, 0, 128, 128);
-            hpCtx.fillStyle = '#334155';
-            hpCtx.beginPath();
-            hpCtx.arc(64, 64, 52, 0, Math.PI * 2);
-            hpCtx.fill();
-            hpCtx.strokeStyle = '#94a3b8';
-            hpCtx.lineWidth = 4;
-            hpCtx.stroke();
-            hpCtx.fillStyle = '#f8fafc';
-            hpCtx.font = 'italic bold 66px system-ui, -apple-system, sans-serif';
-            hpCtx.textAlign = 'center';
-            hpCtx.textBaseline = 'middle';
-            hpCtx.fillText('hp', 63, 66);
+          if (isMacBook) {
+            // 2021 MacBook Pro 16" signature side ports (MagSafe 3, Thunderbolt 4, jack / HDMI, SDXC)
+            const portMat = new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.4 });
+            for (const pz of [-0.088, -0.062, -0.042, -0.02]) {
+              const pLen = pz === -0.088 ? 0.016 : pz === -0.02 ? 0.006 : 0.01;
+              const p = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.0032, pLen), portMat);
+              p.position.set(-lapW / 2 - 0.0005, 0.0052, pz);
+              lapSub.add(p);
+            }
+            for (const [pz, pLen] of [
+              [-0.082, 0.016],
+              [-0.056, 0.01],
+              [-0.028, 0.024],
+            ] as const) {
+              const p = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.0032, pLen), portMat);
+              p.position.set(lapW / 2 + 0.0005, 0.0052, pz);
+              lapSub.add(p);
+            }
+
+            // Glossy dark Apple logo on top center of the Space Gray lid
+            const aCanvas = document.createElement('canvas');
+            aCanvas.width = 128;
+            aCanvas.height = 128;
+            const aCtx = aCanvas.getContext('2d');
+            if (aCtx) {
+              aCtx.clearRect(0, 0, 128, 128);
+              aCtx.fillStyle = '#18181b';
+              // Leaf
+              aCtx.beginPath();
+              aCtx.ellipse(72, 22, 11, 6, -0.65, 0, Math.PI * 2);
+              aCtx.fill();
+              // Main silhouette (two rounded lobes + bottom taper)
+              aCtx.beginPath();
+              aCtx.moveTo(64, 41);
+              aCtx.bezierCurveTo(50, 32, 26, 40, 26, 67);
+              aCtx.bezierCurveTo(26, 94, 42, 112, 53, 112);
+              aCtx.bezierCurveTo(59, 112, 61, 108, 65, 108);
+              aCtx.bezierCurveTo(69, 108, 72, 112, 78, 112);
+              aCtx.bezierCurveTo(89, 112, 102, 95, 102, 74);
+              aCtx.bezierCurveTo(86, 70, 86, 49, 100, 44);
+              aCtx.bezierCurveTo(92, 34, 76, 33, 64, 41);
+              aCtx.closePath();
+              aCtx.fill();
+            }
+            const aTex = new THREE.CanvasTexture(aCanvas);
+            aTex.colorSpace = THREE.SRGBColorSpace;
+            const appleLogo = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.056, 0.056),
+              new THREE.MeshStandardMaterial({
+                map: aTex,
+                transparent: true,
+                roughness: 0.14,
+                metalness: 0.88,
+              })
+            );
+            appleLogo.rotation.x = -Math.PI / 2;
+            appleLogo.rotation.z = Math.PI;
+            appleLogo.position.set(0, 0.0174, 0);
+            lapSub.add(appleLogo);
+          } else {
+            // Metallic HP logo badge on top center of the closed lid
+            const hpCanvas = document.createElement('canvas');
+            hpCanvas.width = 128;
+            hpCanvas.height = 128;
+            const hpCtx = hpCanvas.getContext('2d');
+            if (hpCtx) {
+              hpCtx.clearRect(0, 0, 128, 128);
+              hpCtx.fillStyle = '#334155';
+              hpCtx.beginPath();
+              hpCtx.arc(64, 64, 52, 0, Math.PI * 2);
+              hpCtx.fill();
+              hpCtx.strokeStyle = '#94a3b8';
+              hpCtx.lineWidth = 4;
+              hpCtx.stroke();
+              hpCtx.fillStyle = '#f8fafc';
+              hpCtx.font = 'italic bold 66px system-ui, -apple-system, sans-serif';
+              hpCtx.textAlign = 'center';
+              hpCtx.textBaseline = 'middle';
+              hpCtx.fillText('hp', 63, 66);
+            }
+            const hpTex = new THREE.CanvasTexture(hpCanvas);
+            hpTex.colorSpace = THREE.SRGBColorSpace;
+            const hpLogo = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.044, 0.044),
+              new THREE.MeshStandardMaterial({
+                map: hpTex,
+                transparent: true,
+                roughness: 0.25,
+                metalness: 0.55,
+              })
+            );
+            hpLogo.rotation.x = -Math.PI / 2;
+            hpLogo.position.set(0, 0.0184, 0.005);
+            lapSub.add(hpLogo);
           }
-          const hpTex = new THREE.CanvasTexture(hpCanvas);
-          hpTex.colorSpace = THREE.SRGBColorSpace;
-          const hpLogo = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.044, 0.044),
-            new THREE.MeshStandardMaterial({
-              map: hpTex,
-              transparent: true,
-              roughness: 0.25,
-              metalness: 0.55,
-            })
-          );
-          hpLogo.rotation.x = -Math.PI / 2;
-          hpLogo.position.set(0, 0.0184, 0.005);
-          lapSub.add(hpLogo);
 
           useCustomSelectionParts = true;
-          const lProxyGeo = new THREE.BoxGeometry(0.35, 0.036, 0.25);
+          const lProxyGeo = new THREE.BoxGeometry(lapW + 0.03, 0.038, lapD + 0.03);
           const lProxy = new THREE.Mesh(lProxyGeo, new THREE.MeshBasicMaterial({ visible: false }));
           lProxy.position.set(0, 0.018, 0);
           lProxy.layers.enable(1);
@@ -7441,9 +7814,9 @@ export function MappaCanvas3D({
             opacity: 0,
             depthWrite: false,
           });
-          const lGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.23), lGlowMat);
+          const lGlow = new THREE.Mesh(new THREE.PlaneGeometry(lapW + 0.01, lapD + 0.01), lGlowMat);
           lGlow.rotation.x = -Math.PI / 2;
-          lGlow.position.set(0, 0.02, 0);
+          lGlow.position.set(0, 0.0195, 0);
           lGlow.renderOrder = 4;
           lapSub.add(lGlow);
           customTopGlowMats.push(lGlowMat);
@@ -7977,67 +8350,23 @@ export function MappaCanvas3D({
           plinth.position.set(0, floorY + plinthH / 2, -0.006);
           furnGroup.add(plinth);
 
-          // Main carcase (excluding 2 cm front doors)
+          // Hollow carcase stocked with plates, glasses, wine glasses & folded tablecloths
           const bodyH = H - plinthH;
           const doorThick = 0.022;
-          const carcase = new THREE.Mesh(
-            new THREE.BoxGeometry(W, bodyH, D - doorThick),
-            sideboardWhiteMat
-          );
-          carcase.position.set(0, floorY + plinthH + bodyH / 2, -doorThick / 2);
-          carcase.castShadow = !isSoftwareGl;
-          carcase.receiveShadow = true;
-          furnGroup.add(carcase);
-
-          // Recessed interior cavity + two shelves revealed when push-pull doors open
           const doorW = (W - 0.01) / 2;
           const fullDoorH = bodyH - 0.006;
           const doorCenterY = floorY + plinthH + 0.003 + fullDoorH / 2;
-          const carcaseFrontZ = D / 2 - doorThick;
 
-          const sbInnerBackMat = new THREE.MeshStandardMaterial({
-            color: dark ? 0xd4d4d8 : 0xefeff0,
-            roughness: 0.5,
-            metalness: 0.02,
+          const madiaInterior = buildMadiaInterior3D({
+            width: W,
+            bodyH,
+            bodyDepth: D - doorThick,
+            isDark: dark,
+            isSoftwareGl,
+            outerMat: sideboardWhiteMat,
           });
-          const sbInnerShelfMat = new THREE.MeshStandardMaterial({
-            color: dark ? 0xe4e4e7 : 0xfafaf9,
-            roughness: 0.38,
-            metalness: 0.03,
-          });
-
-          const sbRecess = new THREE.Mesh(
-            new THREE.PlaneGeometry(Math.max(0.1, W - 0.044), Math.max(0.1, bodyH - 0.044)),
-            sbInnerBackMat
-          );
-          sbRecess.position.set(0, floorY + plinthH + bodyH / 2, carcaseFrontZ + 0.0012);
-          furnGroup.add(sbRecess);
-
-          const sbRecessTrim = new THREE.LineSegments(
-            new THREE.EdgesGeometry(
-              new THREE.PlaneGeometry(Math.max(0.1, W - 0.044), Math.max(0.1, bodyH - 0.044))
-            ),
-            new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 })
-          );
-          sbRecessTrim.position.set(0, floorY + plinthH + bodyH / 2, carcaseFrontZ + 0.0016);
-          furnGroup.add(sbRecessTrim);
-
-          for (const shelfFrac of [0.34, 0.67]) {
-            const sbShelf = new THREE.Mesh(
-              new THREE.BoxGeometry(Math.max(0.1, W - 0.052), 0.016, 0.016),
-              sbInnerShelfMat
-            );
-            sbShelf.position.set(0, floorY + plinthH + bodyH * shelfFrac, carcaseFrontZ + 0.006);
-            furnGroup.add(sbShelf);
-          }
-
-          // Vertical center reveal strip seated flush on carcase front (behind the closed doors)
-          const vGroove = new THREE.Mesh(
-            new THREE.BoxGeometry(0.008, bodyH - 0.006, 0.003),
-            sideboardGrooveMat
-          );
-          vGroove.position.set(0, floorY + plinthH + bodyH / 2, carcaseFrontZ + 0.002);
-          furnGroup.add(vGroove);
+          madiaInterior.position.set(0, floorY + plinthH + bodyH / 2, -doorThick / 2);
+          furnGroup.add(madiaInterior);
 
           const sbCarcaseEdges = new THREE.LineSegments(
             new THREE.EdgesGeometry(new THREE.BoxGeometry(W, bodyH, D - doorThick)),
@@ -8131,8 +8460,25 @@ export function MappaCanvas3D({
           const bodyH = H - plinthH;
           const frontThick = 0.022;
 
-          for (const mxSign of [-1, 1]) {
+          const lbInnerMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0xd4d4d8 : 0xf1f5f9,
+            roughness: 0.5,
+            metalness: 0.02,
+          });
+          const lbCarcaseWallT = 0.018;
+          const lbBackT = 0.016;
+          const lbBoxDepth = D - frontThick - lbBackT - 0.02;
+          const lbInnerW = modW - lbCarcaseWallT * 2 - 0.018;
+          const lbBoxH = bodyH - lbCarcaseWallT * 2 - 0.03;
+          const lbBoxBotY = floorY + plinthH + lbCarcaseWallT + 0.01;
+          const furnSelLb = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
+          const lbProxyMat = new THREE.MeshBasicMaterial({ visible: false });
+          useCustomSelectionParts = true;
+
+          for (const mxSign of [-1, 1] as const) {
             const mx = mxSign * (modW / 2 + modGap / 2);
+            const carcaseD = D - frontThick;
+            const carcaseCenterY = floorY + plinthH + bodyH / 2;
 
             // Recessed shadow plinth
             const plinth = new THREE.Mesh(
@@ -8142,25 +8488,100 @@ export function MappaCanvas3D({
             plinth.position.set(mx, floorY + plinthH / 2, -0.006);
             furnGroup.add(plinth);
 
-            // Carcase
-            const carcase = new THREE.Mesh(
-              new THREE.BoxGeometry(modW, bodyH, D - frontThick),
+            // Hollow carcase shell (top, bottom, back, left & right walls)
+            const shellBack = new THREE.Mesh(
+              new THREE.BoxGeometry(modW, bodyH, lbBackT),
+              lbInnerMat
+            );
+            shellBack.position.set(mx, carcaseCenterY, -D / 2 + lbBackT / 2);
+            furnGroup.add(shellBack);
+            for (const sx of [-1, 1] as const) {
+              const sWall = new THREE.Mesh(
+                new THREE.BoxGeometry(lbCarcaseWallT, bodyH, carcaseD),
+                sideboardWhiteMat
+              );
+              sWall.position.set(mx + sx * (modW / 2 - lbCarcaseWallT / 2), carcaseCenterY, -frontThick / 2);
+              sWall.castShadow = !isSoftwareGl;
+              sWall.receiveShadow = true;
+              furnGroup.add(sWall);
+            }
+            const sTop = new THREE.Mesh(
+              new THREE.BoxGeometry(modW - lbCarcaseWallT * 2, lbCarcaseWallT, carcaseD),
               sideboardWhiteMat
             );
-            carcase.position.set(mx, floorY + plinthH + bodyH / 2, -frontThick / 2);
-            carcase.castShadow = !isSoftwareGl;
-            carcase.receiveShadow = true;
-            furnGroup.add(carcase);
+            sTop.position.set(mx, floorY + plinthH + bodyH - lbCarcaseWallT / 2, -frontThick / 2);
+            sTop.castShadow = !isSoftwareGl;
+            sTop.receiveShadow = true;
+            furnGroup.add(sTop);
+            const sBot = new THREE.Mesh(
+              new THREE.BoxGeometry(modW - lbCarcaseWallT * 2, lbCarcaseWallT, carcaseD),
+              sideboardWhiteMat
+            );
+            sBot.position.set(mx, floorY + plinthH + lbCarcaseWallT / 2, -frontThick / 2);
+            sBot.receiveShadow = true;
+            furnGroup.add(sBot);
 
-            // Clean handleless push-pull drawer front
+            // Sliding drawer group (front + inner box + contents)
+            const dSlide = new THREE.Group();
+            furnGroup.add(dSlide);
+            const drawerKey = mxSign === -1 ? 'salone_tv_cassetto_sx' : 'salone_tv_cassetto_dx';
+            if (mxSign === -1) tvLowboardLeftDrawerSlide = dSlide;
+            else tvLowboardRightDrawerSlide = dSlide;
+
             const drawerFront = new THREE.Mesh(
               new THREE.BoxGeometry(modW - 0.004, bodyH - 0.004, frontThick),
               sideboardWhiteMat
             );
-            drawerFront.position.set(mx, floorY + plinthH + bodyH / 2, D / 2 - frontThick / 2);
+            drawerFront.position.set(mx, carcaseCenterY, D / 2 - frontThick / 2);
             drawerFront.castShadow = !isSoftwareGl;
             drawerFront.receiveShadow = true;
-            furnGroup.add(drawerFront);
+            dSlide.add(drawerFront);
+
+            const boxCenterZ = D / 2 - frontThick - lbBoxDepth / 2;
+            const dBottom = new THREE.Mesh(
+              new THREE.BoxGeometry(lbInnerW, 0.014, lbBoxDepth),
+              lbInnerMat
+            );
+            dBottom.position.set(mx, lbBoxBotY + 0.007, boxCenterZ);
+            dBottom.receiveShadow = true;
+            dSlide.add(dBottom);
+            const dBack = new THREE.Mesh(
+              new THREE.BoxGeometry(lbInnerW, lbBoxH, 0.014),
+              lbInnerMat
+            );
+            dBack.position.set(mx, lbBoxBotY + lbBoxH / 2, D / 2 - frontThick - lbBoxDepth + 0.007);
+            dSlide.add(dBack);
+            for (const sx of [-1, 1] as const) {
+              const dSide = new THREE.Mesh(
+                new THREE.BoxGeometry(0.014, lbBoxH, lbBoxDepth),
+                lbInnerMat
+              );
+              dSide.position.set(mx + sx * (lbInnerW / 2 - 0.007), lbBoxBotY + lbBoxH / 2, boxCenterZ);
+              dSlide.add(dSide);
+            }
+
+            // Stock left drawer with medicine/altro, right drawer with buste/bustine
+            const dContents = buildTvLowboardDrawerContents3D({
+              side: mxSign === -1 ? 'sx' : 'dx',
+              innerW: lbInnerW - 0.036,
+              innerD: lbBoxDepth - 0.036,
+              bottomY: lbBoxBotY + 0.014,
+              maxAnisotropy: maxAniso,
+            });
+            dContents.position.set(mx, 0, boxCenterZ);
+            dSlide.add(dContents);
+
+            // Dedicated click proxy moving with each drawer
+            const dProxy = new THREE.Mesh(
+              new THREE.BoxGeometry(modW, bodyH, D),
+              lbProxyMat
+            );
+            dProxy.position.set(mx, carcaseCenterY, 0);
+            dProxy.layers.enable(1);
+            dProxy.userData.selection = furnSelLb;
+            dProxy.userData.toggleDoorKey = drawerKey;
+            dSlide.add(dProxy);
+            clickableTargets.push(dProxy);
 
             // Crisp module outline
             const modEdges = new THREE.LineSegments(
@@ -8171,42 +8592,50 @@ export function MappaCanvas3D({
                 opacity: 0.7,
               })
             );
-            modEdges.position.set(mx, floorY + plinthH + bodyH / 2, 0);
+            modEdges.position.set(mx, carcaseCenterY, 0);
             furnGroup.add(modEdges);
+
+            const initDrOpen = doorOpenByKeyRef.current[drawerKey] ?? false;
+            const initDrRatio = currentOpenRatios.get(drawerKey) ?? (initDrOpen ? 1 : 0);
+            dSlide.position.z = initDrRatio * 0.34;
           }
 
-          // Lowboard Tabletop Decor: Burgundy Table Lamp (left of TV) + White Security Camera (right of TV)
-          const lbTopY = furn.heightM;
-          const lampRedMat = new THREE.MeshStandardMaterial({
-            color: 0x5c0f1e,
-            roughness: 0.28,
-            metalness: 0.06,
-          });
-          const lampShadeMat = new THREE.MeshStandardMaterial({
-            color: 0x631122,
-            roughness: 0.85,
-          });
-          const lampX = -W / 2 + 0.19;
-          const lampBase = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.065, 0.078, 0.24, 16),
-            lampRedMat
+          const lbHlMat = new THREE.LineBasicMaterial({ color: 0x6366f1, transparent: true, opacity: 0 });
+          const lbHl = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 0.02, H + 0.02, D + 0.02)),
+            lbHlMat
           );
-          lampBase.position.set(lampX, lbTopY + 0.12, -0.02);
-          lampBase.castShadow = !isSoftwareGl;
-          furnGroup.add(lampBase);
+          lbHl.position.set(0, floorY + H / 2, 0);
+          furnGroup.add(lbHl);
+          customHighlightMats.push(lbHlMat);
 
-          const lampShade = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.14, 0.14, 0.24, 20),
-            lampShadeMat
+          const lbGlowMat = new THREE.MeshStandardMaterial({
+            color: 0x6366f1,
+            emissive: 0x4f46e5,
+            emissiveIntensity: 0.55,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          const lbGlow = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.02, D - 0.02), lbGlowMat);
+          lbGlow.rotation.x = -Math.PI / 2;
+          lbGlow.position.set(0, furn.heightM + 0.006, 0);
+          lbGlow.renderOrder = 4;
+          furnGroup.add(lbGlow);
+          customTopGlowMats.push(lbGlowMat);
+
+          // Lowboard left-side tabletop & floor decor matching photo (lamp & Alexa rendered as standalone clickable items)
+          furnGroup.add(
+            buildTvLeftDecor3D({
+              lowboardW: W,
+              lowboardD: D,
+              lowboardTopY: furn.heightM,
+              isSoftwareGl,
+              maxAnisotropy: maxAniso,
+              includeLamp: false,
+              includeAlexa: false,
+            })
           );
-          lampShade.position.set(lampX, lbTopY + 0.36, -0.02);
-          lampShade.castShadow = !isSoftwareGl;
-          furnGroup.add(lampShade);
-
-          // Small red ceramic coral/heart accent beside lamp
-          const redAccent = new THREE.Mesh(new THREE.DodecahedronGeometry(0.048, 0), lampRedMat);
-          redAccent.position.set(lampX + 0.16, lbTopY + 0.045, 0.08);
-          furnGroup.add(redAccent);
         } else if (furn.kind === 'tv_wall_unit') {
           // Suspended Living Room Wall Unit above 75" TV (Dark walnut frame + 2 upper white flap doors + 4 open cubbies with books & plants)
           const unitW = furn.widthM;
@@ -8261,21 +8690,109 @@ export function MappaCanvas3D({
             furnGroup.add(div);
           }
 
-          const upperDoorH = unitH - panelT - (midShelfY + panelT / 2);
+          const upperInnerFloorY = midShelfY + panelT / 2;
+          const upperDoorH = unitH - panelT - upperInnerFloorY;
           const upperDoorW = (innerW - 0.006) / 2;
-          for (const sx of [-1, 1]) {
+          const upperCenterDiv = new THREE.Mesh(
+            new THREE.BoxGeometry(0.018, upperDoorH, unitD - 0.038),
+            walnutUnitMat
+          );
+          upperCenterDiv.position.set(0, upperInnerFloorY + upperDoorH / 2, -0.011);
+          furnGroup.add(upperCenterDiv);
+
+          useCustomSelectionParts = true;
+          const tvUnitSel = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
+          const tvUnitProxyMat = new THREE.MeshBasicMaterial({ visible: false });
+
+          // Carcase click proxy on lower open cubbies so clicking them selects without opening upper flaps
+          const openProxy = new THREE.Mesh(
+            new THREE.BoxGeometry(unitW, midShelfY + panelT / 2, unitD),
+            tvUnitProxyMat
+          );
+          openProxy.position.set(0, (midShelfY + panelT / 2) / 2, 0);
+          openProxy.layers.enable(1);
+          openProxy.userData.selection = tvUnitSel;
+          furnGroup.add(openProxy);
+          clickableTargets.push(openProxy);
+
+          for (const sx of [-1, 1] as const) {
+            const sideKey = sx === -1 ? 'salone_tv_pensile_sx' : 'salone_tv_pensile_dx';
+            const uContents = buildTvWallUnitUpperContents3D({
+              side: sx === -1 ? 'sx' : 'dx',
+              innerW: upperDoorW - 0.036,
+              innerH: upperDoorH - 0.02,
+              innerD: unitD - 0.05,
+              maxAnisotropy: maxAniso,
+            });
+            uContents.position.set(sx * (upperDoorW / 2 + 0.002), upperInnerFloorY, -0.01);
+            furnGroup.add(uContents);
+
+            // Top-hinged upward push-pull white flap door
+            const flapPivot = new THREE.Group();
+            flapPivot.position.set(
+              sx * (upperDoorW / 2 + 0.002),
+              unitH - panelT,
+              unitD / 2
+            );
+            furnGroup.add(flapPivot);
+            if (sx === -1) tvWallLeftFlapPivot = flapPivot;
+            else tvWallRightFlapPivot = flapPivot;
+
             const uDoor = new THREE.Mesh(
               new THREE.BoxGeometry(upperDoorW, upperDoorH - 0.004, 0.022),
               sideboardWhiteMat
             );
-            uDoor.position.set(
-              sx * (upperDoorW / 2 + 0.002),
-              midShelfY + panelT / 2 + upperDoorH / 2,
-              unitD / 2 - 0.011
-            );
+            uDoor.position.set(0, -upperDoorH / 2, -0.011);
             uDoor.castShadow = !isSoftwareGl;
-            furnGroup.add(uDoor);
+            uDoor.receiveShadow = true;
+            uDoor.layers.enable(1);
+            uDoor.userData.selection = tvUnitSel;
+            uDoor.userData.toggleDoorKey = sideKey;
+            flapPivot.add(uDoor);
+            clickableTargets.push(uDoor);
+
+            const flapEdge = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.BoxGeometry(upperDoorW, upperDoorH - 0.004, 0.022)),
+              new THREE.LineBasicMaterial({
+                color: dark ? 0x71717a : 0x94a3b8,
+                transparent: true,
+                opacity: 0.6,
+              })
+            );
+            flapEdge.position.copy(uDoor.position);
+            flapPivot.add(flapEdge);
+
+            const initFlapOpen = doorOpenByKeyRef.current[sideKey] ?? false;
+            const initFlapRatio = currentOpenRatios.get(sideKey) ?? (initFlapOpen ? 1 : 0);
+            flapPivot.rotation.x = -initFlapRatio * (Math.PI * 0.48);
           }
+
+          const tvUnitHlMat = new THREE.LineBasicMaterial({ color: 0x6366f1, transparent: true, opacity: 0 });
+          const tvUnitHl = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(unitW + 0.02, unitH + 0.02, unitD + 0.02)),
+            tvUnitHlMat
+          );
+          tvUnitHl.position.set(0, unitH / 2, 0);
+          furnGroup.add(tvUnitHl);
+          customHighlightMats.push(tvUnitHlMat);
+
+          const tvUnitGlowMat = new THREE.MeshStandardMaterial({
+            color: 0x6366f1,
+            emissive: 0x4f46e5,
+            emissiveIntensity: 0.55,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          const tvUnitGlow = new THREE.Mesh(
+            new THREE.PlaneGeometry(unitW - 0.02, unitD - 0.02),
+            tvUnitGlowMat
+          );
+          tvUnitGlow.rotation.x = -Math.PI / 2;
+          tvUnitGlow.position.set(0, unitH + 0.006, 0);
+          tvUnitGlow.renderOrder = 4;
+          furnGroup.add(tvUnitGlow);
+          customTopGlowMats.push(tvUnitGlowMat);
 
           const cBookMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.6 });
           const cGoldMat = new THREE.MeshStandardMaterial({
@@ -8444,6 +8961,103 @@ export function MappaCanvas3D({
           camGlow.renderOrder = 4;
           furnGroup.add(camGlow);
           customTopGlowMats.push(camGlowMat);
+        } else if (furn.kind === 'table_lamp') {
+          const lampGroup = buildTvLeftPignaLamp3D({
+            isSoftwareGl,
+            maxAnisotropy: maxAniso,
+          });
+          furnGroup.add(lampGroup);
+
+          useCustomSelectionParts = true;
+          const lampProxy = new THREE.Mesh(
+            new THREE.BoxGeometry(0.36, 0.68, 0.36),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          lampProxy.position.set(0, 0.34, 0);
+          lampProxy.layers.enable(1);
+          lampProxy.userData.selection = {
+            kind: 'furniture',
+            furniture: furn,
+          } satisfies MappaSelection;
+          furnGroup.add(lampProxy);
+          clickableTargets.push(lampProxy);
+
+          const lampHlMat = new THREE.LineBasicMaterial({
+            color: 0x6366f1,
+            transparent: true,
+            opacity: 0,
+          });
+          const lampHl = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.36, 0.67, 0.36)),
+            lampHlMat
+          );
+          lampHl.position.set(0, 0.335, 0);
+          furnGroup.add(lampHl);
+          customHighlightMats.push(lampHlMat);
+
+          const lampGlowMat = new THREE.MeshStandardMaterial({
+            color: 0x6366f1,
+            emissive: 0x4f46e5,
+            emissiveIntensity: 0.45,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          const lampGlow = new THREE.Mesh(new THREE.CircleGeometry(0.175, 24), lampGlowMat);
+          lampGlow.rotation.x = -Math.PI / 2;
+          lampGlow.position.set(0, 0.665, 0);
+          lampGlow.renderOrder = 4;
+          furnGroup.add(lampGlow);
+          customTopGlowMats.push(lampGlowMat);
+        } else if (furn.kind === 'smart_speaker') {
+          const alexaGroup = buildTvLeftAlexa3D({
+            lowboardD: 0.46,
+            isSoftwareGl,
+            maxAnisotropy: maxAniso,
+          });
+          furnGroup.add(alexaGroup);
+
+          useCustomSelectionParts = true;
+          const alexaProxy = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.14, 0.16),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          alexaProxy.position.set(0, 0.06, 0);
+          alexaProxy.layers.enable(1);
+          alexaProxy.userData.selection = {
+            kind: 'furniture',
+            furniture: furn,
+          } satisfies MappaSelection;
+          furnGroup.add(alexaProxy);
+          clickableTargets.push(alexaProxy);
+
+          const alexaHlMat = new THREE.LineBasicMaterial({
+            color: 0x6366f1,
+            transparent: true,
+            opacity: 0,
+          });
+          const alexaHl = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.13, 0.11, 0.13)),
+            alexaHlMat
+          );
+          alexaHl.position.set(0, 0.055, 0);
+          furnGroup.add(alexaHl);
+          customHighlightMats.push(alexaHlMat);
+
+          const alexaGlowMat = new THREE.MeshStandardMaterial({
+            color: 0x6366f1,
+            emissive: 0x4f46e5,
+            emissiveIntensity: 0.55,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          const alexaGlow = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), alexaGlowMat);
+          alexaGlow.rotation.x = -Math.PI / 2;
+          alexaGlow.position.set(0, 0.105, 0);
+          alexaGlow.renderOrder = 4;
+          furnGroup.add(alexaGlow);
+          customTopGlowMats.push(alexaGlowMat);
         } else if (furn.kind === 'tv') {
           if (furn.roomId === 'camera_roberta') {
             // Compact ~26" black flatscreen TV resting on top of Mobiletto Alto (angled ESE toward center/sofa)
@@ -9294,8 +9908,9 @@ export function MappaCanvas3D({
             cursorX += mw + modGap;
             const modTopY = floorY + plinthH + doorH;
             const isInductionBay = spec.target?.id === 'furn_cuc_cassettoni_induzione';
+            const isSouthDrawersBay = spec.target?.id === 'furn_cuc_cassettoni_sud';
 
-            if (!isInductionBay) {
+            if (!isInductionBay && !isSouthDrawersBay) {
               const bayBody = new THREE.Mesh(
                 new THREE.BoxGeometry(bayBodyW, doorH, D - 0.022),
                 kWhiteMat
@@ -9361,6 +9976,39 @@ export function MappaCanvas3D({
               registerKitchenHit(builtInd.botDrawerFront, spec.target ?? furn);
               builtInd.cutleryClickMesh.userData.toggleDoorKey = 'cucina_induzione_posate';
               registerKitchenHit(builtInd.cutleryClickMesh, spec.target ?? furn);
+            } else if (spec.target?.id === 'furn_cuc_cassettoni_sud') {
+              const builtSud = buildKitchenSouthDrawers3D({
+                mx,
+                mw,
+                D,
+                floorY,
+                plinthH,
+                doorH,
+                isDark: dark,
+                isSoftwareGl,
+                maxAnisotropy: maxAniso,
+                kWhiteMat,
+                kGolaMat,
+              });
+              kitchenSub.add(builtSud.carcassGroup);
+              kitchenSub.add(builtSud.topDrawerSlide);
+              kitchenSub.add(builtSud.botDrawerSlide);
+              kitchenSouthTopDrawerSlide = builtSud.topDrawerSlide;
+              kitchenSouthBotDrawerSlide = builtSud.botDrawerSlide;
+
+              const initSudTopR =
+                currentOpenRatios.get('cucina_sud_cassetto_sup') ??
+                (doorOpenByKeyRef.current['cucina_sud_cassetto_sup'] ? 1 : 0);
+              const initSudBotR =
+                currentOpenRatios.get('cucina_sud_cassetto_inf') ??
+                (doorOpenByKeyRef.current['cucina_sud_cassetto_inf'] ? 1 : 0);
+              kitchenSouthTopDrawerSlide.position.z = initSudTopR * 0.36;
+              kitchenSouthBotDrawerSlide.position.z = initSudBotR * 0.36;
+
+              builtSud.topDrawerFront.userData.toggleDoorKey = 'cucina_sud_cassetto_sup';
+              registerKitchenHit(builtSud.topDrawerFront, spec.target ?? furn);
+              builtSud.botDrawerFront.userData.toggleDoorKey = 'cucina_sud_cassetto_inf';
+              registerKitchenHit(builtSud.botDrawerFront, spec.target ?? furn);
             } else if (spec.drawers) {
               const midGolaH = 0.018;
               const topDrawerH = (doorH - midGolaH - 0.004) * 0.45;
@@ -9431,6 +10079,7 @@ export function MappaCanvas3D({
               doorFront.castShadow = !isSoftwareGl;
               doorFront.receiveShadow = true;
               dwPivot.add(doorFront);
+              doorFront.userData.toggleDoorKey = 'cucina_lavastoviglie_anta';
               registerKitchenHit(doorFront, spec.target ?? furn);
 
               const initDwOpen = doorOpenByKeyRef.current['cucina_lavastoviglie_anta'] ?? false;
@@ -9580,6 +10229,7 @@ export function MappaCanvas3D({
           penDoor.castShadow = !isSoftwareGl;
           penDoor.receiveShadow = true;
           penDoorPivot.add(penDoor);
+          penDoor.userData.toggleDoorKey = 'cucina_penisola_dispensa';
           registerKitchenHit(penDoor, kSnackFurn ?? furn);
 
           const initPenOpen = doorOpenByKeyRef.current['cucina_penisola_dispensa'] ?? false;
@@ -9735,18 +10385,6 @@ export function MappaCanvas3D({
           outlet.position.set(hoodCenterX + hoodW * 0.28, H + 0.42, -D / 2 + splashThick + 0.002);
           kitchenSub.add(outlet);
 
-          // Shared interior materials for push-pull upward wall cabinets (Pensile Cappa & Pensile Sud)
-          const kCabInnerBackMat = new THREE.MeshStandardMaterial({
-            color: dark ? 0xd4d4d8 : 0xefeff0,
-            roughness: 0.5,
-            metalness: 0.02,
-          });
-          const kCabInnerShelfMat = new THREE.MeshStandardMaterial({
-            color: dark ? 0xe4e4e7 : 0xfafaf9,
-            roughness: 0.38,
-            metalness: 0.03,
-          });
-
           // Matte white Veneta Cucine Pensile Cappa above induction hob (top flush at ~2.155 m, push-pull upward flap)
           const hoodH = kHoodFurn ? Math.max(0.3, kHoodFurn.heightM) : 0.72;
           const hoodD = kHoodFurn ? Math.max(0.18, kHoodFurn.depthM) : 0.34;
@@ -9754,36 +10392,25 @@ export function MappaCanvas3D({
           const hoodY = H + alzatinaH + hoodH / 2;
           const hoodDoorT = 0.02;
           const hoodBodyD = Math.max(0.12, hoodD - hoodDoorT);
-          const hoodBody = new THREE.Mesh(
-            new THREE.BoxGeometry(hoodW, hoodH, hoodBodyD),
-            kWhiteMat
-          );
+          const hoodBody = buildPensileCappaInterior3D({
+            width: hoodW,
+            height: hoodH,
+            bodyDepth: hoodBodyD,
+            isDark: dark,
+            isSoftwareGl,
+            maxAnisotropy: maxAniso,
+            outerMat: kWhiteMat,
+          });
           hoodBody.position.set(hoodCenterX, hoodY, -D / 2 + hoodBodyD / 2);
-          hoodBody.castShadow = !isSoftwareGl;
-          hoodBody.receiveShadow = true;
           kitchenSub.add(hoodBody);
-          registerKitchenHit(hoodBody, kHoodFurn ?? furn);
 
-          const hoodRecess = new THREE.Mesh(
-            new THREE.PlaneGeometry(Math.max(0.1, hoodW - 0.036), Math.max(0.1, hoodH - 0.036)),
-            kCabInnerBackMat
+          const hoodBodyHit = new THREE.Mesh(
+            new THREE.BoxGeometry(hoodW, hoodH, hoodBodyD),
+            new THREE.MeshBasicMaterial({ visible: false })
           );
-          hoodRecess.position.set(hoodCenterX, hoodY, -D / 2 + hoodBodyD + 0.0012);
-          kitchenSub.add(hoodRecess);
-          const hoodRecessTrim = new THREE.LineSegments(
-            new THREE.EdgesGeometry(
-              new THREE.PlaneGeometry(Math.max(0.1, hoodW - 0.036), Math.max(0.1, hoodH - 0.036))
-            ),
-            new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.42 })
-          );
-          hoodRecessTrim.position.set(hoodCenterX, hoodY, -D / 2 + hoodBodyD + 0.0016);
-          kitchenSub.add(hoodRecessTrim);
-          const hoodInnerShelf = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.1, hoodW - 0.044), 0.014, 0.018),
-            kCabInnerShelfMat
-          );
-          hoodInnerShelf.position.set(hoodCenterX, hoodY, -D / 2 + hoodBodyD + 0.006);
-          kitchenSub.add(hoodInnerShelf);
+          hoodBodyHit.position.copy(hoodBody.position);
+          kitchenSub.add(hoodBodyHit);
+          registerKitchenHit(hoodBodyHit, kHoodFurn ?? furn);
 
           const hoodDoorPivot = new THREE.Group();
           hoodDoorPivot.position.set(hoodCenterX, hoodTopY, -D / 2 + hoodD);
@@ -9853,36 +10480,24 @@ export function MappaCanvas3D({
           const rpCenterX = W / 2 - southGap - rightPensileW / 2;
           const rpDoorT = 0.02;
           const rpBodyD = Math.max(0.12, rpD - rpDoorT);
-          const rpBody = new THREE.Mesh(
-            new THREE.BoxGeometry(rightPensileW, rpH, rpBodyD),
-            kWhiteMat
-          );
+          const rpBody = buildPensileSudInterior3D({
+            width: rightPensileW,
+            height: rpH,
+            bodyDepth: rpBodyD,
+            isDark: dark,
+            isSoftwareGl,
+            outerMat: kWhiteMat,
+          });
           rpBody.position.set(rpCenterX, rpTopY - rpH / 2, -D / 2 + rpBodyD / 2);
-          rpBody.castShadow = !isSoftwareGl;
-          rpBody.receiveShadow = true;
           kitchenSub.add(rpBody);
-          registerKitchenHit(rpBody, kRpFurn ?? furn);
 
-          const rpRecess = new THREE.Mesh(
-            new THREE.PlaneGeometry(Math.max(0.1, rightPensileW - 0.036), Math.max(0.1, rpH - 0.036)),
-            kCabInnerBackMat
+          const rpBodyHit = new THREE.Mesh(
+            new THREE.BoxGeometry(rightPensileW, rpH, rpBodyD),
+            new THREE.MeshBasicMaterial({ visible: false })
           );
-          rpRecess.position.set(rpCenterX, rpTopY - rpH / 2, -D / 2 + rpBodyD + 0.0012);
-          kitchenSub.add(rpRecess);
-          const rpRecessTrim = new THREE.LineSegments(
-            new THREE.EdgesGeometry(
-              new THREE.PlaneGeometry(Math.max(0.1, rightPensileW - 0.036), Math.max(0.1, rpH - 0.036))
-            ),
-            new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.42 })
-          );
-          rpRecessTrim.position.set(rpCenterX, rpTopY - rpH / 2, -D / 2 + rpBodyD + 0.0016);
-          kitchenSub.add(rpRecessTrim);
-          const rpInnerShelf = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.1, rightPensileW - 0.044), 0.014, 0.018),
-            kCabInnerShelfMat
-          );
-          rpInnerShelf.position.set(rpCenterX, rpTopY - rpH / 2, -D / 2 + rpBodyD + 0.006);
-          kitchenSub.add(rpInnerShelf);
+          rpBodyHit.position.copy(rpBody.position);
+          kitchenSub.add(rpBodyHit);
+          registerKitchenHit(rpBodyHit, kRpFurn ?? furn);
 
           const rpDoorPivot = new THREE.Group();
           rpDoorPivot.position.set(rpCenterX, rpTopY, -D / 2 + rpD);
@@ -14314,6 +14929,9 @@ export function MappaCanvas3D({
             p.position.set(px, py, pz);
             p.layers.enable(1);
             p.userData.selection = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
+            if (parentGrp === doorPivot) {
+              p.userData.toggleDoorKey = 'bagno_ospiti_lavanderia';
+            }
             parentGrp.add(p);
             clickableTargets.push(p);
           }
@@ -16867,29 +17485,235 @@ export function MappaCanvas3D({
           const mauDecor = new THREE.Group();
           furnitureRoot.add(mauDecor);
 
-          // 1. Two black-framed diplomas/certificates on West wall (Laurea + Apple Developer Academy)
-          const dFrameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45 });
+          // 1. Two black-framed diplomas/certificates on West wall (Laurea in Informatica + Apple Developer Academy)
+          const dFrameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.44, metalness: 0.08 });
           const dMatBoard = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.85 });
-          const dPaperMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.88 });
+
+          // Larger frame: Laurea in Informatica (classic parchment diploma)
+          const laureaCanvas = document.createElement('canvas');
+          laureaCanvas.width = 512;
+          laureaCanvas.height = 680;
+          const lCtx = laureaCanvas.getContext('2d');
+          if (lCtx) {
+            lCtx.fillStyle = '#fcf8ec';
+            lCtx.fillRect(0, 0, 512, 680);
+            // Ornate double gold/navy border
+            lCtx.strokeStyle = '#1e3a5f';
+            lCtx.lineWidth = 6;
+            lCtx.strokeRect(20, 20, 472, 640);
+            lCtx.strokeStyle = '#b48a3e';
+            lCtx.lineWidth = 2.5;
+            lCtx.strokeRect(32, 32, 448, 616);
+            // Corner flourishes
+            for (const [cx, cy] of [
+              [36, 36],
+              [476, 36],
+              [36, 644],
+              [476, 644],
+            ]) {
+              lCtx.fillStyle = '#b48a3e';
+              lCtx.beginPath();
+              lCtx.arc(cx, cy, 5, 0, Math.PI * 2);
+              lCtx.fill();
+            }
+            // Academic seal crest at top center
+            lCtx.fillStyle = '#1e3a5f';
+            lCtx.beginPath();
+            lCtx.arc(256, 108, 38, 0, Math.PI * 2);
+            lCtx.fill();
+            lCtx.strokeStyle = '#d4af37';
+            lCtx.lineWidth = 3;
+            lCtx.beginPath();
+            lCtx.arc(256, 108, 31, 0, Math.PI * 2);
+            lCtx.stroke();
+            lCtx.fillStyle = '#f3d98b';
+            lCtx.font = 'bold 26px Georgia, serif';
+            lCtx.textAlign = 'center';
+            lCtx.fillText('★', 256, 117);
+
+            // Diploma typography
+            lCtx.fillStyle = '#1e3a5f';
+            lCtx.font = '600 18px Georgia, serif';
+            lCtx.fillText('UNIVERSITÀ DEGLI STUDI', 256, 184);
+            lCtx.fillStyle = '#7c5d26';
+            lCtx.font = 'italic 16px Georgia, serif';
+            lCtx.fillText('Repubblica Italiana', 256, 210);
+
+            lCtx.strokeStyle = '#d4af37';
+            lCtx.lineWidth = 1.5;
+            lCtx.beginPath();
+            lCtx.moveTo(116, 232);
+            lCtx.lineTo(396, 232);
+            lCtx.stroke();
+
+            lCtx.fillStyle = '#1c1917';
+            lCtx.font = 'bold 30px Georgia, serif';
+            lCtx.fillText('DIPLOMA DI LAUREA', 256, 286);
+
+            lCtx.fillStyle = '#44403c';
+            lCtx.font = 'italic 18px Georgia, serif';
+            lCtx.fillText('in', 256, 322);
+
+            lCtx.fillStyle = '#1e3a5f';
+            lCtx.font = 'bold 36px Georgia, serif';
+            lCtx.fillText('INFORMATICA', 256, 368);
+
+            // Name & body text lines
+            lCtx.fillStyle = '#57534e';
+            lCtx.font = 'italic 15px Georgia, serif';
+            lCtx.fillText('conferito con successo al Dott.', 256, 422);
+            lCtx.fillStyle = '#1c1917';
+            lCtx.font = 'bold 24px Georgia, serif';
+            lCtx.fillText('Maurizio', 256, 462);
+
+            lCtx.strokeStyle = '#a8a29e';
+            lCtx.lineWidth = 1.5;
+            for (const ly of [498, 520, 542]) {
+              lCtx.beginPath();
+              lCtx.moveTo(106, ly);
+              lCtx.lineTo(406, ly);
+              lCtx.stroke();
+            }
+
+            // Signature lines
+            lCtx.fillStyle = '#57534e';
+            lCtx.font = '12px Georgia, serif';
+            lCtx.fillText('Il Rettore', 142, 608);
+            lCtx.fillText('La Commissione', 370, 608);
+            lCtx.strokeStyle = '#44403c';
+            lCtx.lineWidth = 1.2;
+            lCtx.beginPath();
+            lCtx.moveTo(86, 590);
+            lCtx.lineTo(198, 590);
+            lCtx.moveTo(314, 590);
+            lCtx.lineTo(426, 590);
+            lCtx.stroke();
+
+            // Red/gold academic wax seal at bottom center
+            lCtx.fillStyle = '#991b1b';
+            lCtx.beginPath();
+            lCtx.arc(256, 590, 22, 0, Math.PI * 2);
+            lCtx.fill();
+            lCtx.strokeStyle = '#f59e0b';
+            lCtx.lineWidth = 2;
+            lCtx.beginPath();
+            lCtx.arc(256, 590, 16, 0, Math.PI * 2);
+            lCtx.stroke();
+          }
+          const laureaTex = new THREE.CanvasTexture(laureaCanvas);
+          laureaTex.colorSpace = THREE.SRGBColorSpace;
+
+          // Smaller frame: Apple Developer Academy certificate
+          const academyCanvas = document.createElement('canvas');
+          academyCanvas.width = 512;
+          academyCanvas.height = 680;
+          const acCtx = academyCanvas.getContext('2d');
+          if (acCtx) {
+            acCtx.fillStyle = '#ffffff';
+            acCtx.fillRect(0, 0, 512, 680);
+
+            // Subtle crisp border + bottom Apple-blue accent strip
+            acCtx.strokeStyle = '#e2e8f0';
+            acCtx.lineWidth = 3;
+            acCtx.strokeRect(22, 22, 468, 636);
+            const barGrad = acCtx.createLinearGradient(0, 636, 512, 636);
+            barGrad.addColorStop(0, '#0284c7');
+            barGrad.addColorStop(0.5, '#1d4ed8');
+            barGrad.addColorStop(1, '#3b82f6');
+            acCtx.fillStyle = barGrad;
+            acCtx.fillRect(22, 634, 468, 24);
+
+            // Minimalist Apple silhouette logo at top center
+            acCtx.save();
+            acCtx.translate(256 - 48, 86);
+            acCtx.scale(0.75, 0.75);
+            acCtx.fillStyle = '#18181b';
+            acCtx.beginPath();
+            acCtx.ellipse(72, 22, 11, 6, -0.65, 0, Math.PI * 2);
+            acCtx.fill();
+            acCtx.beginPath();
+            acCtx.moveTo(64, 41);
+            acCtx.bezierCurveTo(50, 32, 26, 40, 26, 67);
+            acCtx.bezierCurveTo(26, 94, 42, 112, 53, 112);
+            acCtx.bezierCurveTo(59, 112, 61, 108, 65, 108);
+            acCtx.bezierCurveTo(69, 108, 72, 112, 78, 112);
+            acCtx.bezierCurveTo(89, 112, 102, 95, 102, 74);
+            acCtx.bezierCurveTo(86, 70, 86, 49, 100, 44);
+            acCtx.bezierCurveTo(92, 34, 76, 33, 64, 41);
+            acCtx.closePath();
+            acCtx.fill();
+            acCtx.restore();
+
+            // Clean SF-style typography
+            acCtx.textAlign = 'center';
+            acCtx.fillStyle = '#0f172a';
+            acCtx.font = 'bold 31px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('Apple Developer', 256, 226);
+            acCtx.fillText('Academy', 256, 266);
+
+            acCtx.fillStyle = '#2563eb';
+            acCtx.font = '600 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('CERTIFICATE OF GRADUATION', 256, 316);
+
+            acCtx.strokeStyle = '#cbd5e1';
+            acCtx.lineWidth = 2;
+            acCtx.beginPath();
+            acCtx.moveTo(136, 348);
+            acCtx.lineTo(376, 348);
+            acCtx.stroke();
+
+            acCtx.fillStyle = '#475569';
+            acCtx.font = '16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('Awarded to', 256, 396);
+            acCtx.fillStyle = '#0f172a';
+            acCtx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('Maurizio', 256, 440);
+
+            acCtx.fillStyle = '#64748b';
+            acCtx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('iOS · Design · Coding · Innovation', 256, 488);
+
+            // Signature lines
+            acCtx.strokeStyle = '#94a3b8';
+            acCtx.lineWidth = 1.5;
+            acCtx.beginPath();
+            acCtx.moveTo(92, 570);
+            acCtx.lineTo(208, 570);
+            acCtx.moveTo(304, 570);
+            acCtx.lineTo(420, 570);
+            acCtx.stroke();
+            acCtx.fillStyle = '#64748b';
+            acCtx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+            acCtx.fillText('Academy Director', 150, 592);
+            acCtx.fillText('Mentor Lead', 362, 592);
+          }
+          const academyTex = new THREE.CanvasTexture(academyCanvas);
+          academyTex.colorSpace = THREE.SRGBColorSpace;
+
           for (const dip of [
-            { z: 1.32, y: 1.66, w: 0.48, h: 0.62 },
-            { z: 0.78, y: 1.64, w: 0.34, h: 0.44 },
+            { z: 1.32, y: 1.66, w: 0.48, h: 0.62, tex: laureaTex },
+            { z: 0.78, y: 1.64, w: 0.34, h: 0.44, tex: academyTex },
           ]) {
             const df = new THREE.Mesh(new THREE.BoxGeometry(0.016, dip.h, dip.w), dFrameMat);
             df.position.set(0.008, dip.y, dip.z);
             df.castShadow = !isSoftwareGl;
             mauDecor.add(df);
             const dm = new THREE.Mesh(
-              new THREE.BoxGeometry(0.006, dip.h - 0.045, dip.w - 0.045),
+              new THREE.BoxGeometry(0.004, dip.h - 0.044, dip.w - 0.044),
               dMatBoard
             );
-            dm.position.set(0.015, dip.y, dip.z);
+            dm.position.set(0.0155, dip.y, dip.z);
             mauDecor.add(dm);
             const dp = new THREE.Mesh(
-              new THREE.BoxGeometry(0.004, dip.h - 0.14, dip.w - 0.14),
-              dPaperMat
+              new THREE.PlaneGeometry(dip.w - 0.095, dip.h - 0.095),
+              new THREE.MeshStandardMaterial({
+                map: dip.tex,
+                roughness: 0.76,
+                metalness: 0.02,
+              })
             );
-            dp.position.set(0.018, dip.y, dip.z);
+            dp.rotation.y = Math.PI / 2;
+            dp.position.set(0.0185, dip.y, dip.z);
             mauDecor.add(dp);
           }
 
@@ -17246,6 +18070,48 @@ export function MappaCanvas3D({
         sideboardLeftDoorPivot.rotation.y = -r * (Math.PI * 0.56);
         sideboardRightDoorPivot.rotation.y = r * (Math.PI * 0.56);
       }
+      if (tvLowboardLeftDrawerSlide) {
+        const r =
+          currentOpenRatios.get('salone_tv_cassetto_sx') ??
+          (doorOpenByKeyRef.current['salone_tv_cassetto_sx'] ? 1 : 0);
+        currentOpenRatios.set('salone_tv_cassetto_sx', r);
+        tvLowboardLeftDrawerSlide.position.z = r * 0.34;
+      }
+      if (tvLowboardRightDrawerSlide) {
+        const r =
+          currentOpenRatios.get('salone_tv_cassetto_dx') ??
+          (doorOpenByKeyRef.current['salone_tv_cassetto_dx'] ? 1 : 0);
+        currentOpenRatios.set('salone_tv_cassetto_dx', r);
+        tvLowboardRightDrawerSlide.position.z = r * 0.34;
+      }
+      if (tvWallLeftFlapPivot) {
+        const r =
+          currentOpenRatios.get('salone_tv_pensile_sx') ??
+          (doorOpenByKeyRef.current['salone_tv_pensile_sx'] ? 1 : 0);
+        currentOpenRatios.set('salone_tv_pensile_sx', r);
+        tvWallLeftFlapPivot.rotation.x = -r * (Math.PI * 0.48);
+      }
+      if (tvWallRightFlapPivot) {
+        const r =
+          currentOpenRatios.get('salone_tv_pensile_dx') ??
+          (doorOpenByKeyRef.current['salone_tv_pensile_dx'] ? 1 : 0);
+        currentOpenRatios.set('salone_tv_pensile_dx', r);
+        tvWallRightFlapPivot.rotation.x = -r * (Math.PI * 0.48);
+      }
+      if (kitchenSouthTopDrawerSlide) {
+        const r =
+          currentOpenRatios.get('cucina_sud_cassetto_sup') ??
+          (doorOpenByKeyRef.current['cucina_sud_cassetto_sup'] ? 1 : 0);
+        currentOpenRatios.set('cucina_sud_cassetto_sup', r);
+        kitchenSouthTopDrawerSlide.position.z = r * 0.36;
+      }
+      if (kitchenSouthBotDrawerSlide) {
+        const r =
+          currentOpenRatios.get('cucina_sud_cassetto_inf') ??
+          (doorOpenByKeyRef.current['cucina_sud_cassetto_inf'] ? 1 : 0);
+        currentOpenRatios.set('cucina_sud_cassetto_inf', r);
+        kitchenSouthBotDrawerSlide.position.z = r * 0.36;
+      }
       if (wardrobeDoorPivots.length > 0) {
         const r =
           currentOpenRatios.get('matrimoniale_armadio_ante') ??
@@ -17488,8 +18354,8 @@ export function MappaCanvas3D({
       requestRender();
     }
 
-    function applyCameraTarget(pos: THREE.Vector3, target: THREE.Vector3) {
-      if (isSoftwareGl) {
+    function applyCameraTarget(pos: THREE.Vector3, target: THREE.Vector3, instant?: boolean) {
+      if (instant || isSoftwareGl) {
         camera.position.copy(pos);
         controls.target.copy(target);
         controls.update();
@@ -17504,12 +18370,17 @@ export function MappaCanvas3D({
 
     function warmUpFurniture() {
       if (isSoftwareGl) return;
+      const alreadyShowingFurniture = showFurnitureRef.current;
       syncFurnitureVisibility(true);
       renderer.shadowMap.needsUpdate = true;
       renderer.compile(scene, camera);
-      renderer.render(scene, camera);
-      syncFurnitureVisibility();
-      renderer.shadowMap.needsUpdate = true;
+      if (isActiveRef.current) {
+        renderer.render(scene, camera);
+      }
+      if (!alreadyShowingFurniture) {
+        syncFurnitureVisibility();
+        renderer.shadowMap.needsUpdate = true;
+      }
     }
 
     sceneHandlesRef.current = {
@@ -17519,6 +18390,7 @@ export function MappaCanvas3D({
       syncFurnitureVisibility: () => syncFurnitureVisibility(),
       syncTheme,
       applyCameraTarget,
+      handleResize: () => handleViewportResize(),
       triggerAnimationStep: () => requestRender(),
       requestRender,
     };
@@ -17685,7 +18557,48 @@ export function MappaCanvas3D({
           }
           const toggleKey = hit.object.userData.toggleDoorKey as string | undefined;
           if (toggleKey && onToggleDoorKeyRef.current) {
-            onToggleDoorKeyRef.current(toggleKey);
+            onToggleDoorKeyRef.current(toggleKey, false);
+          } else if (hitSel.kind === 'opening') {
+            const physKey = getMappaPhysicalOpeningKey(hitSel.opening);
+            if (hitSel.opening.kind === 'door') {
+              onToggleDoorKeyRef.current?.(physKey, !(hitSel.opening.defaultClosed ?? false));
+            } else {
+              onToggleVetrataKeyRef.current?.(physKey);
+            }
+          } else if (hitSel.kind === 'furniture') {
+            const furn = hitSel.furniture;
+            if (furn.id === 'furn_salone_pianoforte') {
+              onOpenPianoRef.current?.();
+            } else if (furn.kind === 'curtain') {
+              onToggleCurtainKeyRef.current?.(furn.id);
+            } else if (furn.kind === 'nightstand') {
+              onToggleDoorKeyRef.current?.(`comodino_${furn.id}`, false);
+            } else {
+              const directDoorKeyByFurnId: Record<string, string> = {
+                furn_salone_madia: 'salone_madia_ante',
+                furn_mat_armadio: 'matrimoniale_armadio_ante',
+                furn_mat_letto: 'matrimoniale_letto_contenitore',
+                furn_mat_como: 'matrimoniale_como_cassetti',
+                furn_bagno_mobile: 'bagno_principale_mobile',
+                furn_ospiti_mobile: 'bagno_ospiti_mobile',
+                furn_cuc_forno: 'cucina_forno_anta',
+                furn_cuc_forno_cassettone: 'cucina_forno_cassettone',
+                furn_cuc_forno_dispensa: 'cucina_forno_dispensa',
+                furn_cuc_microonde: 'cucina_microonde_anta',
+                furn_cuc_lavastoviglie: 'cucina_lavastoviglie_anta',
+                furn_cuc_pensile_cappa: 'cucina_pensile_cappa',
+                furn_cuc_pensile_sud: 'cucina_pensile_sud',
+                furn_cuc_finestra: 'cucina_finestra',
+                furn_rip_ganci_cappotti: 'ripostiglio_ganci',
+                furn_mau_scatola_derivazione: 'maurizio_scatola_derivazione',
+                furn_rip_pannelli_derivazione: 'ripostiglio_pannelli_derivazione',
+                furn_corr_grata_deumidificatore: 'corridoio_grata_deumidificatore',
+              };
+              const mappedKey = directDoorKeyByFurnId[furn.id];
+              if (mappedKey && onToggleDoorKeyRef.current) {
+                onToggleDoorKeyRef.current(mappedKey, false);
+              }
+            }
           }
           onSelectRef.current(hitSel);
           return;
@@ -17694,14 +18607,28 @@ export function MappaCanvas3D({
       onSelectRef.current(null);
     };
 
+    let lastHoverCheckTs = 0;
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
+      if (e.buttons !== 0) {
+        if (renderer.domElement.style.cursor !== 'grabbing') {
+          renderer.domElement.style.cursor = 'grabbing';
+        }
+        return;
+      }
+      const now = performance.now();
+      if (now - lastHoverCheckTs < 90) return;
+      lastHoverCheckTs = now;
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
       ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
       const hits = raycaster.intersectObjects(clickableTargets, false);
-      renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+      const nextCursor = hits.length > 0 ? 'pointer' : 'grab';
+      if (renderer.domElement.style.cursor !== nextCursor) {
+        renderer.domElement.style.cursor = nextCursor;
+      }
     };
 
     const handleControlsStart = () => {
@@ -17720,9 +18647,13 @@ export function MappaCanvas3D({
     };
 
     const handleViewportResize = () => {
-      if (disposed) return;
+      if (disposed || !isActiveRef.current) return;
+      const rect = container.getBoundingClientRect();
+      if ((rect.width || container.clientWidth) < 2 || (rect.height || container.clientHeight) < 2) {
+        return;
+      }
       const { w: nw, h: nh } = readViewportSize();
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh, false);
@@ -17765,6 +18696,7 @@ export function MappaCanvas3D({
       disposeObjectSubtree(scene);
       protectedTextures.forEach((t) => t.dispose());
       envRT.dispose();
+      renderer.renderLists.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -17804,6 +18736,16 @@ export function MappaCanvas3D({
     sceneHandlesRef.current?.syncSelectionVisuals();
     sceneHandlesRef.current?.triggerAnimationStep();
   }, [doorOpenByKey, vetrataOpenByKey, curtainOpenByKey, showRoomLabels]);
+
+  useEffect(() => {
+    if (!isActive || !sceneHandlesRef.current) return;
+    const raf = window.requestAnimationFrame(() => {
+      sceneHandlesRef.current?.handleResize();
+      sceneHandlesRef.current?.syncSelectionVisuals();
+      sceneHandlesRef.current?.requestRender();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isActive]);
 
   useEffect(() => {
     if (!cameraRequest || !sceneHandlesRef.current) return;
@@ -18026,7 +18968,8 @@ export function MappaCanvas3D({
               Math.max(curModel.config.ceilingHeightM + 1.5, targetY + 2.6),
               tz + Math.sin(frontAngle) * 1.6
             ),
-          _targetVec
+          _targetVec,
+          cameraRequest.instant
         );
       }
     } else if (cameraRequest.type === 'wallpaper') {
@@ -18048,7 +18991,8 @@ export function MappaCanvas3D({
             Math.max(2.4, wp.heightM * 0.95),
             midZ + wp.nz * dist + tz * 0.35
           ),
-          _targetVec
+          _targetVec,
+          cameraRequest.instant
         );
       }
     }

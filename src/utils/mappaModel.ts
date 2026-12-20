@@ -501,6 +501,7 @@ export type MappaFurnitureId =
   | 'furn_mau_monitor_sx'
   | 'furn_mau_monitor_dx'
   | 'furn_mau_laptop_hp'
+  | 'furn_mau_macbook'
   | 'furn_mau_iphone'
   | 'furn_mau_pc_tower'
   | 'furn_mau_scaffale'
@@ -537,6 +538,8 @@ export type MappaFurnitureId =
   | 'furn_salone_cassettoni'
   | 'furn_salone_pensili_tv'
   | 'furn_salone_telecamera'
+  | 'furn_salone_lampada_rossa'
+  | 'furn_salone_alexa_bianca'
   | 'furn_salone_tv'
   | 'furn_salone_narwal'
   | 'furn_salone_tavolo'
@@ -663,6 +666,8 @@ export type MappaFurnitureKind =
   | 'lowboard'
   | 'tv_wall_unit'
   | 'security_camera'
+  | 'table_lamp'
+  | 'smart_speaker'
   | 'tv'
   | 'robot_dock'
   | 'dining_table'
@@ -10719,14 +10724,36 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       };
     })(),
     (() => {
-      const pos = deskLocalToWorld(-0.41, 0.12);
+      const pos = deskLocalToWorld(-0.4, 0.1);
+      return {
+        id: 'furn_mau_macbook' as const,
+        kind: 'laptop' as const,
+        roomId: 'camera_maurizio' as const,
+        roomName: 'Camera Maurizio',
+        label: 'MacBook Pro 16" (2021)',
+        subtitle: 'Grigio siderale · Lato sinistro scrivania · 35,6 × 24,8 × H 1,7cm',
+        widthM: 0.356,
+        depthM: 0.248,
+        heightM: 0.017,
+        baseY: 0.75,
+        spanX: deskOrientation === 'nord' ? 0.356 : 0.248,
+        spanZ: deskOrientation === 'nord' ? 0.248 : 0.356,
+        cx: pos.cx,
+        cz: pos.cz,
+        orientation: deskOrientation,
+        colorHex: '#5c6066',
+        linkedProductId: links.furn_mau_macbook,
+      };
+    })(),
+    (() => {
+      const pos = deskLocalToWorld(0.43, 0.12);
       return {
         id: 'furn_mau_iphone' as const,
         kind: 'smartphone' as const,
         roomId: 'camera_maurizio' as const,
         roomName: 'Camera Maurizio',
         label: 'iPhone 17 Pro Max',
-        subtitle: 'Arancione cosmico sulla scrivania · 7,8 × 16,3 × H 0,9cm',
+        subtitle: 'Arancione cosmico · Lato destro scrivania · 7,8 × 16,3 × H 0,9cm',
         widthM: 0.078,
         depthM: 0.163,
         heightM: 0.009,
@@ -11253,12 +11280,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: bedCz,
       orientation: bedFacing,
       colorHex: '#d5cec4',
-      linkedProductId:
-        links.furn_mat_letto &&
-        febalPrimaryLinkedId &&
-        links.furn_mat_letto !== febalPrimaryLinkedId
-          ? links.furn_mat_letto
-          : undefined,
+      linkedProductId: links.furn_mat_letto ?? febalPrimaryLinkedId,
       groupId: 'group_febal',
       groupLabel: 'Febal Casa',
       groupPrimaryId: 'furn_salone_madia',
@@ -11328,12 +11350,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         cz: r3(matEndZ - armadioDepthM / 2 - 0.01),
         orientation: 'sud' as const,
         colorHex: '#bcb0a3',
-        linkedProductId:
-          links.furn_mat_armadio &&
-          febalPrimaryLinkedId &&
-          links.furn_mat_armadio !== febalPrimaryLinkedId
-            ? links.furn_mat_armadio
-            : undefined,
+        linkedProductId: links.furn_mat_armadio ?? febalPrimaryLinkedId,
         groupId: 'group_febal' as const,
         groupLabel: 'Febal Casa',
         groupPrimaryId: 'furn_salone_madia' as const,
@@ -11439,12 +11456,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: cassettoniCz,
       orientation: 'nord',
       colorHex: '#f8fafc',
-      linkedProductId:
-        links.furn_salone_cassettoni &&
-        febalPrimaryLinkedId &&
-        links.furn_salone_cassettoni !== febalPrimaryLinkedId
-          ? links.furn_salone_cassettoni
-          : undefined,
+      linkedProductId: links.furn_salone_cassettoni ?? febalPrimaryLinkedId,
       compositeGroupId: 'composite_salone_nord',
       groupId: 'group_febal',
       groupLabel: 'Febal Casa',
@@ -11468,12 +11480,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       cz: r3(saloneStartZ + 0.34 / 2),
       orientation: 'nord',
       colorHex: '#3e2d24',
-      linkedProductId:
-        links.furn_salone_pensili_tv &&
-        febalPrimaryLinkedId &&
-        links.furn_salone_pensili_tv !== febalPrimaryLinkedId
-          ? links.furn_salone_pensili_tv
-          : undefined,
+      linkedProductId: links.furn_salone_pensili_tv ?? febalPrimaryLinkedId,
       groupId: 'group_febal',
       groupLabel: 'Febal Casa',
       groupPrimaryId: 'furn_salone_madia',
@@ -11501,6 +11508,44 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       groupLabel: 'Telecamerina Wi-Fi',
       groupPrimaryId: 'furn_salone_telecamera',
       groupRoleLabel: 'Salone (su cassettoni)',
+    },
+    {
+      id: 'furn_salone_lampada_rossa',
+      kind: 'table_lamp',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Lampada Rossa Pigna',
+      subtitle: 'Ceramica siciliana bordeaux con paralume · Lato sinistro sopra i cassettoni TV',
+      widthM: 0.34,
+      depthM: 0.34,
+      heightM: 0.66,
+      baseY: cassettoniHeightM,
+      spanX: 0.34,
+      spanZ: 0.34,
+      cx: r3(cassettoniCx - cassettoniWidthM / 2 + 0.25),
+      cz: r3(cassettoniCz - 0.055),
+      orientation: 'nord',
+      colorHex: '#6b1020',
+      linkedProductId: links.furn_salone_lampada_rossa,
+    },
+    {
+      id: 'furn_salone_alexa_bianca',
+      kind: 'smart_speaker',
+      roomId: 'salone',
+      roomName: 'Salone',
+      label: 'Alexa Bianca (Echo Dot)',
+      subtitle: 'Altoparlante smart bianco · Lato sinistro vicino alla TV',
+      widthM: 0.11,
+      depthM: 0.11,
+      heightM: 0.1,
+      baseY: cassettoniHeightM,
+      spanX: 0.11,
+      spanZ: 0.11,
+      cx: r3(cassettoniCx - cassettoniWidthM / 2 + 0.69),
+      cz: r3(cassettoniCz - 0.02),
+      orientation: 'nord',
+      colorHex: '#f1f5f9',
+      linkedProductId: links.furn_salone_alexa_bianca,
     },
     {
       id: 'furn_salone_tv',

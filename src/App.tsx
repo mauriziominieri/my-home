@@ -996,7 +996,9 @@ import {
   articleToReminder,
   articleToReminderConfig,
   buildDailyReminderDigestText,
+  BUTCHER_ORDER_REMINDER_ID,
   computeReminderLifecycle,
+  dedupeButcherReminders,
   formatIsoToItDate,
   REMINDERS_CONFIG_DOC_ID,
   reminderConfigToArticlePayload,
@@ -1900,6 +1902,24 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavSection>(() => resolveInitialNavSection());
   const activeNavRef = useRef<NavSection>(activeNav);
   activeNavRef.current = activeNav;
+  const [mappaMounted, setMappaMounted] = useState<boolean>(() => activeNav === 'mappa');
+  useEffect(() => {
+    if (activeNav === 'mappa') {
+      setMappaMounted(true);
+      return;
+    }
+    if (mappaMounted || activeNav !== 'ricerche') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => setMappaMounted(true), { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setMappaMounted(true), 1400);
+    return () => window.clearTimeout(timer);
+  }, [activeNav, mappaMounted]);
   const initialHashPresentRef = useRef<boolean>(
     typeof window !== 'undefined' && Boolean(window.location.hash.replace(/^#\/?/, '').trim())
   );
@@ -2344,6 +2364,7 @@ export default function App() {
   const autopilotSyncInFlightRef = useRef(false);
   const lastAutopilotSyncKeyRef = useRef<string | null>(null);
   const lastSyncedButcherReminderKeyRef = useRef<string | null>(null);
+  const butcherSyncInFlightRef = useRef(false);
   const rawSnapshotsRef = useRef<{
     uid: string | null;
     spesaOwnerUid: string | null;
@@ -7622,13 +7643,18 @@ export default function App() {
   }
 
   async function applyReminderUpserts(
-    upserts: Array<{ id?: string; payload: Omit<HomeReminderRecord, 'id'> }>
+    upserts: Array<{ id?: string; forcedId?: string; payload: Omit<HomeReminderRecord, 'id'> }>
   ) {
     for (const item of upserts) {
       if (item.id) {
         await handleUpdateArticle(item.id, reminderToArticlePayload(item.payload));
       } else {
-        await handleAddArticle(reminderToArticlePayload(item.payload), 'rem');
+        await handleAddArticle(
+          reminderToArticlePayload(item.payload),
+          'rem',
+          undefined,
+          item.forcedId ? { forcedId: item.forcedId } : undefined
+        );
       }
     }
   }
@@ -8144,59 +8170,73 @@ export default function App() {
     if (!state.lastButcherOrderDate || !/^\d{4}-\d{2}-\d{2}$/.test(state.lastButcherOrderDate)) {
       return;
     }
-    const { durationMonths, durationDays } = parseButcherCadenceDuration(state.butcherCadence);
-    const butcherTitle = `Riordino ${state.butcherName || 'macelleria'}`;
-    const cadenceLabel = state.butcherCadence || '1 mese e mezzo';
-    const notesText = `Scorta di ${cadenceLabel} terminata (${state.butcherName}${
-      state.butcherPhone ? ` · ${state.butcherPhone}` : ''
-    }): probabilmente hai consumato tutto in freezer, verifica i tagli e rifai l'ordine.`;
+    if (butcherSyncInFlightRef.current) return;
+    butcherSyncInFlightRef.current = true;
+    try {
+      const { durationMonths, durationDays } = parseButcherCadenceDuration(state.butcherCadence);
+      const butcherTitle = `Riordino ${state.butcherName || 'macelleria'}`;
+      const cadenceLabel = state.butcherCadence || '1 mese e mezzo';
+      const notesText = `Scorta di ${cadenceLabel} terminata (${state.butcherName}${
+        state.butcherPhone ? ` · ${state.butcherPhone}` : ''
+      }): probabilmente hai consumato tutto in freezer, verifica i tagli e rifai l'ordine.`;
 
-    const existing = getLatestCarSnapshot().reminders.find(
-      (r) => r.sourceDocId === GROCERY_MEAT_FISH_DOC_ID
-    );
+      const dedupedAll = dedupeButcherReminders(
+        getLatestCarSnapshot().reminders,
+        GROCERY_MEAT_FISH_DOC_ID
+      );
+      const existing = dedupedAll.find((r) => r.sourceDocId === GROCERY_MEAT_FISH_DOC_ID);
 
-    const alreadyAligned =
-      existing &&
-      !existing.completed &&
-      existing.startDate === state.lastButcherOrderDate &&
-      (existing.durationYears || 0) === 0 &&
-      (existing.durationMonths || 0) === durationMonths &&
-      (existing.durationDays || 0) === durationDays &&
-      existing.title === butcherTitle &&
-      existing.notifyEnabled;
+      const alreadyAligned =
+        existing &&
+        !existing.completed &&
+        existing.startDate === state.lastButcherOrderDate &&
+        (existing.durationYears || 0) === 0 &&
+        (existing.durationMonths || 0) === durationMonths &&
+        (existing.durationDays || 0) === durationDays &&
+        existing.title === butcherTitle &&
+        existing.notifyEnabled;
 
-    if (alreadyAligned) return;
+      if (alreadyAligned) return;
 
-    const payload: Omit<HomeReminderRecord, 'id'> = {
-      title: butcherTitle,
-      category: 'altro',
-      startDate: state.lastButcherOrderDate,
-      durationYears: 0,
-      durationMonths,
-      durationDays,
-      notifyEnabled: true,
-      leadMonths: 0,
-      leadDays: 0,
-      notifyEmail: true,
-      notifyWhatsapp: true,
-      renewable: true,
-      completed: false,
-      completedDate: undefined,
-      lastNotifiedDate:
-        existing && existing.startDate === state.lastButcherOrderDate
-          ? existing.lastNotifiedDate
-          : undefined,
-      lastRenewalDate: state.lastButcherOrderDate,
-      renewalCount:
-        existing && existing.startDate !== state.lastButcherOrderDate
-          ? (existing.renewalCount || 0) + 1
-          : existing?.renewalCount || 0,
-      notes: notesText,
-      sourceDocId: GROCERY_MEAT_FISH_DOC_ID,
-    };
+      const payload: Omit<HomeReminderRecord, 'id'> = {
+        title: butcherTitle,
+        category: 'altro',
+        startDate: state.lastButcherOrderDate,
+        durationYears: 0,
+        durationMonths,
+        durationDays,
+        notifyEnabled: true,
+        leadMonths: 0,
+        leadDays: 0,
+        notifyEmail: true,
+        notifyWhatsapp: true,
+        renewable: true,
+        completed: false,
+        completedDate: undefined,
+        lastNotifiedDate:
+          existing && existing.startDate === state.lastButcherOrderDate
+            ? existing.lastNotifiedDate
+            : undefined,
+        lastRenewalDate: state.lastButcherOrderDate,
+        renewalCount:
+          existing && existing.startDate !== state.lastButcherOrderDate
+            ? (existing.renewalCount || 0) + 1
+            : existing?.renewalCount || 0,
+        notes: notesText,
+        sourceDocId: GROCERY_MEAT_FISH_DOC_ID,
+      };
 
-    lastSyncedButcherReminderKeyRef.current = `${state.lastButcherOrderDate}|${cadenceLabel}|${state.butcherName}`;
-    await applyReminderUpserts([{ id: existing?.id, payload }]);
+      lastSyncedButcherReminderKeyRef.current = `${state.lastButcherOrderDate}|${state.butcherCadence}|${state.butcherName}`;
+      await applyReminderUpserts([
+        {
+          id: existing?.id,
+          forcedId: existing ? undefined : BUTCHER_ORDER_REMINDER_ID,
+          payload,
+        },
+      ]);
+    } finally {
+      butcherSyncInFlightRef.current = false;
+    }
   }
 
   async function handleSyncGroceryMeatFish(nextState: GroceryMeatFishState) {
@@ -8218,6 +8258,9 @@ export default function App() {
         title: `Carne & Pesce (${meatSelectedCount} tagli · ${fishToBuyCount} pesce)`,
         actionLabel: 'Ordine carne e pesce aggiornato',
       });
+      if (stampedState.lastButcherOrderDate) {
+        lastSyncedButcherReminderKeyRef.current = `${stampedState.lastButcherOrderDate}|${stampedState.butcherCadence}|${stampedState.butcherName}`;
+      }
       setMeatFishState(stampedState);
       writeCachedMeatFishState(stampedState);
       await liveSetDoc(doc(db, path), payload);
@@ -9865,7 +9908,11 @@ export default function App() {
   }, [canEdit, dataOwnerUid, staleNonExpiringDocReminders]);
 
   const reminders = useMemo<HomeReminderRecord[]>(
-    () => rawReminders.filter((r) => !staleNonExpiringReminderIds.has(r.id)),
+    () =>
+      dedupeButcherReminders(
+        rawReminders.filter((r) => !staleNonExpiringReminderIds.has(r.id)),
+        GROCERY_MEAT_FISH_DOC_ID
+      ),
     [rawReminders, staleNonExpiringReminderIds]
   );
 
@@ -12343,20 +12390,26 @@ export default function App() {
             />
           )}
 
-          {activeNav === 'mappa' && (
-            <MappaView
-              articles={effectiveMappaArticles}
-              articlesLoaded={effectiveMappaArticlesLoaded}
-              researches={productResearches}
-              readOnly={!canEdit}
-              onSaveConfig={handleSaveMappaConfig}
-              focusFurnitureRequest={mapFocusFurnitureRequest}
-              onConsumeFocusFurniture={() => setMapFocusFurnitureRequest(null)}
-              onOpenProductResearch={(researchId) => {
-                setResearchesFocusRequest({ researchId, nonce: Date.now() });
-                navigateToSection('ricerche', { skipScrollTop: true });
-              }}
-            />
+          {mappaMounted && (
+            <div
+              className={activeNav === 'mappa' ? 'contents' : 'hidden'}
+              aria-hidden={activeNav !== 'mappa'}
+            >
+              <MappaView
+                isActive={activeNav === 'mappa'}
+                articles={effectiveMappaArticles}
+                articlesLoaded={effectiveMappaArticlesLoaded}
+                researches={productResearches}
+                readOnly={!canEdit}
+                onSaveConfig={handleSaveMappaConfig}
+                focusFurnitureRequest={mapFocusFurnitureRequest}
+                onConsumeFocusFurniture={() => setMapFocusFurnitureRequest(null)}
+                onOpenProductResearch={(researchId) => {
+                  setResearchesFocusRequest({ researchId, nonce: Date.now() });
+                  navigateToSection('ricerche', { skipScrollTop: true });
+                }}
+              />
+            </div>
           )}
 
           {activeNav === 'bollette' && (
