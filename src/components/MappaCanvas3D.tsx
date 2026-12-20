@@ -18,27 +18,6 @@ import {
   MappaSelection,
   resolveFurnitureEffectiveLinkedProductId,
 } from '../utils/mappaModel';
-import { buildBoilerVmcCloset } from '../utils/boilerCloset3D';
-import {
-  applyRipostiglioPanelsAnimation,
-  buildRipostiglioManifoldPanels,
-  RipostiglioPanelCoverRig,
-} from '../utils/ripostiglioManifold3D';
-import {
-  applyDehumidifierGrilleAnimation,
-  buildCorridoioDehumidifierGrille,
-} from '../utils/corridoioDehumidifier3D';
-import {
-  applyFreezerDrawerAnimations,
-  buildFridgeAndFreezer3D,
-} from '../utils/fridgeInterior3D';
-import {
-  applyInductionDrawerAnimations,
-  buildInductionDrawers3D,
-  buildOvenDrawerBakingContents,
-  buildOvenUpperPantryContents,
-  buildPantryCabinet3D,
-} from '../utils/kitchenInteriors3D';
 
 export type MappaCameraPreset =
   | { type: 'maurizio'; nonce: number }
@@ -54,7 +33,6 @@ interface MappaCanvas3DProps {
   selection: MappaSelection | null;
   onSelect: (sel: MappaSelection | null) => void;
   doorOpenByKey: Record<string, boolean>;
-  onToggleDoorKey?: (key: string) => void;
   vetrataOpenByKey: Record<string, boolean>;
   curtainOpenByKey?: Record<string, boolean>;
   showRoomLabels: boolean;
@@ -911,7 +889,6 @@ export function MappaCanvas3D({
   selection,
   onSelect,
   doorOpenByKey,
-  onToggleDoorKey,
   vetrataOpenByKey,
   curtainOpenByKey = {},
   showRoomLabels,
@@ -933,8 +910,6 @@ export function MappaCanvas3D({
   onSelectRef.current = onSelect;
   const doorOpenByKeyRef = useRef(doorOpenByKey);
   doorOpenByKeyRef.current = doorOpenByKey;
-  const onToggleDoorKeyRef = useRef(onToggleDoorKey);
-  onToggleDoorKeyRef.current = onToggleDoorKey;
   const vetrataOpenByKeyRef = useRef(vetrataOpenByKey);
   vetrataOpenByKeyRef.current = vetrataOpenByKey;
   const curtainOpenByKeyRef = useRef(curtainOpenByKey);
@@ -1229,20 +1204,14 @@ export function MappaCanvas3D({
       }
     >();
     let laundryCabinetDoorPivot: THREE.Group | null = null;
-    let boilerDoorLeftPivot: THREE.Group | null = null;
-    let boilerDoorRightPivot: THREE.Group | null = null;
     let ovenDrawerSlideGroup: THREE.Group | null = null;
     let ovenUpperDoorPivot: THREE.Group | null = null;
     let ovenDoorPivot: THREE.Group | null = null;
     let microwaveDoorPivot: THREE.Group | null = null;
     let fridgeUpperDoorPivot: THREE.Group | null = null;
     let fridgeLowerDoorPivot: THREE.Group | null = null;
-    let fridgeFreezerDrawers: THREE.Group[] = [];
     let pantryUpperDoorPivot: THREE.Group | null = null;
     let pantryLowerDoorPivot: THREE.Group | null = null;
-    let inductionTopDrawerSlide: THREE.Group | null = null;
-    let inductionBotDrawerSlide: THREE.Group | null = null;
-    let inductionCutleryTraySlide: THREE.Group | null = null;
     let dishwasherDoorPivot: THREE.Group | null = null;
     let peninsulaPantryDoorPivot: THREE.Group | null = null;
     let kitchenHoodDoorPivot: THREE.Group | null = null;
@@ -1257,9 +1226,6 @@ export function MappaCanvas3D({
     let ripostiglioHookPivots: THREE.Group[] = [];
     let mauJunctionCoverGroup: THREE.Group | null = null;
     let mauJunctionScrewGroups: THREE.Group[] = [];
-    let ripPanelsCoverRigs: RipostiglioPanelCoverRig[] = [];
-    let corrDehumidGrillePivot: THREE.Group | null = null;
-    let corrDehumidFilterGroup: THREE.Group | null = null;
     let bedLiftPivot: THREE.Group | null = null;
     const nightstandDrawersById = new Map<string, THREE.Group[]>();
     let dresserDrawerGroups: THREE.Group[] = [];
@@ -1655,12 +1621,6 @@ export function MappaCanvas3D({
           apply(curRatio);
         };
 
-        animateKitchenPivot('terrazza_caldaia_sportelli', boilerDoorLeftPivot, (r) => {
-          const swingRad = r * (Math.PI * 0.56);
-          if (boilerDoorLeftPivot) boilerDoorLeftPivot.rotation.y = swingRad;
-          if (boilerDoorRightPivot) boilerDoorRightPivot.rotation.y = -swingRad;
-        });
-
         animateKitchenPivot('cucina_forno_cassettone', ovenDrawerSlideGroup, (r) => {
           if (ovenDrawerSlideGroup) ovenDrawerSlideGroup.position.z = r * 0.36;
         });
@@ -1674,71 +1634,17 @@ export function MappaCanvas3D({
           if (microwaveDoorPivot) microwaveDoorPivot.rotation.y = -r * (Math.PI * 0.55);
         });
         animateKitchenPivot('cucina_frigo_sup', fridgeUpperDoorPivot, (r) => {
-          if (fridgeUpperDoorPivot) fridgeUpperDoorPivot.rotation.y = -r * (Math.PI * 0.48);
+          if (fridgeUpperDoorPivot) fridgeUpperDoorPivot.rotation.y = -r * (Math.PI * 0.46);
         });
         animateKitchenPivot('cucina_frigo_inf', fridgeLowerDoorPivot, (r) => {
-          if (fridgeLowerDoorPivot) fridgeLowerDoorPivot.rotation.y = -r * (Math.PI * 0.48);
+          if (fridgeLowerDoorPivot) fridgeLowerDoorPivot.rotation.y = -r * (Math.PI * 0.46);
         });
-        if (fridgeFreezerDrawers.length === 3) {
-          const freezerDoorR =
-            currentOpenRatios.get('cucina_frigo_inf') ??
-            (doorOpenByKeyRef.current['cucina_frigo_inf'] ? 1 : 0);
-          animateKitchenPivot(
-            'cucina_freezer_cassetto_1',
-            fridgeFreezerDrawers[2],
-            () => {}
-          );
-          animateKitchenPivot(
-            'cucina_freezer_cassetto_2',
-            fridgeFreezerDrawers[1],
-            () => {}
-          );
-          animateKitchenPivot(
-            'cucina_freezer_cassetto_3',
-            fridgeFreezerDrawers[0],
-            () => {}
-          );
-          applyFreezerDrawerAnimations(
-            fridgeFreezerDrawers,
-            [
-              currentOpenRatios.get('cucina_freezer_cassetto_3') ?? 0,
-              currentOpenRatios.get('cucina_freezer_cassetto_2') ?? 0,
-              currentOpenRatios.get('cucina_freezer_cassetto_1') ?? 0,
-            ],
-            freezerDoorR
-          );
-        }
         animateKitchenPivot('cucina_dispensa_sup', pantryUpperDoorPivot, (r) => {
           if (pantryUpperDoorPivot) pantryUpperDoorPivot.rotation.y = r * (Math.PI * 0.55);
         });
         animateKitchenPivot('cucina_dispensa_inf', pantryLowerDoorPivot, (r) => {
           if (pantryLowerDoorPivot) pantryLowerDoorPivot.rotation.y = r * (Math.PI * 0.55);
         });
-        if (inductionTopDrawerSlide || inductionBotDrawerSlide) {
-          animateKitchenPivot(
-            'cucina_induzione_sup',
-            inductionTopDrawerSlide,
-            () => {}
-          );
-          animateKitchenPivot(
-            'cucina_induzione_inf',
-            inductionBotDrawerSlide,
-            () => {}
-          );
-          animateKitchenPivot(
-            'cucina_induzione_posate',
-            inductionCutleryTraySlide,
-            () => {}
-          );
-          applyInductionDrawerAnimations(
-            inductionTopDrawerSlide,
-            inductionBotDrawerSlide,
-            inductionCutleryTraySlide,
-            currentOpenRatios.get('cucina_induzione_sup') ?? 0,
-            currentOpenRatios.get('cucina_induzione_inf') ?? 0,
-            currentOpenRatios.get('cucina_induzione_posate') ?? 0
-          );
-        }
         animateKitchenPivot('cucina_lavastoviglie_anta', dishwasherDoorPivot, (r) => {
           if (dishwasherDoorPivot) dishwasherDoorPivot.rotation.x = r * (Math.PI * 0.45);
         });
@@ -1790,24 +1696,6 @@ export function MappaCanvas3D({
               sg.position.x = 0.0118 + r * 0.026;
               sg.rotation.x = r * Math.PI * 2.5;
             }
-          }
-        );
-        animateKitchenPivot(
-          'ripostiglio_pannelli_derivazione',
-          ripPanelsCoverRigs[0]?.pivot ?? null,
-          (r) => {
-            applyRipostiglioPanelsAnimation(ripPanelsCoverRigs, r);
-          }
-        );
-        animateKitchenPivot(
-          'corridoio_grata_deumidificatore',
-          corrDehumidGrillePivot,
-          (r) => {
-            applyDehumidifierGrilleAnimation(
-              corrDehumidGrillePivot,
-              corrDehumidFilterGroup,
-              r
-            );
           }
         );
         animateKitchenPivot('matrimoniale_letto_contenitore', bedLiftPivot, (r) => {
@@ -1931,20 +1819,14 @@ export function MappaCanvas3D({
       furnitureVisuals.clear();
       curtainVisuals.clear();
       laundryCabinetDoorPivot = null;
-      boilerDoorLeftPivot = null;
-      boilerDoorRightPivot = null;
       ovenDrawerSlideGroup = null;
       ovenUpperDoorPivot = null;
       ovenDoorPivot = null;
       microwaveDoorPivot = null;
       fridgeUpperDoorPivot = null;
       fridgeLowerDoorPivot = null;
-      fridgeFreezerDrawers = [];
       pantryUpperDoorPivot = null;
       pantryLowerDoorPivot = null;
-      inductionTopDrawerSlide = null;
-      inductionBotDrawerSlide = null;
-      inductionCutleryTraySlide = null;
       dishwasherDoorPivot = null;
       peninsulaPantryDoorPivot = null;
       kitchenHoodDoorPivot = null;
@@ -1959,9 +1841,6 @@ export function MappaCanvas3D({
       ripostiglioHookPivots = [];
       mauJunctionCoverGroup = null;
       mauJunctionScrewGroups = [];
-      ripPanelsCoverRigs = [];
-      corrDehumidGrillePivot = null;
-      corrDehumidFilterGroup = null;
       bedLiftPivot = null;
       nightstandDrawersById.clear();
       dresserDrawerGroups = [];
@@ -2736,19 +2615,9 @@ export function MappaCanvas3D({
             }
           }
 
-          // Side-scoped raycast proxy & wall-thickness-only portion highlight.
-          // Keep door/upper proxies close to the wall face so they don't protrude ~5cm into the room
-          // and block neighboring narrow cornice trims from oblique camera angles.
-          const wallHalf = wallD / 2;
-          const corniceHalf = corniceDepth / 2;
-          const sideDepth = wallHalf + 0.021;
+          // Side-scoped raycast proxy & wall-thickness-only portion highlight
+          const sideDepth = corniceDepth / 2 + 0.036;
           const sideCenterZ = nLocal * (sideDepth / 2 + 0.001);
-          const corniceProxyDepth = Math.max(corniceHalf + 0.006, wallHalf + 0.025);
-          const corniceProxyCenterZ = nLocal * (corniceProxyDepth / 2 + 0.001);
-          const opNormal2D = {
-            nx: op.orientation === 'v' ? (op.inwardNormalX || 1) : 0,
-            nz: op.orientation === 'v' ? 0 : (op.inwardNormalZ || -1),
-          };
 
           const proxyGeo = new THREE.BoxGeometry(op.widthM, op.heightM, sideDepth);
           const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -2756,7 +2625,6 @@ export function MappaCanvas3D({
           proxy.position.set(0, op.heightM / 2, sideCenterZ);
           proxy.layers.enable(1);
           proxy.userData.selection = doorLeafSel;
-          proxy.userData.normal2D = opNormal2D;
           group.add(proxy);
           clickableTargets.push(proxy);
 
@@ -2816,13 +2684,12 @@ export function MappaCanvas3D({
 
               if (corniceSel) {
                 const cProxy = new THREE.Mesh(
-                  new THREE.BoxGeometry(cSide, op.heightM + cTop, corniceProxyDepth),
+                  new THREE.BoxGeometry(cSide, op.heightM + cTop, sideDepth),
                   proxyMat
                 );
-                cProxy.position.set(lx, (op.heightM + cTop) / 2, corniceProxyCenterZ);
+                cProxy.position.set(lx, (op.heightM + cTop) / 2, sideCenterZ);
                 cProxy.layers.enable(1);
                 cProxy.userData.selection = corniceSel;
-                cProxy.userData.normal2D = opNormal2D;
                 group.add(cProxy);
                 clickableTargets.push(cProxy);
               }
@@ -2978,7 +2845,6 @@ export function MappaCanvas3D({
             upperProxy.position.set(0, upperY, sideCenterZ);
             upperProxy.layers.enable(1);
             upperProxy.userData.selection = doorUpperSel;
-            upperProxy.userData.normal2D = opNormal2D;
             group.add(upperProxy);
             clickableTargets.push(upperProxy);
 
@@ -4186,7 +4052,6 @@ export function MappaCanvas3D({
         plane.rotation.y = yaw;
         plane.renderOrder = 4;
         plane.userData.selection = { kind: 'face', face } satisfies MappaSelection;
-        plane.userData.normal2D = { nx: face.nx, nz: face.nz };
         modelRoot.add(plane);
         if (!isSegmentedTerraceFace) {
           plane.layers.enable(1);
@@ -4438,8 +4303,7 @@ export function MappaCanvas3D({
           if (!opMatch) return null;
           const cDepth = opMatch.corniceDepthM ?? opMatch.wallThicknessM + 0.032;
           const cProtrude = Math.max(0, (cDepth - opMatch.wallThicknessM) / 2);
-          // Stay ahead of door-shoulder wall face planes (0.019) and wall segPlanes (0.022)
-          return Math.max(cProtrude + 0.004, 0.024);
+          return cProtrude + 0.002;
         };
 
         let accum = 0;
@@ -4815,9 +4679,6 @@ export function MappaCanvas3D({
             );
             segPlane.rotation.y = cgYaw;
             segPlane.renderOrder = 5;
-            if (!isDualFaceScreen) {
-              segPlane.userData.normal2D = { nx: cg.nx, nz: cg.nz };
-            }
             if (seg.targetKind === 'face') {
               const faceMatch = faceById.get(seg.targetId);
               if (faceMatch) {
@@ -6157,44 +6018,24 @@ export function MappaCanvas3D({
             addZoccolino(tNorthWestX, tMaurNorthExtZ, vStart, tMaurNorthExtZ, 0, -1);
             addZoccolino(vEnd, tMaurNorthExtZ, tMaurEastX, tMaurNorthExtZ, 0, -1);
 
-            // Recessed openable boiler & VMC utility closet West of Vetrata Maurizio (terrazzaest10)
+            // Recessed white utility / boiler doors West of Vetrata Maurizio (seen on left in terrazzaest10)
             const utilSpan = Math.max(0.4, vStart - tNorthWestX - 0.18);
             if (utilSpan > 0.45) {
               const utilCx = tNorthWestX + 0.09 + utilSpan / 2;
-              const tExtVal = cur.config.exteriorWallThicknessM;
-              const backWallT = Math.min(0.05, tExtVal * 0.25);
-              const nicheBackZ = -backWallT;
-              const closet = buildBoilerVmcCloset({
-                utilCx,
-                utilSpan,
-                baseY: 0.12,
-                heightM: 2.08,
-                frontZ: tMaurNorthExtZ,
-                nicheBackZ,
-                isDark: dark,
-                isSoftwareGl,
-                maxAnisotropy: maxAniso,
-                aluChannelMat,
-                boilerDoorMat,
-              });
-              modelRoot.add(closet.group);
-              boilerDoorLeftPivot = closet.leftDoorPivot;
-              boilerDoorRightPivot = closet.rightDoorPivot;
-
-              const boilerFace = cur.faces.find((f) => f.id === 'face_terrazza_casa_nord');
-              const boilerSelection: MappaSelection | undefined = boilerFace
-                ? {
-                    kind: 'face',
-                    face: boilerFace,
-                    compositeGroupId: 'composite_terrazza_casa_nord',
-                    compositeSegmentId: 'seg_terr_casa_nord_caldaia',
-                  }
-                : undefined;
-              for (const dm of closet.doorClickMeshes) {
-                dm.layers.enable(1);
-                dm.userData.selection = boilerSelection;
-                dm.userData.toggleDoorKey = 'terrazza_caldaia_sportelli';
-                clickableTargets.push(dm);
+              const utilFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(utilSpan, 2.08, 0.018),
+                aluChannelMat
+              );
+              utilFrame.position.set(utilCx, 0.12 + 1.04, tMaurNorthExtZ - 0.008);
+              modelRoot.add(utilFrame);
+              for (const side of [-1, 1]) {
+                const doorW = utilSpan / 2 - 0.025;
+                const door = new THREE.Mesh(
+                  new THREE.BoxGeometry(doorW, 2.02, 0.022),
+                  boilerDoorMat
+                );
+                door.position.set(utilCx + side * (utilSpan / 4), 0.12 + 1.01, tMaurNorthExtZ - 0.014);
+                modelRoot.add(door);
               }
             }
           } else {
@@ -9261,7 +9102,16 @@ export function MappaCanvas3D({
           plinthMesh.position.set(0, floorY + plinthH / 2, -0.02);
           kitchenSub.add(plinthMesh);
 
-          // Matte white carcase (built per-bay below so induction drawers open into a real hollow cavity)
+          // Matte white carcase + recessed dark Gola groove strip
+          const bodyMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(W, doorH, D - 0.022),
+            kWhiteMat
+          );
+          bodyMesh.position.set(0, floorY + plinthH + doorH / 2, -0.011);
+          bodyMesh.castShadow = !isSoftwareGl;
+          bodyMesh.receiveShadow = true;
+          kitchenSub.add(bodyMesh);
+
           const golaMesh = new THREE.Mesh(
             new THREE.BoxGeometry(W, golaH, D - 0.018),
             kGolaMat
@@ -9290,78 +9140,9 @@ export function MappaCanvas3D({
           for (const spec of modSpecs) {
             const mw = (spec.target?.widthM ?? usableW * spec.frac) * wScale;
             const mx = cursorX + mw / 2;
-            const bayBodyW = mw + modGap;
             cursorX += mw + modGap;
             const modTopY = floorY + plinthH + doorH;
-            const isInductionBay = spec.target?.id === 'furn_cuc_cassettoni_induzione';
-
-            if (!isInductionBay) {
-              const bayBody = new THREE.Mesh(
-                new THREE.BoxGeometry(bayBodyW, doorH, D - 0.022),
-                kWhiteMat
-              );
-              bayBody.position.set(mx, floorY + plinthH + doorH / 2, -0.011);
-              bayBody.castShadow = !isSoftwareGl;
-              bayBody.receiveShadow = true;
-              kitchenSub.add(bayBody);
-            }
-
-            if (isInductionBay) {
-              const midGolaH = 0.018;
-              const topDrawerH = (doorH - midGolaH - 0.004) * 0.45;
-              const botDrawerH = doorH - midGolaH - 0.004 - topDrawerH;
-              const topY = floorY + plinthH + botDrawerH + midGolaH + topDrawerH / 2;
-              const botY = floorY + plinthH + botDrawerH / 2;
-
-              const builtInd = buildInductionDrawers3D({
-                mx,
-                mw,
-                floorY,
-                plinthH,
-                doorH,
-                D,
-                topDrawerH,
-                botDrawerH,
-                midGolaH,
-                topY,
-                botY,
-                kWhiteMat,
-                kGolaMat,
-                isDark: dark,
-                isSoftwareGl,
-              });
-              kitchenSub.add(builtInd.carcassGroup);
-              kitchenSub.add(builtInd.topDrawerSlide);
-              kitchenSub.add(builtInd.botDrawerSlide);
-              inductionTopDrawerSlide = builtInd.topDrawerSlide;
-              inductionBotDrawerSlide = builtInd.botDrawerSlide;
-              inductionCutleryTraySlide = builtInd.cutleryTraySlide;
-
-              const initTopR =
-                currentOpenRatios.get('cucina_induzione_sup') ??
-                (doorOpenByKeyRef.current['cucina_induzione_sup'] ? 1 : 0);
-              const initBotR =
-                currentOpenRatios.get('cucina_induzione_inf') ??
-                (doorOpenByKeyRef.current['cucina_induzione_inf'] ? 1 : 0);
-              const initCutR =
-                currentOpenRatios.get('cucina_induzione_posate') ??
-                (doorOpenByKeyRef.current['cucina_induzione_posate'] ? 1 : 0);
-              applyInductionDrawerAnimations(
-                inductionTopDrawerSlide,
-                inductionBotDrawerSlide,
-                inductionCutleryTraySlide,
-                initTopR,
-                initBotR,
-                initCutR
-              );
-
-              builtInd.topDrawerFront.userData.toggleDoorKey = 'cucina_induzione_sup';
-              registerKitchenHit(builtInd.topDrawerFront, spec.target ?? furn);
-              builtInd.botDrawerFront.userData.toggleDoorKey = 'cucina_induzione_inf';
-              registerKitchenHit(builtInd.botDrawerFront, spec.target ?? furn);
-              builtInd.cutleryClickMesh.userData.toggleDoorKey = 'cucina_induzione_posate';
-              registerKitchenHit(builtInd.cutleryClickMesh, spec.target ?? furn);
-            } else if (spec.drawers) {
+            if (spec.drawers) {
               const midGolaH = 0.018;
               const topDrawerH = (doorH - midGolaH - 0.004) * 0.45;
               const botDrawerH = doorH - midGolaH - 0.004 - topDrawerH;
@@ -10402,21 +10183,15 @@ export function MappaCanvas3D({
           colPlinth.position.set(0, floorY + plinthH / 2 - baseOffY, -0.02);
           colSub.add(colPlinth);
 
-          // Main carcase body (skip solid box for fridge, pantry & oven column so interiors show cleanly inside)
-          if (
-            furn.kind !== 'kitchen_fridge' &&
-            furn.kind !== 'kitchen_pantry' &&
-            furn.kind !== 'kitchen_oven'
-          ) {
-            const colBody = new THREE.Mesh(
-              new THREE.BoxGeometry(W - 0.004, colDoorH, D - 0.022),
-              colWhiteMat
-            );
-            colBody.position.set(0, floorY + plinthH + colDoorH / 2 - baseOffY, -0.011);
-            colBody.castShadow = !isSoftwareGl;
-            colBody.receiveShadow = true;
-            colSub.add(colBody);
-          }
+          // Main carcase body
+          const colBody = new THREE.Mesh(
+            new THREE.BoxGeometry(W - 0.004, colDoorH, D - 0.022),
+            colWhiteMat
+          );
+          colBody.position.set(0, floorY + plinthH + colDoorH / 2 - baseOffY, -0.011);
+          colBody.castShadow = !isSoftwareGl;
+          colBody.receiveShadow = true;
+          colSub.add(colBody);
 
           if (furn.kind === 'kitchen_oven') {
             // 66 cm central column = 3.5 cm metallic grey gola on left & right + 59 cm appliance bay
@@ -10492,41 +10267,20 @@ export function MappaCanvas3D({
               metalness: 0.08,
             });
 
-            // Hollow outer carcass shell for oven column (keeps oven/microwave recessed & lets upper cupboard + lower baking drawer open deeply)
-            const ovFrontZ = D / 2 - 0.022;
-            const ovBackZ = -D / 2;
-            const ovCarcDepth = ovFrontZ - ovBackZ;
-            const ovWallT = 0.024;
-            const ovBaseY = floorY + plinthH - baseOffY;
-            const ovMidZ = (ovBackZ + ovFrontZ) / 2;
-            for (const [cw, ch, cd, cx, cy, cz] of [
-              [ovWallT, colDoorH, ovCarcDepth, -W / 2 + ovWallT / 2, ovBaseY + colDoorH / 2, ovMidZ],
-              [ovWallT, colDoorH, ovCarcDepth, W / 2 - ovWallT / 2, ovBaseY + colDoorH / 2, ovMidZ],
-              [W - 0.004, colDoorH, 0.02, 0, ovBaseY + colDoorH / 2, ovBackZ + 0.01],
-              [W - 0.004, ovWallT, ovCarcDepth, 0, ovBaseY + colDoorH - ovWallT / 2, ovMidZ],
-              [W - 0.004, ovWallT, ovCarcDepth, 0, ovBaseY + ovWallT / 2, ovMidZ],
-              // Shelf divider right above lower drawer (under oven)
-              [bayW, 0.018, ovCarcDepth, 0, ovBaseY + lowerDoorH + 0.004, ovMidZ],
-              // Shelf divider above microwave (floor of upper cupboard)
-              [bayW, 0.018, ovCarcDepth, 0, floorY + plinthH + lowerDoorH + 0.008 + furn.heightM + 0.012 + 0.38 - baseOffY, ovMidZ],
-            ] as const) {
-              const shellPart = new THREE.Mesh(
-                new THREE.BoxGeometry(cw, ch, cd),
-                colWhiteMat
-              );
-              shellPart.position.set(cx, cy, cz);
-              shellPart.castShadow = !isSoftwareGl;
-              shellPart.receiveShadow = true;
-              colSub.add(shellPart);
-            }
-
-            // White backliner inside lower drawer bay (visible when drawer slides out)
+            // Crisp white recessed interior behind the lower drawer (visible when open)
             const lowerRecess = new THREE.Mesh(
-              new THREE.BoxGeometry(bayW - 0.02, lowerDoorH - 0.02, 0.016),
+              new THREE.PlaneGeometry(bayW - 0.024, lowerDoorH - 0.024),
               whiteCavityMat
             );
-            lowerRecess.position.set(0, lowerCenterY, ovBackZ + 0.028);
+            lowerRecess.position.set(0, lowerCenterY, D / 2 - 0.0212);
             colSub.add(lowerRecess);
+
+            const lowerRecessBorder = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.PlaneGeometry(bayW - 0.026, lowerDoorH - 0.026)),
+              whiteTrimMat
+            );
+            lowerRecessBorder.position.set(0, lowerCenterY, D / 2 - 0.0208);
+            colSub.add(lowerRecessBorder);
 
             const drawerSlide = new THREE.Group();
             colSub.add(drawerSlide);
@@ -10540,37 +10294,28 @@ export function MappaCanvas3D({
             lowerDoor.castShadow = !isSoftwareGl;
             drawerSlide.add(lowerDoor);
 
-            // White drawer side, back & bottom panels + baking dishes & containers inside
-            const drawerDepth = 0.42;
+            // White drawer side & bottom panels for realistic open state
+            const drawerDepth = 0.38;
             const drawerBoxH = Math.min(0.24, lowerDoorH - 0.14);
             const drawerBottomY = floorY + plinthH + 0.04 - baseOffY;
             const drawerBottom = new THREE.Mesh(
-              new THREE.BoxGeometry(bayW - 0.056, 0.016, drawerDepth),
+              new THREE.BoxGeometry(bayW - 0.06, 0.016, drawerDepth),
               whiteShelfMat
             );
             drawerBottom.position.set(0, drawerBottomY, D / 2 - 0.022 - drawerDepth / 2);
             drawerSlide.add(drawerBottom);
-            const drawerBack = new THREE.Mesh(
-              new THREE.BoxGeometry(bayW - 0.056, drawerBoxH, 0.014),
-              drawerSideMat
-            );
-            drawerBack.position.set(0, drawerBottomY + drawerBoxH / 2, D / 2 - 0.022 - drawerDepth + 0.007);
-            drawerSlide.add(drawerBack);
             for (const sx of [-1, 1] as const) {
               const drawerSide = new THREE.Mesh(
                 new THREE.BoxGeometry(0.014, drawerBoxH, drawerDepth),
                 drawerSideMat
               );
               drawerSide.position.set(
-                sx * (bayW / 2 - 0.035),
+                sx * (bayW / 2 - 0.037),
                 drawerBottomY + drawerBoxH / 2,
                 D / 2 - 0.022 - drawerDepth / 2
               );
               drawerSlide.add(drawerSide);
             }
-            drawerSlide.add(
-              buildOvenDrawerBakingContents({ bayW, drawerBottomY, D })
-            );
 
             // Initial drawer slide offset from current open state
             const initDrawerOpen = doorOpenByKeyRef.current['cucina_forno_cassettone'] ?? false;
@@ -10643,17 +10388,27 @@ export function MappaCanvas3D({
             const upperDoorH = Math.max(0.25, H - upperDoorBottomY);
             const upperCenterY = upperDoorBottomY + upperDoorH / 2 - baseOffY;
 
-            // Real deep stocked cupboard behind upper door above microwave
-            colSub.add(
-              buildOvenUpperPantryContents({
-                bayW,
-                upperDoorBottomY,
-                upperDoorH,
-                D,
-                baseOffY,
-                maxAnisotropy: maxAniso,
-              })
+            // Crisp white recessed interior + inner white shelf behind upper cupboard
+            const upperRecess = new THREE.Mesh(
+              new THREE.PlaneGeometry(bayW - 0.024, upperDoorH - 0.024),
+              whiteCavityMat
             );
+            upperRecess.position.set(0, upperCenterY, D / 2 - 0.0212);
+            colSub.add(upperRecess);
+
+            const upperRecessBorder = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.PlaneGeometry(bayW - 0.026, upperDoorH - 0.026)),
+              whiteTrimMat
+            );
+            upperRecessBorder.position.set(0, upperCenterY, D / 2 - 0.0208);
+            colSub.add(upperRecessBorder);
+
+            const upperShelf = new THREE.Mesh(
+              new THREE.BoxGeometry(bayW - 0.036, 0.012, 0.014),
+              whiteShelfMat
+            );
+            upperShelf.position.set(0, upperCenterY, D / 2 - 0.02);
+            colSub.add(upperShelf);
 
             // Hinged on North (+bayW/2) side so it opens toward Salone
             const upperDoorPivot = new THREE.Group();
@@ -10830,44 +10585,60 @@ export function MappaCanvas3D({
               opacity: 0.42,
             });
 
-            let builtFridge: ReturnType<typeof buildFridgeAndFreezer3D> | null = null;
-            let builtPantry: ReturnType<typeof buildPantryCabinet3D> | null = null;
-            if (isFridge) {
-              builtFridge = buildFridgeAndFreezer3D({
-                W,
-                D,
-                floorY,
-                plinthH,
-                lowerDoorH,
-                upperDoorH,
-                gapH,
-                isDark: dark,
-                isSoftwareGl,
-                maxAnisotropy: maxAniso,
-                colWhiteMat,
-              });
-              colSub.add(builtFridge.carcassGroup);
-              colSub.add(builtFridge.upperInteriorGroup);
-              colSub.add(builtFridge.lowerInteriorGroup);
-              colSub.add(builtFridge.highlightBox);
-              fridgeFreezerDrawers = builtFridge.freezerDrawers;
-            } else {
-              builtPantry = buildPantryCabinet3D({
-                W,
-                D,
-                floorY,
-                plinthH,
-                lowerDoorH,
-                upperDoorH,
-                gapH,
-                isDark: dark,
-                isSoftwareGl,
-                maxAnisotropy: maxAniso,
-                colWhiteMat,
-              });
-              colSub.add(builtPantry.carcassGroup);
-              colSub.add(builtPantry.contentsGroup);
-              colSub.add(builtPantry.highlightBox);
+            // Lower recess + shelves (freezer or lower pantry)
+            const lowerRecess = new THREE.Mesh(
+              new THREE.PlaneGeometry(W - 0.032, lowerDoorH - 0.028),
+              innerBackMat
+            );
+            lowerRecess.position.set(0, lowerCenterY, D / 2 - 0.0212);
+            colSub.add(lowerRecess);
+
+            const lowerRecessBorder = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.PlaneGeometry(W - 0.034, lowerDoorH - 0.03)),
+              innerTrimMat
+            );
+            lowerRecessBorder.position.set(0, lowerCenterY, D / 2 - 0.0208);
+            colSub.add(lowerRecessBorder);
+
+            for (const frac of isFridge ? [0.33, 0.66] : [0.5]) {
+              const shelfBar = new THREE.Mesh(
+                new THREE.BoxGeometry(W - 0.048, 0.012, 0.014),
+                innerShelfMat
+              );
+              shelfBar.position.set(
+                0,
+                floorY + plinthH + lowerDoorH * frac,
+                D / 2 - 0.02
+              );
+              colSub.add(shelfBar);
+            }
+
+            // Upper recess + shelves (fridge or upper pantry)
+            const upperRecess = new THREE.Mesh(
+              new THREE.PlaneGeometry(W - 0.032, upperDoorH - 0.028),
+              innerBackMat
+            );
+            upperRecess.position.set(0, upperCenterY, D / 2 - 0.0212);
+            colSub.add(upperRecess);
+
+            const upperRecessBorder = new THREE.LineSegments(
+              new THREE.EdgesGeometry(new THREE.PlaneGeometry(W - 0.034, upperDoorH - 0.03)),
+              innerTrimMat
+            );
+            upperRecessBorder.position.set(0, upperCenterY, D / 2 - 0.0208);
+            colSub.add(upperRecessBorder);
+
+            for (const frac of isFridge ? [0.24, 0.5, 0.76] : [0.33, 0.66]) {
+              const shelfBar = new THREE.Mesh(
+                new THREE.BoxGeometry(W - 0.048, 0.012, 0.014),
+                innerShelfMat
+              );
+              shelfBar.position.set(
+                0,
+                floorY + plinthH + lowerDoorH + gapH + upperDoorH * frac,
+                D / 2 - 0.02
+              );
+              colSub.add(shelfBar);
             }
 
             const lowerPivot = new THREE.Group();
@@ -10901,51 +10672,20 @@ export function MappaCanvas3D({
             upperDoor.castShadow = !isSoftwareGl;
             upperPivot.add(upperDoor);
 
-            if (isFridge && builtFridge) {
-              upperPivot.add(builtFridge.upperDoorRackGroup);
+            if (isFridge) {
               fridgeLowerDoorPivot = lowerPivot;
               fridgeUpperDoorPivot = upperPivot;
               const initInfOpen = doorOpenByKeyRef.current['cucina_frigo_inf'] ?? false;
               const initSupOpen = doorOpenByKeyRef.current['cucina_frigo_sup'] ?? false;
-              const infRatio =
-                currentOpenRatios.get('cucina_frigo_inf') ?? (initInfOpen ? 1 : 0);
-              const supRatio =
-                currentOpenRatios.get('cucina_frigo_sup') ?? (initSupOpen ? 1 : 0);
-              lowerPivot.rotation.y = swingSign * infRatio * (Math.PI * 0.48);
-              upperPivot.rotation.y = swingSign * supRatio * (Math.PI * 0.48);
-
-              useCustomSelectionParts = true;
-              const fridgeSel = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
-              customHighlightMats.push(builtFridge.highlightMat);
-
-              for (const cm of builtFridge.carcassClickMeshes) {
-                cm.layers.enable(1);
-                cm.userData.selection = fridgeSel;
-                clickableTargets.push(cm);
-              }
-              upperDoor.layers.enable(1);
-              upperDoor.userData.selection = fridgeSel;
-              upperDoor.userData.toggleDoorKey = 'cucina_frigo_sup';
-              clickableTargets.push(upperDoor);
-
-              lowerDoor.layers.enable(1);
-              lowerDoor.userData.selection = fridgeSel;
-              lowerDoor.userData.toggleDoorKey = 'cucina_frigo_inf';
-              clickableTargets.push(lowerDoor);
-
-              // Top drawer (idx 2) = cassetto 1, middle (idx 1) = cassetto 2, bottom (idx 0) = cassetto 3
-              const drawerKeys = [
-                'cucina_freezer_cassetto_3',
-                'cucina_freezer_cassetto_2',
-                'cucina_freezer_cassetto_1',
-              ];
-              builtFridge.freezerDrawerClickMeshes.forEach((dm, idx) => {
-                dm.layers.enable(1);
-                dm.userData.selection = fridgeSel;
-                dm.userData.toggleDoorKey = drawerKeys[idx];
-                clickableTargets.push(dm);
-              });
-            } else if (builtPantry) {
+              lowerPivot.rotation.y =
+                swingSign *
+                (currentOpenRatios.get('cucina_frigo_inf') ?? (initInfOpen ? 1 : 0)) *
+                (Math.PI * 0.46);
+              upperPivot.rotation.y =
+                swingSign *
+                (currentOpenRatios.get('cucina_frigo_sup') ?? (initSupOpen ? 1 : 0)) *
+                (Math.PI * 0.46);
+            } else {
               pantryLowerDoorPivot = lowerPivot;
               pantryUpperDoorPivot = upperPivot;
               const initInfOpen = doorOpenByKeyRef.current['cucina_dispensa_inf'] ?? false;
@@ -10958,24 +10698,6 @@ export function MappaCanvas3D({
                 swingSign *
                 (currentOpenRatios.get('cucina_dispensa_sup') ?? (initSupOpen ? 1 : 0)) *
                 (Math.PI * 0.55);
-
-              useCustomSelectionParts = true;
-              const pantrySel = { kind: 'furniture', furniture: furn } satisfies MappaSelection;
-              customHighlightMats.push(builtPantry.highlightMat);
-              for (const cm of builtPantry.carcassClickMeshes) {
-                cm.layers.enable(1);
-                cm.userData.selection = pantrySel;
-                clickableTargets.push(cm);
-              }
-              upperDoor.layers.enable(1);
-              upperDoor.userData.selection = pantrySel;
-              upperDoor.userData.toggleDoorKey = 'cucina_dispensa_sup';
-              clickableTargets.push(upperDoor);
-
-              lowerDoor.layers.enable(1);
-              lowerDoor.userData.selection = pantrySel;
-              lowerDoor.userData.toggleDoorKey = 'cucina_dispensa_inf';
-              clickableTargets.push(lowerDoor);
             }
           }
 
@@ -16375,53 +16097,6 @@ export function MappaCanvas3D({
               coverGroup.add(screwGroup);
               mauJunctionScrewGroups.push(screwGroup);
             }
-          } else if (furn.id === 'furn_rip_pannelli_derivazione') {
-            useCustomSelectionParts = true;
-            const built = buildRipostiglioManifoldPanels({
-              totalWidth: sx,
-              maxHeight: h,
-              depth: sz,
-              isDark: dark,
-              isSoftwareGl,
-              maxAnisotropy: maxAniso,
-            });
-            furnGroup.add(built.group);
-            ripPanelsCoverRigs = built.coverRigs;
-            const furnSelection = {
-              kind: 'furniture',
-              furniture: furn,
-            } satisfies MappaSelection;
-            for (const cm of built.clickMeshes) {
-              cm.layers.enable(1);
-              cm.userData.selection = furnSelection;
-              cm.userData.toggleDoorKey = 'ripostiglio_pannelli_derivazione';
-              alwaysVisibleFurnClickables.push(cm);
-            }
-            customHighlightMats.push(...built.highlightMats);
-          } else if (furn.id === 'furn_corr_grata_deumidificatore') {
-            useCustomSelectionParts = true;
-            const built = buildCorridoioDehumidifierGrille({
-              width: sz,
-              height: h,
-              depth: sx,
-              isDark: dark,
-              isSoftwareGl,
-              maxAnisotropy: maxAniso,
-            });
-            furnGroup.add(built.group);
-            corrDehumidGrillePivot = built.grillePivot;
-            corrDehumidFilterGroup = built.filterSlideGroup;
-            const furnSelection = {
-              kind: 'furniture',
-              furniture: furn,
-            } satisfies MappaSelection;
-            for (const cm of built.clickMeshes) {
-              cm.layers.enable(1);
-              cm.userData.selection = furnSelection;
-              cm.userData.toggleDoorKey = 'corridoio_grata_deumidificatore';
-              alwaysVisibleFurnClickables.push(cm);
-            }
-            customHighlightMats.push(...built.highlightMats);
           }
         }
 
@@ -17089,15 +16764,6 @@ export function MappaCanvas3D({
         laundryCabinetDoorPivot.rotation.y = -cabRatio * (Math.PI * 0.53);
       }
 
-      if (boilerDoorLeftPivot && boilerDoorRightPivot) {
-        const isBoilerOpen = doorOpenByKeyRef.current['terrazza_caldaia_sportelli'] ?? false;
-        const bRatio = currentOpenRatios.get('terrazza_caldaia_sportelli') ?? (isBoilerOpen ? 1 : 0);
-        currentOpenRatios.set('terrazza_caldaia_sportelli', bRatio);
-        const swingRad = bRatio * (Math.PI * 0.56);
-        boilerDoorLeftPivot.rotation.y = swingRad;
-        boilerDoorRightPivot.rotation.y = -swingRad;
-      }
-
       if (ovenDrawerSlideGroup) {
         const drawerRatio =
           currentOpenRatios.get('cucina_forno_cassettone') ??
@@ -17131,32 +16797,14 @@ export function MappaCanvas3D({
           currentOpenRatios.get('cucina_frigo_sup') ??
           (doorOpenByKeyRef.current['cucina_frigo_sup'] ? 1 : 0);
         currentOpenRatios.set('cucina_frigo_sup', r);
-        fridgeUpperDoorPivot.rotation.y = -r * (Math.PI * 0.48);
+        fridgeUpperDoorPivot.rotation.y = -r * (Math.PI * 0.46);
       }
       if (fridgeLowerDoorPivot) {
         const r =
           currentOpenRatios.get('cucina_frigo_inf') ??
           (doorOpenByKeyRef.current['cucina_frigo_inf'] ? 1 : 0);
         currentOpenRatios.set('cucina_frigo_inf', r);
-        fridgeLowerDoorPivot.rotation.y = -r * (Math.PI * 0.48);
-      }
-      if (fridgeFreezerDrawers.length === 3) {
-        const fDoorR =
-          currentOpenRatios.get('cucina_frigo_inf') ??
-          (doorOpenByKeyRef.current['cucina_frigo_inf'] ? 1 : 0);
-        const r1 =
-          currentOpenRatios.get('cucina_freezer_cassetto_1') ??
-          (doorOpenByKeyRef.current['cucina_freezer_cassetto_1'] ? 1 : 0);
-        const r2 =
-          currentOpenRatios.get('cucina_freezer_cassetto_2') ??
-          (doorOpenByKeyRef.current['cucina_freezer_cassetto_2'] ? 1 : 0);
-        const r3 =
-          currentOpenRatios.get('cucina_freezer_cassetto_3') ??
-          (doorOpenByKeyRef.current['cucina_freezer_cassetto_3'] ? 1 : 0);
-        currentOpenRatios.set('cucina_freezer_cassetto_1', r1);
-        currentOpenRatios.set('cucina_freezer_cassetto_2', r2);
-        currentOpenRatios.set('cucina_freezer_cassetto_3', r3);
-        applyFreezerDrawerAnimations(fridgeFreezerDrawers, [r3, r2, r1], fDoorR);
+        fridgeLowerDoorPivot.rotation.y = -r * (Math.PI * 0.46);
       }
       if (pantryUpperDoorPivot) {
         const r =
@@ -17171,28 +16819,6 @@ export function MappaCanvas3D({
           (doorOpenByKeyRef.current['cucina_dispensa_inf'] ? 1 : 0);
         currentOpenRatios.set('cucina_dispensa_inf', r);
         pantryLowerDoorPivot.rotation.y = r * (Math.PI * 0.55);
-      }
-      if (inductionTopDrawerSlide || inductionBotDrawerSlide) {
-        const rt =
-          currentOpenRatios.get('cucina_induzione_sup') ??
-          (doorOpenByKeyRef.current['cucina_induzione_sup'] ? 1 : 0);
-        const rb =
-          currentOpenRatios.get('cucina_induzione_inf') ??
-          (doorOpenByKeyRef.current['cucina_induzione_inf'] ? 1 : 0);
-        const rc =
-          currentOpenRatios.get('cucina_induzione_posate') ??
-          (doorOpenByKeyRef.current['cucina_induzione_posate'] ? 1 : 0);
-        currentOpenRatios.set('cucina_induzione_sup', rt);
-        currentOpenRatios.set('cucina_induzione_inf', rb);
-        currentOpenRatios.set('cucina_induzione_posate', rc);
-        applyInductionDrawerAnimations(
-          inductionTopDrawerSlide,
-          inductionBotDrawerSlide,
-          inductionCutleryTraySlide,
-          rt,
-          rb,
-          rc
-        );
       }
       if (dishwasherDoorPivot) {
         const r =
@@ -17276,24 +16902,6 @@ export function MappaCanvas3D({
           sg.position.x = 0.0118 + r * 0.026;
           sg.rotation.x = r * Math.PI * 2.5;
         }
-      }
-      if (ripPanelsCoverRigs.length > 0) {
-        const r =
-          currentOpenRatios.get('ripostiglio_pannelli_derivazione') ??
-          (doorOpenByKeyRef.current['ripostiglio_pannelli_derivazione'] ? 1 : 0);
-        currentOpenRatios.set('ripostiglio_pannelli_derivazione', r);
-        applyRipostiglioPanelsAnimation(ripPanelsCoverRigs, r);
-      }
-      if (corrDehumidGrillePivot) {
-        const r =
-          currentOpenRatios.get('corridoio_grata_deumidificatore') ??
-          (doorOpenByKeyRef.current['corridoio_grata_deumidificatore'] ? 1 : 0);
-        currentOpenRatios.set('corridoio_grata_deumidificatore', r);
-        applyDehumidifierGrilleAnimation(
-          corrDehumidGrillePivot,
-          corrDehumidFilterGroup,
-          r
-        );
       }
       if (bedLiftPivot) {
         const r =
@@ -17419,13 +17027,10 @@ export function MappaCanvas3D({
         entry.outlineMat.opacity = isSel ? 0.95 : 0;
       });
 
-      const isBoilerDoorsOpen = Boolean(doorOpenByKeyRef.current['terrazza_caldaia_sportelli']);
       segmentHighlightVisuals.forEach((entry, id) => {
         const isSel = id === selectedSegmentId;
-        const hidePlaneForOpenBoiler = id === 'seg_terr_casa_nord_caldaia' && isBoilerDoorsOpen;
-        entry.planeMat.opacity =
-          isSel && !hidePlaneForOpenBoiler ? (entry.segment.isExact ? 0.44 : 0.48) : 0;
-        entry.outlineMat.opacity = isSel && !hidePlaneForOpenBoiler ? 0.98 : 0;
+        entry.planeMat.opacity = isSel ? (entry.segment.isExact ? 0.44 : 0.48) : 0;
+        entry.outlineMat.opacity = isSel ? 0.98 : 0;
         entry.topCapMat.opacity = isSel ? 0.82 : 0;
       });
 
@@ -17544,20 +17149,6 @@ export function MappaCanvas3D({
       pointerActive = true;
     };
 
-    const pickFrontmostHit = (
-      hits: THREE.Intersection[],
-      rayDir: THREE.Vector3
-    ): THREE.Intersection | undefined => {
-      for (const h of hits) {
-        const n2 = h.object.userData.normal2D as { nx: number; nz: number } | undefined;
-        if (n2 && rayDir.x * n2.nx + rayDir.z * n2.nz > 0.05) {
-          continue;
-        }
-        return h;
-      }
-      return hits[0];
-    };
-
     const handlePointerUp = (e: PointerEvent) => {
       if (!pointerActive) return;
       pointerActive = false;
@@ -17569,8 +17160,8 @@ export function MappaCanvas3D({
       ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
       const hits = raycaster.intersectObjects(clickableTargets, false);
-      const hit = pickFrontmostHit(hits, raycaster.ray.direction);
-      if (hit) {
+      if (hits.length > 0) {
+        const hit = hits[0];
         let hitSel = hit.object.userData.selection as MappaSelection | undefined;
         if (hitSel) {
           if (hitSel.kind === 'opening' && hitSel.opening.kind === 'vetrata') {
@@ -17682,10 +17273,6 @@ export function MappaCanvas3D({
                 };
               }
             }
-          }
-          const toggleKey = hit.object.userData.toggleDoorKey as string | undefined;
-          if (toggleKey && onToggleDoorKeyRef.current) {
-            onToggleDoorKeyRef.current(toggleKey);
           }
           onSelectRef.current(hitSel);
           return;
@@ -17801,7 +17388,6 @@ export function MappaCanvas3D({
   }, [linkedProductTitles]);
 
   useEffect(() => {
-    sceneHandlesRef.current?.syncSelectionVisuals();
     sceneHandlesRef.current?.triggerAnimationStep();
   }, [doorOpenByKey, vetrataOpenByKey, curtainOpenByKey, showRoomLabels]);
 

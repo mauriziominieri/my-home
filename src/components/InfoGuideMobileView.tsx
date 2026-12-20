@@ -616,7 +616,7 @@ export function InfoGuideMobileView() {
   const showVmc =
     (activeTab === 'all' || activeTab === 'vmc') &&
     matchesKeyword(
-      'vmc ventilazione meccanica controllata ricambio aria calore umidità condensa kwh velocità ventole 20-40 w filtri sportelli vano caldaia terrazza est'
+      'vmc ventilazione meccanica controllata ricambio aria calore umidità condensa kwh velocità ventole 20-40 w'
     );
   const showNea =
     (activeTab === 'all' || activeTab === 'neasmart') &&
@@ -1506,14 +1506,6 @@ export function InfoGuideMobileView() {
               <p className="text-slate-600 dark:text-stone-300 leading-relaxed">
                 A velocità normale consuma pochissimo (<span className="font-mono">~20–40 W</span>,
                 meno di 1 kWh/gg). A velocità massima h24 assorbe molto di più anche a clima spento.
-              </p>
-            </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-3 space-y-1">
-              <div className="font-semibold text-slate-900 dark:text-stone-100">
-                Dove sono i filtri
-              </div>
-              <p className="text-slate-600 dark:text-stone-300 leading-relaxed">
-                Negli sportelli del vano caldaia in Terrazza Est (parete nord di Camera Maurizio).
               </p>
             </div>
           </div>
