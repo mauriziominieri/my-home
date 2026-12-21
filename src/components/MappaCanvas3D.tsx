@@ -18,6 +18,7 @@ import {
   MappaSelection,
   resolveFurnitureEffectiveLinkedProductId,
 } from '../utils/mappaModel';
+import { computePadovaSun, getPadovaPresetMinute } from '../utils/padovaSun';
 import { buildBoilerVmcCloset } from '../utils/boilerCloset3D';
 import {
   applyRipostiglioPanelsAnimation,
@@ -29,6 +30,10 @@ import {
   buildCorridoioDehumidifierGrille,
 } from '../utils/corridoioDehumidifier3D';
 import {
+  buildCorridoioTreePainting3D,
+  buildCorridoioWallControls3D,
+} from '../utils/corridoioWallDecor3D';
+import {
   applyFreezerDrawerAnimations,
   buildFridgeAndFreezer3D,
 } from '../utils/fridgeInterior3D';
@@ -39,6 +44,12 @@ import {
   buildOvenUpperPantryContents,
   buildPantryCabinet3D,
 } from '../utils/kitchenInteriors3D';
+import {
+  buildDishTowelMesh,
+  buildKitchenEastDecor3D,
+  buildKitchenWindowBoxes3D,
+  populateParetinaDecor3D,
+} from '../utils/kitchenDecor3D';
 import {
   buildKitchenSouthDrawers3D,
   buildMadiaInterior3D,
@@ -74,6 +85,7 @@ interface MappaCanvas3DProps {
   onToggleCurtainKey?: (key: string) => void;
   onOpenPiano?: () => void;
   timeOfDay?: MappaTimeOfDay;
+  sunMinute?: number;
   lightsOnByKey?: Record<string, boolean>;
   onToggleLightKey?: (key: string) => void;
   showRoomLabels: boolean;
@@ -949,6 +961,7 @@ export function MappaCanvas3D({
   onToggleCurtainKey,
   onOpenPiano,
   timeOfDay = 'giorno',
+  sunMinute,
   lightsOnByKey = {},
   onToggleLightKey,
   showRoomLabels,
@@ -985,6 +998,8 @@ export function MappaCanvas3D({
   onOpenPianoRef.current = onOpenPiano;
   const timeOfDayRef = useRef<MappaTimeOfDay>(timeOfDay);
   timeOfDayRef.current = timeOfDay;
+  const sunMinuteRef = useRef<number | undefined>(sunMinute);
+  sunMinuteRef.current = sunMinute;
   const lightsOnByKeyRef = useRef<Record<string, boolean>>(lightsOnByKey);
   lightsOnByKeyRef.current = lightsOnByKey;
   const onToggleLightKeyRef = useRef(onToggleLightKey);
@@ -1098,7 +1113,115 @@ export function MappaCanvas3D({
     rimLight.position.set(-8, 7, -9);
     scene.add(rimLight);
 
-    // Base architectural ground & grid
+    // Procedural Sky Dome + Visible Sun & Moon for Padova solar simulation
+    const sunOrbitCenter = new THREE.Vector3(1.8, 0.5, 2.0);
+    keyLight.target.position.copy(sunOrbitCenter);
+    keyLight.target.updateMatrixWorld();
+
+    const skyUniforms = {
+      uZenithColor: { value: new THREE.Color(0x93c5fd) },
+      uHorizonColor: { value: new THREE.Color(0xf1f5f9) },
+      uSunGlowColor: { value: new THREE.Color(0xfff3c4) },
+      uSunDir: { value: new THREE.Vector3(1, 0.45, 0.25).normalize() },
+      uSunGlowStrength: { value: 0.75 },
+      uSunsetBand: { value: 0.25 },
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = position;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldDir;
+        uniform vec3 uZenithColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunGlowColor;
+        uniform vec3 uSunDir;
+        uniform float uSunGlowStrength;
+        uniform float uSunsetBand;
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 sky = mix(uHorizonColor, uZenithColor, pow(h, 0.56));
+          vec3 flatDir = normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(1e-5, 0.0, 0.0));
+          vec3 flatSun = normalize(vec3(uSunDir.x, max(uSunDir.y, 0.0), uSunDir.z) + vec3(1e-5, 0.0, 0.0));
+          float align = max(dot(dir, uSunDir), 0.0);
+          float azAlign = max(dot(flatDir, flatSun), 0.0);
+          float horizonBand = pow(1.0 - h, 2.7);
+          float directGlow = pow(align, 10.0) * 0.62;
+          float horizonGlow = pow(azAlign, 2.6) * horizonBand * (0.42 + 0.92 * uSunsetBand);
+          float glow = clamp((directGlow + horizonGlow) * uSunGlowStrength, 0.0, 0.94);
+          sky = mix(sky, uSunGlowColor, glow);
+          if (dir.y < 0.0) {
+            sky = mix(uHorizonColor, uZenithColor * 0.58, clamp(-dir.y * 2.4, 0.0, 0.6));
+          }
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(72, 32, 20), skyMat);
+    skyDome.position.copy(sunOrbitCenter);
+    skyDome.renderOrder = -10;
+    scene.add(skyDome);
+
+    const createCelestialDiscTexture = (kind: 'sun' | 'moon'): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(64, 64, kind === 'sun' ? 10 : 12, 64, 64, 64);
+        if (kind === 'sun') {
+          g.addColorStop(0.0, 'rgba(255, 255, 245, 1.0)');
+          g.addColorStop(0.22, 'rgba(255, 242, 184, 0.95)');
+          g.addColorStop(0.45, 'rgba(255, 198, 105, 0.42)');
+          g.addColorStop(1.0, 'rgba(255, 160, 70, 0.0)');
+        } else {
+          g.addColorStop(0.0, 'rgba(241, 245, 249, 0.98)');
+          g.addColorStop(0.28, 'rgba(203, 213, 225, 0.9)');
+          g.addColorStop(0.46, 'rgba(148, 163, 216, 0.25)');
+          g.addColorStop(1.0, 'rgba(99, 122, 185, 0.0)');
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const sunSpriteMat = new THREE.SpriteMaterial({
+      map: createCelestialDiscTexture('sun'),
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sunSprite = new THREE.Sprite(sunSpriteMat);
+    sunSprite.scale.set(16, 16, 1);
+    sunSprite.renderOrder = -5;
+    scene.add(sunSprite);
+
+    const moonSpriteMat = new THREE.SpriteMaterial({
+      map: createCelestialDiscTexture('moon'),
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    const moonSprite = new THREE.Sprite(moonSpriteMat);
+    moonSprite.scale.set(9, 9, 1);
+    moonSprite.renderOrder = -5;
+    scene.add(moonSprite);
+
+    // Subtle ground ring + cardinal hint ticks (N/E/S/O) outside apartment footprint
     const groundGroup = new THREE.Group();
     scene.add(groundGroup);
 
@@ -2010,84 +2133,157 @@ export function MappaCanvas3D({
       const dark = isDarkRef.current;
       const tod = timeOfDayRef.current;
       const lights = lightsOnByKeyRef.current;
+      const effectiveMinute =
+        typeof sunMinuteRef.current === 'number' && Number.isFinite(sunMinuteRef.current)
+          ? sunMinuteRef.current
+          : getPadovaPresetMinute(tod);
+      const sun = computePadovaSun(effectiveMinute);
+      const el = sun.elevationDeg;
+
+      const smoothstep = (e0: number, e1: number, x: number) => {
+        const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+      };
+      const lerpHex = (a: number, b: number, t: number) =>
+        new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, t)));
 
       // Coordinate system: +X = Est, -X = Ovest, +Z = Sud, -Z = Nord
-      // Sole sorge a Est (giorno), passa a SO/O (pomeriggio), tramonta basso a Ovest (sera), luna a notte.
-      let bgHex = dark ? 0x161513 : 0xf4f5f7;
-      let fogDensity = 0.018;
-      let groundHex = dark ? 0x1c1b18 : 0xf1f5f9;
-      let hemiSky = 0xdbeafe;
-      let hemiGround = 0x78716c;
-      let hemiInt = 0.95;
-      let keyColor = 0xfff9ee;
-      let keyInt = 1.75;
-      let keyPos: [number, number, number] = [15, 12.5, 5]; // Est (mattina/giorno)
-      let rimColor = 0xc7d2fe;
-      let rimInt = 0.42;
-      let rimPos: [number, number, number] = [-10, 8, -8];
-      let exposure = 1.06;
-      let lightScale = 0.72;
+      const dayFactor = smoothstep(-2, 16, el);
+      const twilightFactor = smoothstep(-13, -1.5, el) * (1 - smoothstep(-1.5, 7, el));
+      const goldenFactor = Math.exp(-Math.pow((el - 1.5) / 8.5, 2));
+      const nightFactor = 1 - smoothstep(-12, 0.5, el);
 
-      if (tod === 'pomeriggio') {
-        bgHex = dark ? 0x201914 : 0xf5ebe0;
-        fogDensity = 0.019;
-        groundHex = dark ? 0x26201a : 0xede3d6;
-        hemiSky = 0xffe4c4;
-        hemiGround = 0x8c735b;
-        hemiInt = 0.85;
-        keyColor = 0xffdfba;
-        keyInt = 1.55;
-        keyPos = [-13, 9.5, 7.5]; // Sud-Ovest / Ovest
-        rimColor = 0xdbeafe;
-        rimInt = 0.38;
-        rimPos = [11, 7, -7];
-        exposure = 1.05;
-        lightScale = 0.92;
-      } else if (tod === 'sera') {
-        bgHex = dark ? 0x1d141c : 0xe9b896;
-        fogDensity = 0.022;
-        groundHex = dark ? 0x22181d : 0xd5a485;
-        hemiSky = 0xffb48a;
-        hemiGround = 0x5a4640;
-        hemiInt = 0.56;
-        keyColor = 0xff9e5e;
-        keyInt = 1.35;
-        keyPos = [-18, 3.4, 2.0]; // Ovest basso (tramonto)
-        rimColor = 0x94a3d8;
-        rimInt = 0.26;
-        rimPos = [12, 6, -6];
-        exposure = 1.0;
-        lightScale = 1.28;
-      } else if (tod === 'notte') {
-        bgHex = 0x0c1428;
-        fogDensity = 0.024;
-        groundHex = 0x10182a;
-        hemiSky = 0x4c628a;
-        hemiGround = 0x161b26;
-        hemiInt = 0.24;
-        keyColor = 0x8ab4f8;
-        keyInt = 0.22;
-        keyPos = [-11, 13.5, -7]; // Chiaro di luna
-        rimColor = 0x64748b;
-        rimInt = 0.14;
-        rimPos = [10, 7, 8];
-        exposure = 0.96;
-        lightScale = 1.55;
+      // Zenith & Horizon colors blend smoothly from Night -> Twilight/Sunset -> Day
+      const nightZenith = new THREE.Color(0x0b1530);
+      const twilightZenith = new THREE.Color(0x283566);
+      const dayZenith = new THREE.Color(dark ? 0x2b3e5c : 0x7cb8f0);
+      const zenithColor = nightZenith
+        .clone()
+        .lerp(twilightZenith, Math.max(0, twilightFactor * 1.15))
+        .lerp(dayZenith, dayFactor);
+
+      const nightHorizon = new THREE.Color(0x111d38);
+      const sunsetHorizon = new THREE.Color(dark ? 0x5f3430 : 0xf09c67);
+      const dayHorizon = new THREE.Color(dark ? 0x242934 : 0xebf3fa);
+      const horizonColor = nightHorizon
+        .clone()
+        .lerp(sunsetHorizon, Math.max(0, Math.min(1, goldenFactor * 0.95 + twilightFactor * 0.55)))
+        .lerp(dayHorizon, dayFactor * (1 - goldenFactor * 0.35));
+
+      const sunGlowColor = lerpHex(0xff7e3e, 0xfff3c4, smoothstep(-3, 20, el));
+      const sunGlowStrength = Math.max(
+        0,
+        Math.min(1.15, dayFactor * 0.55 + goldenFactor * 0.85 + twilightFactor * 0.92)
+      );
+      const sunsetBand = Math.max(0, Math.min(1, goldenFactor * 0.85 + twilightFactor * 0.95));
+
+      skyUniforms.uZenithColor.value.copy(zenithColor);
+      skyUniforms.uHorizonColor.value.copy(horizonColor);
+      skyUniforms.uSunGlowColor.value.copy(sunGlowColor);
+      // Keep directional glow aligned with the true Padova sun azimuth (east at dawn/morning, west at sunset/17:xx)
+      const glowDirY = Math.max(-0.08, sun.direction.y);
+      skyUniforms.uSunDir.value.set(sun.direction.x, glowDirY, sun.direction.z).normalize();
+      skyUniforms.uSunGlowStrength.value = sunGlowStrength;
+      skyUniforms.uSunsetBand.value = sunsetBand;
+
+      // Visible glowing sun disc in real Padova direction (+X = Est, -X = Ovest, +Z = Sud)
+      const sunVis = smoothstep(-2.2, 2.0, el);
+      sunSprite.visible = sunVis > 0.02;
+      if (sunSprite.visible) {
+        const sunDist = 52;
+        const sy = Math.max(0.025, sun.direction.y);
+        const sDir = new THREE.Vector3(sun.direction.x, sy, sun.direction.z).normalize();
+        sunSprite.position.set(
+          sunOrbitCenter.x + sDir.x * sunDist,
+          sunOrbitCenter.y + sDir.y * sunDist,
+          sunOrbitCenter.z + sDir.z * sunDist
+        );
+        const discScale = 14 + goldenFactor * 8;
+        sunSprite.scale.set(discScale, discScale, 1);
+        sunSpriteMat.color.copy(lerpHex(0xff8e47, 0xfffbe8, smoothstep(-0.5, 16, el)));
+        sunSpriteMat.opacity = Math.min(1, sunVis * (0.9 + goldenFactor * 0.1));
       }
 
-      scene.background = new THREE.Color(bgHex);
-      scene.fog = new THREE.FogExp2(bgHex, fogDensity);
-      groundMat.color.setHex(groundHex);
-      hemiLight.color.setHex(hemiSky);
-      hemiLight.groundColor.setHex(hemiGround);
-      hemiLight.intensity = hemiInt;
-      keyLight.color.setHex(keyColor);
-      keyLight.intensity = keyInt;
-      keyLight.position.set(keyPos[0], keyPos[1], keyPos[2]);
-      rimLight.color.setHex(rimColor);
-      rimLight.intensity = rimInt;
-      rimLight.position.set(rimPos[0], rimPos[1], rimPos[2]);
-      renderer.toneMappingExposure = exposure;
+      // Subtle moon opposite the sun at night & deep twilight
+      const moonVis = smoothstep(2.5, -7.5, el);
+      moonSprite.visible = moonVis > 0.02;
+      if (moonSprite.visible) {
+        const moonDist = 54;
+        const mDir = new THREE.Vector3(
+          -sun.direction.x,
+          Math.max(0.28, Math.abs(sun.direction.y) * 0.72 + 0.2),
+          -sun.direction.z
+        ).normalize();
+        moonSprite.position.set(
+          sunOrbitCenter.x + mDir.x * moonDist,
+          sunOrbitCenter.y + mDir.y * moonDist,
+          sunOrbitCenter.z + mDir.z * moonDist
+        );
+        moonSpriteMat.opacity = Math.min(0.95, moonVis * 0.92);
+      }
+
+      // Directional sunlight / moonlight matching Padova sun vector
+      const useSunLight = el > -9.5;
+      const lightDist = 22;
+      let keyDirX = sun.direction.x;
+      let keyDirY = Math.max(0.16, sun.direction.y);
+      let keyDirZ = sun.direction.z;
+      if (!useSunLight) {
+        keyDirX = -sun.direction.x * 0.65;
+        keyDirY = 0.76;
+        keyDirZ = -0.38;
+      }
+      const keyDir = new THREE.Vector3(keyDirX, keyDirY, keyDirZ).normalize();
+      keyLight.position.set(
+        sunOrbitCenter.x + keyDir.x * lightDist,
+        sunOrbitCenter.y + keyDir.y * lightDist,
+        sunOrbitCenter.z + keyDir.z * lightDist
+      );
+      keyLight.target.position.copy(sunOrbitCenter);
+      keyLight.target.updateMatrixWorld();
+
+      const keyColor = new THREE.Color(0x8ab4f8)
+        .lerp(new THREE.Color(0xff9a58), Math.max(0, Math.min(1, twilightFactor * 0.95 + goldenFactor * 0.85)))
+        .lerp(new THREE.Color(0xfff8eb), dayFactor * (1 - goldenFactor * 0.45));
+      const keyInt = 0.22 * nightFactor + 1.15 * twilightFactor + (1.38 + 0.42 * dayFactor) * Math.max(dayFactor, goldenFactor * 0.88);
+      keyLight.color.copy(keyColor);
+      keyLight.intensity = Math.max(0.22, Math.min(1.88, keyInt));
+
+      const hemiSky = new THREE.Color(0x4c628a)
+        .lerp(new THREE.Color(0xffb48a), Math.max(0, Math.min(1, twilightFactor * 0.85 + goldenFactor * 0.65)))
+        .lerp(new THREE.Color(0xdbeafe), dayFactor);
+      const hemiGround = new THREE.Color(0x161b26)
+        .lerp(new THREE.Color(0x5a4640), twilightFactor)
+        .lerp(new THREE.Color(0x78716c), dayFactor);
+      const hemiInt = 0.26 * nightFactor + 0.56 * twilightFactor + 0.94 * dayFactor;
+      hemiLight.color.copy(hemiSky);
+      hemiLight.groundColor.copy(hemiGround);
+      hemiLight.intensity = Math.max(0.24, hemiInt);
+
+      const rimColor = new THREE.Color(0x64748b)
+        .lerp(new THREE.Color(0x94a3d8), twilightFactor)
+        .lerp(new THREE.Color(0xc7d2fe), dayFactor);
+      rimLight.color.copy(rimColor);
+      rimLight.intensity = 0.14 * nightFactor + 0.26 * twilightFactor + 0.4 * dayFactor;
+      rimLight.position.set(
+        sunOrbitCenter.x - keyDir.x * 14,
+        sunOrbitCenter.y + 8,
+        sunOrbitCenter.z - keyDir.z * 14
+      );
+
+      const groundColor = new THREE.Color(0x10182a)
+        .lerp(new THREE.Color(dark ? 0x261d1c : 0xdcb39b), Math.max(0, Math.min(1, twilightFactor * 0.85 + goldenFactor * 0.45)))
+        .lerp(new THREE.Color(dark ? 0x1c1b18 : 0xf1f5f9), dayFactor * (1 - goldenFactor * 0.35));
+      groundMat.color.copy(groundColor);
+
+      const bgColor = horizonColor.clone();
+      scene.background = bgColor;
+      const fogDensity = 0.0085 + nightFactor * 0.004 + twilightFactor * 0.0025;
+      scene.fog = new THREE.FogExp2(bgColor.getHex(), fogDensity);
+
+      const exposure = 0.96 * nightFactor + 1.0 * twilightFactor + 1.06 * dayFactor;
+      const lightScale = 1.55 * nightFactor + 1.26 * twilightFactor + 0.72 * dayFactor;
+      renderer.toneMappingExposure = Math.max(0.95, exposure);
       renderer.shadowMap.needsUpdate = true;
 
       const isCucFaretti = Boolean(lights.cucina_faretti);
@@ -4490,16 +4686,30 @@ export function MappaCanvas3D({
           kitchenWindowGroup.add(botBar);
           registerStructWinHit(botBar);
 
-          // Exterior stone windowsill (davanzale) spanning the full exterior wall opening thickness
+          // Exterior stone windowsill (davanzale) recessed behind the interior wall face so the 1 cm mattoncino gap above lowSplash stays visible
+          const winSillDepth = extWallT + 0.018;
           const winSill = new THREE.Mesh(
-            new THREE.BoxGeometry(winCutW + 0.04, 0.028, extWallT + 0.04),
+            new THREE.BoxGeometry(winCutW + 0.02, 0.028, winSillDepth),
             winMarbleMat
           );
-          winSill.position.set(0, winBottomY - 0.012, -extWallT / 2);
+          winSill.position.set(0, winBottomY - 0.014, -winSillDepth / 2 - 0.002);
           winSill.castShadow = !isSoftwareGl;
           winSill.receiveShadow = true;
           kitchenWindowGroup.add(winSill);
           registerStructWinHit(winSill);
+
+          buildKitchenWindowBoxes3D({
+            kitchenWindowGroup,
+            winBottomY,
+            winCutW,
+            extWallT,
+            outerN,
+            innerN,
+            pane1,
+            center1,
+            center2,
+            pane2,
+          });
 
           const innerOpeningH = Math.max(0.08, winCutH - winOuterFrameY * 2);
           if (outerN >= 0.0005) {
@@ -4523,7 +4733,7 @@ export function MappaCanvas3D({
 
           // Two hinged inward-opening casement sashes built from exact measured stiles & glass widths
           const sashH = innerOpeningH;
-          const sashRailY = Math.min(0.032, sashH * 0.15);
+          const sashRailY = Math.min(0.09, sashH * 0.25);
           const glassH = Math.max(0.06, sashH - sashRailY * 2);
           const sashDepth = Math.min(0.036, Math.max(0.022, winDepth * 0.72));
           const sashHingeZ = winZ + winDepth / 2 - 0.004;
@@ -10294,6 +10504,15 @@ export function MappaCanvas3D({
           );
           shelfEdges.position.set(0, H / 2, 0);
           shelfSub.add(shelfEdges);
+
+          populateParetinaDecor3D({
+            shelfSub,
+            W,
+            D,
+            H,
+            shelfT,
+            maxAnisotropy: maxAniso,
+          });
         } else if (furn.kind === 'kitchen_run') {
           useCustomSelectionParts = true;
           // Veneta Cucine East run (H = 89.5 cm): white matte bases/cestoni, anthracite Gola & plinth, white marble top & backsplashes, dark walnut peninsula, induction + Pensile Cappa, twin-shade window + 2-bowl taupe sink, and matte white Pensile Sud
@@ -10308,7 +10527,7 @@ export function MappaCanvas3D({
           const floorY = 0.016;
           const topThick = 0.022;
           const golaH = 0.03;
-          const plinthH = 0.095;
+          const plinthH = 0.123;
           const doorH = Math.max(0.4, H - floorY - topThick - golaH - plinthH);
 
           const toKitchenWorld = (lx: number, ly: number, lz: number) =>
@@ -10381,6 +10600,7 @@ export function MappaCanvas3D({
 
           const kBaseAngoloFurn = cur.furniture.find((f) => f.id === 'furn_cuc_base_angolo');
           const kCassIndFurn = cur.furniture.find((f) => f.id === 'furn_cuc_cassettoni_induzione');
+          const kCass40Furn = cur.furniture.find((f) => f.id === 'furn_cuc_cassettone_40');
           const kLavastovFurn = cur.furniture.find((f) => f.id === 'furn_cuc_lavastoviglie');
           const kCassLavFurn = cur.furniture.find((f) => f.id === 'furn_cuc_cassettoni_lavello');
           const kCassSudFurn = cur.furniture.find((f) => f.id === 'furn_cuc_cassettoni_sud');
@@ -10472,42 +10692,90 @@ export function MappaCanvas3D({
           shadowPlane.position.set(0, floorY + 0.002, 0);
           kitchenSub.add(shadowPlane);
 
-          // Recessed anthracite toe-kick plinth
+          // Recessed brushed metal toe-kick plinth (matching West-wall tall columns: 12.3 cm)
+          const kMetalPlinthMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0x71717a : 0x8e959e,
+            roughness: 0.28,
+            metalness: 0.78,
+          });
           const plinthMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(W - 0.02, plinthH, D - 0.05),
-            kGolaMat
+            new THREE.BoxGeometry(W, plinthH, D - 0.05),
+            kMetalPlinthMat
           );
           plinthMesh.position.set(0, floorY + plinthH / 2, -0.02);
           kitchenSub.add(plinthMesh);
 
+          // 11 cm vertical matte-white end column/filler at the south end up to the kitchen free wall (parete sud)
+          const southFillerW = Math.min(0.11, Math.max(0, W - 1.5));
+          const runModulesSpanW = Math.max(0.8, W - southFillerW);
+
           // Matte white carcase (built per-bay below so induction drawers open into a real hollow cavity)
           const golaMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(W, golaH, D - 0.018),
+            new THREE.BoxGeometry(runModulesSpanW, golaH, D - 0.018),
             kGolaMat
           );
-          golaMesh.position.set(0, H - topThick - golaH / 2, -0.009);
+          golaMesh.position.set(-southFillerW / 2, H - topThick - golaH / 2, -0.009);
           kitchenSub.add(golaMesh);
 
-          // Authentic modular base fronts (peninsula corner, 2-drawer cooktop, 2-drawer sink, dishwasher right of sink, end 2-drawer)
+          if (southFillerW >= 0.005) {
+            const southFillerH = doorH + golaH;
+            const southFillerGeo = new THREE.BoxGeometry(southFillerW, southFillerH, D - 0.02);
+            const southFillerMesh = new THREE.Mesh(southFillerGeo, kWhiteMat);
+            southFillerMesh.position.set(
+              W / 2 - southFillerW / 2,
+              floorY + plinthH + southFillerH / 2,
+              -0.01
+            );
+            southFillerMesh.castShadow = !isSoftwareGl;
+            southFillerMesh.receiveShadow = true;
+            kitchenSub.add(southFillerMesh);
+            registerKitchenHit(southFillerMesh, furn);
+
+            const southFillerEdges = new THREE.LineSegments(
+              new THREE.EdgesGeometry(southFillerGeo),
+              new THREE.LineBasicMaterial({
+                color: dark ? 0x52525b : 0x94a3b8,
+                transparent: true,
+                opacity: 0.45,
+              })
+            );
+            southFillerEdges.position.copy(southFillerMesh.position);
+            kitchenSub.add(southFillerEdges);
+          }
+
+          // Authentic modular base fronts (peninsula corner, 2-drawer cooktop, 40cm single drawer, 90cm 2-drawer sink, 60cm dishwasher, 70cm end 2-drawer + 11cm south column)
           const modSpecs: Array<{
             frac: number;
             drawers: boolean;
+            fixedW?: number;
             target?: MappaFurnitureItem;
           }> = [
             { frac: 0.18, drawers: false, target: kBaseAngoloFurn },
             { frac: 0.24, drawers: true, target: kCassIndFurn },
-            { frac: 0.23, drawers: true, target: kCassLavFurn },
-            { frac: 0.16, drawers: false, target: kLavastovFurn },
-            { frac: 0.19, drawers: true, target: kCassSudFurn },
+            { frac: 0, drawers: false, fixedW: Math.max(0.2, kCass40Furn?.widthM ?? 0.40), target: kCass40Furn },
+            { frac: 0, drawers: true, fixedW: Math.max(0.45, kCassLavFurn?.widthM ?? 0.90), target: kCassLavFurn },
+            { frac: 0, drawers: false, fixedW: Math.max(0.4, kLavastovFurn?.widthM ?? 0.60), target: kLavastovFurn },
+            { frac: 0, drawers: true, fixedW: Math.max(0.35, kCassSudFurn?.widthM ?? 0.70), target: kCassSudFurn },
           ];
           const modGap = 0.005;
-          const usableW = W - modGap * (modSpecs.length - 1);
-          const rawTotalW =
-            modSpecs.reduce((sum, s) => sum + (s.target?.widthM ?? usableW * s.frac), 0) || usableW;
-          const wScale = usableW / rawTotalW;
+          const usableW = runModulesSpanW - modGap * (modSpecs.length - 1);
+          const fixedModsSum = modSpecs.reduce((sum, s) => sum + (s.fixedW ?? 0), 0);
+          const flexScaleLimit =
+            fixedModsSum > usableW - 0.5 && fixedModsSum > 0
+              ? Math.max(0.4, (usableW - 0.5) / fixedModsSum)
+              : 1;
+          const appliedFixedSum = fixedModsSum * flexScaleLimit;
+          const flexModSpecs = modSpecs.filter((s) => !s.fixedW);
+          const flexUsableW = Math.max(0.5, usableW - appliedFixedSum);
+          const flexRawTotalW =
+            flexModSpecs.reduce((sum, s) => sum + (s.target?.widthM ?? flexUsableW * s.frac), 0) ||
+            flexUsableW;
+          const flexScale = flexUsableW / flexRawTotalW;
           let cursorX = -W / 2;
           for (const spec of modSpecs) {
-            const mw = (spec.target?.widthM ?? usableW * spec.frac) * wScale;
+            const mw = spec.fixedW
+              ? spec.fixedW * flexScaleLimit
+              : (spec.target?.widthM ?? flexUsableW * spec.frac) * flexScale;
             const mx = cursorX + mw / 2;
             const bayBodyW = mw + modGap;
             cursorX += mw + modGap;
@@ -10552,6 +10820,9 @@ export function MappaCanvas3D({
               });
               kitchenSub.add(builtInd.carcassGroup);
               kitchenSub.add(builtInd.topDrawerSlide);
+              const indTowel = buildDishTowelMesh(undefined, maxAniso);
+              indTowel.position.set(mx + mw * 0.14, topY + topDrawerH / 2 + 0.004, D / 2 + 0.006);
+              builtInd.topDrawerSlide.add(indTowel);
               kitchenSub.add(builtInd.botDrawerSlide);
               inductionTopDrawerSlide = builtInd.topDrawerSlide;
               inductionBotDrawerSlide = builtInd.botDrawerSlide;
@@ -10740,7 +11011,9 @@ export function MappaCanvas3D({
           kitchenSub.add(bordinoNord);
           registerKitchenHit(bordinoNord);
 
-          const splashThick = 0.02;
+          const cucSudComp = cur.compositeWalls.find((c) => c.id === 'composite_cuc_sud');
+          const splashThick =
+            cucSudComp?.segments.find((s) => s.id === 'seg_cuc_sud_bordino')?.lengthM ?? 0.02;
           const bordinoSudSpanZ = Math.max(0.1, D - splashThick);
           const bordinoSudH = 0.06;
           const bordinoSud = new THREE.Mesh(
@@ -10753,20 +11026,37 @@ export function MappaCanvas3D({
           kitchenSub.add(bordinoSud);
           registerKitchenHit(bordinoSud);
 
-          // Open-frame Dark Walnut Peninsula on North-West Kitchen entrance + Silver Sled Leg + 2 Burgundy Stools + 2 Hanging Pendant Lights
+          // Open-frame Dark Walnut Peninsula on North-West Kitchen entrance, wrapping 26 cm north around the Salone east-south corner wall
           const penWidthX = kSnackFurn ? Math.max(0.3, kSnackFurn.widthM) : 0.91;
           const penDepth = kSnackFurn ? Math.max(0.25, kSnackFurn.depthM) : 1.405;
           const penProtrude = penDepth;
           const penHeight = kSnackFurn ? Math.max(0.55, floorY + kSnackFurn.heightM) : H - 0.02;
           const penTopT = 0.036;
-          const penCenterX = -W / 2 + penWidthX / 2;
+          const penNorthOffset = Math.min(0.26, Math.max(0, penWidthX - 0.2));
+          const penSouthWidth = Math.max(0.2, penWidthX - penNorthOffset);
+          const saloneEstFace = cur.faces.find((f) => f.id === 'face_salone_est_sud');
+          const saloneEastXWorld = saloneEstFace ? saloneEstFace.x1 : furn.cx - D / 2 - 0.24;
+          const cucFrontEdgeXWorld = furn.cx - D / 2;
+          const penEastCornerLen = Math.max(
+            0,
+            Math.min(penDepth - 0.05, cucFrontEdgeXWorld - saloneEastXWorld)
+          );
+          const penLxEastNorth = -W / 2;
+          const penLxWestNorth = -W / 2 - penNorthOffset;
+          const penLxSouth = -W / 2 + penSouthWidth;
+          const penLzStart = D / 2;
+          const penLzCorner = D / 2 + penEastCornerLen;
+          const penLzEnd = D / 2 + penDepth;
+          // Center of the full-width West (Salone) section — aligns sled leg, pendants, and stools
+          const penCenterX = penLxWestNorth + penWidthX / 2;
           const penCenterZ = D / 2 + penDepth / 2;
-          const penOuterEdgeZ = D / 2 + penDepth;
+          const penOuterEdgeZ = penLzEnd;
 
-          // Extended matte white pantry cabinet under the walnut snack peninsula (stretches toward Salone)
+          // Extended matte white pantry cabinet under the walnut snack peninsula (stays within kitchen south width to avoid clipping the north corner wall)
           // with hinged white door facing South into the kitchen & bright white interior + inner shelf
           const penCabH = penHeight - floorY - penTopT;
-          const penCabW = penWidthX - 0.08;
+          const penCabW = Math.max(0.24, penSouthWidth - 0.04);
+          const penCabCenterX = penLxEastNorth + penSouthWidth / 2;
           const penCabDepth = Math.min(0.46, Math.max(0.24, penProtrude - 0.22));
           const penCabCenterZ = D / 2 + penCabDepth / 2;
           const penCabBodyD = penCabDepth;
@@ -10776,7 +11066,7 @@ export function MappaCanvas3D({
             new THREE.BoxGeometry(penCabW - 0.022, penCabH, penCabBodyD),
             kWhiteMat
           );
-          penCabBody.position.set(penCenterX - 0.011, penCabCenterY, penCabCenterZ);
+          penCabBody.position.set(penCabCenterX - 0.011, penCabCenterY, penCabCenterZ);
           penCabBody.castShadow = !isSoftwareGl;
           penCabBody.receiveShadow = true;
           kitchenSub.add(penCabBody);
@@ -10792,7 +11082,7 @@ export function MappaCanvas3D({
             roughness: 0.42,
             metalness: 0.04,
           });
-          const penDoorFaceX = penCenterX + penCabW / 2;
+          const penDoorFaceX = penCabCenterX + penCabW / 2;
           const penRecess = new THREE.Mesh(
             new THREE.PlaneGeometry(penCabBodyD - 0.032, penCabH - 0.036),
             penInnerBackMat
@@ -10842,12 +11132,30 @@ export function MappaCanvas3D({
             (currentOpenRatios.get('cucina_penisola_dispensa') ?? (initPenOpen ? 1 : 0)) *
             (Math.PI * 0.45);
 
-          // Dark walnut dining/snack peninsula slab
-          const penSlab = new THREE.Mesh(
-            new THREE.BoxGeometry(penWidthX, penTopT, penDepth),
-            kWalnutMat
-          );
-          penSlab.position.set(penCenterX, penHeight - penTopT / 2, penCenterZ);
+          // Seamless L-shaped dark walnut dining/snack peninsula slab hugging the Salone east-south corner
+          const penShape = new THREE.Shape();
+          if (penNorthOffset > 0.002 && penEastCornerLen > 0.002) {
+            penShape.moveTo(penLxEastNorth, -penLzStart);
+            penShape.lineTo(penLxEastNorth, -penLzCorner);
+            penShape.lineTo(penLxWestNorth, -penLzCorner);
+            penShape.lineTo(penLxWestNorth, -penLzEnd);
+            penShape.lineTo(penLxSouth, -penLzEnd);
+            penShape.lineTo(penLxSouth, -penLzStart);
+            penShape.closePath();
+          } else {
+            penShape.moveTo(penLxWestNorth, -penLzStart);
+            penShape.lineTo(penLxWestNorth, -penLzEnd);
+            penShape.lineTo(penLxSouth, -penLzEnd);
+            penShape.lineTo(penLxSouth, -penLzStart);
+            penShape.closePath();
+          }
+          const penSlabGeo = new THREE.ExtrudeGeometry(penShape, {
+            depth: penTopT,
+            bevelEnabled: false,
+          });
+          const penSlab = new THREE.Mesh(penSlabGeo, kWalnutMat);
+          penSlab.rotation.x = -Math.PI / 2;
+          penSlab.position.set(0, penHeight - penTopT, 0);
           penSlab.castShadow = !isSoftwareGl;
           penSlab.receiveShadow = true;
           kitchenSub.add(penSlab);
@@ -10882,17 +11190,41 @@ export function MappaCanvas3D({
           kitchenSub.add(sledBotBar);
           registerKitchenHit(sledBotBar, kSnackFurn ?? furn);
 
-          registerKitchenModuleBox(
-            kSnackFurn,
-            penCenterX,
-            penHeight - penTopT / 2,
-            penCenterZ,
-            penWidthX,
-            penTopT,
-            penDepth,
-            penHeight,
-            0.22
-          );
+          if (kSnackFurn) {
+            const penHlMat = new THREE.LineBasicMaterial({
+              color: 0x6366f1,
+              transparent: true,
+              opacity: 0,
+            });
+            const penHlEdges = new THREE.LineSegments(
+              new THREE.EdgesGeometry(penSlabGeo),
+              penHlMat
+            );
+            penHlEdges.rotation.x = -Math.PI / 2;
+            penHlEdges.position.set(0, penHeight - penTopT, 0);
+            kitchenSub.add(penHlEdges);
+
+            const penGlowMat = new THREE.MeshStandardMaterial({
+              color: 0x6366f1,
+              emissive: 0x4f46e5,
+              emissiveIntensity: 0.55,
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            });
+            const penGlow = new THREE.Mesh(new THREE.ShapeGeometry(penShape), penGlowMat);
+            penGlow.rotation.x = -Math.PI / 2;
+            penGlow.position.set(0, penHeight + 0.006, 0);
+            penGlow.renderOrder = 4;
+            kitchenSub.add(penGlow);
+
+            furnitureVisuals.set(kSnackFurn.id, {
+              highlightMats: [penHlMat],
+              topGlowMats: [penGlowMat],
+              furniture: kSnackFurn,
+              labelWorldPos: toKitchenWorld(penCenterX, penHeight + 0.22, penCenterZ),
+            });
+          }
 
           // 2 Hanging Glass-Jar Brass Pendant Bulbs above the peninsula from the ceiling
           const ceilH = cur.config.ceilingHeightM;
@@ -10975,7 +11307,8 @@ export function MappaCanvas3D({
               ? Math.min(Math.max(0.4, kHoodFurn.widthM), Math.max(0.4, W - hoodStartRel - 0.8))
               : Math.min(0.88, Math.max(0.75, W * 0.25));
           const hoodCenterX = -W / 2 + hoodStartRel + hoodW / 2;
-          const alzatinaH = 0.54;
+          const alzatinaH = 0.36; // 36 cm paretina antischizzi in gres porcellanato
+          const hoodWallGapH = 0.31; // 31 cm parete color mattoncino tra antischizzi e pensile cappa
           const alzatina = new THREE.Mesh(
             new THREE.BoxGeometry(hoodW, alzatinaH, splashThick),
             kMarbleMat
@@ -10984,35 +11317,61 @@ export function MappaCanvas3D({
           kitchenSub.add(alzatina);
           registerKitchenHit(alzatina);
 
-          // Low white marble backsplash continuing south behind sink & right counter (matching photos)
+          // South Pensile metrics needed so the 15 cm backsplash stops cleanly where the 36 cm south backsplash begins (zero z-fighting)
+          const rightPensileW = cucEstComp
+            ? segLenEst('seg_cuc_est_pensile_sud', kRpFurn?.widthM ?? 0.72)
+            : kRpFurn
+              ? Math.min(Math.max(0.35, kRpFurn.widthM), Math.max(0.35, W - hoodStartRel - hoodW - 0.5))
+              : Math.min(0.72, Math.max(0.55, W * 0.2));
+          const southGap = cucEstComp ? segLenEst('seg_cuc_est_muro_s', 0) : 0.03;
+          const rpCenterX = W / 2 - southGap - rightPensileW / 2;
+          const alzatinaSudStart = rpCenterX - rightPensileW / 2;
+
+          // Low white marble backsplash continuing south under the window (15 cm high, leaving 1 cm brick wall below the window sill)
           const lowSplashStart = -W / 2 + hoodStartRel + hoodW;
-          const lowSplashW = Math.max(0.2, W / 2 - lowSplashStart);
+          const lowSplashW = Math.max(0, alzatinaSudStart - lowSplashStart);
           const lowSplashH = 0.15;
-          const lowSplash = new THREE.Mesh(
-            new THREE.BoxGeometry(lowSplashW, lowSplashH, splashThick),
+          if (lowSplashW >= 0.005) {
+            const lowSplash = new THREE.Mesh(
+              new THREE.BoxGeometry(lowSplashW, lowSplashH, splashThick),
+              kMarbleMat
+            );
+            lowSplash.position.set(
+              lowSplashStart + lowSplashW / 2,
+              H + lowSplashH / 2,
+              -D / 2 + splashThick / 2
+            );
+            kitchenSub.add(lowSplash);
+            registerKitchenHit(lowSplash);
+          }
+
+          // Matching 36 cm white porcelain backsplash under Pensile Sud extending all the way to the south wall (leaving 31 cm of brick-colored wall above)
+          const alzatinaSudW = Math.max(0.05, W / 2 - alzatinaSudStart);
+          const alzatinaSud = new THREE.Mesh(
+            new THREE.BoxGeometry(alzatinaSudW, alzatinaH, splashThick),
             kMarbleMat
           );
-          lowSplash.position.set(
-            lowSplashStart + lowSplashW / 2,
-            H + lowSplashH / 2,
+          alzatinaSud.position.set(
+            alzatinaSudStart + alzatinaSudW / 2,
+            H + alzatinaH / 2,
             -D / 2 + splashThick / 2
           );
-          kitchenSub.add(lowSplash);
-          registerKitchenHit(lowSplash);
+          kitchenSub.add(alzatinaSud);
+          registerKitchenHit(alzatinaSud);
 
-          // Wall outlet plate on marble alzatina
+          // Wall outlet plate on marble alzatina (centered in upper part of 36 cm backsplash)
           const outlet = new THREE.Mesh(
             new THREE.BoxGeometry(0.11, 0.072, 0.008),
             kSocketMat
           );
-          outlet.position.set(hoodCenterX + hoodW * 0.28, H + 0.42, -D / 2 + splashThick + 0.002);
+          outlet.position.set(hoodCenterX + hoodW * 0.28, H + 0.24, -D / 2 + splashThick + 0.002);
           kitchenSub.add(outlet);
 
-          // Matte white Veneta Cucine Pensile Cappa above induction hob (top flush at ~2.155 m, push-pull upward flap)
-          const hoodH = kHoodFurn ? Math.max(0.3, kHoodFurn.heightM) : 0.72;
+          // Matte white Veneta Cucine Pensile Cappa above 36cm backsplash + 31cm brick-colored wall (top flush at 2.155 m, push-pull upward flap)
+          const hoodH = kHoodFurn ? Math.max(0.3, kHoodFurn.heightM) : 0.59;
           const hoodD = kHoodFurn ? Math.max(0.18, kHoodFurn.depthM) : 0.34;
-          const hoodTopY = H + alzatinaH + hoodH;
-          const hoodY = H + alzatinaH + hoodH / 2;
+          const hoodTopY = H + alzatinaH + hoodWallGapH + hoodH;
+          const hoodY = H + alzatinaH + hoodWallGapH + hoodH / 2;
           const hoodDoorT = 0.02;
           const hoodBodyD = Math.max(0.12, hoodD - hoodDoorT);
           const hoodBody = buildPensileCappaInterior3D({
@@ -11086,12 +11445,6 @@ export function MappaCanvas3D({
           );
 
           // South Pensile + Window + Two-Bowl Sink & Mixer Tap (synced with composite_cuc_est)
-          const rightPensileW = cucEstComp
-            ? segLenEst('seg_cuc_est_pensile_sud', kRpFurn?.widthM ?? 0.72)
-            : kRpFurn
-              ? Math.min(Math.max(0.35, kRpFurn.widthM), Math.max(0.35, W - hoodStartRel - hoodW - 0.5))
-              : Math.min(0.72, Math.max(0.55, W * 0.2));
-          const southGap = cucEstComp ? segLenEst('seg_cuc_est_muro_s', 0) : 0.03;
           const winPreGap = cucEstComp ? segLenEst('seg_cuc_est_spazio_fin_n', 0) : 0.04;
           const winPostGap = cucEstComp ? segLenEst('seg_cuc_est_spazio_fin_s', 0) : 0.04;
           const winStartRel = hoodStartRel + hoodW + winPreGap;
@@ -11099,11 +11452,10 @@ export function MappaCanvas3D({
           const maxWinW = Math.max(0.35, winEndRel - winStartRel);
           const winCenterX = -W / 2 + winStartRel + maxWinW / 2;
 
-          // Second matte white Veneta Cucine Pensile Sud (single push-pull upward flap, right of window)
-          const rpH = kRpFurn ? Math.max(0.3, kRpFurn.heightM) : 0.64;
+          // Second matte white Veneta Cucine Pensile Sud (aligned with Pensile Cappa: 36cm backsplash + 31cm brick-colored wall below, top flush at 2.155 m)
+          const rpH = kRpFurn ? Math.max(0.3, kRpFurn.heightM) : 0.59;
           const rpD = kRpFurn ? Math.max(0.18, kRpFurn.depthM) : 0.34;
           const rpTopY = hoodTopY; // 2.155 m aligned with Pensile Cappa & columns
-          const rpCenterX = W / 2 - southGap - rightPensileW / 2;
           const rpDoorT = 0.02;
           const rpBodyD = Math.max(0.12, rpD - rpDoorT);
           const rpBody = buildPensileSudInterior3D({
@@ -11124,6 +11476,39 @@ export function MappaCanvas3D({
           rpBodyHit.position.copy(rpBody.position);
           kitchenSub.add(rpBodyHit);
           registerKitchenHit(rpBodyHit, kRpFurn ?? furn);
+
+          // Matte-white vertical filler column closing the southGap space between Pensile Sud and the south wall
+          if (southGap >= 0.005) {
+            const rpSouthColGeo = new THREE.BoxGeometry(southGap, rpH, rpD);
+            const rpSouthCol = new THREE.Mesh(rpSouthColGeo, kWhiteMat);
+            rpSouthCol.position.set(W / 2 - southGap / 2, rpTopY - rpH / 2, -D / 2 + rpD / 2);
+            rpSouthCol.castShadow = !isSoftwareGl;
+            rpSouthCol.receiveShadow = true;
+            kitchenSub.add(rpSouthCol);
+            rpSouthCol.layers.enable(1);
+            rpSouthCol.userData.selection = {
+              kind: 'furniture',
+              furniture: furn,
+              ...(cucEstComp
+                ? {
+                    compositeGroupId: cucEstComp.id,
+                    compositeSegmentId: 'seg_cuc_est_muro_s',
+                  }
+                : {}),
+            } satisfies MappaSelection;
+            clickableTargets.push(rpSouthCol);
+
+            const rpSouthColEdges = new THREE.LineSegments(
+              new THREE.EdgesGeometry(rpSouthColGeo),
+              new THREE.LineBasicMaterial({
+                color: dark ? 0x52525b : 0x94a3b8,
+                transparent: true,
+                opacity: 0.45,
+              })
+            );
+            rpSouthColEdges.position.copy(rpSouthCol.position);
+            kitchenSub.add(rpSouthColEdges);
+          }
 
           const rpDoorPivot = new THREE.Group();
           rpDoorPivot.position.set(rpCenterX, rpTopY, -D / 2 + rpD);
@@ -11269,6 +11654,26 @@ export function MappaCanvas3D({
             H + 0.018,
             0.34
           );
+
+          buildKitchenEastDecor3D({
+            kitchenSub,
+            W,
+            D,
+            H,
+            hoodCenterX,
+            hoodW,
+            hoodD,
+            hoodTopY,
+            rpCenterX,
+            rightPensileW,
+            rpD,
+            rpTopY,
+            sinkX,
+            sinkW,
+            splashThick,
+            maxAnisotropy: maxAniso,
+            isSoftwareGl,
+          });
         } else if (furn.kind === 'induction_hob') {
           // Black Ceramic Glass Induction Cooktop mounted flush on marble top (cx, cz, baseY = 0.895)
           const hobMat = new THREE.MeshStandardMaterial({
@@ -11475,7 +11880,7 @@ export function MappaCanvas3D({
             customTopGlowMats.push(stoolGlowMat);
           }
         } else if (furn.kind === 'kitchen_microwave') {
-          // Built-in Microwave above Oven in central West kitchen column (baseY = 1.331, H = 0.38)
+          // Built-in Microwave above Oven in central West kitchen column (baseY = 1.121, H = 0.38)
           const colSub = new THREE.Group();
           colSub.rotation.y = furn.orientation === 'ovest' ? Math.PI / 2 : 0;
           furnGroup.add(colSub);
@@ -11602,10 +12007,10 @@ export function MappaCanvas3D({
 
           const W = furn.widthM;
           const D = furn.depthM; // 0.635 m
-          const baseOffY = furn.kind === 'kitchen_oven' ? furn.baseY ?? 0.729 : 0;
+          const baseOffY = furn.kind === 'kitchen_oven' ? furn.baseY ?? 0.519 : 0;
           const H = furn.kind === 'kitchen_oven' ? 2.155 : furn.heightM;
           const floorY = 0.016;
-          const plinthH = 0.095;
+          const plinthH = 0.123;
           const colDoorH = H - floorY - plinthH;
 
           const colWhiteMat = new THREE.MeshStandardMaterial({
@@ -11617,6 +12022,16 @@ export function MappaCanvas3D({
             color: 0x27272a,
             roughness: 0.46,
             metalness: 0.32,
+          });
+          const colMetalGolaMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0x71717a : 0x8e959e,
+            roughness: 0.28,
+            metalness: 0.78,
+          });
+          const metalGolaEdgeMat = new THREE.LineBasicMaterial({
+            color: dark ? 0x3f3f46 : 0x64748b,
+            transparent: true,
+            opacity: 0.55,
           });
           const colGlassMat = new THREE.MeshStandardMaterial({
             color: 0x0b0c0f,
@@ -11663,13 +12078,31 @@ export function MappaCanvas3D({
           shadowPlane.position.set(totalSpanCenterX, floorY + 0.002 - baseOffY, 0.02);
           colSub.add(shadowPlane);
 
-          // Recessed anthracite toe-kick plinth
-          const colPlinth = new THREE.Mesh(
-            new THREE.BoxGeometry(totalSpanW - 0.008, plinthH, D - 0.05),
-            colGolaMat
-          );
-          colPlinth.position.set(totalSpanCenterX, floorY + plinthH / 2 - baseOffY, -0.02);
-          colSub.add(colPlinth);
+          // Single continuous brushed metal toe-kick plinth ("tacco metallo", 12.3 cm) spanning cornice + frigo + gola1 + forno + gola2 + dispensa
+          if (furn.kind === 'kitchen_fridge') {
+            const readColSeg = (segId: string, fallback: number) =>
+              cucOvestComp?.segments.find((s) => s.id === segId)?.lengthM ?? fallback;
+            const pantryFurnW = cur.furniture.find((f) => f.id === 'furn_cuc_dispensa')?.widthM ?? 0.75;
+            const ovenFurnW = cur.furniture.find((f) => f.id === 'furn_cuc_forno')?.widthM ?? 0.59;
+            const fullColPlinthW =
+              frigoCorniceS +
+              W +
+              readColSeg('seg_cuc_ovest_gola_1', 0.035) +
+              readColSeg('seg_cuc_ovest_forno', ovenFurnW) +
+              readColSeg('seg_cuc_ovest_gola_2', 0.035) +
+              readColSeg('seg_cuc_ovest_dispensa', pantryFurnW);
+            const plinthStartX = -W / 2 - frigoCorniceS;
+            const colPlinth = new THREE.Mesh(
+              new THREE.BoxGeometry(fullColPlinthW, plinthH, D - 0.05),
+              colMetalGolaMat
+            );
+            colPlinth.position.set(
+              plinthStartX + fullColPlinthW / 2,
+              floorY + plinthH / 2 - baseOffY,
+              -0.02
+            );
+            colSub.add(colPlinth);
+          }
 
           // 20 cm South matte-white filler/cornice panel flush against the fridge column (local -X = South)
           if (furn.kind === 'kitchen_fridge' && frigoCorniceS >= 0.0005) {
@@ -11717,16 +12150,6 @@ export function MappaCanvas3D({
             // Appliance bay width W (59 cm default) flanked by dynamic-width metallic grey gole:
             // gola1W on South (-X, between fridge and oven) & gola2W on North (+X, between oven and pantry)
             const bayW = W;
-            const colMetalGolaMat = new THREE.MeshStandardMaterial({
-              color: dark ? 0x71717a : 0x8e959e,
-              roughness: 0.28,
-              metalness: 0.78,
-            });
-            const metalGolaEdgeMat = new THREE.LineBasicMaterial({
-              color: dark ? 0x3f3f46 : 0x64748b,
-              transparent: true,
-              opacity: 0.55,
-            });
 
             const golaStrips: Array<{ mesh: THREE.Mesh; segId: string }> = [];
             const golaDefs: Array<{ gw: number; gx: number; segId: string }> = [
@@ -11754,13 +12177,15 @@ export function MappaCanvas3D({
             }
 
             // Built-in Oven in 59cm bay:
-            // - Lower drawer (furn_cuc_forno_cassettone): sliding drawer, clickable & measurable
-            // - Oven (furn_cuc_forno): strictly covers 0.729 .. 1.319
+            // - Lower drawer (furn_cuc_forno_cassettone): 36 cm sliding drawer, clickable & measurable
+            // - Horizontal metal gola (2 cm) separating lower drawer from oven
+            // - Oven (furn_cuc_forno): strictly covers 0.519 .. 1.109
             // - Upper cupboard above microwave (furn_cuc_forno_dispensa): hinged door, clickable & measurable
             const ovenDrawerFurn = cur.furniture.find((f) => f.id === 'furn_cuc_forno_cassettone');
             const ovenUpperFurn = cur.furniture.find((f) => f.id === 'furn_cuc_forno_dispensa');
 
-            const lowerDoorH = 0.61;
+            const lowerDoorH = 0.36;
+            const ovenBottomGolaH = 0.02;
             const lowerCenterY = floorY + plinthH + lowerDoorH / 2 - baseOffY;
             const whiteCavityMat = new THREE.MeshStandardMaterial({
               color: dark ? 0xd4d4d8 : 0xe5e7eb,
@@ -11801,10 +12226,10 @@ export function MappaCanvas3D({
               [W - 0.004, colDoorH, 0.02, 0, ovBaseY + colDoorH / 2, ovBackZ + 0.01],
               [W - 0.004, ovWallT, ovCarcDepth, 0, ovBaseY + colDoorH - ovWallT / 2, ovMidZ],
               [W - 0.004, ovWallT, ovCarcDepth, 0, ovBaseY + ovWallT / 2, ovMidZ],
-              // Shelf divider right above lower drawer (under oven)
-              [bayW, 0.018, ovCarcDepth, 0, ovBaseY + lowerDoorH + 0.004, ovMidZ],
+              // Shelf divider right above lower drawer (behind the 2 cm metal gola under oven)
+              [bayW, 0.018, ovCarcDepth, 0, ovBaseY + lowerDoorH + ovenBottomGolaH / 2, ovMidZ],
               // Shelf divider above microwave (floor of upper cupboard)
-              [bayW, 0.018, ovCarcDepth, 0, floorY + plinthH + lowerDoorH + 0.008 + furn.heightM + 0.012 + 0.38 - baseOffY, ovMidZ],
+              [bayW, 0.018, ovCarcDepth, 0, floorY + plinthH + lowerDoorH + ovenBottomGolaH + furn.heightM + 0.012 + 0.38 - baseOffY, ovMidZ],
             ] as const) {
               const shellPart = new THREE.Mesh(
                 new THREE.BoxGeometry(cw, ch, cd),
@@ -11875,7 +12300,22 @@ export function MappaCanvas3D({
             drawerSlide.position.z = initDrawerRatio * 0.36;
 
             const revealY = floorY + plinthH + lowerDoorH;
-            const ovenBottomY = revealY + 0.008;
+            const ovenBottomY = revealY + ovenBottomGolaH;
+
+            // Horizontal 2 cm brushed metal gola strip separating lower drawer from oven
+            const ovenBottomGolaGeo = new THREE.BoxGeometry(bayW, ovenBottomGolaH, 0.022);
+            const ovenBottomGola = new THREE.Mesh(ovenBottomGolaGeo, colMetalGolaMat);
+            ovenBottomGola.position.set(0, revealY + ovenBottomGolaH / 2 - baseOffY, D / 2 - 0.011);
+            ovenBottomGola.castShadow = !isSoftwareGl;
+            ovenBottomGola.receiveShadow = true;
+            colSub.add(ovenBottomGola);
+            const ovenBottomGolaEdges = new THREE.LineSegments(
+              new THREE.EdgesGeometry(ovenBottomGolaGeo),
+              metalGolaEdgeMat
+            );
+            ovenBottomGolaEdges.position.copy(ovenBottomGola.position);
+            colSub.add(ovenBottomGolaEdges);
+
             const ovenH = furn.heightM;
             const ovenDoorH = ovenH - 0.11;
 
@@ -16483,9 +16923,9 @@ export function MappaCanvas3D({
             // Bottom-to-top vertical Roman shade mounted at the top of the individual glass pane
             const headRail = new THREE.Mesh(
               new THREE.BoxGeometry(
-                isWestAxis ? 0.022 : trackLen + 0.012,
+                isWestAxis ? 0.016 : trackLen,
                 0.016,
-                isWestAxis ? trackLen + 0.012 : 0.022
+                isWestAxis ? trackLen : 0.016
               ),
               trackMat
             );
@@ -16551,9 +16991,9 @@ export function MappaCanvas3D({
 
             const hemBar = new THREE.Mesh(
               new THREE.BoxGeometry(
-                isWestAxis ? 0.016 : trackLen,
+                isWestAxis ? 0.014 : trackLen,
                 0.014,
-                isWestAxis ? trackLen : 0.016
+                isWestAxis ? trackLen : 0.014
               ),
               trackMat
             );
@@ -18145,6 +18585,10 @@ export function MappaCanvas3D({
           }
         }
 
+        // Corridoio West wall: electrical controls (alarm keypad, 4-quadrant VMC, light switch, low outlet) in modelRoot + Tree-of-Life painting in furnitureRoot
+        modelRoot.add(buildCorridoioWallControls3D(maxAniso));
+        furnitureRoot.add(buildCorridoioTreePainting3D(maxAniso));
+
         // Camera Maurizio: architectural wall plates in modelRoot + curtains, framed diplomas & South wall art in furnitureRoot
         const mauEastFace = cur.faces.find((f) => f.id === 'face_mau_est');
         const mauSouthFace = cur.faces.find((f) => f.id === 'face_mau_sud');
@@ -19397,7 +19841,7 @@ export function MappaCanvas3D({
 
   useEffect(() => {
     sceneHandlesRef.current?.syncTheme();
-  }, [timeOfDay, lightsOnByKey]);
+  }, [timeOfDay, sunMinute, lightsOnByKey]);
 
   useEffect(() => {
     if (!isActive || !sceneHandlesRef.current) return;

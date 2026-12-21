@@ -556,6 +556,7 @@ export type MappaFurnitureId =
   | 'furn_cuc_veneta'
   | 'furn_cuc_base_angolo'
   | 'furn_cuc_cassettoni_induzione'
+  | 'furn_cuc_cassettone_40'
   | 'furn_cuc_lavastoviglie'
   | 'furn_cuc_cassettoni_lavello'
   | 'furn_cuc_cassettoni_sud'
@@ -2704,15 +2705,41 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const cucParetinaWidthM = 0.7; // 70 cm di larghezza lungo la parete est
   const cucParetinaNorthGapM = 0.01; // 1 cm distante dalla parete nord della cucina
   const cucBaseHeightM = 0.895; // 89,5 cm da terra (top Veneta Cucine)
-  const cucBaseDepthM = 0.64; // 2 cm bordino parete est + 62 cm top porcellanato cucina
+  const cucSudBordinoM = readSegOv('seg_cuc_sud_bordino', 0.02, 0.0, 0.25); // 2 cm bordino parete est cucina
+  const venetaDepthOvM = cfg.furnitureMeasureOverrides?.furn_cuc_veneta?.depthM;
+  const cucSudTopDefaultM =
+    typeof venetaDepthOvM === 'number' && Number.isFinite(venetaDepthOvM) && venetaDepthOvM > 0
+      ? r3(clamp(venetaDepthOvM - cucSudBordinoM, 0.30, 1.50))
+      : 0.62;
+  const cucSudTopM = readSegOv('seg_cuc_sud_top', cucSudTopDefaultM, 0.30, 1.50); // 62 cm top marmo/porcellanato
+  const cucBaseDepthM = r3(cucSudBordinoM + cucSudTopM); // 64 cm = 2 cm bordino parete est + 62 cm top porcellanato cucina
+  const cucSudFrigoDepthM = readSegOv('seg_cuc_sud_frigo', 0.635, 0.30, 1.50); // 63,5 cm profondità colonna frigo
+  const cucColDepthM = cucSudFrigoDepthM;
   const cucParetinaBaseYM = cucBaseHeightM; // poggia esattamente sul top cucina a 89,5 cm
   const cucParetinaHeightM = 1.26; // fino a ~2,155 m allineata a pensile/finestra
   const cucNorthWallTotalM = r3(cucNorthWallFreeLenM + cucParetinaDepthM); // 0.880 m
   const cucEastX = r3(saloneEastX + cucNorthWallTotalM); // 3.595 m
+  const cucWidthInputM = hasSegOv('seg_cuc_sud_parete')
+    ? r3(
+        cucSudBordinoM +
+          cucSudTopM +
+          readSegOv('seg_cuc_sud_parete', 1.11, 0.0, 3.5) +
+          cucSudFrigoDepthM
+      )
+    : cfg.cucinaWidthM;
   const cucWidth = clamp(
-    cfg.cucinaWidthM,
+    cucWidthInputM,
     Math.max(1.4, cucNorthWallTotalM + 0.35),
     Math.max(1.8, cucEastX - ripEastX - tInt - 0.3)
+  );
+  const cucSudFreeWallM = r3(
+    Math.max(0, cucWidth - cucSudBordinoM - cucSudTopM - cucSudFrigoDepthM)
+  );
+  markDriven(
+    'seg_cuc_sud_bordino',
+    'seg_cuc_sud_top',
+    'seg_cuc_sud_parete',
+    'seg_cuc_sud_frigo'
   );
   const cucWestX = r3(cucEastX - cucWidth);
   const cucEndZ = r3(saloneEndZ + cfg.cucinaLenM);
@@ -2758,7 +2785,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       : cucEstDefaultWinMaxW;
   const cucEstDefOuterFrameM = Math.min(0.055, r3(cucEstDefaultWinW * 0.15));
   const cucEstDefInnerStileM = Math.min(
-    0.032,
+    0.09,
     r3(Math.max(0, (cucEstDefaultWinW - cucEstDefOuterFrameM * 2) * 0.15))
   );
   const cucEstDefGlassSpanM = r3(
@@ -2837,11 +2864,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const cucEstWinPostGapM = r3(Math.max(0, cucEstWinMaxGapM - cucEstWinPreGapM));
   const cucEstWinStartRel = r3(cucEstWinZoneStartRel + cucEstWinPreGapM);
   const cucEstWinEndRel = r3(cucEstWinStartRel + cucEstWinW);
+  const cucEstWinCutY1 = r3(cucBaseHeightM + 0.16);
+  const cucEstWinOuterFrameYM = 0.055; // 5,5 cm cornice esterna su tutti e 4 i lati
+  const cucEstWinInnerHeightM = 1.34; // ~134 cm altezza inclusa cornice interna (9 cm sopra e sotto)
+  const cucEstDefaultWinH = r3(
+    Math.min(H - 0.15 - cucEstWinCutY1, cucEstWinInnerHeightM + cucEstWinOuterFrameYM * 2)
+  );
   const cucEstWinH =
-    cucEstFinOv?.heightM && cucEstFinOv.heightM > 0 ? r3(Math.max(0.4, cucEstFinOv.heightM)) : 1.06;
+    cucEstFinOv?.heightM && cucEstFinOv.heightM > 0
+      ? r3(Math.max(0.4, cucEstFinOv.heightM))
+      : cucEstDefaultWinH;
   const cucEstWinCutZ1 = r3(Math.max(saloneEndZ + 0.02, saloneEndZ + cucEstWinStartRel));
   const cucEstWinCutZ2 = r3(Math.min(cucEndZ - 0.02, saloneEndZ + cucEstWinEndRel));
-  const cucEstWinCutY1 = r3(cucBaseHeightM + 0.16);
   const cucEstWinCutY2 = r3(Math.min(H - 0.05, cucEstWinCutY1 + cucEstWinH));
   const cucEstWinCenterZ = r3((cucEstWinCutZ1 + cucEstWinCutZ2) / 2);
   markDriven(
@@ -2866,13 +2900,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   // Colonne Veneta Cucine lungo la parete Ovest:
   // Cornice sud 20 cm + Frigo 60 cm + Gola metallica 3,5 cm + Forno/Microonde 59 cm + Gola metallica 3,5 cm + Dispensa 75 cm + bordino muro 12 cm → tot. 2,33 m
   const cucColFrigoCorniceSudM = readSegOv('seg_cuc_ovest_cornice_s', 0.20, 0.0, 0.80); // 20 cm cornice/spalla a sud del frigo
-  const cucColFrigoWidthM = readSegOv('seg_cuc_ovest_frigo', 0.60, 0.35, 1.50); // 60 cm frigo incassato
+  const frigoFurnWidthOv = cfg.furnitureMeasureOverrides?.furn_cuc_frigo?.widthM;
+  const frigoDefaultWidthM =
+    typeof frigoFurnWidthOv === 'number' &&
+    Number.isFinite(frigoFurnWidthOv) &&
+    frigoFurnWidthOv > 0
+      ? clamp(frigoFurnWidthOv, 0.35, 1.50)
+      : 0.60;
+  const cucColFrigoWidthM = readSegOv('seg_cuc_ovest_frigo', frigoDefaultWidthM, 0.35, 1.50); // 60 cm frigo incassato (sempre sincronizzato con furn_cuc_frigo:w)
   const cucColGola1WidthM = readSegOv('seg_cuc_ovest_gola_1', 0.035, 0.005, 0.25); // gola metallica tra frigo e colonna forno/microonde
   const cucColApplianceWidthM = readSegOv('seg_cuc_ovest_forno', 0.59, 0.35, 1.20); // 59 cm vano forno e microonde
   const cucColGola2WidthM = readSegOv('seg_cuc_ovest_gola_2', 0.035, 0.005, 0.25); // gola metallica tra colonna forno/microonde e dispensa
   const cucColFornoWidthM = r3(cucColGola1WidthM + cucColApplianceWidthM + cucColGola2WidthM); // 66 cm totali default
   const cucColDispensaWidthM = readSegOv('seg_cuc_ovest_dispensa', 0.75, 0.30, 1.50); // 75 cm colonna dispensa
-  const cucColDepthM = 0.635; // 63,5 cm profondità colonna
   const cucColHeightM = r3(cucParetinaBaseYM + cucParetinaHeightM); // 2,155 m allineata a pensili/paretina
   const cucColNorthGapM = readSegOv('seg_cuc_ovest_bordino_n', 0.12, 0.0, 1.00); // 12 cm bordino muro tra fine colonna dispensa e parete sud salone
   const cucWestLenM = r3(
@@ -5988,8 +6028,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     thicknessM: tExt,
     isExact: false,
     parentWallTotalM: cucWidth,
-    parentWallDescription:
-      '2cm (bordino est) + 62cm (top porcellanato) + 111cm (parete libera) + 63.5cm (frigo) = 238.5cm',
+    parentWallDescription: `${formatMappaMeasurement(cucSudBordinoM)} (bordino est) + ${formatMappaMeasurement(cucSudTopM)} (top porcellanato) + ${formatMappaMeasurement(cucSudFreeWallM)} (parete libera) + ${formatMappaMeasurement(cucSudFrigoDepthM)} (frigo) = ${formatMappaMeasurement(cucWidth)}`,
     editableParamKey: 'cucinaWidthM',
     editableThicknessKey: 'exteriorWallThicknessM',
     compositeGroupId: 'composite_cuc_sud',
@@ -9689,12 +9728,6 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         ],
       },
       ...(() => {
-        const cucSudBordinoM = 0.02;
-        const cucSudTopM = r3(Math.max(0, cucBaseDepthM - cucSudBordinoM));
-        const cucSudFrigoDepthM = cucColDepthM;
-        const cucSudFreeWallM = r3(
-          Math.max(0, cucWidth - cucSudBordinoM - cucSudTopM - cucSudFrigoDepthM)
-        );
 
         const cucWinSegScale =
           cucEstWinRawW > 0.001 ? cucEstWinW / cucEstWinRawW : 1;
@@ -11395,13 +11428,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         !seg.id.includes('cornice') &&
         targetOpeningSegCount.get(seg.targetId) === 1 &&
         confirmedIdSet.has(seg.targetId);
+      const linkedFurnWidthConfirmed =
+        seg.id === 'seg_cuc_ovest_frigo' &&
+        (Boolean(cfg.confirmedFurnitureMeasureIds?.includes('furn_cuc_frigo:w')) ||
+          typeof cfg.furnitureMeasureOverrides?.furn_cuc_frigo?.widthM === 'number');
       seg.isBuiltinExact = builtin;
       seg.isExact = Boolean(
         builtin ||
           confirmedSegIdSet.has(seg.id) ||
           typeof customLen === 'number' ||
           uniqueFaceConfirmed ||
-          uniqueOpeningConfirmed
+          uniqueOpeningConfirmed ||
+          linkedFurnWidthConfirmed
       );
       if (
         seg.isExact &&
@@ -12675,7 +12713,6 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     ...(() => {
       const cucWinW = cucEstWinW;
       const cucWinH = cucEstWinH;
-      const cucWinCenterY = r3(cucEstWinCutY1 + cucWinH / 2);
       const cucWinRawSum =
         cucEstWinOuterNorthM +
         cucEstWinInnerNorthM +
@@ -12698,9 +12735,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       const cucShadePane2Cz = r3(
         cucEstWinCutZ1 + kWinOuterN + kWinInnerN + kWinPane1 + kWinCenter1 + kWinCenter2 + kWinPane2 / 2
       );
-      const cucShadePaneH = r3(Math.max(0.1, cucWinH - 0.12));
-      const cucShadeBaseY = r3(cucWinCenterY - cucShadePaneH / 2);
-      const cucShadeCx = r3(cucEastX - 0.032);
+      const kWinOuterFrameY = Math.min(0.055, cucWinH * 0.15);
+      const kWinInnerOpenH = Math.max(0.08, cucWinH - kWinOuterFrameY * 2);
+      const kWinSashRailY = Math.min(0.09, kWinInnerOpenH * 0.25);
+      const kWinGlassH = Math.max(0.06, kWinInnerOpenH - kWinSashRailY * 2);
+      const cucShadePaneH = r3(kWinGlassH);
+      const cucShadeBaseY = r3(cucEstWinCutY1 + kWinOuterFrameY + kWinSashRailY);
+      const cucShadeCx = r3(cucEastX - 0.034);
       return [
         {
           id: 'furn_cuc_tenda_nord' as const,
@@ -12708,7 +12749,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Tenda Finestra Nord',
-          subtitle: 'Vetro nord · tenda a pacchetto dal basso verso l’alto',
+          subtitle: 'Vetro nord · parte dalla cornice interna nord e scende fino a tutto il vetro',
           widthM: cucShadePane1W,
           depthM: 0.04,
           heightM: cucShadePaneH,
@@ -12728,7 +12769,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Tenda Finestra Sud',
-          subtitle: 'Vetro sud · tenda a pacchetto dal basso verso l’alto',
+          subtitle: 'Vetro sud · parte dalla cornice interna e scende fino a tutto il vetro',
           widthM: cucShadePane2W,
           depthM: 0.04,
           heightM: cucShadePaneH,
@@ -12750,8 +12791,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'cucina',
       roomName: 'Cucina',
       label: 'Cucina Veneta Cucine',
-      subtitle:
-        'H 89.5cm · P 64cm (2cm bordino est + 62cm top), gole antracite, penisola noce, cappa, lavello, pensili, colonne e paretina',
+      subtitle: `H 89.5cm · P ${formatMappaMeasurement(cucBaseDepthM)} (${formatMappaMeasurement(cucSudBordinoM)} bordino est + ${formatMappaMeasurement(cucSudTopM)} top), gole antracite, penisola noce, cappa, lavello, pensili, colonne e paretina`,
       widthM: cucRunLenM,
       depthM: cucBaseDepthM,
       heightM: cucBaseHeightM,
@@ -12772,57 +12812,92 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       const floorY = 0.016;
       const topThick = 0.022;
       const golaH = 0.03;
-      const plinthH = 0.095;
+      const plinthH = 0.123;
       const baseDoorH = r3(Math.max(0.4, cucBaseHeightM - floorY - topThick - golaH - plinthH));
       const baseY = r3(floorY + plinthH);
       const modGap = 0.005;
-      const usableW = cucRunLenM - modGap * 4;
+      const southFillerW = Math.min(0.11, Math.max(0, cucRunLenM - 1.5));
+      const readFixedModW = (id: MappaFurnitureId, defW: number, minW = 0.25, maxW = 1.4) => {
+        const ovW = cfg.furnitureMeasureOverrides?.[id]?.widthM;
+        return r3(ovW && ovW > 0 ? clamp(ovW, minW, maxW) : defW);
+      };
+      const drawer40W = readFixedModW('furn_cuc_cassettone_40', 0.40, 0.2, 1.0);
+      const sinkDrawersW = readFixedModW('furn_cuc_cassettoni_lavello', 0.90, 0.45, 1.5);
+      const dishwasherW = readFixedModW('furn_cuc_lavastoviglie', 0.60, 0.4, 1.0);
+      const southDrawersW = readFixedModW('furn_cuc_cassettoni_sud', 0.70, 0.35, 1.4);
+      const totalModCount = 6;
+      const northUsableW = Math.max(
+        0.6,
+        cucRunLenM -
+          southFillerW -
+          drawer40W -
+          sinkDrawersW -
+          dishwasherW -
+          southDrawersW -
+          modGap * (totalModCount - 1)
+      );
+      const northFracSum = 0.18 + 0.24;
       const fracs: Array<{
         id: MappaFurnitureId;
         frac: number;
+        fixedW?: number;
         label: string;
         subtitle: string;
         role: string;
       }> = [
         {
           id: 'furn_cuc_base_angolo',
-          frac: 0.18,
+          frac: 0.18 / northFracSum,
           label: 'Base Angolo Penisola',
           subtitle: 'Modulo base angolare nord cucina sotto piano snack (misure stimate)',
           role: 'Base angolo nord',
         },
         {
           id: 'furn_cuc_cassettoni_induzione',
-          frac: 0.24,
+          frac: 0.24 / northFracSum,
           label: 'Cassettoni sotto Induzione',
           subtitle: '2 cassettoni bianchi opachi con gola antracite sotto il piano induzione (misure stimate)',
           role: 'Cassettoni induzione',
         },
         {
+          id: 'furn_cuc_cassettone_40',
+          frac: 0,
+          fixedW: drawer40W,
+          label: 'Cassettone 40cm',
+          subtitle:
+            'Cassettone singolo bianco opaco con gola antracite a destra dei cassettoni sotto induzione (40 cm)',
+          role: 'Cassettone 40cm',
+        },
+        {
           id: 'furn_cuc_cassettoni_lavello',
-          frac: 0.23,
+          frac: 0,
+          fixedW: sinkDrawersW,
           label: 'Cassettoni sotto Lavello',
-          subtitle: '2 cassettoni bianchi opachi con gola antracite sotto il lavello 2 vasche (misure stimate)',
+          subtitle:
+            '2 cassettoni bianchi opachi con gola antracite sotto il lavello 2 vasche (90 cm)',
           role: 'Cassettoni lavello',
         },
         {
           id: 'furn_cuc_lavastoviglie',
-          frac: 0.16,
+          frac: 0,
+          fixedW: dishwasherW,
           label: 'Anta Lavastoviglie',
-          subtitle: 'Modulo incasso lavastoviglie a destra (sud) del lavello 2 vasche (misure stimate)',
+          subtitle: 'Modulo incasso lavastoviglie a destra (sud) dei cassettoni del lavello (60 cm)',
           role: 'Lavastoviglie',
         },
         {
           id: 'furn_cuc_cassettoni_sud',
-          frac: 0.19,
+          frac: 0,
+          fixedW: southDrawersW,
           label: 'Cassettoni Finali Sud',
-          subtitle: '2 cassettoni bianchi opachi con gola antracite lato parete sud (misure stimate)',
+          subtitle:
+            '70 cm · 2 cassettoni bianchi opachi con gola antracite · 11 cm di colonna/fascia di chiusura fino alla parete libera sud',
           role: 'Cassettoni sud',
         },
       ];
       let curZ = saloneEndZ;
       const baseItems = fracs.map((spec) => {
-        const mw = r3(usableW * spec.frac);
+        const mw = spec.fixedW ?? r3(northUsableW * spec.frac);
         const cz = r3(curZ + mw / 2);
         curZ += mw + modGap;
         return {
@@ -12852,16 +12927,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
 
       const hoodStartRel = cucEstHoodStartRel;
       const hoodW = cucEstHoodW;
-      const hoodH = 0.72;
+      const alzatinaH = 0.36; // 36 cm paretina antischizzi in gres porcellanato
+      const hoodWallGapH = 0.31; // 31 cm parete color mattoncino tra antischizzi e pensile cappa
+      const hoodTopYM = r3(cucParetinaBaseYM + cucParetinaHeightM); // 2,155 m allineato a paretina e colonne
+      const hoodBaseYM = r3(cucBaseHeightM + alzatinaH + hoodWallGapH); // 1,565 m
+      const hoodH = r3(Math.max(0.3, hoodTopYM - hoodBaseYM)); // 0,59 m
       const hoodD = 0.34;
-      const alzatinaH = 0.54;
       const hoodCz = r3(saloneEndZ + hoodStartRel + hoodW / 2);
 
       const rpW = cucEstRightPensileW;
-      const rpH = 0.64;
+      const rpH = hoodH; // 0,59 m allineato al pensile cappa (36cm antischizzi + 31cm parete color mattoncino sotto)
       const rpD = 0.34;
       const southGap = cucEstSouthGapM;
-      const rpTopY = r3(cucBaseHeightM + alzatinaH + hoodH);
+      const rpTopY = r3(hoodBaseYM + hoodH);
       const rpCz = r3(saloneEndZ + cucRunLenM - southGap - rpW / 2);
 
       const winW = cucEstWinW;
@@ -12879,6 +12957,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         snackOv?.widthM && snackOv.widthM > 0 ? r3(snackOv.widthM) : 0.91; // 91 cm Sud–Nord
       const penDepth =
         snackOv?.depthM && snackOv.depthM > 0 ? r3(snackOv.depthM) : 1.405; // 140,5 cm Ovest–Est (dopo i 64 cm di top porcellanato)
+      const penNorthOffsetM = r3(Math.min(0.26, Math.max(0, penW - 0.2))); // 26 cm più a nord ad angolo sulla parete est sud salone
       const penH =
         snackOv?.heightM && snackOv.heightM > 0
           ? r3(snackOv.heightM)
@@ -12892,11 +12971,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Pensile Cappa',
-          subtitle: 'Pensile bianco opaco push-pull con apertura verso l’alto sopra piano a induzione (misure stimate)',
+          subtitle:
+            'Pensile bianco opaco push-pull con apertura verso l’alto sopra piano a induzione · 36cm antischizzi gres + 31cm parete color mattoncino sotto',
           widthM: hoodW,
           depthM: hoodD,
           heightM: hoodH,
-          baseY: r3(cucBaseHeightM + alzatinaH),
+          baseY: hoodBaseYM,
           spanX: hoodD,
           spanZ: hoodW,
           cx: r3(cucEastX - hoodD / 2),
@@ -12916,7 +12996,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Pensile Sud',
-          subtitle: 'Pensile bianco opaco push-pull con apertura verso l’alto a destra della finestra (misure stimate)',
+          subtitle:
+            'Pensile bianco opaco push-pull con apertura verso l’alto a destra della finestra · 36cm antischizzi gres + 31cm parete color mattoncino sotto',
           widthM: rpW,
           depthM: rpD,
           heightM: rpH,
@@ -12987,7 +13068,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Piano Snack (Penisola Noce)',
-          subtitle: `Penisola in noce scuro dopo i ${formatMappaMeasurement(cucBaseDepthM)} del piano porcellanato · ${formatMappaMeasurement(penW)} (Sud–Nord) × ${formatMappaMeasurement(penDepth)} (Ovest–Est)`,
+          subtitle: `Penisola in noce scuro ad angolo (${formatMappaMeasurement(penNorthOffsetM)} più a nord su parete est sud salone) dopo i ${formatMappaMeasurement(cucBaseDepthM)} del piano porcellanato · ${formatMappaMeasurement(penW)} (Sud–Nord) × ${formatMappaMeasurement(penDepth)} (Ovest–Est)`,
           widthM: penW,
           depthM: penDepth,
           heightM: penH,
@@ -12995,7 +13076,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           spanX: penDepth,
           spanZ: penW,
           cx: r3(cucEastX - cucBaseDepthM - penDepth / 2),
-          cz: r3(saloneEndZ + penW / 2),
+          cz: r3(saloneEndZ - penNorthOffsetM + penW / 2),
           orientation: 'est' as const,
           colorHex: '#5c402c',
           linkedProductId: links.furn_cuc_piano_snack,
@@ -13035,6 +13116,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         snackOv?.widthM && snackOv.widthM > 0 ? r3(snackOv.widthM) : 0.91;
       const penDepth =
         snackOv?.depthM && snackOv.depthM > 0 ? r3(snackOv.depthM) : 1.405;
+      const penNorthOffsetM = r3(Math.min(0.26, Math.max(0, penW - 0.2)));
       const penCabDepth = Math.min(0.46, Math.max(0.24, penDepth - 0.22));
       const stoolDistFromTop = r3(penCabDepth + Math.max(0.18, (penDepth - penCabDepth) * 0.5));
       return {
@@ -13052,7 +13134,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         spanX: 0.38,
         spanZ: r3(penW + 0.44),
         cx: r3(cucEastX - cucBaseDepthM - Math.min(Math.max(0.2, penDepth - 0.2), stoolDistFromTop)),
-        cz: r3(saloneEndZ + penW / 2),
+        cz: r3(saloneEndZ - penNorthOffsetM + penW / 2),
         orientation: 'sud' as const,
         colorHex: '#881337',
         linkedProductId: links.furn_cuc_sgabelli,
@@ -13118,11 +13200,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'cucina',
       roomName: 'Cucina',
       label: 'Forno Incassato',
-      subtitle: `Colonna centrale ${formatMappaMeasurement(cucColFornoWidthM)} × 63.5cm (gola sud ${formatMappaMeasurement(cucColGola1WidthM)} + vano ${formatMappaMeasurement(cucColApplianceWidthM)} + gola nord ${formatMappaMeasurement(cucColGola2WidthM)}) · vetro nero e acciaio`,
+      subtitle: `Colonna centrale ${formatMappaMeasurement(cucColFornoWidthM)} × 63.5cm (gola sud ${formatMappaMeasurement(cucColGola1WidthM)} + vano ${formatMappaMeasurement(cucColApplianceWidthM)} + gola nord ${formatMappaMeasurement(cucColGola2WidthM)}) · tacco metallo 12.3cm · gola metallo 2cm sotto · vetro nero e acciaio`,
       widthM: cucColApplianceWidthM,
       depthM: cucColDepthM,
       heightM: 0.59,
-      baseY: 0.729,
+      baseY: 0.519,
       spanX: cucColDepthM,
       spanZ: cucColApplianceWidthM,
       cx: cucColCx,
@@ -13142,7 +13224,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       widthM: cucColApplianceWidthM,
       depthM: cucColDepthM,
       heightM: 0.38,
-      baseY: 1.331,
+      baseY: 1.121,
       spanX: cucColDepthM,
       spanZ: cucColApplianceWidthM,
       cx: cucColCx,
@@ -13158,11 +13240,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Cucina',
       label: 'Cassettone sotto Forno',
       subtitle:
-        'Colonna centrale · cassetto estraibile sotto il forno · bianco opaco',
+        'Colonna centrale · cassetto estraibile 36cm sotto il forno (tacco metallo 12.3cm, gola metallo 2cm sopra) · bianco opaco',
       widthM: cucColApplianceWidthM,
       depthM: cucColDepthM,
-      heightM: 0.61,
-      baseY: 0.111,
+      heightM: 0.36,
+      baseY: 0.139,
       spanX: cucColDepthM,
       spanZ: cucColApplianceWidthM,
       cx: cucColCx,
@@ -13182,11 +13264,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Cucina',
       label: 'Dispensa sopra Microonde',
       subtitle:
-        'Colonna centrale · anta quadrata superiore sopra il microonde · bianco opaco',
+        'Colonna centrale · anta superiore sopra il microonde · bianco opaco',
       widthM: cucColApplianceWidthM,
       depthM: cucColDepthM,
-      heightM: r3(Math.max(0.25, cucColHeightM - 1.719)),
-      baseY: 1.719,
+      heightM: r3(Math.max(0.25, cucColHeightM - 1.509)),
+      baseY: 1.509,
       spanX: cucColDepthM,
       spanZ: cucColApplianceWidthM,
       cx: cucColCx,
@@ -14098,15 +14180,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomName: 'Corridoio',
           label: 'Grata Deumidificatore (apribile)',
           subtitle:
-            'Parete Ovest oltre cornice Roberta · grata a lamelle bianche; aprendola si vedono filtro aria, batteria alettata, vaschetta condensa, tubi isolati e ventola',
-          widthM: 0.62,
+            'Parete Ovest bassa tra Porta Roberta e Porta Corridoio · grata doppia 90 × 80 cm a lamelle bianche orizzontali; aprendola si vedono filtro aria, batteria alettata, vaschetta condensa, tubi isolati e ventola',
+          widthM: 0.90,
           depthM: 0.026,
-          heightM: 0.42,
-          baseY: 1.48,
+          heightM: 0.80,
+          baseY: 0.14,
           spanX: 0.026,
-          spanZ: 0.62,
+          spanZ: 0.90,
           cx: 0.013,
-          cz: 6.24,
+          cz: 5.92,
           orientation: 'ovest' as const,
           colorHex: '#f8fafc',
           linkedProductId: links.furn_corr_grata_deumidificatore,
@@ -14255,14 +14337,20 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     const builtin = BUILTIN_CONFIRMED_FURNITURE_AXES[item.id];
     const origW = item.widthM;
     const origD = item.depthM;
+    // furn_cuc_frigo width is already driven by cucColFrigoWidthM (synced with seg_cuc_ovest_frigo)
     const nextW =
-      (!builtin?.w || unlockedOverrideSet.has(`furn:${item.id}:w`)) && ov?.widthM && ov.widthM > 0
-        ? ov.widthM
-        : origW;
+      item.id === 'furn_cuc_frigo'
+        ? origW
+        : (!builtin?.w || unlockedOverrideSet.has(`furn:${item.id}:w`)) && ov?.widthM && ov.widthM > 0
+          ? ov.widthM
+          : origW;
+    // furn_cuc_veneta depth is already driven by cucBaseDepthM (synced with seg_cuc_sud_bordino + seg_cuc_sud_top)
     const nextD =
-      (!builtin?.d || unlockedOverrideSet.has(`furn:${item.id}:d`)) && ov?.depthM && ov.depthM > 0
-        ? ov.depthM
-        : origD;
+      item.id === 'furn_cuc_veneta'
+        ? origD
+        : (!builtin?.d || unlockedOverrideSet.has(`furn:${item.id}:d`)) && ov?.depthM && ov.depthM > 0
+          ? ov.depthM
+          : origD;
     const nextH =
       (!builtin?.h || unlockedOverrideSet.has(`furn:${item.id}:h`)) && ov?.heightM && ov.heightM > 0
         ? ov.heightM
@@ -14311,11 +14399,16 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       h: Boolean(builtin?.h),
     };
     item.builtinConfirmedAxes = builtinConfirmed;
+    const linkedSegConfirmedW =
+      item.id === 'furn_cuc_frigo' &&
+      (confirmedSegIdSet.has('seg_cuc_ovest_frigo') ||
+        typeof segOverrides.seg_cuc_ovest_frigo === 'number');
     item.confirmedAxes = {
       w: Boolean(
         builtinConfirmed.w ||
           confirmedFurnAxisSet.has(`${item.id}:w`) ||
-          ov?.widthM !== undefined
+          ov?.widthM !== undefined ||
+          linkedSegConfirmedW
       ),
       d: Boolean(
         builtinConfirmed.d ||

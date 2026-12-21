@@ -567,13 +567,14 @@ export function buildCorridoioDehumidifierGrille(
   gRight.position.set(0, grilleH / 2, grilleW / 2 - bezelThick / 2);
   grillePivot.add(gRight);
 
-  // Central vertical stiffener bar dividing the louvers into two neat bays
-  const centerStiff = new THREE.Mesh(
-    new THREE.BoxGeometry(grilleThick * 0.85, grilleH - bezelThick * 2, 0.008),
+  // Central horizontal crossbar dividing the tall grille into upper and lower louvered bays (matching real photo)
+  const centerCrossbarH = 0.024;
+  const centerCrossbar = new THREE.Mesh(
+    new THREE.BoxGeometry(grilleThick * 1.15, centerCrossbarH, grilleW - bezelThick * 2),
     frameMat
   );
-  centerStiff.position.set(-0.0005, grilleH / 2, 0);
-  grillePivot.add(centerStiff);
+  centerCrossbar.position.set(0.0008, grilleH / 2, 0);
+  grillePivot.add(centerCrossbar);
 
   // Subtle dark backing scrim behind slats so louvers read crisp even when closed
   const closedScrim = new THREE.Mesh(
@@ -589,19 +590,28 @@ export function buildCorridoioDehumidifierGrille(
   closedScrim.position.set(-grilleThick * 0.45, grilleH / 2, 0);
   grillePivot.add(closedScrim);
 
-  // Horizontal angled louvers (12 crisp slats across the opening)
-  const slatCount = 12;
-  const usableH = grilleH - bezelThick * 2 - 0.012;
-  for (let i = 0; i < slatCount; i++) {
-    const frac = slatCount > 1 ? i / (slatCount - 1) : 0.5;
-    const sy = bezelThick + 0.006 + frac * usableH;
-    const slat = new THREE.Mesh(
-      new THREE.BoxGeometry(0.011, 0.0038, grilleW - bezelThick * 2),
-      slatMat
-    );
-    slat.position.set(0.0012, sy, 0);
-    slat.rotation.z = -0.34; // Angled downward toward floor like real return air grilles
-    grillePivot.add(slat);
+  // Double-bay horizontal angled louvers (14 slats in lower bay + 14 slats in upper bay)
+  const baySlatCount = 14;
+  const bayBottomStart = bezelThick + 0.008;
+  const bayBottomEnd = grilleH / 2 - centerCrossbarH / 2 - 0.008;
+  const bayTopStart = grilleH / 2 + centerCrossbarH / 2 + 0.008;
+  const bayTopEnd = grilleH - bezelThick - 0.008;
+  for (const [bStart, bEnd] of [
+    [bayBottomStart, bayBottomEnd],
+    [bayTopStart, bayTopEnd],
+  ] as const) {
+    const baySpan = Math.max(0.04, bEnd - bStart);
+    for (let i = 0; i < baySlatCount; i++) {
+      const frac = baySlatCount > 1 ? i / (baySlatCount - 1) : 0.5;
+      const sy = bStart + frac * baySpan;
+      const slat = new THREE.Mesh(
+        new THREE.BoxGeometry(0.013, 0.005, grilleW - bezelThick * 2),
+        slatMat
+      );
+      slat.position.set(0.0014, sy, 0);
+      slat.rotation.z = -0.34; // Angled downward toward floor like real return air grilles
+      grillePivot.add(slat);
+    }
   }
 
   // Subtle perimeter outline for architectural clarity

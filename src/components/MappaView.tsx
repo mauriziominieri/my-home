@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Compass,
   DoorOpen,
   ExternalLink,
@@ -67,6 +68,13 @@ import {
   writeLocalMappaConfig,
 } from '../utils/mappaModel';
 import { MappaCameraPreset, MappaCanvas3D, MappaTimeOfDay } from './MappaCanvas3D';
+import {
+  computePadovaSun,
+  formatMinuteHHMM,
+  getAzimuthCardinalLabel,
+  getPadovaPresetMinute,
+  inferTimeOfDayFromMinute,
+} from '../utils/padovaSun';
 import { MappaGroupSwitcher } from './MappaGroupSwitcher';
 import { SwipeableSheet } from './SwipeableSheet';
 import { PianoKeyboardBar } from './PianoKeyboardBar';
@@ -176,7 +184,10 @@ export function MappaView({
   const [selection, setSelection] = useState<MappaSelection | null>(null);
   const [doorOpenByKey, setDoorOpenByKey] = useState<Record<string, boolean>>({});
   const [vetrataOpenByKey, setVetrataOpenByKey] = useState<Record<string, boolean>>({});
-  const [curtainOpenByKey, setCurtainOpenByKey] = useState<Record<string, boolean>>({});
+  const [curtainOpenByKey, setCurtainOpenByKey] = useState<Record<string, boolean>>({
+    furn_cuc_tenda_nord: false,
+    furn_cuc_tenda_sud: false,
+  });
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(() => Boolean(focusFurnitureRequest));
   const [timeOfDay, setTimeOfDay] = useState<MappaTimeOfDay>(() => {
@@ -186,6 +197,20 @@ export function MappaView({
       ? saved
       : 'giorno';
   });
+  const [sunMinute, setSunMinute] = useState<number>(() => {
+    if (typeof window === 'undefined') return getPadovaPresetMinute('giorno');
+    const savedMin = Number(window.localStorage.getItem('myhome_mappa_sun_minute'));
+    if (Number.isFinite(savedMin) && savedMin >= 0 && savedMin <= 1439) {
+      return Math.round(savedMin);
+    }
+    const savedTod = window.localStorage.getItem('myhome_mappa_time_of_day');
+    const preset: MappaTimeOfDay =
+      savedTod === 'giorno' || savedTod === 'pomeriggio' || savedTod === 'sera' || savedTod === 'notte'
+        ? savedTod
+        : 'giorno';
+    return getPadovaPresetMinute(preset);
+  });
+  const [sunClockOpen, setSunClockOpen] = useState(false);
   const [lightsOnByKey, setLightsOnByKey] = useState<Record<string, boolean>>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -406,6 +431,14 @@ export function MappaView({
       );
       if (count === 1) return true;
     }
+    if (seg.id === 'seg_cuc_ovest_frigo') {
+      if (
+        savedDbConfirmedFurnAxisSet.has('furn_cuc_frigo:w') ||
+        savedDbConfig.furnitureMeasureOverrides?.furn_cuc_frigo?.widthM !== undefined
+      ) {
+        return true;
+      }
+    }
     return false;
   };
 
@@ -417,7 +450,11 @@ export function MappaView({
     axis: MappaFurnitureAxis
   ): boolean =>
     Boolean(furn.builtinConfirmedAxes?.[axis]) ||
-    savedDbConfirmedFurnAxisSet.has(`${furn.id}:${axis}`);
+    savedDbConfirmedFurnAxisSet.has(`${furn.id}:${axis}`) ||
+    (furn.id === 'furn_cuc_frigo' &&
+      axis === 'w' &&
+      (savedDbConfirmedSegSet.has('seg_cuc_ovest_frigo') ||
+        savedDbConfig.segmentMeasureOverrides?.seg_cuc_ovest_frigo !== undefined));
 
   const isFurnAxisLockedByDb = (
     furn: MappaFurnitureItem,
@@ -1796,10 +1833,17 @@ export function MappaView({
         ? [...prevFaceIds, seg.targetId]
         : prevFaceIds;
 
+    const prevFurnIds = baseCfg.confirmedFurnitureMeasureIds || [];
+    const nextFurnIds =
+      seg.id === 'seg_cuc_ovest_frigo' && !prevFurnIds.includes('furn_cuc_frigo:w')
+        ? [...prevFurnIds, 'furn_cuc_frigo:w']
+        : prevFurnIds;
+
     const nextCfg: MappaDimensionsConfig = {
       ...baseCfg,
       confirmedSegmentIds: nextSegIds,
       confirmedFaceIds: nextFaceIds,
+      confirmedFurnitureMeasureIds: nextFurnIds,
     };
     commitConfig(nextCfg);
     void persistConfigToDb(nextCfg);
@@ -1823,7 +1867,9 @@ export function MappaView({
   const requestUnconfirmSegment = (seg: MappaCompositeSegment) => {
     if (readOnly || seg.isBuiltinExact || !seg.isExact) return;
     const hasCustomLen =
-      typeof configRef.current.segmentMeasureOverrides?.[seg.id] === 'number';
+      typeof configRef.current.segmentMeasureOverrides?.[seg.id] === 'number' ||
+      (seg.id === 'seg_cuc_ovest_frigo' &&
+        typeof configRef.current.furnitureMeasureOverrides?.furn_cuc_frigo?.widthM === 'number');
     setPendingUnconfirm({ kind: 'segment', seg, hasCustomLen });
   };
 
@@ -1847,14 +1893,30 @@ export function MappaView({
     const prevSegIds = baseCfg.confirmedSegmentIds || [];
     const prevFaceIds = baseCfg.confirmedFaceIds || [];
     const nextOverrides = { ...(baseCfg.segmentMeasureOverrides || {}) };
+    const prevFurnIds = baseCfg.confirmedFurnitureMeasureIds || [];
+    const nextFurnOverrides = { ...(baseCfg.furnitureMeasureOverrides || {}) };
     let nextSegIds = prevSegIds;
     let nextFaceIds = prevFaceIds;
+    let nextFurnIds = prevFurnIds;
 
     if (pending.kind === 'segment') {
       const seg = pending.seg;
       nextSegIds = prevSegIds.filter((sid) => sid !== seg.id);
       if (seg.id in nextOverrides) {
         delete nextOverrides[seg.id];
+      }
+      if (seg.id === 'seg_cuc_ovest_frigo') {
+        nextFurnIds = prevFurnIds.filter((fid) => fid !== 'furn_cuc_frigo:w');
+        const frigoOv = nextFurnOverrides.furn_cuc_frigo;
+        if (frigoOv) {
+          const rest = { ...frigoOv };
+          delete rest.widthM;
+          if (rest.depthM !== undefined || rest.heightM !== undefined) {
+            nextFurnOverrides.furn_cuc_frigo = rest;
+          } else {
+            delete nextFurnOverrides.furn_cuc_frigo;
+          }
+        }
       }
       const isSyncableUniqueOpening =
         seg.targetKind === 'opening' && !seg.id.includes('cornice');
@@ -1893,7 +1955,9 @@ export function MappaView({
       ...baseCfg,
       confirmedSegmentIds: nextSegIds,
       confirmedFaceIds: nextFaceIds,
+      confirmedFurnitureMeasureIds: nextFurnIds,
       segmentMeasureOverrides: nextOverrides,
+      furnitureMeasureOverrides: nextFurnOverrides,
     };
     commitConfig(nextCfg);
     void persistConfigToDb(nextCfg);
@@ -2024,11 +2088,30 @@ export function MappaView({
         ? [...prevUnlocked, segUnlockKey]
         : prevUnlocked;
 
+    const isFrigoWidthSeg = seg.id === 'seg_cuc_ovest_frigo';
+    const prevFurnIds = baseCfg.confirmedFurnitureMeasureIds || [];
+    const nextFurnIds =
+      isFrigoWidthSeg && !prevFurnIds.includes('furn_cuc_frigo:w')
+        ? [...prevFurnIds, 'furn_cuc_frigo:w']
+        : prevFurnIds;
+    const prevFurnOverrides = baseCfg.furnitureMeasureOverrides || {};
+    const nextFurnOverrides = isFrigoWidthSeg
+      ? {
+          ...prevFurnOverrides,
+          furn_cuc_frigo: {
+            ...(prevFurnOverrides.furn_cuc_frigo || {}),
+            widthM: nextMeters,
+          },
+        }
+      : prevFurnOverrides;
+
     const nextCfg: MappaDimensionsConfig = {
       ...baseCfg,
       segmentMeasureOverrides: nextSegOverrides,
       confirmedSegmentIds: nextSegIds,
       confirmedFaceIds: nextFaceIds,
+      confirmedFurnitureMeasureIds: nextFurnIds,
+      furnitureMeasureOverrides: nextFurnOverrides,
       unlockedOverrideKeys: nextUnlocked,
     };
     commitConfig(nextCfg);
@@ -2163,10 +2246,23 @@ export function MappaView({
         ? [...prevUnlocked, furnUnlockKey]
         : prevUnlocked;
 
+    const isFrigoWidthFurn = furn.id === 'furn_cuc_frigo' && axis === 'w';
+    const prevSegIds = baseCfg.confirmedSegmentIds || [];
+    const nextSegIds =
+      isFrigoWidthFurn && !prevSegIds.includes('seg_cuc_ovest_frigo')
+        ? [...prevSegIds, 'seg_cuc_ovest_frigo']
+        : prevSegIds;
+    const prevSegOverrides = baseCfg.segmentMeasureOverrides || {};
+    const nextSegOverrides = isFrigoWidthFurn
+      ? { ...prevSegOverrides, seg_cuc_ovest_frigo: nextMeters }
+      : prevSegOverrides;
+
     const nextCfg: MappaDimensionsConfig = {
       ...baseCfg,
       confirmedFurnitureMeasureIds: nextConfirmed,
       furnitureMeasureOverrides: nextOverrides,
+      confirmedSegmentIds: nextSegIds,
+      segmentMeasureOverrides: nextSegOverrides,
       unlockedOverrideKeys: nextUnlocked,
     };
     commitConfig(nextCfg);
@@ -2197,6 +2293,8 @@ export function MappaView({
     setSessionUnlockedMeasureKeys((prev) => {
       const next = new Set(prev);
       next.add(pending.key);
+      if (pending.key === 'seg:seg_cuc_ovest_frigo') next.add('furn:furn_cuc_frigo:w');
+      if (pending.key === 'furn:furn_cuc_frigo:w') next.add('seg:seg_cuc_ovest_frigo');
       return next;
     });
     setPendingUnlockMeasure(null);
@@ -2621,24 +2719,71 @@ export function MappaView({
     []
   );
 
+  const padovaSun = useMemo(() => computePadovaSun(sunMinute), [sunMinute]);
+  const padovaSunriseLabel = formatMinuteHHMM(padovaSun.sunriseMinute);
+  const padovaSunsetLabel = formatMinuteHHMM(padovaSun.sunsetMinute);
+  const padovaNoonLabel = formatMinuteHHMM(padovaSun.solarNoonMinute);
+  const padovaTimeLabel = formatMinuteHHMM(sunMinute);
+  const padovaCardinal = getAzimuthCardinalLabel(padovaSun.azimuthDeg);
+  const padovaPhaseLabel =
+    padovaSun.elevationDeg < -9
+      ? 'notte'
+      : padovaSun.elevationDeg < 0
+        ? padovaSun.minuteOfDay < padovaSun.solarNoonMinute
+          ? 'alba · crepuscolo'
+          : 'crepuscolo'
+        : padovaSun.elevationDeg < 7
+          ? padovaSun.minuteOfDay < padovaSun.solarNoonMinute
+            ? 'alba'
+            : 'tramonto'
+          : 'giorno';
+
   const timeOfDayOptions: Array<{
     id: MappaTimeOfDay;
     label: string;
     shortLabel: string;
   }> = useMemo(
     () => [
-      { id: 'giorno', label: 'Giorno (sole Est)', shortLabel: 'Giorno' },
-      { id: 'pomeriggio', label: 'Pomeriggio (SO)', shortLabel: 'Pom' },
-      { id: 'sera', label: 'Sera (tramonto Ovest)', shortLabel: 'Sera' },
-      { id: 'notte', label: 'Notte (luna)', shortLabel: 'Notte' },
+      {
+        id: 'giorno',
+        label: `Giorno · sole a Est (${formatMinuteHHMM(getPadovaPresetMinute('giorno'))} Padova)`,
+        shortLabel: 'Giorno',
+      },
+      {
+        id: 'pomeriggio',
+        label: `Pomeriggio · sole a SO (${formatMinuteHHMM(getPadovaPresetMinute('pomeriggio'))} Padova)`,
+        shortLabel: 'Pom',
+      },
+      {
+        id: 'sera',
+        label: `Tramonto a Ovest (${formatMinuteHHMM(getPadovaPresetMinute('sera'))} Padova)`,
+        shortLabel: 'Sera',
+      },
+      { id: 'notte', label: 'Notte (luna · 22:30)', shortLabel: 'Notte' },
     ],
     []
   );
 
+  const setAndPersistSunMinute = useCallback((rawMin: number) => {
+    const nextMin = Math.max(0, Math.min(1439, Math.round(rawMin)));
+    const nextTod = inferTimeOfDayFromMinute(nextMin);
+    setSunMinute(nextMin);
+    setTimeOfDay(nextTod);
+    try {
+      window.localStorage.setItem('myhome_mappa_sun_minute', String(nextMin));
+      window.localStorage.setItem('myhome_mappa_time_of_day', nextTod);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const setAndPersistTimeOfDay = useCallback((next: MappaTimeOfDay) => {
+    const nextMin = getPadovaPresetMinute(next);
     setTimeOfDay(next);
+    setSunMinute(nextMin);
     try {
       window.localStorage.setItem('myhome_mappa_time_of_day', next);
+      window.localStorage.setItem('myhome_mappa_sun_minute', String(nextMin));
     } catch {
       // ignore storage errors
     }
@@ -2792,6 +2937,7 @@ export function MappaView({
           }
           onOpenPiano={() => setPianoOpen(true)}
           timeOfDay={timeOfDay}
+          sunMinute={sunMinute}
           lightsOnByKey={lightsOnByKey}
           onToggleLightKey={handleToggleLightKey}
           showRoomLabels={showRoomLabels}
@@ -2820,6 +2966,7 @@ export function MappaView({
               <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
             )}
             <span className="capitalize">{timeOfDay}</span>
+            <span className="font-mono tabular-nums text-[11px] opacity-75">{padovaTimeLabel}</span>
           </button>
         </div>
 
@@ -2912,7 +3059,27 @@ export function MappaView({
               <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
               <button
                 type="button"
-                onClick={() => setLightsMenuOpen((v) => !v)}
+                onClick={() => {
+                  setLightsMenuOpen(false);
+                  setSunClockOpen((v) => !v);
+                }}
+                title={`Sole a Padova (${padovaTimeLabel} · Alba ${padovaSunriseLabel} · Tramonto ${padovaSunsetLabel})`}
+                className={`px-2 py-1 rounded-md text-xs font-mono font-semibold tabular-nums inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  sunClockOpen
+                    ? 'bg-indigo-600/15 text-indigo-700 dark:text-indigo-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>{padovaTimeLabel}</span>
+              </button>
+              <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
+              <button
+                type="button"
+                onClick={() => {
+                  setSunClockOpen(false);
+                  setLightsMenuOpen((v) => !v);
+                }}
                 title="Accendi o spegni le luci BTicino"
                 className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                   activeLightsCount > 0 || lightsMenuOpen
@@ -2928,6 +3095,82 @@ export function MappaView({
                   </span>
                 )}
               </button>
+
+              {sunClockOpen && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg p-3 z-30 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                        Sole a Padova
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+                        Alba {padovaSunriseLabel} · Tram. {padovaSunsetLabel}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSunClockOpen(false)}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 p-0.5"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="time"
+                      value={padovaTimeLabel}
+                      aria-label="Orario simulato a Padova"
+                      onChange={(e) => {
+                        const [hh, mm] = e.target.value.split(':').map(Number);
+                        if (Number.isFinite(hh) && Number.isFinite(mm)) {
+                          setAndPersistSunMinute(hh * 60 + mm);
+                        }
+                      }}
+                      className="h-7 px-2 rounded-md border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-950 text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    />
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-stone-300 text-right truncate">
+                      {padovaCardinal} · {padovaSun.elevationDeg >= 0 ? '+' : ''}
+                      {Math.round(padovaSun.elevationDeg)}° · {padovaPhaseLabel}
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={1435}
+                    step={5}
+                    value={Math.min(1435, Math.round(sunMinute / 5) * 5)}
+                    aria-label="Scorri l'orario del sole a Padova"
+                    onChange={(e) => setAndPersistSunMinute(Number(e.target.value))}
+                    className="w-full accent-amber-500 cursor-pointer"
+                  />
+
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setAndPersistSunMinute(padovaSun.sunriseMinute)}
+                      className="h-6 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-stone-950 text-[10px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors"
+                    >
+                      Alba {padovaSunriseLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAndPersistSunMinute(padovaSun.solarNoonMinute)}
+                      className="h-6 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-stone-950 text-[10px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors"
+                    >
+                      Mezz. {padovaNoonLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAndPersistSunMinute(padovaSun.sunsetMinute)}
+                      className="h-6 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-stone-950 text-[10px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-orange-50 dark:hover:bg-orange-950/40 transition-colors"
+                    >
+                      Tram. {padovaSunsetLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {lightsMenuOpen && (
                 <div className="absolute left-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg p-1.5 z-30">
@@ -7090,6 +7333,41 @@ export function MappaView({
                     </button>
                   );
                 })}
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 p-3 space-y-2 mt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                      Ora a Padova · <span className="font-mono tabular-nums">{padovaTimeLabel}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+                      Alba {padovaSunriseLabel} · Tram. {padovaSunsetLabel} · {padovaCardinal} {padovaSun.elevationDeg >= 0 ? '+' : ''}
+                      {Math.round(padovaSun.elevationDeg)}°
+                    </div>
+                  </div>
+                  <input
+                    type="time"
+                    value={padovaTimeLabel}
+                    aria-label="Orario simulato a Padova"
+                    onChange={(e) => {
+                      const [hh, mm] = e.target.value.split(':').map(Number);
+                      if (Number.isFinite(hh) && Number.isFinite(mm)) {
+                        setAndPersistSunMinute(hh * 60 + mm);
+                      }
+                    }}
+                    className="h-8 px-2 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-stone-900 text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white shrink-0"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1435}
+                  step={5}
+                  value={Math.min(1435, Math.round(sunMinute / 5) * 5)}
+                  aria-label="Scorri l'orario del sole a Padova"
+                  onChange={(e) => setAndPersistSunMinute(Number(e.target.value))}
+                  className="w-full accent-amber-500 cursor-pointer"
+                />
               </div>
               <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden mt-2">
                 {lightItems.map((item) => {
