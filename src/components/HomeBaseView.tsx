@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Laugh,
   LayoutDashboard,
+  Luggage,
   Receipt,
   Settings,
   ShoppingBag,
@@ -47,6 +48,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   promemoria: 'Promemoria',
   vinted: 'Vinted',
   pasticci: 'Pasticci',
+  valigia: 'Valigia',
   lavoro: 'Lavoro',
   info: 'Info Utili',
   impostazioni: 'Impostazioni',
@@ -158,6 +160,13 @@ const OTHER_SECTIONS: LauncherTile[] = ([
     description: 'Episodi di Roberta',
     icon: Laugh,
     iconBoxClass: 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300',
+  },
+  {
+    id: 'valigia',
+    label: 'Valigia',
+    description: 'Elenco cose da portare',
+    icon: Luggage,
+    iconBoxClass: 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300',
   },
 ] satisfies LauncherTile[]).sort((a, b) =>
   a.label.localeCompare(b.label, 'it', { sensitivity: 'base' })

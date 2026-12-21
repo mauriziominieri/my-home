@@ -36,6 +36,7 @@ import {
   normalizeReminderDateIso,
   ReminderKind,
   ReminderLifecycleInfo,
+  resolveReminderLeadNotice,
 } from '../utils/remindersStore';
 import { triggerHaptic } from '../utils/haptics';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
@@ -287,7 +288,12 @@ export function RemindersDesktopView({
     const isWarning = !r.completed && !isUrgent && pct >= 70;
     const isBusy = busyId === entry.key;
 
-    const { Icon, iconBoxClass, cornerClass } = resolveEntryVisual(entry);
+    const { iconBoxClass, cornerClass } = resolveEntryVisual(entry);
+    const leadMeta = resolveReminderLeadNotice(r);
+    const leadBadgeToneClass =
+      r.completed || !leadMeta.enabled
+        ? 'bg-slate-100/90 dark:bg-spesa-subtle border-slate-200/90 dark:border-spesa-border text-slate-400 dark:text-stone-400'
+        : iconBoxClass;
     const cornerLabel = r.completed
       ? 'Completato'
       : isRec
@@ -376,9 +382,20 @@ export function RemindersDesktopView({
         <div className="flex flex-col flex-1 px-4 pt-2 pb-4 gap-3">
           <div className="flex items-start gap-3">
             <div
-              className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center shrink-0 ${iconBoxClass}`}
+              className={`w-10 h-10 rounded-xl border inline-flex flex-col items-center justify-center gap-0.5 shrink-0 ${leadBadgeToneClass}`}
+              title={leadMeta.title}
+              aria-label={leadMeta.title}
             >
-              <Icon className="w-5 h-5" />
+              <span
+                className={`font-mono tabular-nums font-bold tracking-tight leading-none ${
+                  leadMeta.shortLabel.length >= 5 ? 'text-[10px]' : 'text-[12px]'
+                }`}
+              >
+                {leadMeta.shortLabel}
+              </span>
+              <span className="text-[8px] font-semibold uppercase tracking-wide opacity-80 leading-none">
+                {leadMeta.subLabel}
+              </span>
             </div>
             <div className="min-w-0 flex-1 space-y-1">
               <h3
@@ -628,7 +645,12 @@ export function RemindersDesktopView({
               const showDueDate = normalizeReminderDateIso(entry.lifecycle.dueDateIso);
               const relativeText = formatDueRelative(entry.lifecycle, r.completed, entry.kind);
               const batteryCap = typeof r.capacityPct === 'number' ? Math.round(r.capacityPct) : null;
-              const { Icon, iconBoxClass } = resolveEntryVisual(entry);
+              const { iconBoxClass } = resolveEntryVisual(entry);
+              const leadMeta = resolveReminderLeadNotice(r);
+              const leadBadgeToneClass =
+                r.completed || !leadMeta.enabled
+                  ? 'bg-slate-100/90 dark:bg-spesa-subtle border-slate-200/90 dark:border-spesa-border text-slate-400 dark:text-stone-400'
+                  : iconBoxClass;
 
               const barGradient = r.completed
                 ? 'bg-slate-400 dark:bg-stone-500'
@@ -656,9 +678,20 @@ export function RemindersDesktopView({
                     <td className="py-3 pl-4 pr-3 align-middle">
                       <div className="flex items-start gap-3 min-w-[220px]">
                         <div
-                          className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 mt-0.5 ${iconBoxClass}`}
+                          className={`w-9 h-9 rounded-xl border inline-flex flex-col items-center justify-center gap-0.5 shrink-0 mt-0.5 ${leadBadgeToneClass}`}
+                          title={leadMeta.title}
+                          aria-label={leadMeta.title}
                         >
-                          <Icon className="w-4 h-4" />
+                          <span
+                            className={`font-mono tabular-nums font-bold tracking-tight leading-none ${
+                              leadMeta.shortLabel.length >= 5 ? 'text-[9.5px]' : 'text-[11px]'
+                            }`}
+                          >
+                            {leadMeta.shortLabel}
+                          </span>
+                          <span className="text-[7.5px] font-semibold uppercase tracking-wide opacity-80 leading-none">
+                            {leadMeta.subLabel}
+                          </span>
                         </div>
                         <div className="min-w-0">
                           <div

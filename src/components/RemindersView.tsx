@@ -64,6 +64,7 @@ import {
   normalizeTimeHHMM,
   ReminderKind,
   ReminderLifecycleInfo,
+  resolveReminderLeadNotice,
   sanitizeReminderLinks,
 } from '../utils/remindersStore';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
@@ -1527,7 +1528,12 @@ export function RemindersView({
     const isUrgent = !r.completed && (entry.lifecycle.isOverdue || pct >= 95);
     const isWarning = !r.completed && !isUrgent && pct >= 70;
 
-    const { Icon, iconBoxClass, cornerClass } = resolveEntryVisual(entry);
+    const { iconBoxClass, cornerClass } = resolveEntryVisual(entry);
+    const leadMeta = resolveReminderLeadNotice(r);
+    const leadBadgeToneClass =
+      r.completed || !leadMeta.enabled
+        ? 'bg-slate-100/90 dark:bg-spesa-subtle border-slate-200/90 dark:border-spesa-border text-slate-400 dark:text-stone-400'
+        : iconBoxClass;
     const cornerLabel = r.completed
       ? 'Fatto'
       : isRec
@@ -1606,10 +1612,11 @@ export function RemindersView({
 
               <div className="flex items-center gap-1 pt-1.5 shrink-0">
                 <div
-                  className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center shrink-0 ${iconBoxClass}`}
-                  aria-hidden="true"
+                  className={`h-6 min-w-[30px] px-1.5 rounded-lg border inline-flex items-center justify-center shrink-0 font-mono tabular-nums text-[10px] font-bold tracking-tight leading-none ${leadBadgeToneClass}`}
+                  title={leadMeta.title}
+                  aria-label={leadMeta.title}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  {leadMeta.shortLabel}
                 </div>
                 <button
                   type="button"
@@ -1742,12 +1749,23 @@ export function RemindersView({
           </div>
         ) : (
           <div className="pt-8 px-4 pb-3.5 sm:px-5 sm:pb-4 space-y-3">
-            {/* Top row: Icon tile + Title & meta */}
+            {/* Top row: Lead-days badge + Title & meta */}
             <div className="flex items-start gap-3">
               <div
-                className={`w-11 h-11 rounded-xl border inline-flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ${iconBoxClass}`}
+                className={`w-11 h-11 rounded-xl border inline-flex flex-col items-center justify-center gap-0.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ${leadBadgeToneClass}`}
+                title={leadMeta.title}
+                aria-label={leadMeta.title}
               >
-                <Icon className="w-5 h-5" />
+                <span
+                  className={`font-mono tabular-nums font-bold tracking-tight leading-none ${
+                    leadMeta.shortLabel.length >= 5 ? 'text-[10.5px]' : 'text-[13px]'
+                  }`}
+                >
+                  {leadMeta.shortLabel}
+                </span>
+                <span className="text-[8.5px] font-semibold uppercase tracking-wide opacity-80 leading-none">
+                  {leadMeta.subLabel}
+                </span>
               </div>
 
               <div className="min-w-0 flex-1 space-y-1">
@@ -3194,8 +3212,8 @@ export function RemindersView({
                       {liveMatches.length > 0 ? (
                         liveMatches.map((entry) => {
                           const vis = resolveEntryVisual(entry);
-                          const EntryIcon = vis.Icon;
                           const isDone = Boolean(entry.reminder.completed);
+                          const leadMeta = resolveReminderLeadNotice(entry.reminder);
                           return (
                             <button
                               key={`sr-${entry.key}`}
@@ -3216,13 +3234,24 @@ export function RemindersView({
                               className="w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-spesa-subtle/60 active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors cursor-pointer"
                             >
                               <span
-                                className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 ${
-                                  isDone
-                                    ? 'bg-slate-100 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-400 dark:text-stone-400'
+                                title={leadMeta.title}
+                                aria-label={leadMeta.title}
+                                className={`w-9 h-9 rounded-xl border inline-flex flex-col items-center justify-center gap-0.5 shrink-0 ${
+                                  isDone || !leadMeta.enabled
+                                    ? 'bg-slate-100/90 dark:bg-spesa-subtle border-slate-200/90 dark:border-spesa-border text-slate-400 dark:text-stone-400'
                                     : vis.iconBoxClass
                                 }`}
                               >
-                                <EntryIcon className="w-4 h-4" />
+                                <span
+                                  className={`font-mono tabular-nums font-bold tracking-tight leading-none ${
+                                    leadMeta.shortLabel.length >= 5 ? 'text-[9.5px]' : 'text-[11px]'
+                                  }`}
+                                >
+                                  {leadMeta.shortLabel}
+                                </span>
+                                <span className="text-[7.5px] font-semibold uppercase tracking-wide opacity-80 leading-none">
+                                  {leadMeta.subLabel}
+                                </span>
                               </span>
                               <div className="min-w-0 flex-1">
                                 <div

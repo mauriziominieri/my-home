@@ -20,6 +20,7 @@ export type NavSection =
   | 'spesa'
   | 'ricette'
   | 'pasticci'
+  | 'valigia'
   | 'info'
   | 'impostazioni';
 

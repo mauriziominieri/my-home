@@ -359,6 +359,7 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'spesa',
   'ricette',
   'pasticci',
+  'valigia',
   'info',
   'impostazioni',
 ];

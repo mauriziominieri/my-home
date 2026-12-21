@@ -64,6 +64,10 @@ import {
   MAPPA_DOC_ID,
   SYSTEM_ROOM_MAPPA,
 } from './mappaModel';
+import {
+  SYSTEM_ROOM_VALIGIA,
+  VALIGIA_DOC_ID,
+} from './valigiaStore';
 
 const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_CAR,
@@ -80,6 +84,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_APP_SETTINGS,
   SYSTEM_ROOM_MIGRATION_META,
   SYSTEM_ROOM_MAPPA,
+  SYSTEM_ROOM_VALIGIA,
 ]);
 
 const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
@@ -97,6 +102,7 @@ const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   RECURRING_DOCS_CONFIG_DOC_ID,
   VAULT_E2EE_CONFIG_DOC_ID,
   MAPPA_DOC_ID,
+  VALIGIA_DOC_ID,
 ]);
 
 export type CleanupCandidateCategory =

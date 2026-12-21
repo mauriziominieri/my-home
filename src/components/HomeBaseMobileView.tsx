@@ -52,6 +52,7 @@ const START_SECTION_LABELS: Record<string, string> = {
   promemoria: 'Promemoria',
   vinted: 'Vinted',
   pasticci: 'Pasticci',
+  valigia: 'Valigia',
   lavoro: 'Lavoro',
   info: 'Info Utili',
   impostazioni: 'Impostazioni',
@@ -178,6 +179,14 @@ const ALL_HOME_SECTIONS: HomeSectionMeta[] = [
     group: 'organizzazione',
     menuOrder: 12,
     keywords: ['roberta', 'guai', 'pasticci', 'dimenticanze', 'risate', 'episodi', 'archivio'],
+  },
+  {
+    id: 'valigia',
+    label: 'Valigia',
+    shortDesc: 'Cose da portare in viaggio',
+    group: 'organizzazione',
+    menuOrder: 13,
+    keywords: ['valigia', 'viaggio', 'vacanza', 'mare', 'checklist', 'vestiti', 'bagaglio'],
   },
   {
     id: 'info',
@@ -406,6 +415,20 @@ const HomeSectionArt = React.memo(function HomeSectionArt({
             <path d="M22.5 17.5 Q24 15.5 25.5 17.5" fill="none" stroke="#9f1239" strokeWidth="1.9" strokeLinecap="round" />
             <path d="M14.2 21.5 H25.8 C25.2 25.6 22.8 27.6 20 27.6 C17.2 27.6 14.8 25.6 14.2 21.5 Z" fill="#fb7185" stroke="#9f1239" strokeWidth="1.2" strokeLinejoin="round" />
             <circle cx="29.5" cy="11" r="3" fill="#fbbf24" stroke="#d97706" strokeWidth="1" />
+          </>
+        );
+
+      case 'valigia':
+        return (
+          <>
+            {/* Valigia da viaggio */}
+            <path d="M16 12.5 V10 C16 8.9 16.9 8 18 8 H22 C23.1 8 24 8.9 24 10 V12.5" fill="none" stroke="#0369a1" strokeWidth="2" strokeLinecap="round" />
+            <rect x="9" y="12.5" width="22" height="17.5" rx="3.5" fill="#0ea5e9" stroke="#0369a1" strokeWidth="1.3" />
+            <line x1="15" y1="12.5" x2="15" y2="30" stroke="#bae6fd" strokeWidth="1.8" strokeOpacity="0.85" />
+            <line x1="25" y1="12.5" x2="25" y2="30" stroke="#bae6fd" strokeWidth="1.8" strokeOpacity="0.85" />
+            <rect x="17.5" y="18" width="5" height="4" rx="1" fill="#e0f2fe" stroke="#0284c7" strokeWidth="0.9" />
+            <circle cx="13" cy="31.2" r="1.4" fill="#334155" />
+            <circle cx="27" cy="31.2" r="1.4" fill="#334155" />
           </>
         );
 

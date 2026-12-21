@@ -68,6 +68,65 @@ export function formatReminderProgressPct(
   return Math.max(0, Math.round(raw));
 }
 
+export interface ReminderLeadNoticeMeta {
+  enabled: boolean;
+  days: number;
+  shortLabel: string;
+  subLabel: string;
+  title: string;
+}
+
+/**
+ * Returns compact label and tooltip metadata for the advance-notice square badge
+ * shown on reminder cards/rows (matching the editor and notification engine).
+ */
+export function resolveReminderLeadNotice(
+  reminder: Pick<
+    HomeReminderRecord,
+    'notifyEnabled' | 'notifyEmail' | 'notifyWhatsapp' | 'leadMonths' | 'leadDays' | 'repeatDaily'
+  >
+): ReminderLeadNoticeMeta {
+  const hasEmail = Boolean(reminder.notifyEmail);
+  const hasWhatsapp = Boolean(reminder.notifyWhatsapp);
+  const enabled = reminder.notifyEnabled !== false && (hasEmail || hasWhatsapp);
+  const rawTotalDays = Math.max(
+    0,
+    Math.round((reminder.leadMonths || 0) * 30 + (reminder.leadDays || 0))
+  );
+  const days = reminder.repeatDaily ? rawTotalDays : Math.max(1, rawTotalDays);
+
+  if (!enabled) {
+    return {
+      enabled: false,
+      days,
+      shortLabel: 'Off',
+      subLabel: 'muto',
+      title: 'Avvisi automatici disattivati',
+    };
+  }
+
+  const channelsLabel =
+    hasEmail && hasWhatsapp ? 'Email + WhatsApp' : hasEmail ? 'Email' : 'WhatsApp';
+
+  if (days === 0) {
+    return {
+      enabled: true,
+      days: 0,
+      shortLabel: '0g',
+      subLabel: 'oggi',
+      title: `Avviso il giorno stesso · ${channelsLabel}`,
+    };
+  }
+
+  return {
+    enabled: true,
+    days,
+    shortLabel: `-${days}g`,
+    subLabel: 'prima',
+    title: `Avviso ${days} ${days === 1 ? 'giorno' : 'giorni'} prima · ${channelsLabel}`,
+  };
+}
+
 export const REMINDER_CATEGORY_META: Record<
   ReminderCategory,
   { label: string; shortLabel: string; badgeClass: string }

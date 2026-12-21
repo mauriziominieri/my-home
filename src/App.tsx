@@ -34,6 +34,7 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
+  Luggage,
   MessageCircle,
   Receipt,
   RefreshCw,
@@ -804,6 +805,9 @@ function diffHomeArticleFields(
     } else if (docId === MAPPA_DOC_ID || next.room === SYSTEM_ROOM_MAPPA) {
       changedFields.push('manualExtractText');
       changedDetails.push('Configurazione mappa e collegamenti arredi aggiornati');
+    } else if (docId === VALIGIA_DOC_ID || next.room === SYSTEM_ROOM_VALIGIA) {
+      changedFields.push('manualExtractText');
+      changedDetails.push('Lista valigia aggiornata');
     }
   }
 
@@ -1095,6 +1099,14 @@ import {
   SYSTEM_ROOM_MAPPA,
   writeLocalMappaConfig,
 } from './utils/mappaModel';
+import { ValigiaView } from './components/ValigiaView';
+import {
+  articleToValigiaItems,
+  SYSTEM_ROOM_VALIGIA,
+  VALIGIA_DOC_ID,
+  ValigiaItem,
+  valigiaItemsToArticlePayload,
+} from './utils/valigiaStore';
 import type { MappaLinkableTarget } from './components/LinkedFurnitureMapLinks';
 import { SettingsView } from './components/SettingsView';
 import {
@@ -1202,13 +1214,14 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'ricerche', label: 'Prodotti', icon: ShoppingBag },
   { id: 'vinted', label: 'Vinted', icon: Tag },
   { id: 'pasticci', label: 'Pasticci', icon: Laugh },
+  { id: 'valigia', label: 'Valigia', icon: Luggage },
   { id: 'info', label: 'Info Utili', icon: BookOpen },
   { id: 'impostazioni', label: 'Impostazioni', icon: Settings },
 ];
 
 const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 4);
 const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(4, 9);
-const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(9, 15);
+const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(9, 16);
 const SIDEBAR_MORE_IDS = new Set<NavSection>(SIDEBAR_MORE_ITEMS.map((item) => item.id));
 
 const VALID_NAV_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
@@ -7499,6 +7512,13 @@ export default function App() {
         groupTitle: 'Configurazione Modello 3D & Misure',
       };
     }
+    if (docId === VALIGIA_DOC_ID || article.room === SYSTEM_ROOM_VALIGIA) {
+      return {
+        groupKey: 'valigia:list',
+        groupSection: 'Valigia',
+        groupTitle: 'Lista Valigia',
+      };
+    }
     if (!article.room.startsWith('__') && !docId.startsWith('car_')) {
       return {
         groupKey: `article:${docId}`,
@@ -9963,6 +9983,13 @@ export default function App() {
     [homeArticles, localDeletedPasticciSeeds]
   );
 
+  const valigiaItems = useMemo<ValigiaItem[]>(() => {
+    const docEntry = homeArticles.find(
+      (a) => a.id === VALIGIA_DOC_ID || a.room === SYSTEM_ROOM_VALIGIA
+    );
+    return articleToValigiaItems(docEntry);
+  }, [homeArticles]);
+
   const currentUserInitials = useMemo(() => {
     const source = (user?.displayName || user?.email || 'P').trim();
     if (!source) return 'P';
@@ -10003,6 +10030,16 @@ export default function App() {
     await handleUpdateArticle(
       MAPPA_DOC_ID,
       mappaConfigToArticlePayload(sanitizeMappaConfig(cfg))
+    );
+  }
+
+  async function handleSaveValigiaItems(nextItems: ValigiaItem[]) {
+    if (!canEdit || !user || !dataOwnerUid) {
+      throw new Error('Accesso in scrittura non disponibile. Accedi con l’account proprietario.');
+    }
+    await handleUpdateArticle(
+      VALIGIA_DOC_ID,
+      valigiaItemsToArticlePayload(nextItems)
     );
   }
 
@@ -11400,6 +11437,7 @@ export default function App() {
         activeNav === 'ricerche' ||
         activeNav === 'vinted' ||
         activeNav === 'pasticci' ||
+        activeNav === 'valigia' ||
         activeNav === 'info' ||
         activeNav === 'impostazioni'
           ? 'true'
@@ -11421,6 +11459,7 @@ export default function App() {
         activeNav === 'ricerche' ||
         activeNav === 'vinted' ||
         activeNav === 'pasticci' ||
+        activeNav === 'valigia' ||
         activeNav === 'info' ||
         activeNav === 'impostazioni'
           ? 'max-md:fixed max-md:inset-0 max-md:min-h-0 max-md:overflow-hidden'
@@ -11717,6 +11756,7 @@ export default function App() {
           activeNav === 'ricerche' ||
           activeNav === 'vinted' ||
           activeNav === 'pasticci' ||
+          activeNav === 'valigia' ||
           activeNav === 'info' ||
           activeNav === 'impostazioni'
             ? 'max-md:min-h-0 max-md:h-full max-md:overflow-hidden'
@@ -12311,6 +12351,7 @@ export default function App() {
             activeNav === 'ricerche' ||
             activeNav === 'vinted' ||
             activeNav === 'pasticci' ||
+            activeNav === 'valigia' ||
             activeNav === 'info' ||
             activeNav === 'impostazioni'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
@@ -12580,6 +12621,15 @@ export default function App() {
               onAddEntry={handleAddPasticcio}
               onUpdateEntry={handleUpdatePasticcio}
               onDeleteEntry={handleDeletePasticcio}
+            />
+          )}
+
+          {activeNav === 'valigia' && (
+            <ValigiaView
+              items={valigiaItems}
+              readOnly={!canEdit}
+              onSignIn={handleSignIn}
+              onSaveItems={handleSaveValigiaItems}
             />
           )}
 
