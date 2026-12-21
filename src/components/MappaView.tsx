@@ -875,6 +875,9 @@ export function MappaView({
         } else if (activeFurnKind === 'kitchen_microwave') {
           if (/microond|incass|grill/i.test(text)) s += 30;
           if (/cucina/i.test(item.room || '')) s += 15;
+        } else if (activeFurnKind === 'kitchen_mini_oven') {
+          if (/fornett|microond|grill|air\s*fryer|friggitric|\bforn[io]\b/i.test(text)) s += 30;
+          if (/cucina/i.test(item.room || '')) s += 15;
         } else if (activeFurnKind && isVenetaKitchenModuleKind(activeFurnKind)) {
           if (
             /veneta|cucin|frigo|dispensa|paretin|mensol|pensil|cappa|lavello|miscelator|top/i.test(
@@ -2024,7 +2027,8 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return false;
     const parsedCm = Number(normalized);
-    const minCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 0.5 : 0.1;
+    const minCm =
+      seg.id === 'seg_terr_sud_vetro_spessore' ? 0.5 : seg.kind === 'wall' ? 0 : 0.1;
     const maxCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 5 : 2000;
     if (!Number.isFinite(parsedCm) || parsedCm < minCm || parsedCm > maxCm) return false;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
@@ -2049,7 +2053,8 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return;
     const parsedCm = Number(normalized);
-    if (!Number.isFinite(parsedCm) || parsedCm < 0.1 || parsedCm > 2000) return;
+    const minCm = seg.kind === 'wall' ? 0 : 0.1;
+    if (!Number.isFinite(parsedCm) || parsedCm < minCm || parsedCm > 2000) return;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
     const baseCfg = configRef.current;
     const prevSegOverrides = baseCfg.segmentMeasureOverrides || {};
@@ -2115,6 +2120,13 @@ export function MappaView({
       unlockedOverrideKeys: nextUnlocked,
     };
     commitConfig(nextCfg);
+    if (nextMeters === 0 && seg.kind === 'wall') {
+      setSelection((prev) =>
+        prev && prev.compositeSegmentId === seg.id
+          ? { ...prev, compositeSegmentId: undefined }
+          : prev
+      );
+    }
     if (closeEditor) {
       setEditingSegmentMeasure((prev) =>
         prev?.segId === seg.id ? null : prev
@@ -3458,6 +3470,24 @@ export function MappaView({
                             </button>
                           );
                         })()}
+                        {seg.targetId === 'furn_cuc_finestra' && (() => {
+                          const isKitchenWinOpen = Boolean(doorOpenByKey.cucina_finestra);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_finestra: !prev.cucina_finestra,
+                                }))
+                              }
+                              className="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5" />
+                              <span>{isKitchenWinOpen ? 'Chiudi finestra' : 'Apri finestra'}</span>
+                            </button>
+                          );
+                        })()}
                         {canConfirmSeg && (
                           <button
                             type="button"
@@ -4461,7 +4491,9 @@ export function MappaView({
                                               ? 'Colonna centrale Cucina · Forno'
                                               : furn.kind === 'kitchen_microwave'
                                                 ? 'Sopra il forno · Microonde'
-                                                : furn.kind === 'kitchen_pantry'
+                                                : furn.kind === 'kitchen_mini_oven'
+                                                  ? 'Sul top marmo · sotto Pensile Sud'
+                                                  : furn.kind === 'kitchen_pantry'
                                                   ? 'Veneta Cucine · Dispensa'
                                                   : furn.kind === 'wardrobe'
                                                     ? 'Parete Sud · 7 ante tortora'
@@ -5400,6 +5432,67 @@ export function MappaView({
                               {doorOpenByKey.cucina_sud_cassetto_inf
                                 ? 'Chiudi sotto (carta forno/alluminio)'
                                 : 'Apri sotto (carta forno/alluminio)'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {furn.id === 'furn_cuc_cassettone_40' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_cassettone_40: !prev.cucina_cassettone_40,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_cassettone_40
+                                ? 'Chiudi cassettone (olio/patate)'
+                                : 'Apri cassettone (olio/patate)'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {furn.id === 'furn_cuc_cassettoni_lavello' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_lavello_sup: !prev.cucina_lavello_sup,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_lavello_sup
+                                ? 'Chiudi sopra (pastiglie)'
+                                : 'Apri sopra (pastiglie)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDoorOpenByKey((prev) => ({
+                                ...prev,
+                                cucina_lavello_inf: !prev.cucina_lavello_inf,
+                              }))
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <DoorOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {doorOpenByKey.cucina_lavello_inf
+                                ? 'Chiudi sotto (3 bidoni)'
+                                : 'Apri sotto (3 bidoni)'}
                             </span>
                           </button>
                         </div>
@@ -6557,6 +6650,30 @@ export function MappaView({
                                           </span>
                                         </button>
                                       )}
+                                      {(seg.id === 'seg_cuc_est_finestra_vetro1' ||
+                                        seg.id === 'seg_cuc_est_finestra_vetro2') && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setDoorOpenByKey((prev) => ({
+                                              ...prev,
+                                              cucina_finestra: !prev.cucina_finestra,
+                                            }));
+                                          }}
+                                          title={
+                                            doorOpenByKey.cucina_finestra
+                                              ? 'Chiudi la finestra cucina'
+                                              : "Apri la finestra cucina verso l'interno"
+                                          }
+                                          className="h-6 px-2 rounded-md border border-slate-200 dark:border-white/15 bg-white dark:bg-stone-900 text-[10px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                        >
+                                          <DoorOpen className="w-3 h-3" />
+                                          <span>
+                                            {doorOpenByKey.cucina_finestra ? 'Chiudi' : 'Apri'}
+                                          </span>
+                                        </button>
+                                      )}
 
                                       <div className="flex items-center gap-1.5 shrink-0">
                                         {(() => {
@@ -6904,6 +7021,8 @@ export function MappaView({
                         roomGlazingOpenings.every((o) => o.kind === 'window');
                       const hasLaundryAnta = rm.id === 'bagno_ospiti';
                       const isLaundryAntaOpen = Boolean(doorOpenByKey.bagno_ospiti_lavanderia);
+                      const hasKitchenWindow = rm.id === 'cucina';
+                      const isKitchenWindowOpen = Boolean(doorOpenByKey.cucina_finestra);
                       const roomCurtains = model.furniture.filter(
                         (f) => f.roomId === rm.id && f.kind === 'curtain'
                       );
@@ -6914,6 +7033,7 @@ export function MappaView({
                         roomDoorKeys.length === 0 &&
                         roomVetrataKeys.length === 0 &&
                         !hasLaundryAnta &&
+                        !hasKitchenWindow &&
                         roomCurtains.length === 0
                       ) {
                         return null;
@@ -6930,6 +7050,7 @@ export function MappaView({
                         (roomDoorKeys.length > 0 ? 1 : 0) +
                         (roomVetrataKeys.length > 0 ? 1 : 0) +
                         (hasLaundryAnta ? 1 : 0) +
+                        (hasKitchenWindow ? 1 : 0) +
                         (roomCurtains.length > 0 ? 1 : 0);
 
                       return (
@@ -7014,6 +7135,24 @@ export function MappaView({
                                 {isLaundryAntaOpen
                                   ? 'Chiudi anta lavanderia'
                                   : 'Apri anta lavanderia'}
+                              </span>
+                            </button>
+                          )}
+
+                          {hasKitchenWindow && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDoorOpenByKey((prev) => ({
+                                  ...prev,
+                                  cucina_finestra: !prev.cucina_finestra,
+                                }))
+                              }
+                              className="w-full h-8 px-3 rounded-lg border border-slate-200/90 dark:border-white/15 bg-white dark:bg-stone-800/90 text-xs font-semibold text-slate-700 dark:text-stone-100 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:border-indigo-500/40 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-2xs"
+                            >
+                              <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {isKitchenWindowOpen ? 'Chiudi finestra' : 'Apri finestra'}
                               </span>
                             </button>
                           )}

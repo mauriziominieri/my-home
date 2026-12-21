@@ -950,3 +950,563 @@ export function buildInductionDrawers3D(
     cutleryClickMesh,
   };
 }
+
+// ============================================================================
+// 4. DRAWER 40CM (Cassettone 40 cm: olio e patate)
+// ============================================================================
+
+export function buildDrawer40OilPotatoes3D(params: {
+  mx: number;
+  mw: number;
+  floorY: number;
+  plinthH: number;
+  doorH: number;
+  D: number;
+  kWhiteMat: THREE.Material;
+  isDark: boolean;
+  isSoftwareGl: boolean;
+  maxAnisotropy: number;
+}): {
+  carcassGroup: THREE.Group;
+  drawerSlide: THREE.Group;
+  drawerFront: THREE.Mesh;
+} {
+  const { mx, mw, floorY, plinthH, doorH, D, kWhiteMat, isDark, isSoftwareGl, maxAnisotropy } = params;
+  const carcassGroup = new THREE.Group();
+  const drawerSlide = new THREE.Group();
+
+  const frontT = 0.02;
+  const wallT = 0.018;
+  const backT = 0.014;
+  const bodyD = D - frontT;
+  const carcaseCenterY = floorY + plinthH + doorH / 2;
+
+  const innerMat = new THREE.MeshStandardMaterial({
+    color: isDark ? 0x52525b : 0xf1f5f9,
+    roughness: 0.48,
+    metalness: 0.04,
+  });
+  const sideMat = new THREE.MeshStandardMaterial({
+    color: isDark ? 0x3f3f46 : 0xd4d4d8,
+    roughness: 0.42,
+    metalness: 0.14,
+  });
+
+  // Hollow carcass shell
+  const back = new THREE.Mesh(new THREE.BoxGeometry(mw, doorH, backT), innerMat);
+  back.position.set(mx, carcaseCenterY, -D / 2 + backT / 2);
+  carcassGroup.add(back);
+  for (const sx of [-1, 1] as const) {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(wallT, doorH, bodyD), kWhiteMat);
+    sw.position.set(mx + sx * (mw / 2 - wallT / 2), carcaseCenterY, -frontT / 2);
+    sw.receiveShadow = true;
+    carcassGroup.add(sw);
+  }
+  const cavBot = new THREE.Mesh(new THREE.BoxGeometry(mw, wallT, bodyD), innerMat);
+  cavBot.position.set(mx, floorY + plinthH + wallT / 2, -frontT / 2);
+  carcassGroup.add(cavBot);
+
+  // Pull-out front panel
+  const drawerFront = new THREE.Mesh(
+    new THREE.BoxGeometry(mw, doorH - 0.004, frontT),
+    kWhiteMat
+  );
+  drawerFront.position.set(mx, carcaseCenterY, D / 2 - frontT / 2);
+  drawerFront.castShadow = !isSoftwareGl;
+  drawerFront.receiveShadow = true;
+  drawerSlide.add(drawerFront);
+
+  // Inner sliding drawer box with chrome guard rail for tall oil bottles
+  const innerW = Math.max(0.18, mw - wallT * 2 - 0.02);
+  const boxD = bodyD - backT - 0.035;
+  const boxCenterZ = D / 2 - frontT - boxD / 2;
+  const boxFloorBottomY = floorY + plinthH + 0.03;
+  const lowWallH = 0.14;
+  const dWallT = 0.012;
+
+  const dFloor = new THREE.Mesh(new THREE.BoxGeometry(innerW, dWallT, boxD), innerMat);
+  dFloor.position.set(mx, boxFloorBottomY + dWallT / 2, boxCenterZ);
+  dFloor.receiveShadow = true;
+  drawerSlide.add(dFloor);
+
+  const dBack = new THREE.Mesh(new THREE.BoxGeometry(innerW, lowWallH, dWallT), sideMat);
+  dBack.position.set(mx, boxFloorBottomY + lowWallH / 2, D / 2 - frontT - boxD + dWallT / 2);
+  drawerSlide.add(dBack);
+
+  const steelRailMat = new THREE.MeshStandardMaterial({
+    color: 0xd4d4d8,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+  for (const sx of [-1, 1] as const) {
+    const dSide = new THREE.Mesh(new THREE.BoxGeometry(dWallT, lowWallH, boxD), sideMat);
+    dSide.position.set(mx + sx * (innerW / 2 - dWallT / 2), boxFloorBottomY + lowWallH / 2, boxCenterZ);
+    drawerSlide.add(dSide);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, boxD, 8), steelRailMat);
+    rail.rotation.x = Math.PI / 2;
+    rail.position.set(mx + sx * (innerW / 2 - dWallT / 2), boxFloorBottomY + 0.24, boxCenterZ);
+    drawerSlide.add(rail);
+  }
+
+  const itemBaseY = boxFloorBottomY + dWallT;
+
+  // Cross divider separating front oil bottles from rear potato crate
+  const divZ = boxCenterZ + 0.01;
+  const div = new THREE.Mesh(new THREE.BoxGeometry(innerW - 0.02, 0.085, 0.01), steelRailMat);
+  div.position.set(mx, itemBaseY + 0.0425, divZ);
+  drawerSlide.add(div);
+
+  // --- FRONT COMPARTMENT: Oil & vinegar bottles (olio EVO, olio di semi, aceto) ---
+  const addBottle = (
+    bx: number,
+    bz: number,
+    radius: number,
+    bodyH: number,
+    neckH: number,
+    glassColor: number,
+    capColor: number,
+    labelTex?: THREE.CanvasTexture
+  ) => {
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: glassColor,
+      roughness: 0.16,
+      metalness: 0.08,
+    });
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius * 1.02, bodyH, 16),
+      glassMat
+    );
+    body.position.set(mx + bx, itemBaseY + bodyH / 2, bz);
+    drawerSlide.add(body);
+
+    const shoulder = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.42, radius, 0.045, 16),
+      glassMat
+    );
+    shoulder.position.set(mx + bx, itemBaseY + bodyH + 0.0225, bz);
+    drawerSlide.add(shoulder);
+
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.34, radius * 0.4, neckH, 12),
+      glassMat
+    );
+    neck.position.set(mx + bx, itemBaseY + bodyH + 0.045 + neckH / 2, bz);
+    drawerSlide.add(neck);
+
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.38, radius * 0.38, 0.026, 12),
+      new THREE.MeshStandardMaterial({ color: capColor, roughness: 0.35, metalness: 0.4 })
+    );
+    cap.position.set(mx + bx, itemBaseY + bodyH + 0.045 + neckH + 0.01, bz);
+    drawerSlide.add(cap);
+
+    if (labelTex) {
+      const label = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius + 0.0015, radius + 0.0015, bodyH * 0.46, 16, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+        new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.5 })
+      );
+      label.position.set(mx + bx, itemBaseY + bodyH * 0.52, bz);
+      drawerSlide.add(label);
+    }
+  };
+
+  const evooTex = makeFoodBoxTex('#fef9c3', '#15803d', 'OLIO', 'EVO', '#14532d', maxAnisotropy);
+  const semiTex = makeFoodBoxTex('#fffbeb', '#d97706', 'OLIO', 'SEMI', '#92400e', maxAnisotropy);
+  const acetoTex = makeFoodBoxTex('#f8fafc', '#581c87', 'ACETO', 'BALS.', '#3b0764', maxAnisotropy);
+
+  const frontBottleZ = boxCenterZ + boxD * 0.27;
+  addBottle(-innerW * 0.28, frontBottleZ, 0.042, 0.23, 0.075, 0x166534, 0xca8a04, evooTex);
+  addBottle(0.01, frontBottleZ - 0.01, 0.044, 0.22, 0.065, 0xeab308, 0x15803d, semiTex);
+  addBottle(innerW * 0.3, frontBottleZ + 0.01, 0.036, 0.19, 0.06, 0x2e1065, 0x18181b, acetoTex);
+
+  // Small 5L olive oil metal tin or second EVO bottle behind front row if space permits
+  const midRowZ = divZ + 0.065;
+  addBottle(-innerW * 0.22, midRowZ, 0.038, 0.21, 0.065, 0x14532d, 0xd97706, evooTex);
+  const oilTinTex = makeFoodBoxTex('#fef08a', '#166534', 'OLIO', '1L', '#14532d', maxAnisotropy);
+  const oilTin = makeLabeledBox(0.088, 0.2, 0.088, 0x166534, oilTinTex);
+  oilTin.position.set(mx + innerW * 0.2, itemBaseY + 0.1, midRowZ);
+  drawerSlide.add(oilTin);
+
+  // --- REAR COMPARTMENT: Wooden slatted crate filled with potatoes (patate) ---
+  const crateW = Math.min(innerW - 0.03, 0.29);
+  const crateD = Math.min(boxD * 0.44, 0.21);
+  const crateH = 0.092;
+  const crateCz = boxCenterZ - boxD * 0.24;
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.78 });
+  const crateFloor = new THREE.Mesh(new THREE.BoxGeometry(crateW, 0.008, crateD), crateMat);
+  crateFloor.position.set(mx, itemBaseY + 0.004, crateCz);
+  drawerSlide.add(crateFloor);
+  for (const [rw, rd, rx, rz] of [
+    [crateW, 0.01, 0, crateD / 2 - 0.005],
+    [crateW, 0.01, 0, -crateD / 2 + 0.005],
+    [0.01, crateD, crateW / 2 - 0.005, 0],
+    [0.01, crateD, -crateW / 2 + 0.005, 0],
+  ] as const) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(rw, crateH, rd), crateMat);
+    wall.position.set(mx + rx, itemBaseY + crateH / 2, crateCz + rz);
+    drawerSlide.add(wall);
+  }
+
+  const potatoMats = [
+    new THREE.MeshStandardMaterial({ color: 0xc8a978, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0xb89668, roughness: 0.92 }),
+    new THREE.MeshStandardMaterial({ color: 0xa68254, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0xd1b382, roughness: 0.88 }),
+  ];
+  const potatoSpecs: Array<[number, number, number, number, number, number, number]> = [
+    // [dx, dy, dz, sx, sy, sz, rotY]
+    [-0.08, 0.032, 0.045, 0.042, 0.03, 0.032, 0.4],
+    [0.0, 0.03, 0.048, 0.046, 0.032, 0.034, -0.3],
+    [0.08, 0.032, 0.042, 0.04, 0.028, 0.032, 0.8],
+    [-0.075, 0.034, -0.042, 0.044, 0.032, 0.035, -0.5],
+    [0.01, 0.03, -0.045, 0.041, 0.03, 0.031, 0.2],
+    [0.082, 0.034, -0.04, 0.045, 0.033, 0.034, -0.7],
+    // Upper layer heaped nicely so potatoes are unmistakably visible from above!
+    [-0.042, 0.072, 0.012, 0.045, 0.032, 0.034, 0.6],
+    [0.042, 0.074, 0.008, 0.043, 0.031, 0.033, -0.4],
+    [0.0, 0.105, -0.01, 0.04, 0.028, 0.03, 0.15],
+  ];
+  potatoSpecs.forEach(([px, py, pz, sx, sy, sz, ry], idx) => {
+    const pot = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 10, 8),
+      potatoMats[idx % potatoMats.length]
+    );
+    pot.scale.set(sx, sy, sz);
+    pot.position.set(mx + px * (crateW / 0.29), itemBaseY + py, crateCz + pz * (crateD / 0.21));
+    pot.rotation.set((idx % 3) * 0.25, ry, ((idx + 1) % 3) * 0.18);
+    drawerSlide.add(pot);
+  });
+
+  // Also add a slightly higher-contrast upper shelf lip holding extra upright olive oil bottle at back
+  const topShelfBar = new THREE.Mesh(
+    new THREE.BoxGeometry(innerW - 0.02, 0.012, 0.012),
+    steelRailMat
+  );
+  topShelfBar.position.set(mx, itemBaseY + 0.16, divZ);
+  drawerSlide.add(topShelfBar);
+
+  return { carcassGroup, drawerSlide, drawerFront };
+}
+
+// ============================================================================
+// 5. UNDER-SINK DRAWERS (Sopra: pastiglie lavastoviglie | sotto: 3 bidoni)
+// ============================================================================
+
+export function buildUnderSinkDrawers3D(params: {
+  mx: number;
+  mw: number;
+  floorY: number;
+  plinthH: number;
+  doorH: number;
+  D: number;
+  kWhiteMat: THREE.Material;
+  kGolaMat: THREE.Material;
+  isDark: boolean;
+  isSoftwareGl: boolean;
+  maxAnisotropy: number;
+}): {
+  carcassGroup: THREE.Group;
+  topDrawerSlide: THREE.Group;
+  botDrawerSlide: THREE.Group;
+  topDrawerFront: THREE.Mesh;
+  botDrawerFront: THREE.Mesh;
+} {
+  const {
+    mx,
+    mw,
+    floorY,
+    plinthH,
+    doorH,
+    D,
+    kWhiteMat,
+    kGolaMat,
+    isDark,
+    isSoftwareGl,
+    maxAnisotropy,
+  } = params;
+
+  const carcassGroup = new THREE.Group();
+  const topDrawerSlide = new THREE.Group();
+  const botDrawerSlide = new THREE.Group();
+
+  const midGolaH = 0.018;
+  const topDrawerH = (doorH - midGolaH - 0.004) * 0.45;
+  const botDrawerH = doorH - midGolaH - 0.004 - topDrawerH;
+  const topY = floorY + plinthH + botDrawerH + midGolaH + topDrawerH / 2;
+  const botY = floorY + plinthH + botDrawerH / 2;
+
+  const frontT = 0.02;
+  const wallT = 0.018;
+  const backT = 0.014;
+  const bodyD = D - frontT;
+  const carcaseCenterY = floorY + plinthH + doorH / 2;
+
+  const innerMat = new THREE.MeshStandardMaterial({
+    color: isDark ? 0x52525b : 0xe5e7eb,
+    roughness: 0.52,
+    metalness: 0.04,
+  });
+  const sideMat = new THREE.MeshStandardMaterial({
+    color: isDark ? 0x3f3f46 : 0xd4d4d8,
+    roughness: 0.42,
+    metalness: 0.14,
+  });
+  const pipeMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.42,
+    metalness: 0.12,
+  });
+
+  // Hollow carcass shell
+  const back = new THREE.Mesh(new THREE.BoxGeometry(mw, doorH, backT), innerMat);
+  back.position.set(mx, carcaseCenterY, -D / 2 + backT / 2);
+  carcassGroup.add(back);
+  for (const sx of [-1, 1] as const) {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(wallT, doorH, bodyD), kWhiteMat);
+    sw.position.set(mx + sx * (mw / 2 - wallT / 2), carcaseCenterY, -frontT / 2);
+    sw.receiveShadow = true;
+    carcassGroup.add(sw);
+  }
+  const cavBot = new THREE.Mesh(new THREE.BoxGeometry(mw, wallT, bodyD), innerMat);
+  cavBot.position.set(mx, floorY + plinthH + wallT / 2, -frontT / 2);
+  carcassGroup.add(cavBot);
+
+  const midGola = new THREE.Mesh(new THREE.BoxGeometry(mw, midGolaH, 0.012), kGolaMat);
+  midGola.position.set(mx, floorY + plinthH + botDrawerH + midGolaH / 2, D / 2 - 0.014);
+  carcassGroup.add(midGola);
+
+  // Subtle under-sink siphon pipes at back-top of carcass
+  const drainVert = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 12), pipeMat);
+  drainVert.position.set(mx, topY + 0.04, -D / 2 + 0.14);
+  carcassGroup.add(drainVert);
+  const drainHoriz = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 12), pipeMat);
+  drainHoriz.rotation.x = Math.PI / 2;
+  drainHoriz.position.set(mx, topY - 0.02, -D / 2 + 0.07);
+  carcassGroup.add(drainHoriz);
+
+  const innerW = mw - wallT * 2 - 0.018;
+  const boxD = bodyD - backT - 0.03;
+  const boxCenterZ = D / 2 - frontT - boxD / 2;
+
+  // =========================================================================
+  // UPPER DRAWER: U-shaped under-sink drawer + PASTIGLIE LAVASTOVIGLIE
+  // =========================================================================
+  const topDrawerFront = new THREE.Mesh(new THREE.BoxGeometry(mw, topDrawerH, frontT), kWhiteMat);
+  topDrawerFront.position.set(mx, topY, D / 2 - frontT / 2);
+  topDrawerFront.castShadow = !isSoftwareGl;
+  topDrawerFront.receiveShadow = true;
+  topDrawerSlide.add(topDrawerFront);
+
+  const topBoxH = Math.max(0.11, topDrawerH - 0.07);
+  const topBotFloorY = topY - topDrawerH / 2 + 0.025;
+  const topFloorY = topBotFloorY + 0.014;
+
+  // U-shaped floor (front bar + left & right side wings around plumbing cutout)
+  const frontStripD = boxD * 0.44;
+  const wingW = innerW * 0.34;
+  const wingD = boxD - frontStripD;
+  const frontFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(innerW, 0.014, frontStripD),
+    innerMat
+  );
+  frontFloor.position.set(mx, topBotFloorY + 0.007, D / 2 - frontT - frontStripD / 2);
+  topDrawerSlide.add(frontFloor);
+  for (const sx of [-1, 1] as const) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.014, wingD), innerMat);
+    wing.position.set(
+      mx + sx * (innerW / 2 - wingW / 2),
+      topBotFloorY + 0.007,
+      D / 2 - frontT - frontStripD - wingD / 2
+    );
+    topDrawerSlide.add(wing);
+
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.014, topBoxH, boxD), sideMat);
+    side.position.set(mx + sx * (innerW / 2 - 0.007), topBotFloorY + topBoxH / 2, boxCenterZ);
+    topDrawerSlide.add(side);
+
+    const backWing = new THREE.Mesh(new THREE.BoxGeometry(wingW, topBoxH, 0.014), sideMat);
+    backWing.position.set(
+      mx + sx * (innerW / 2 - wingW / 2),
+      topBotFloorY + topBoxH / 2,
+      D / 2 - frontT - boxD + 0.007
+    );
+    topDrawerSlide.add(backWing);
+  }
+  const cutoutWall = new THREE.Mesh(
+    new THREE.BoxGeometry(innerW - wingW * 2, topBoxH, 0.012),
+    sideMat
+  );
+  cutoutWall.position.set(
+    mx,
+    topBotFloorY + topBoxH / 2,
+    D / 2 - frontT - frontStripD + 0.006
+  );
+  topDrawerSlide.add(cutoutWall);
+
+  // 1. Open tub of dishwasher tablets (pastiglie lavastoviglie) showing colorful pods inside
+  const tabsTubTex = makeFoodBoxTex('#0284c7', '#1e3a8a', 'PASTIGLIE', 'LAVASTOV.', '#ffffff', maxAnisotropy);
+  const tubW = 0.22;
+  const tubD = 0.14;
+  const tubH = 0.115;
+  const tubX = mx - innerW * 0.28;
+  const tubZ = D / 2 - frontT - frontStripD * 0.52;
+  const tubBox = makeLabeledBox(tubW, tubH, tubD, 0x0284c7, tabsTubTex);
+  tubBox.position.set(tubX, topFloorY + tubH / 2, tubZ);
+  topDrawerSlide.add(tubBox);
+
+  // Visible dishwasher gel pods resting on top of an open pack
+  const podTray = new THREE.Mesh(
+    new THREE.BoxGeometry(tubW - 0.02, 0.012, tubD - 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.35 })
+  );
+  podTray.position.set(tubX, topFloorY + tubH + 0.004, tubZ);
+  topDrawerSlide.add(podTray);
+  for (let pr = 0; pr < 2; pr++) {
+    for (let pc = 0; pc < 4; pc++) {
+      const px = tubX - 0.066 + pc * 0.044;
+      const pz = tubZ - 0.028 + pr * 0.056;
+      const podBase = new THREE.Mesh(
+        new THREE.BoxGeometry(0.032, 0.016, 0.026),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32 })
+      );
+      podBase.position.set(px, topFloorY + tubH + 0.016, pz);
+      topDrawerSlide.add(podBase);
+      const podGel = new THREE.Mesh(
+        new THREE.SphereGeometry(0.009, 8, 6),
+        new THREE.MeshStandardMaterial({
+          color: (pr + pc) % 2 === 0 ? 0xef4444 : 0x0ea5e9,
+          roughness: 0.2,
+        })
+      );
+      podGel.position.set(px, topFloorY + tubH + 0.024, pz);
+      topDrawerSlide.add(podGel);
+    }
+  }
+
+  // 2. Resealable pouch of Finish/caps tablets next to tub
+  const pouchTex = makeFoodBoxTex('#fef08a', '#dc2626', 'TABS', 'ALL IN 1', '#1e3a8a', maxAnisotropy);
+  const pouch = makeLabeledBox(0.18, 0.145, 0.09, 0x1e3a8a, pouchTex);
+  pouch.position.set(mx + 0.02, topFloorY + 0.0725, tubZ);
+  topDrawerSlide.add(pouch);
+
+  // 3. Dishwasher salt box & rinse-aid bottle on right wing
+  const saltTex = makeFoodBoxTex('#eff6ff', '#0369a1', 'SALE', 'LAVASTOV.', '#0c4a6e', maxAnisotropy);
+  const saltBox = makeLabeledBox(0.14, 0.155, 0.095, 0x0369a1, saltTex);
+  saltBox.position.set(mx + innerW * 0.29, topFloorY + 0.0775, tubZ);
+  topDrawerSlide.add(saltBox);
+
+  const rinseBottle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 0.16, 12),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, transparent: true, opacity: 0.88 })
+  );
+  rinseBottle.position.set(mx + innerW * 0.32, topFloorY + 0.08, D / 2 - frontT - frontStripD - wingD * 0.45);
+  topDrawerSlide.add(rinseBottle);
+
+  // Yellow & green dish sponges on left back wing
+  for (let sp = 0; sp < 3; sp++) {
+    const sponge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.085, 0.03, 0.058),
+      new THREE.MeshStandardMaterial({ color: sp === 1 ? 0x16a34a : 0xfacc15, roughness: 0.92 })
+    );
+    sponge.position.set(
+      mx - innerW * 0.32,
+      topFloorY + 0.015 + sp * 0.031,
+      D / 2 - frontT - frontStripD - wingD * 0.45
+    );
+    topDrawerSlide.add(sponge);
+  }
+
+  // =========================================================================
+  // LOWER DRAWER: 3 TRASH BINS (3 cassetti della spazzatura: Umido, Plastica, Secco)
+  // =========================================================================
+  const botDrawerFront = new THREE.Mesh(new THREE.BoxGeometry(mw, botDrawerH, frontT), kWhiteMat);
+  botDrawerFront.position.set(mx, botY, D / 2 - frontT / 2);
+  botDrawerFront.castShadow = !isSoftwareGl;
+  botDrawerFront.receiveShadow = true;
+  botDrawerSlide.add(botDrawerFront);
+
+  const botBoxBotY = botY - botDrawerH / 2 + 0.022;
+  const botWallH = Math.min(0.14, botDrawerH - 0.12);
+  const botFloorY = botBoxBotY + 0.014;
+
+  const botFloor = new THREE.Mesh(new THREE.BoxGeometry(innerW, 0.014, boxD), innerMat);
+  botFloor.position.set(mx, botBoxBotY + 0.007, boxCenterZ);
+  botDrawerSlide.add(botFloor);
+  const botBack = new THREE.Mesh(new THREE.BoxGeometry(innerW, botWallH, 0.014), sideMat);
+  botBack.position.set(mx, botBoxBotY + botWallH / 2, D / 2 - frontT - boxD + 0.007);
+  botDrawerSlide.add(botBack);
+  for (const sx of [-1, 1] as const) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.014, botWallH, boxD), sideMat);
+    side.position.set(mx + sx * (innerW / 2 - 0.007), botBoxBotY + botWallH / 2, boxCenterZ);
+    botDrawerSlide.add(side);
+  }
+
+  const binSpecs: Array<{
+    title: string;
+    sub: string;
+    lidHex: string;
+    lidColor: number;
+    bagColor: number;
+  }> = [
+    { title: 'UMIDO', sub: 'ORGANICO', lidHex: '#92400e', lidColor: 0x92400e, bagColor: 0xd6d3d1 },
+    { title: 'PLASTICA', sub: 'RICICLO', lidHex: '#ca8a04', lidColor: 0xeab308, bagColor: 0xfef08a },
+    { title: 'SECCO', sub: 'INDIFF.', lidHex: '#334155', lidColor: 0x475569, bagColor: 0x94a3b8 },
+  ];
+  const binGap = 0.016;
+  const usableBinsW = innerW - 0.036;
+  const binW = (usableBinsW - binGap * 2) / 3;
+  const binD = Math.min(0.42, boxD - 0.05);
+  const binH = Math.max(0.22, Math.min(0.29, botDrawerH - 0.075));
+  const binBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x52525b,
+    roughness: 0.55,
+    metalness: 0.08,
+  });
+
+  binSpecs.forEach((spec, idx) => {
+    const bx = mx - usableBinsW / 2 + binW / 2 + idx * (binW + binGap);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(binW, binH, binD), binBodyMat);
+    body.position.set(bx, botFloorY + binH / 2, boxCenterZ);
+    botDrawerSlide.add(body);
+
+    // Subtle colored trash bag collar peeking under the lid
+    const bagCollar = new THREE.Mesh(
+      new THREE.BoxGeometry(binW + 0.004, 0.018, binD + 0.004),
+      new THREE.MeshStandardMaterial({ color: spec.bagColor, roughness: 0.42 })
+    );
+    bagCollar.position.set(bx, botFloorY + binH - 0.004, boxCenterZ);
+    botDrawerSlide.add(bagCollar);
+
+    // Color-coded lid with label on top & front edge
+    const lidTex = makeFoodBoxTex('#f8fafc', spec.lidHex, spec.title, spec.sub, '#0f172a', maxAnisotropy);
+    const lidSideMat = new THREE.MeshStandardMaterial({ color: spec.lidColor, roughness: 0.42 });
+    const lidTopMat = new THREE.MeshStandardMaterial({ map: lidTex, roughness: 0.4 });
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(binW + 0.008, 0.024, binD + 0.008), [
+      lidSideMat,
+      lidSideMat,
+      lidTopMat,
+      lidSideMat,
+      lidSideMat,
+      lidSideMat,
+    ]);
+    lid.position.set(bx, botFloorY + binH + 0.014, boxCenterZ);
+    botDrawerSlide.add(lid);
+
+    // Small raised handle bar on front side of each bin lid
+    const lidHandle = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.min(0.11, binW * 0.45), 0.014, 0.018),
+      new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 })
+    );
+    lidHandle.position.set(bx, botFloorY + binH + 0.032, boxCenterZ + binD * 0.34);
+    botDrawerSlide.add(lidHandle);
+  });
+
+  return {
+    carcassGroup,
+    topDrawerSlide,
+    botDrawerSlide,
+    topDrawerFront,
+    botDrawerFront,
+  };
+}
+

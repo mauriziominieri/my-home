@@ -1303,12 +1303,12 @@ export function buildTvLeftAlexa3D(params: {
   echoRing.position.set(0, 0.009, 0);
   g.add(echoRing);
 
-  // Dark curving cable behind Alexa toward the wall outlet (Alexa sits at local z = -0.02 relative to lowboard)
-  const backWallLocalZ = -lowboardD / 2 + 0.02;
+  // Dark curving cable behind Alexa toward the wall outlet (Alexa sits at local z = -0.10 relative to lowboard)
+  const backWallLocalZ = -lowboardD / 2 + 0.1;
   const cordCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.03, 0.018, -0.02),
-    new THREE.Vector3(-0.05, 0.08, backWallLocalZ + 0.02),
-    new THREE.Vector3(-0.14, 0.06, backWallLocalZ - 0.004),
+    new THREE.Vector3(-0.04, 0.06, backWallLocalZ + 0.01),
+    new THREE.Vector3(-0.12, 0.05, backWallLocalZ - 0.008),
   ]);
   const cord = new THREE.Mesh(
     new THREE.TubeGeometry(cordCurve, 14, 0.0038, 6, false),
@@ -1426,16 +1426,16 @@ export function buildTvLeftDecor3D(params: {
   redPigna.position.set(lampX + 0.245, lowboardTopY, lampZ + 0.12);
   g.add(redPigna);
 
-  // 6. White Amazon Echo Dot (optional when rendered as standalone furniture item)
-  const alexaX = lampX + 0.44;
-  const alexaZ = lampZ + 0.035;
+  // 6. White Amazon Echo Dot placed directly behind the red pinecone (optional when rendered as standalone furniture item)
+  const alexaX = lampX + 0.245;
+  const alexaZ = lampZ - 0.045;
   if (includeAlexa) {
     const alexaGroup = buildTvLeftAlexa3D({ lowboardD, isSoftwareGl, maxAnisotropy });
     alexaGroup.position.set(alexaX, lowboardTopY, alexaZ);
     g.add(alexaGroup);
   }
 
-  // 7. Compact white mini remote control sitting flat in front of Alexa
+  // 7. Compact white mini remote control resting flat near the front edge of the lowboard
   const remoteTex = makeRemoteTex(maxAnisotropy);
   const remoteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36 });
   const remote = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.011, 0.095), [
@@ -1446,7 +1446,7 @@ export function buildTvLeftDecor3D(params: {
     remoteMat,
     remoteMat,
   ]);
-  remote.position.set(alexaX - 0.015, lowboardTopY + 0.0055, alexaZ + 0.185);
+  remote.position.set(lampX + 0.425, lowboardTopY + 0.0055, lampZ + 0.22);
   remote.rotation.y = -0.06;
   g.add(remote);
 

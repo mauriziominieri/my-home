@@ -39,10 +39,12 @@ import {
 } from '../utils/fridgeInterior3D';
 import {
   applyInductionDrawerAnimations,
+  buildDrawer40OilPotatoes3D,
   buildInductionDrawers3D,
   buildOvenDrawerBakingContents,
   buildOvenUpperPantryContents,
   buildPantryCabinet3D,
+  buildUnderSinkDrawers3D,
 } from '../utils/kitchenInteriors3D';
 import {
   buildDishTowelMesh,
@@ -1443,6 +1445,7 @@ export function MappaCanvas3D({
     let kitchenWindowRightPivot: THREE.Group | null = null;
     let kitchenWindowLeftCurtainGroup: THREE.Object3D | null = null;
     let kitchenWindowRightCurtainGroup: THREE.Object3D | null = null;
+    let bathWindowCurtainGroups: THREE.Group[] = [];
     let sideboardLeftDoorPivot: THREE.Group | null = null;
     let sideboardRightDoorPivot: THREE.Group | null = null;
     let tvLowboardLeftDrawerSlide: THREE.Group | null = null;
@@ -1451,6 +1454,9 @@ export function MappaCanvas3D({
     let tvWallRightFlapPivot: THREE.Group | null = null;
     let kitchenSouthTopDrawerSlide: THREE.Group | null = null;
     let kitchenSouthBotDrawerSlide: THREE.Group | null = null;
+    let kitchenDrawer40Slide: THREE.Group | null = null;
+    let kitchenSinkTopDrawerSlide: THREE.Group | null = null;
+    let kitchenSinkBotDrawerSlide: THREE.Group | null = null;
     let wardrobeDoorPivots: Array<{ pivot: THREE.Group; side: 'left' | 'right' }> = [];
     let ripostiglioHookPivots: THREE.Group[] = [];
     let mauJunctionCoverGroup: THREE.Group | null = null;
@@ -2003,6 +2009,15 @@ export function MappaCanvas3D({
         animateKitchenPivot('cucina_sud_cassetto_inf', kitchenSouthBotDrawerSlide, (r) => {
           if (kitchenSouthBotDrawerSlide) kitchenSouthBotDrawerSlide.position.z = r * 0.36;
         });
+        animateKitchenPivot('cucina_cassettone_40', kitchenDrawer40Slide, (r) => {
+          if (kitchenDrawer40Slide) kitchenDrawer40Slide.position.z = r * 0.38;
+        });
+        animateKitchenPivot('cucina_lavello_sup', kitchenSinkTopDrawerSlide, (r) => {
+          if (kitchenSinkTopDrawerSlide) kitchenSinkTopDrawerSlide.position.z = r * 0.36;
+        });
+        animateKitchenPivot('cucina_lavello_inf', kitchenSinkBotDrawerSlide, (r) => {
+          if (kitchenSinkBotDrawerSlide) kitchenSinkBotDrawerSlide.position.z = r * 0.41;
+        });
         animateKitchenPivot(
           'matrimoniale_armadio_ante',
           wardrobeDoorPivots[0]?.pivot ?? null,
@@ -2414,6 +2429,7 @@ export function MappaCanvas3D({
       kitchenWindowRightPivot = null;
       kitchenWindowLeftCurtainGroup = null;
       kitchenWindowRightCurtainGroup = null;
+      bathWindowCurtainGroups = [];
       sideboardLeftDoorPivot = null;
       sideboardRightDoorPivot = null;
       tvLowboardLeftDrawerSlide = null;
@@ -2422,6 +2438,9 @@ export function MappaCanvas3D({
       tvWallRightFlapPivot = null;
       kitchenSouthTopDrawerSlide = null;
       kitchenSouthBotDrawerSlide = null;
+      kitchenDrawer40Slide = null;
+      kitchenSinkTopDrawerSlide = null;
+      kitchenSinkBotDrawerSlide = null;
       wardrobeDoorPivots = [];
       ripostiglioHookPivots = [];
       mauJunctionCoverGroup = null;
@@ -3621,9 +3640,55 @@ export function MappaCanvas3D({
             (op.orientation === 'v' ? -(op.inwardNormalX || 1) : op.inwardNormalZ || 1) >= 0
               ? 1
               : -1;
-          const frameDepth = wallD + 0.016;
+          // Bathroom windows: outer frame sits just a few millimeters proud of the wall (4 mm relief);
+          // inner sash frame is 2 cm deep resting on top of the outer frame (total 2.4 cm from wall).
+          const outerReliefM = 0.004;
+          const outerExtReliefM = 0.004;
+          const frameDepth = wallD + outerReliefM + outerExtReliefM;
+          const sashDepth = 0.02;
           const sashRail = 0.064;
           const oakTopH = cTop >= 0.1 ? Math.max(0.02, cTop - sashRail) : cTop;
+
+          // Outer and inner frames share the exact same color (inner frame beige); relief reads via edges & shadows
+          const winOuterFrameMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0xcfb496 : 0xdcc4a8,
+            roughness: 0.34,
+            metalness: 0.08,
+          });
+          const winInnerFrameMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0xcfb496 : 0xdcc4a8,
+            roughness: 0.34,
+            metalness: 0.08,
+          });
+          const winOuterEdgeMat = new THREE.LineBasicMaterial({
+            color: dark ? 0x3b2c1e : 0x4f3b2a,
+            transparent: true,
+            opacity: 0.72,
+          });
+          const winInnerEdgeMat = new THREE.LineBasicMaterial({
+            color: dark ? 0x4a3726 : 0x5c4632,
+            transparent: true,
+            opacity: 0.8,
+          });
+          const addBathWinEdges = (mesh: THREE.Mesh, edgeMat: THREE.LineBasicMaterial) => {
+            const rawEdges = new THREE.EdgesGeometry(mesh.geometry);
+            const pos = rawEdges.attributes.position as THREE.BufferAttribute;
+            const vertCoords: number[] = [];
+            for (let i = 0; i < pos.count; i += 2) {
+              const x1 = pos.getX(i), y1 = pos.getY(i), z1 = pos.getZ(i);
+              const x2 = pos.getX(i + 1), y2 = pos.getY(i + 1), z2 = pos.getZ(i + 1);
+              if (Math.abs(y2 - y1) > Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1))) {
+                vertCoords.push(x1, y1, z1, x2, y2, z2);
+              }
+            }
+            rawEdges.dispose();
+            if (vertCoords.length === 0) return;
+            const vertGeo = new THREE.BufferGeometry();
+            vertGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertCoords, 3));
+            const edges = new THREE.LineSegments(vertGeo, edgeMat);
+            edges.position.copy(mesh.position);
+            mesh.parent?.add(edges);
+          };
 
           // Read exact 5 horizontal segments from compositeWalls: [outerStart, innerStart, glass, innerEnd, outerEnd]
           const winSegs = orderedOpSegs && orderedOpSegs.items.length === 5 ? orderedOpSegs : null;
@@ -3664,56 +3729,60 @@ export function MappaCanvas3D({
           if (outerStartW >= 0.0005) {
             const leftOuter = new THREE.Mesh(
               new THREE.BoxGeometry(outerStartW, innerOpeningH, frameDepth),
-              vetrataOuterBeigeMat
+              winOuterFrameMat
             );
             leftOuter.position.set(-halfW + outerStartW / 2, sillY + winH / 2, 0);
+            leftOuter.castShadow = !isSoftwareGl;
+            leftOuter.receiveShadow = true;
             leftOuter.layers.enable(1);
             leftOuter.userData.selection = winSegs
               ? winSegSel(0)
               : (resolveOpeningCorniceSel(op, -halfW + outerStartW / 2, group.rotation.y) ??
                 ({ kind: 'opening', opening: op, focusPart: 'upper' } satisfies MappaSelection));
             group.add(leftOuter);
+            addBathWinEdges(leftOuter, winOuterEdgeMat);
             clickableTargets.push(leftOuter);
           }
 
           if (outerEndW >= 0.0005) {
             const rightOuter = new THREE.Mesh(
               new THREE.BoxGeometry(outerEndW, innerOpeningH, frameDepth),
-              vetrataOuterBeigeMat
+              winOuterFrameMat
             );
             rightOuter.position.set(halfW - outerEndW / 2, sillY + winH / 2, 0);
+            rightOuter.castShadow = !isSoftwareGl;
+            rightOuter.receiveShadow = true;
             rightOuter.layers.enable(1);
             rightOuter.userData.selection = winSegs
               ? winSegSel(4)
               : (resolveOpeningCorniceSel(op, halfW - outerEndW / 2, group.rotation.y) ??
                 ({ kind: 'opening', opening: op, focusPart: 'upper' } satisfies MappaSelection));
             group.add(rightOuter);
+            addBathWinEdges(rightOuter, winOuterEdgeMat);
             clickableTargets.push(rightOuter);
           }
 
           const topOuter = new THREE.Mesh(
             new THREE.BoxGeometry(op.widthM, oakTopH, frameDepth),
-            vetrataOuterBeigeMat
+            winOuterFrameMat
           );
           topOuter.position.set(0, topY - oakTopH / 2, 0);
+          topOuter.castShadow = !isSoftwareGl;
+          topOuter.receiveShadow = true;
           group.add(topOuter);
+          addBathWinEdges(topOuter, winOuterEdgeMat);
 
           const botOuter = new THREE.Mesh(
             new THREE.BoxGeometry(op.widthM, oakTopH, frameDepth),
-            vetrataOuterBeigeMat
+            winOuterFrameMat
           );
           botOuter.position.set(0, sillY + oakTopH / 2, 0);
+          botOuter.castShadow = !isSoftwareGl;
+          botOuter.receiveShadow = true;
           group.add(botOuter);
+          addBathWinEdges(botOuter, winOuterEdgeMat);
 
-          // Inner protruding oak window sill (davanzale)
-          const sillBoard = new THREE.Mesh(
-            new THREE.BoxGeometry(op.widthM + 0.02, 0.024, 0.04),
-            vetrataOuterBeigeMat
-          );
-          sillBoard.position.set(0, sillY + 0.012, nLocalVetrata * (frameDepth / 2 + 0.014));
-          group.add(sillBoard);
-
-          // Single tilt-turn glazed sash built strictly from exact segment widths
+          // Single tilt-turn glazed sash (cornice interna): 2 cm deep resting on top of the 4 mm outer frame
           const sashW = innerStartW + paneWExact + innerEndW;
           const sashH = innerOpeningH;
           const paneW = paneWExact;
@@ -3721,7 +3790,10 @@ export function MappaCanvas3D({
           const hingeStart = op.hingeAtStart !== false;
           const dir: 1 | -1 = hingeStart ? 1 : -1;
           const pivotX = hingeStart ? -halfW + outerStartW : halfW - outerEndW;
-          const pivotZ = nLocalVetrata * (wallD / 2 - 0.04);
+          // Hinge sits at the front (innermost) face of the 2 cm sash so it swings inward cleanly off the outer frame
+          const pivotZ = nLocalVetrata * (wallD / 2 + outerReliefM + sashDepth);
+          const sashLocalZ = -nLocalVetrata * (sashDepth / 2);
+          const paneLocalZ = -nLocalVetrata * (sashDepth - 0.005);
           const startStileW = hingeStart ? innerStartW : innerEndW;
           const endStileW = hingeStart ? innerEndW : innerStartW;
           const startSegIdx = hingeStart ? 1 : 3;
@@ -3736,26 +3808,31 @@ export function MappaCanvas3D({
           let leftStile: THREE.Mesh | null = null;
           if (startStileW >= 0.0005) {
             leftStile = new THREE.Mesh(
-              new THREE.BoxGeometry(startStileW, paneH, op.leafThicknessM),
-              glassFrameMat
+              new THREE.BoxGeometry(startStileW, paneH, sashDepth),
+              winInnerFrameMat
             );
-            leftStile.position.set(dir * (startStileW / 2), sashH / 2, 0);
+            leftStile.position.set(dir * (startStileW / 2), sashH / 2, sashLocalZ);
+            leftStile.castShadow = !isSoftwareGl;
+            leftStile.receiveShadow = true;
             leftStile.layers.enable(1);
             leftStile.userData.selection = winSegs
               ? winSegSel(startSegIdx)
               : (resolveOpeningCorniceSel(op, pivotX + dir * (startStileW / 2), group.rotation.y) ??
                 ({ kind: 'opening', opening: op, focusPart: 'upper' } satisfies MappaSelection));
             sashPivot.add(leftStile);
+            addBathWinEdges(leftStile, winInnerEdgeMat);
             clickableTargets.push(leftStile);
           }
 
           let rightStile: THREE.Mesh | null = null;
           if (endStileW >= 0.0005) {
             rightStile = new THREE.Mesh(
-              new THREE.BoxGeometry(endStileW, paneH, op.leafThicknessM),
-              glassFrameMat
+              new THREE.BoxGeometry(endStileW, paneH, sashDepth),
+              winInnerFrameMat
             );
-            rightStile.position.set(dir * (startStileW + paneW + endStileW / 2), sashH / 2, 0);
+            rightStile.position.set(dir * (startStileW + paneW + endStileW / 2), sashH / 2, sashLocalZ);
+            rightStile.castShadow = !isSoftwareGl;
+            rightStile.receiveShadow = true;
             rightStile.layers.enable(1);
             rightStile.userData.selection = winSegs
               ? winSegSel(endSegIdx)
@@ -3765,28 +3842,35 @@ export function MappaCanvas3D({
                   group.rotation.y
                 ) ?? ({ kind: 'opening', opening: op, focusPart: 'upper' } satisfies MappaSelection));
             sashPivot.add(rightStile);
+            addBathWinEdges(rightStile, winInnerEdgeMat);
             clickableTargets.push(rightStile);
           }
 
           const topRail = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.02, sashW), sashRail, op.leafThicknessM),
-            glassFrameMat
+            new THREE.BoxGeometry(Math.max(0.02, sashW), sashRail, sashDepth),
+            winInnerFrameMat
           );
-          topRail.position.set(dir * (sashW / 2), sashH - sashRail / 2, 0);
+          topRail.position.set(dir * (sashW / 2), sashH - sashRail / 2, sashLocalZ);
+          topRail.castShadow = !isSoftwareGl;
+          topRail.receiveShadow = true;
           sashPivot.add(topRail);
+          addBathWinEdges(topRail, winInnerEdgeMat);
 
           const botRail = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.02, sashW), sashRail, op.leafThicknessM),
-            glassFrameMat
+            new THREE.BoxGeometry(Math.max(0.02, sashW), sashRail, sashDepth),
+            winInnerFrameMat
           );
-          botRail.position.set(dir * (sashW / 2), sashRail / 2, 0);
+          botRail.position.set(dir * (sashW / 2), sashRail / 2, sashLocalZ);
+          botRail.castShadow = !isSoftwareGl;
+          botRail.receiveShadow = true;
           sashPivot.add(botRail);
+          addBathWinEdges(botRail, winInnerEdgeMat);
 
           const pane = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.max(0.02, paneW), paneH, 0.014),
+            new THREE.BoxGeometry(Math.max(0.02, paneW), paneH, 0.006),
             glassPaneMat
           );
-          pane.position.set(paneCenterLocalInPivot, sashH / 2, 0);
+          pane.position.set(paneCenterLocalInPivot, sashH / 2, paneLocalZ);
           sashPivot.add(pane);
 
           // White sheer pleated/linen cafe blind (tenda a vetro) with top & bottom tension rods
@@ -3804,23 +3888,38 @@ export function MappaCanvas3D({
             metalness: 0.15,
           });
           const blindW = Math.max(0.02, paneW);
-          const blindH = paneH + 0.02;
-          const blindZ = nLocalVetrata * (op.leafThicknessM / 2 + 0.008);
-          const blindMesh = new THREE.Mesh(new THREE.BoxGeometry(blindW, blindH, 0.006), blindMat);
-          blindMesh.position.set(paneCenterLocalInPivot, sashH / 2, blindZ);
-          sashPivot.add(blindMesh);
+          // Curtain rests on top of the 2 cm inner frame (y = sashH) and hangs down covering the upper rail + glass
+          const blindH = Math.max(0.08, sashH - sashRail);
+          const blindZ = nLocalVetrata * 0.004;
+          const bathCurtainGroup = new THREE.Group();
+          bathCurtainGroup.visible = showFurnitureRef.current;
+          sashPivot.add(bathCurtainGroup);
+          bathWindowCurtainGroups.push(bathCurtainGroup);
 
-          for (const ry of [sashRail - 0.01, sashH - sashRail + 0.01]) {
-            const rod = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.007, 0.007, blindW + 0.012, 12),
-              rodMat
-            );
-            rod.rotation.z = Math.PI / 2;
-            rod.position.set(paneCenterLocalInPivot, ry, blindZ + nLocalVetrata * 0.005);
-            sashPivot.add(rod);
-          }
+          const blindHeadRail = new THREE.Mesh(
+            new THREE.BoxGeometry(blindW, 0.016, sashDepth + 0.006),
+            rodMat
+          );
+          blindHeadRail.position.set(
+            paneCenterLocalInPivot,
+            sashH + 0.008,
+            sashLocalZ + nLocalVetrata * 0.003
+          );
+          bathCurtainGroup.add(blindHeadRail);
 
-          // Silver window handle on stile opposite hinge
+          const blindMesh = new THREE.Mesh(new THREE.BoxGeometry(blindW, blindH, 0.004), blindMat);
+          blindMesh.position.set(paneCenterLocalInPivot, sashRail + blindH / 2, blindZ);
+          bathCurtainGroup.add(blindMesh);
+
+          const botRod = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.007, 0.007, blindW + 0.012, 12),
+            rodMat
+          );
+          botRod.rotation.z = Math.PI / 2;
+          botRod.position.set(paneCenterLocalInPivot, sashRail, blindZ + nLocalVetrata * 0.004);
+          bathCurtainGroup.add(botRod);
+
+          // Silver window handle on stile opposite hinge (flush on front face of 2 cm inner sash)
           const handleStileOffset = dir * (startStileW + paneW + Math.max(endStileW * 0.5, 0.01));
           const esc = new THREE.Mesh(
             new THREE.BoxGeometry(0.024, 0.068, 0.012),
@@ -3829,7 +3928,7 @@ export function MappaCanvas3D({
           esc.position.set(
             handleStileOffset,
             sashH * 0.44,
-            nLocalVetrata * (op.leafThicknessM / 2 + 0.006)
+            nLocalVetrata * 0.006
           );
           sashPivot.add(esc);
 
@@ -3840,14 +3939,14 @@ export function MappaCanvas3D({
           lever.position.set(
             handleStileOffset,
             sashH * 0.44 - 0.045,
-            nLocalVetrata * (op.leafThicknessM / 2 + 0.024)
+            nLocalVetrata * 0.024
           );
           sashPivot.add(lever);
 
           const paneSel: MappaSelection = winSegs
             ? winSegSel(2)
             : { kind: 'opening', opening: op, focusPart: 'upper' };
-          for (const sashPart of [topRail, botRail, pane, blindMesh]) {
+          for (const sashPart of [topRail, botRail, pane]) {
             sashPart.layers.enable(1);
             sashPart.userData.selection = paneSel;
             clickableTargets.push(sashPart);
@@ -3855,9 +3954,10 @@ export function MappaCanvas3D({
 
           const isTerraceWin =
             op.id === 'op_finestra_bagno_principale' || op.id === 'op_finestra_bagno_ospiti';
-          const winProxyDepth = isTerraceWin ? wallD + 0.008 : wallD + 0.16;
-          const winFrameProxyDepth = isTerraceWin ? wallD + 0.008 : wallD + 0.12;
-          const winProxyCenterZ = isTerraceWin ? nLocalVetrata * 0.014 : 0;
+          const winTotalInnerRelief = outerReliefM + sashDepth;
+          const winProxyDepth = isTerraceWin ? wallD + outerExtReliefM + winTotalInnerRelief : wallD + 0.16;
+          const winOuterProxyDepth = isTerraceWin ? frameDepth : wallD + 0.12;
+          const winProxyCenterZ = isTerraceWin ? nLocalVetrata * ((winTotalInnerRelief - outerExtReliefM) / 2) : 0;
           const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
           const proxyGeo = new THREE.BoxGeometry(Math.max(0.02, paneW), winH, winProxyDepth);
           const proxy = new THREE.Mesh(proxyGeo, proxyMat);
@@ -3867,11 +3967,11 @@ export function MappaCanvas3D({
           group.add(proxy);
           clickableTargets.push(proxy);
 
-          for (const [cxFrame, cwFrame, segIdx] of [
-            [-halfW + outerStartW / 2, outerStartW, 0],
-            [-halfW + outerStartW + innerStartW / 2, innerStartW, 1],
-            [halfW - outerEndW - innerEndW / 2, innerEndW, 3],
-            [halfW - outerEndW / 2, outerEndW, 4],
+          for (const [cxFrame, cwFrame, segIdx, isOuter] of [
+            [-halfW + outerStartW / 2, outerStartW, 0, true],
+            [-halfW + outerStartW + innerStartW / 2, innerStartW, 1, false],
+            [halfW - outerEndW - innerEndW / 2, innerEndW, 3, false],
+            [halfW - outerEndW / 2, outerEndW, 4, true],
           ] as const) {
             if (cwFrame < 0.0005) continue;
             const cSel = winSegs
@@ -3879,10 +3979,10 @@ export function MappaCanvas3D({
               : resolveOpeningCorniceSel(op, cxFrame, group.rotation.y);
             if (!cSel) continue;
             const cProxy = new THREE.Mesh(
-              new THREE.BoxGeometry(cwFrame, winH, winFrameProxyDepth),
+              new THREE.BoxGeometry(cwFrame, winH, isOuter ? winOuterProxyDepth : winProxyDepth),
               proxyMat
             );
-            cProxy.position.set(cxFrame, sillY + winH / 2, winProxyCenterZ);
+            cProxy.position.set(cxFrame, sillY + winH / 2, isOuter ? 0 : winProxyCenterZ);
             cProxy.layers.enable(1);
             cProxy.userData.selection = cSel;
             group.add(cProxy);
@@ -3903,10 +4003,10 @@ export function MappaCanvas3D({
             opacity: 0,
           });
           const hlBox = new THREE.LineSegments(
-            new THREE.EdgesGeometry(new THREE.BoxGeometry(winHlW, winH, wallD)),
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(winHlW, winH, wallD + winTotalInnerRelief)),
             hlMat
           );
-          hlBox.position.set(0, sillY + winH / 2, 0);
+          hlBox.position.set(0, sillY + winH / 2, nLocalVetrata * (winTotalInnerRelief / 2));
           group.add(hlBox);
 
           let upperPlaneMat: THREE.MeshStandardMaterial | undefined;
@@ -4578,10 +4678,14 @@ export function MappaCanvas3D({
           const winCutH = Math.max(0.4, wbWinTop.y1 - wbWinBot.y2);
           const winY = winBottomY + winCutH / 2;
           const kWinFurn = cur.furniture.find((f) => f.id === 'furn_cuc_finestra');
-          const winDepth = kWinFurn ? Math.max(0.02, kWinFurn.depthM) : 0.06;
-          // Under rotation.y = -Math.PI / 2, local +X maps to world +Z (Sud), local -X maps to world -Z (Nord),
-          // local +Z maps to world -X (inward into kitchen) and local -Z maps to world +X (outward).
-          const winZ = 0.015;
+          // Two stepped 2 cm frames starting from the interior wall face (local z = 0, +Z points inward into kitchen):
+          // - Outer frame (cornice esterna): z = 0.00 -> 0.02 (2 cm depth from wall)
+          // - Inner frame (cornice interna / ante): rests on outer frame, z = 0.02 -> 0.04 (2 cm deep, 4 cm total from wall)
+          const outerFrameDepth = 0.02;
+          const innerFrameDepth = 0.02;
+          const winDepth = outerFrameDepth + innerFrameDepth;
+          const outerFrameZ = outerFrameDepth / 2;
+          const winZ = winDepth / 2;
           const winOuterFrameY = Math.min(0.055, winCutH * 0.15);
 
           // Derive exact horizontal frame & glass widths from the 8 segments of composite_cuc_est (North → South)
@@ -4637,10 +4741,26 @@ export function MappaCanvas3D({
             pane2 = remGlass / 2;
           }
 
-          const winBeigeFrameMat = new THREE.MeshStandardMaterial({
-            color: 0xc2a586,
-            roughness: 0.42,
+          // Outer and inner frames share the exact same color (inner frame beige); the 2 cm step reads via edges & shadows
+          const winOuterFrameMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0xcfb496 : 0xdcc4a8,
+            roughness: 0.34,
             metalness: 0.08,
+          });
+          const winInnerFrameMat = new THREE.MeshStandardMaterial({
+            color: dark ? 0xcfb496 : 0xdcc4a8,
+            roughness: 0.34,
+            metalness: 0.08,
+          });
+          const winOuterEdgeMat = new THREE.LineBasicMaterial({
+            color: dark ? 0x3b2c1e : 0x4f3b2a,
+            transparent: true,
+            opacity: 0.72,
+          });
+          const winInnerEdgeMat = new THREE.LineBasicMaterial({
+            color: dark ? 0x4a3726 : 0x5c4632,
+            transparent: true,
+            opacity: 0.8,
           });
           const winMarbleMat = new THREE.MeshStandardMaterial({
             color: 0xf5f5f4,
@@ -4652,6 +4772,26 @@ export function MappaCanvas3D({
             roughness: 0.25,
             metalness: 0.86,
           });
+
+          const addFrameEdges = (mesh: THREE.Mesh, edgeMat: THREE.LineBasicMaterial) => {
+            const rawEdges = new THREE.EdgesGeometry(mesh.geometry);
+            const pos = rawEdges.attributes.position as THREE.BufferAttribute;
+            const vertCoords: number[] = [];
+            for (let i = 0; i < pos.count; i += 2) {
+              const x1 = pos.getX(i), y1 = pos.getY(i), z1 = pos.getZ(i);
+              const x2 = pos.getX(i + 1), y2 = pos.getY(i + 1), z2 = pos.getZ(i + 1);
+              if (Math.abs(y2 - y1) > Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1))) {
+                vertCoords.push(x1, y1, z1, x2, y2, z2);
+              }
+            }
+            rawEdges.dispose();
+            if (vertCoords.length === 0) return;
+            const vertGeo = new THREE.BufferGeometry();
+            vertGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertCoords, 3));
+            const edges = new THREE.LineSegments(vertGeo, edgeMat);
+            edges.position.copy(mesh.position);
+            mesh.parent?.add(edges);
+          };
 
           const kitchenWindowGroup = new THREE.Group();
           kitchenWindowGroup.position.set(cucEastX, 0, winCutCenterZ);
@@ -4671,19 +4811,25 @@ export function MappaCanvas3D({
           };
 
           const topBar = new THREE.Mesh(
-            new THREE.BoxGeometry(winCutW, winOuterFrameY, winDepth),
-            winBeigeFrameMat
+            new THREE.BoxGeometry(winCutW, winOuterFrameY, outerFrameDepth),
+            winOuterFrameMat
           );
-          topBar.position.set(0, winY + winCutH / 2 - winOuterFrameY / 2, winZ);
+          topBar.position.set(0, winY + winCutH / 2 - winOuterFrameY / 2, outerFrameZ);
+          topBar.castShadow = !isSoftwareGl;
+          topBar.receiveShadow = true;
           kitchenWindowGroup.add(topBar);
+          addFrameEdges(topBar, winOuterEdgeMat);
           registerStructWinHit(topBar);
 
           const botBar = new THREE.Mesh(
-            new THREE.BoxGeometry(winCutW, winOuterFrameY, winDepth),
-            winBeigeFrameMat
+            new THREE.BoxGeometry(winCutW, winOuterFrameY, outerFrameDepth),
+            winOuterFrameMat
           );
-          botBar.position.set(0, winY - winCutH / 2 + winOuterFrameY / 2, winZ);
+          botBar.position.set(0, winY - winCutH / 2 + winOuterFrameY / 2, outerFrameZ);
+          botBar.castShadow = !isSoftwareGl;
+          botBar.receiveShadow = true;
           kitchenWindowGroup.add(botBar);
+          addFrameEdges(botBar, winOuterEdgeMat);
           registerStructWinHit(botBar);
 
           // Exterior stone windowsill (davanzale) recessed behind the interior wall face so the 1 cm mattoncino gap above lowSplash stays visible
@@ -4714,29 +4860,35 @@ export function MappaCanvas3D({
           const innerOpeningH = Math.max(0.08, winCutH - winOuterFrameY * 2);
           if (outerN >= 0.0005) {
             const leftJamb = new THREE.Mesh(
-              new THREE.BoxGeometry(outerN, innerOpeningH, winDepth),
-              winBeigeFrameMat
+              new THREE.BoxGeometry(outerN, innerOpeningH, outerFrameDepth),
+              winOuterFrameMat
             );
-            leftJamb.position.set(-winCutW / 2 + outerN / 2, winY, winZ);
+            leftJamb.position.set(-winCutW / 2 + outerN / 2, winY, outerFrameZ);
+            leftJamb.castShadow = !isSoftwareGl;
+            leftJamb.receiveShadow = true;
             kitchenWindowGroup.add(leftJamb);
+            addFrameEdges(leftJamb, winOuterEdgeMat);
             registerStructWinHit(leftJamb, 'seg_cuc_est_cornice_est_n');
           }
           if (outerS >= 0.0005) {
             const rightJamb = new THREE.Mesh(
-              new THREE.BoxGeometry(outerS, innerOpeningH, winDepth),
-              winBeigeFrameMat
+              new THREE.BoxGeometry(outerS, innerOpeningH, outerFrameDepth),
+              winOuterFrameMat
             );
-            rightJamb.position.set(winCutW / 2 - outerS / 2, winY, winZ);
+            rightJamb.position.set(winCutW / 2 - outerS / 2, winY, outerFrameZ);
+            rightJamb.castShadow = !isSoftwareGl;
+            rightJamb.receiveShadow = true;
             kitchenWindowGroup.add(rightJamb);
+            addFrameEdges(rightJamb, winOuterEdgeMat);
             registerStructWinHit(rightJamb, 'seg_cuc_est_cornice_est_s');
           }
 
-          // Two hinged inward-opening casement sashes built from exact measured stiles & glass widths
+          // Two hinged inward-opening casement sashes (cornice interna): 2 cm deep resting on top of the 2 cm outer frame (total 4 cm from wall)
           const sashH = innerOpeningH;
           const sashRailY = Math.min(0.09, sashH * 0.25);
           const glassH = Math.max(0.06, sashH - sashRailY * 2);
-          const sashDepth = Math.min(0.036, Math.max(0.022, winDepth * 0.72));
-          const sashHingeZ = winZ + winDepth / 2 - 0.004;
+          const sashDepth = innerFrameDepth;
+          const sashHingeZ = outerFrameDepth + innerFrameDepth; // 0.04 m from interior wall face
 
           const buildKitchenWindowSash = (opts: {
             dir: 1 | -1;
@@ -4753,41 +4905,51 @@ export function MappaCanvas3D({
             const pivot = new THREE.Group();
             const centerX = dir * (sashW / 2);
             const zCenter = -sashDepth / 2;
+            const glassLocalZ = -sashDepth + 0.005; // z ≈ 0.025 in group (0.022..0.028), cleanly behind roman curtain
 
             if (sashW >= 0.0005) {
               const sTop = new THREE.Mesh(
                 new THREE.BoxGeometry(sashW, sashRailY, sashDepth),
-                winBeigeFrameMat
+                winInnerFrameMat
               );
               sTop.position.set(centerX, sashH / 2 - sashRailY / 2, zCenter);
+              sTop.castShadow = !isSoftwareGl;
+              sTop.receiveShadow = true;
               pivot.add(sTop);
+              addFrameEdges(sTop, winInnerEdgeMat);
               registerStructWinHit(sTop);
 
               const sBot = new THREE.Mesh(
                 new THREE.BoxGeometry(sashW, sashRailY, sashDepth),
-                winBeigeFrameMat
+                winInnerFrameMat
               );
               sBot.position.set(centerX, -sashH / 2 + sashRailY / 2, zCenter);
+              sBot.castShadow = !isSoftwareGl;
+              sBot.receiveShadow = true;
               pivot.add(sBot);
+              addFrameEdges(sBot, winInnerEdgeMat);
               registerStructWinHit(sBot);
             }
 
             if (outerStile >= 0.0005) {
               const sOuter = new THREE.Mesh(
                 new THREE.BoxGeometry(outerStile, glassH, sashDepth),
-                winBeigeFrameMat
+                winInnerFrameMat
               );
               sOuter.position.set(dir * (outerStile / 2), 0, zCenter);
+              sOuter.castShadow = !isSoftwareGl;
+              sOuter.receiveShadow = true;
               pivot.add(sOuter);
+              addFrameEdges(sOuter, winInnerEdgeMat);
               registerStructWinHit(sOuter, outerSegId);
             }
 
             if (glassW >= 0.0005) {
               const sGlass = new THREE.Mesh(
-                new THREE.BoxGeometry(glassW, glassH, 0.008),
+                new THREE.BoxGeometry(glassW, glassH, 0.006),
                 glassPaneMat
               );
-              sGlass.position.set(dir * (outerStile + glassW / 2), 0, zCenter);
+              sGlass.position.set(dir * (outerStile + glassW / 2), 0, glassLocalZ);
               pivot.add(sGlass);
               registerStructWinHit(sGlass, glassSegId);
             }
@@ -4795,10 +4957,13 @@ export function MappaCanvas3D({
             if (innerStile >= 0.0005) {
               const sInner = new THREE.Mesh(
                 new THREE.BoxGeometry(innerStile, glassH, sashDepth),
-                winBeigeFrameMat
+                winInnerFrameMat
               );
               sInner.position.set(dir * (outerStile + glassW + innerStile / 2), 0, zCenter);
+              sInner.castShadow = !isSoftwareGl;
+              sInner.receiveShadow = true;
               pivot.add(sInner);
+              addFrameEdges(sInner, winInnerEdgeMat);
               registerStructWinHit(sInner, innerSegId);
             }
 
@@ -7832,7 +7997,7 @@ export function MappaCanvas3D({
       {
         const venetaPrimaryFurn = cur.furniture.find((f) => f.id === 'furn_cuc_veneta');
         for (const furn of cur.furniture) {
-          if (furn.kind === 'kitchen_module') continue;
+          if (furn.kind === 'kitchen_module' || furn.kind === 'kitchen_mini_oven') continue;
           if (furn.id.startsWith('furn_tovest_tenda_')) continue;
           const furnGroup = new THREE.Group();
           furnGroup.position.set(furn.cx, furn.baseY ?? 0, furn.cz);
@@ -9784,18 +9949,31 @@ export function MappaCanvas3D({
           furnGroup.add(lampGroup);
 
           useCustomSelectionParts = true;
-          const lampProxy = new THREE.Mesh(
-            new THREE.BoxGeometry(0.36, 0.68, 0.36),
+          const lampBaseProxy = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.3, 0.24),
             new THREE.MeshBasicMaterial({ visible: false })
           );
-          lampProxy.position.set(0, 0.34, 0);
-          lampProxy.layers.enable(1);
-          lampProxy.userData.selection = {
+          lampBaseProxy.position.set(0, 0.15, 0);
+          lampBaseProxy.layers.enable(1);
+          lampBaseProxy.userData.selection = {
             kind: 'furniture',
             furniture: furn,
           } satisfies MappaSelection;
-          furnGroup.add(lampProxy);
-          clickableTargets.push(lampProxy);
+          furnGroup.add(lampBaseProxy);
+          clickableTargets.push(lampBaseProxy);
+
+          const lampShadeProxy = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.175, 0.175, 0.36, 16),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          lampShadeProxy.position.set(0, 0.48, 0);
+          lampShadeProxy.layers.enable(1);
+          lampShadeProxy.userData.selection = {
+            kind: 'furniture',
+            furniture: furn,
+          } satisfies MappaSelection;
+          furnGroup.add(lampShadeProxy);
+          clickableTargets.push(lampShadeProxy);
 
           const lampHlMat = new THREE.LineBasicMaterial({
             color: 0x6366f1,
@@ -9834,7 +10012,7 @@ export function MappaCanvas3D({
 
           useCustomSelectionParts = true;
           const alexaProxy = new THREE.Mesh(
-            new THREE.BoxGeometry(0.16, 0.14, 0.16),
+            new THREE.BoxGeometry(0.125, 0.125, 0.125),
             new THREE.MeshBasicMaterial({ visible: false })
           );
           alexaProxy.position.set(0, 0.06, 0);
@@ -10011,6 +10189,45 @@ export function MappaCanvas3D({
           );
           tvEdges.position.copy(bezel.position);
           furnGroup.add(tvEdges);
+
+          // Tight selection proxies matching the panel & central pedestal (keeps the left corner clear for Alexa)
+          useCustomSelectionParts = true;
+          const tvPanelProxyGeo = new THREE.BoxGeometry(W, panelH, panelThick + 0.03);
+          const tvPanelProxy = new THREE.Mesh(
+            tvPanelProxyGeo,
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          tvPanelProxy.position.copy(bezel.position);
+          tvPanelProxy.layers.enable(1);
+          tvPanelProxy.userData.selection = {
+            kind: 'furniture',
+            furniture: furn,
+          } satisfies MappaSelection;
+          furnGroup.add(tvPanelProxy);
+          clickableTargets.push(tvPanelProxy);
+
+          const tvStandProxy = new THREE.Mesh(
+            new THREE.BoxGeometry(standW + 0.03, panelBottomY + 0.02, D),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          tvStandProxy.position.set(0, (panelBottomY + 0.02) / 2, 0);
+          tvStandProxy.layers.enable(1);
+          tvStandProxy.userData.selection = {
+            kind: 'furniture',
+            furniture: furn,
+          } satisfies MappaSelection;
+          furnGroup.add(tvStandProxy);
+          clickableTargets.push(tvStandProxy);
+
+          const tvHlMat = new THREE.LineBasicMaterial({
+            color: 0x6366f1,
+            transparent: true,
+            opacity: 0,
+          });
+          const tvHl = new THREE.LineSegments(new THREE.EdgesGeometry(tvPanelProxyGeo), tvHlMat);
+          tvHl.position.copy(bezel.position);
+          furnGroup.add(tvHl);
+          customHighlightMats.push(tvHlMat);
           }
         } else if (furn.kind === 'robot_dock') {
           // Stazione Narwal Flow 2 nera — design monolitico ad angoli arrotondati, pannello frontale satinato, barra Cyber Glow e robot ultrasottile
@@ -10608,6 +10825,7 @@ export function MappaCanvas3D({
           const kRpFurn = cur.furniture.find((f) => f.id === 'furn_cuc_pensile_sud');
           const kSinkFurn = cur.furniture.find((f) => f.id === 'furn_cuc_lavello');
           const kSnackFurn = cur.furniture.find((f) => f.id === 'furn_cuc_piano_snack');
+          const kFornettoFurn = cur.furniture.find((f) => f.id === 'furn_cuc_fornetto');
 
           // Register furn_cuc_veneta countertop outline
           {
@@ -10771,6 +10989,7 @@ export function MappaCanvas3D({
             flexModSpecs.reduce((sum, s) => sum + (s.target?.widthM ?? flexUsableW * s.frac), 0) ||
             flexUsableW;
           const flexScale = flexUsableW / flexRawTotalW;
+          let sinkTopDrawerSlideForTowel: THREE.Group | undefined;
           let cursorX = -W / 2;
           for (const spec of modSpecs) {
             const mw = spec.fixedW
@@ -10782,8 +11001,10 @@ export function MappaCanvas3D({
             const modTopY = floorY + plinthH + doorH;
             const isInductionBay = spec.target?.id === 'furn_cuc_cassettoni_induzione';
             const isSouthDrawersBay = spec.target?.id === 'furn_cuc_cassettoni_sud';
+            const isDrawer40Bay = spec.target?.id === 'furn_cuc_cassettone_40';
+            const isSinkDrawersBay = spec.target?.id === 'furn_cuc_cassettoni_lavello';
 
-            if (!isInductionBay && !isSouthDrawersBay) {
+            if (!isInductionBay && !isSouthDrawersBay && !isDrawer40Bay && !isSinkDrawersBay) {
               const bayBody = new THREE.Mesh(
                 new THREE.BoxGeometry(bayBodyW, doorH, D - 0.022),
                 kWhiteMat
@@ -10885,6 +11106,64 @@ export function MappaCanvas3D({
               registerKitchenHit(builtSud.topDrawerFront, spec.target ?? furn);
               builtSud.botDrawerFront.userData.toggleDoorKey = 'cucina_sud_cassetto_inf';
               registerKitchenHit(builtSud.botDrawerFront, spec.target ?? furn);
+            } else if (isDrawer40Bay) {
+              const built40 = buildDrawer40OilPotatoes3D({
+                mx,
+                mw,
+                floorY,
+                plinthH,
+                doorH,
+                D,
+                kWhiteMat,
+                isDark: dark,
+                isSoftwareGl,
+                maxAnisotropy: maxAniso,
+              });
+              kitchenSub.add(built40.carcassGroup);
+              kitchenSub.add(built40.drawerSlide);
+              kitchenDrawer40Slide = built40.drawerSlide;
+
+              const init40R =
+                currentOpenRatios.get('cucina_cassettone_40') ??
+                (doorOpenByKeyRef.current['cucina_cassettone_40'] ? 1 : 0);
+              kitchenDrawer40Slide.position.z = init40R * 0.38;
+
+              built40.drawerFront.userData.toggleDoorKey = 'cucina_cassettone_40';
+              registerKitchenHit(built40.drawerFront, spec.target ?? furn);
+            } else if (isSinkDrawersBay) {
+              const builtSink = buildUnderSinkDrawers3D({
+                mx,
+                mw,
+                floorY,
+                plinthH,
+                doorH,
+                D,
+                kWhiteMat,
+                kGolaMat,
+                isDark: dark,
+                isSoftwareGl,
+                maxAnisotropy: maxAniso,
+              });
+              kitchenSub.add(builtSink.carcassGroup);
+              kitchenSub.add(builtSink.topDrawerSlide);
+              kitchenSub.add(builtSink.botDrawerSlide);
+              kitchenSinkTopDrawerSlide = builtSink.topDrawerSlide;
+              kitchenSinkBotDrawerSlide = builtSink.botDrawerSlide;
+              sinkTopDrawerSlideForTowel = builtSink.topDrawerSlide;
+
+              const initSinkTopR =
+                currentOpenRatios.get('cucina_lavello_sup') ??
+                (doorOpenByKeyRef.current['cucina_lavello_sup'] ? 1 : 0);
+              const initSinkBotR =
+                currentOpenRatios.get('cucina_lavello_inf') ??
+                (doorOpenByKeyRef.current['cucina_lavello_inf'] ? 1 : 0);
+              kitchenSinkTopDrawerSlide.position.z = initSinkTopR * 0.36;
+              kitchenSinkBotDrawerSlide.position.z = initSinkBotR * 0.41;
+
+              builtSink.topDrawerFront.userData.toggleDoorKey = 'cucina_lavello_sup';
+              registerKitchenHit(builtSink.topDrawerFront, spec.target ?? furn);
+              builtSink.botDrawerFront.userData.toggleDoorKey = 'cucina_lavello_inf';
+              registerKitchenHit(builtSink.botDrawerFront, spec.target ?? furn);
             } else if (spec.drawers) {
               const midGolaH = 0.018;
               const topDrawerH = (doorH - midGolaH - 0.004) * 0.45;
@@ -11561,19 +11840,37 @@ export function MappaCanvas3D({
           );
 
           // Countertop mini-oven (fornetto) under Pensile Sud near South corner (matching photos)
+          const miniOvenW = kFornettoFurn?.widthM ?? 0.42;
+          const miniOvenD = kFornettoFurn?.depthM ?? 0.30;
+          const miniOvenH = kFornettoFurn?.heightM ?? 0.24;
+          const miniOvenX = W / 2 - 0.05 - miniOvenW / 2;
+          const miniOvenZ = -D / 2 + 0.03 + miniOvenD / 2;
           const miniOven = new THREE.Mesh(
-            new THREE.BoxGeometry(0.42, 0.24, 0.3),
+            new THREE.BoxGeometry(miniOvenW, miniOvenH, miniOvenD),
             kGlassBlackMat
           );
-          miniOven.position.set(W / 2 - 0.26, H + 0.12, -D / 2 + 0.18);
+          miniOven.position.set(miniOvenX, H + miniOvenH / 2, miniOvenZ);
           miniOven.castShadow = !isSoftwareGl;
           kitchenSub.add(miniOven);
+          registerKitchenHit(miniOven, kFornettoFurn ?? furn);
           const miniOvenHandle = new THREE.Mesh(
-            new THREE.BoxGeometry(0.32, 0.012, 0.016),
+            new THREE.BoxGeometry(Math.max(0.12, miniOvenW * 0.76), 0.012, 0.016),
             kSteelMat
           );
-          miniOvenHandle.position.set(W / 2 - 0.26, H + 0.19, -D / 2 + 0.335);
+          miniOvenHandle.position.set(miniOvenX, H + miniOvenH * 0.79, miniOvenZ + miniOvenD / 2 + 0.005);
           kitchenSub.add(miniOvenHandle);
+          registerKitchenHit(miniOvenHandle, kFornettoFurn ?? furn);
+          registerKitchenModuleBox(
+            kFornettoFurn,
+            miniOvenX,
+            H + miniOvenH / 2,
+            miniOvenZ,
+            miniOvenW,
+            miniOvenH,
+            miniOvenD,
+            H + miniOvenH,
+            0.2
+          );
 
           // Kitchen window frame, sill, sashes, and handle are rendered structurally on modelRoot above.
 
@@ -11673,6 +11970,12 @@ export function MappaCanvas3D({
             splashThick,
             maxAnisotropy: maxAniso,
             isSoftwareGl,
+            ovenW: miniOvenW,
+            ovenD: miniOvenD,
+            ovenH: miniOvenH,
+            ovenX: miniOvenX,
+            ovenZ: miniOvenZ,
+            sinkTowelTarget: sinkTopDrawerSlideForTowel,
           });
         } else if (furn.kind === 'induction_hob') {
           // Black Ceramic Glass Induction Cooktop mounted flush on marble top (cx, cz, baseY = 0.895)
@@ -12856,10 +13159,53 @@ export function MappaCanvas3D({
           const totalSeamsW = seamAfterIndices.size * seamGap;
           const availDoorsW = W - totalHandlesW - totalSeamsW;
 
+          const armCg =
+            furn.id === 'furn_mat_armadio'
+              ? model.compositeWalls.find((c) => c.id === 'composite_mat_sud')
+              : undefined;
+          const armSegLen = (id: string) =>
+            armCg?.segments.find((s) => s.id === id)?.lengthM;
+          const armDoorRaw = [
+            armSegLen('seg_mat_sud_armadio_anta_7'),
+            armSegLen('seg_mat_sud_armadio_anta_6'),
+            armSegLen('seg_mat_sud_armadio_anta_5'),
+            armSegLen('seg_mat_sud_armadio_anta_4'),
+            armSegLen('seg_mat_sud_armadio_anta_3'),
+            armSegLen('seg_mat_sud_armadio_anta_2'),
+            armSegLen('seg_mat_sud_armadio_anta_1'),
+          ];
+          const armGolaRaw: Partial<Record<number, number | undefined>> = {
+            0: armSegLen('seg_mat_sud_armadio_gola_4'),
+            1: armSegLen('seg_mat_sud_armadio_gola_3'),
+            3: armSegLen('seg_mat_sud_armadio_gola_2'),
+            5: armSegLen('seg_mat_sud_armadio_gola_1'),
+          };
+          const useSolvedArmSegs =
+            armDoorRaw.every((v) => typeof v === 'number' && v > 0.02) &&
+            [0, 1, 3, 5].every(
+              (k) => typeof armGolaRaw[k] === 'number' && (armGolaRaw[k] as number) >= 0.005
+            );
+          const resolvedHandleW: Record<number, number> = {
+            0: useSolvedArmSegs ? (armGolaRaw[0] as number) : handleThick,
+            1: useSolvedArmSegs ? (armGolaRaw[1] as number) : handleThick,
+            3: useSolvedArmSegs ? (armGolaRaw[3] as number) : handleThick,
+            5: useSolvedArmSegs ? (armGolaRaw[5] as number) : handleThick,
+          };
+          const resolvedDoorRaw = useSolvedArmSegs
+            ? armDoorRaw.map((v, di) =>
+                Math.max(0.02, (v as number) - (seamAfterIndices.has(di) ? seamGap : 0))
+              )
+            : doorWeights.map((w) => availDoorsW * w);
+          const solvedSumW =
+            resolvedDoorRaw.reduce((s, v) => s + v, 0) +
+            Object.values(resolvedHandleW).reduce((s, v) => s + v, 0) +
+            totalSeamsW;
+          const armScale = solvedSumW > 0.01 ? W / solvedSumW : 1;
+
           const localPivots: Array<{ pivot: THREE.Group; side: 'left' | 'right' }> = [];
           let cxCursor = -W / 2;
-          for (let di = 0; di < doorWeights.length; di++) {
-            const dw = availDoorsW * doorWeights[di];
+          for (let di = 0; di < resolvedDoorRaw.length; di++) {
+            const dw = resolvedDoorRaw[di] * armScale;
             const bayCenterX = cxCursor + dw / 2;
 
             // Interior shelves & brushed-steel hanging rod inside each bay
@@ -12914,17 +13260,18 @@ export function MappaCanvas3D({
             cxCursor += dw;
 
             if (handleAfterIndices.has(di)) {
+              const curHandleW = (resolvedHandleW[di] ?? handleThick) * armScale;
               const handleStrip = new THREE.Mesh(
-                new THREE.BoxGeometry(handleThick, doorH - 0.004, wDoorThick + wRecessDepth),
+                new THREE.BoxGeometry(curHandleW, doorH - 0.004, wDoorThick + wRecessDepth),
                 wProfileMat
               );
               handleStrip.position.set(
-                cxCursor + handleThick / 2,
+                cxCursor + curHandleW / 2,
                 wBodyCenterY,
                 D / 2 - (wDoorThick + wRecessDepth) / 2
               );
               wSub.add(handleStrip);
-              cxCursor += handleThick;
+              cxCursor += curHandleW;
             } else if (seamAfterIndices.has(di)) {
               const seamLine = new THREE.Mesh(
                 new THREE.BoxGeometry(seamGap, doorH - 0.004, 0.004),
@@ -16920,16 +17267,16 @@ export function MappaCanvas3D({
           });
 
           if (furn.curtainMode === 'roman_vertical') {
-            // Bottom-to-top vertical Roman shade mounted at the top of the individual glass pane
+            // Vertical Roman shade whose headrail rests on top of the 2 cm inner frame while fabric covers the upper sash rail + glass
             const headRail = new THREE.Mesh(
               new THREE.BoxGeometry(
-                isWestAxis ? 0.016 : trackLen,
+                isWestAxis ? 0.028 : trackLen,
                 0.016,
-                isWestAxis ? trackLen : 0.016
+                isWestAxis ? trackLen : 0.028
               ),
               trackMat
             );
-            headRail.position.set(0, curtainH + 0.008, 0);
+            headRail.position.set(isWestAxis ? 0.0135 : 0, curtainH + 0.008, 0);
             furnGroup.add(headRail);
 
             const panelPivot = new THREE.Group();
@@ -19249,6 +19596,27 @@ export function MappaCanvas3D({
         currentOpenRatios.set('cucina_sud_cassetto_inf', r);
         kitchenSouthBotDrawerSlide.position.z = r * 0.36;
       }
+      if (kitchenDrawer40Slide) {
+        const r =
+          currentOpenRatios.get('cucina_cassettone_40') ??
+          (doorOpenByKeyRef.current['cucina_cassettone_40'] ? 1 : 0);
+        currentOpenRatios.set('cucina_cassettone_40', r);
+        kitchenDrawer40Slide.position.z = r * 0.38;
+      }
+      if (kitchenSinkTopDrawerSlide) {
+        const r =
+          currentOpenRatios.get('cucina_lavello_sup') ??
+          (doorOpenByKeyRef.current['cucina_lavello_sup'] ? 1 : 0);
+        currentOpenRatios.set('cucina_lavello_sup', r);
+        kitchenSinkTopDrawerSlide.position.z = r * 0.36;
+      }
+      if (kitchenSinkBotDrawerSlide) {
+        const r =
+          currentOpenRatios.get('cucina_lavello_inf') ??
+          (doorOpenByKeyRef.current['cucina_lavello_inf'] ? 1 : 0);
+        currentOpenRatios.set('cucina_lavello_inf', r);
+        kitchenSinkBotDrawerSlide.position.z = r * 0.41;
+      }
       if (wardrobeDoorPivots.length > 0) {
         const r =
           currentOpenRatios.get('matrimoniale_armadio_ante') ??
@@ -19365,6 +19733,9 @@ export function MappaCanvas3D({
       if (saloneWestSouthPaintingGroup) saloneWestSouthPaintingGroup.visible = vis;
       if (kitchenWindowLeftCurtainGroup) kitchenWindowLeftCurtainGroup.visible = vis;
       if (kitchenWindowRightCurtainGroup) kitchenWindowRightCurtainGroup.visible = vis;
+      for (const g of bathWindowCurtainGroups) {
+        g.visible = vis;
+      }
       clickableTargets = vis
         ? [...baseClickableTargets, ...furnitureClickableTargets]
         : [...baseClickableTargets, ...bareWallClickables];

@@ -438,6 +438,12 @@ export function buildKitchenEastDecor3D(params: {
   splashThick: number;
   maxAnisotropy: number;
   isSoftwareGl: boolean;
+  ovenW?: number;
+  ovenD?: number;
+  ovenH?: number;
+  ovenX?: number;
+  ovenZ?: number;
+  sinkTowelTarget?: THREE.Group;
 }): void {
   const {
     kitchenSub,
@@ -457,6 +463,12 @@ export function buildKitchenEastDecor3D(params: {
     splashThick,
     maxAnisotropy,
     isSoftwareGl,
+    ovenW = 0.42,
+    ovenD = 0.3,
+    ovenH = 0.24,
+    ovenX = W / 2 - 0.26,
+    ovenZ = -D / 2 + 0.18,
+    sinkTowelTarget,
   } = params;
 
   const decor = new THREE.Group();
@@ -556,31 +568,7 @@ export function buildKitchenEastDecor3D(params: {
   southPlant.position.set(rpCenterX + rightPensileW * 0.22, rpTopY, -D / 2 + rpD * 0.55);
   decor.add(southPlant);
 
-  // 5. Frying pan (padella) north of induction cooktop
-  const panX = hoodCenterX - hoodW * 0.52;
-  const panZ = 0.07;
-  const panOuter = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.132, 0.118, 0.048, 22),
-    darkMetalMat
-  );
-  panOuter.position.set(panX, H + 0.024, panZ);
-  panOuter.castShadow = !isSoftwareGl;
-  decor.add(panOuter);
-  const panInner = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.108, 0.006, 20),
-    new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.5, metalness: 0.4 })
-  );
-  panInner.position.set(panX, H + 0.046, panZ);
-  decor.add(panInner);
-  const panHandle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.028, 0.016, 0.165),
-    new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.6 })
-  );
-  panHandle.position.set(panX + 0.145, H + 0.042, panZ + 0.085);
-  panHandle.rotation.y = 0.72;
-  decor.add(panHandle);
-
-  // Wooden tree trivet (sottopentola legno) behind pan
+  // Wooden tree trivet (sottopentola legno) north of induction cooktop
   const trivetBase = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.018, 12), woodMat);
   trivetBase.position.set(hoodCenterX - hoodW * 0.62, H + 0.009, -D / 2 + 0.12);
   decor.add(trivetBase);
@@ -640,7 +628,7 @@ export function buildKitchenEastDecor3D(params: {
   spoonRest.position.set(utX - 0.03, H + 0.006, utZ + 0.12);
   decor.add(spoonRest);
 
-  // 8. Sink accessories: red pump soap bottle, pink cloth on tap, black roll-up dish drainer + white plate
+  // 8. Sink accessories: red pump soap bottle & black roll-up dish drainer
   const soapBody = new THREE.Mesh(
     new THREE.CylinderGeometry(0.028, 0.032, 0.125, 12),
     new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.22, transparent: true, opacity: 0.9 })
@@ -651,16 +639,7 @@ export function buildKitchenEastDecor3D(params: {
   soapPump.position.set(sinkX - sinkW * 0.54, H + 0.14, -D / 2 + 0.11);
   decor.add(soapPump);
 
-  // Pink sponge/cloth draped over mixer tap
-  const pinkCloth = new THREE.Mesh(
-    new THREE.BoxGeometry(0.068, 0.055, 0.026),
-    new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.88 })
-  );
-  pinkCloth.position.set(sinkX + 0.012, H + 0.245, -D / 2 + 0.145);
-  pinkCloth.rotation.z = 0.18;
-  decor.add(pinkCloth);
-
-  // Roll-up dish drainer across right (south) basin + white plate
+  // Roll-up dish drainer across right (south) basin
   const drainerX = sinkX + sinkW * 0.23;
   const drainerGroup = new THREE.Group();
   const rodMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.45, metalness: 0.5 });
@@ -670,9 +649,6 @@ export function buildKitchenEastDecor3D(params: {
     rod.position.set(-0.14 + ri * 0.035, H + 0.018, 0.01);
     drainerGroup.add(rod);
   }
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.088, 0.018, 22), ceramicWhiteMat);
-  plate.position.set(0, H + 0.03, 0.01);
-  drainerGroup.add(plate);
   drainerGroup.position.x = drainerX;
   decor.add(drainerGroup);
 
@@ -704,29 +680,19 @@ export function buildKitchenEastDecor3D(params: {
   counterPlant.position.set(rpCenterX - rightPensileW * 0.28, H, -D / 2 + splashThick + 0.14);
   decor.add(counterPlant);
 
-  const miniFig = new THREE.Mesh(
-    new THREE.SphereGeometry(0.024, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.65 })
-  );
-  miniFig.scale.set(0.9, 1.35, 0.9);
-  miniFig.position.set(rpCenterX - rightPensileW * 0.14, H + 0.032, -D / 2 + splashThick + 0.24);
-  decor.add(miniFig);
-
   // 10. Mini-oven detail trim + white ceramic boat bowl on top of mini-oven
-  const ovenX = W / 2 - 0.26;
-  const ovenZ = -D / 2 + 0.18;
-  const ovenFrame = new THREE.Mesh(new THREE.BoxGeometry(0.426, 0.016, 0.008), steelMat);
-  ovenFrame.position.set(ovenX, H + 0.228, ovenZ + 0.15);
+  const ovenFrame = new THREE.Mesh(new THREE.BoxGeometry(ovenW + 0.006, 0.016, 0.008), steelMat);
+  ovenFrame.position.set(ovenX, H + ovenH - 0.012, ovenZ + ovenD / 2);
   decor.add(ovenFrame);
-  for (const ky of [0.08, 0.145]) {
+  for (const kyFrac of [0.33, 0.6]) {
     const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.016, 12), steelMat);
     knob.rotation.x = Math.PI / 2;
-    knob.position.set(ovenX + 0.165, H + ky, ovenZ + 0.155);
+    knob.position.set(ovenX + ovenW * 0.39, H + ovenH * kyFrac, ovenZ + ovenD / 2 + 0.005);
     decor.add(knob);
   }
   const boatBowl = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 10, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), ceramicWhiteMat);
   boatBowl.scale.set(1.45, 0.62, 0.88);
-  boatBowl.position.set(ovenX, H + 0.295, ovenZ);
+  boatBowl.position.set(ovenX, H + ovenH + 0.055, ovenZ);
   decor.add(boatBowl);
 
   // Small red tool near south-front edge
@@ -744,7 +710,7 @@ export function buildKitchenEastDecor3D(params: {
   });
   const sinkTowel = buildDishTowelMesh(towelMat);
   sinkTowel.position.set(sinkX + 0.06, H - 0.062, D / 2 + 0.006);
-  decor.add(sinkTowel);
+  (sinkTowelTarget ?? decor).add(sinkTowel);
 }
 
 export function buildDishTowelMesh(mat?: THREE.Material, maxAniso = 4): THREE.Group {

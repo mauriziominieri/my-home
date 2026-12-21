@@ -574,6 +574,7 @@ export type MappaFurnitureId =
   | 'furn_cuc_forno_cassettone'
   | 'furn_cuc_microonde'
   | 'furn_cuc_forno_dispensa'
+  | 'furn_cuc_fornetto'
   | 'furn_cuc_dispensa'
   | 'furn_ospiti_mobile'
   | 'furn_ospiti_specchio'
@@ -686,6 +687,7 @@ export type MappaFurnitureKind =
   | 'kitchen_fridge'
   | 'kitchen_oven'
   | 'kitchen_microwave'
+  | 'kitchen_mini_oven'
   | 'kitchen_pantry'
   | 'bath_vanity'
   | 'bath_mirror'
@@ -1084,8 +1086,8 @@ export function sanitizeMappaConfig(raw: unknown): MappaDimensionsConfig {
       if (segCount >= 300) break;
       if (typeof k !== 'string' || !/^seg_[a-z0-9_]+$/.test(k)) continue;
       const val = Number(rawLen);
-      if (Number.isFinite(val) && val > 0) {
-        cleanSegOverrides[k.slice(0, 80)] = r3(clamp(val, 0.001, 20));
+      if (Number.isFinite(val) && val >= 0) {
+        cleanSegOverrides[k.slice(0, 80)] = r3(clamp(val, 0, 20));
         segCount += 1;
       }
     }
@@ -1778,8 +1780,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     max: number,
     builtinExact = false
   ): number => {
-    if (!isSegOvActive(id, builtinExact)) return fallback;
-    return r3(clamp(segOverridesEarly[id], Math.min(min, 0.001), max));
+    if (builtinExact && !unlockedOverrideSetEarly.has(`seg:${id}`)) return fallback;
+    const v = segOverridesEarly[id];
+    const isValid =
+      typeof v === 'number' && Number.isFinite(v) && (min <= 0 ? v >= 0 : v > 0);
+    if (!isValid) return fallback;
+    return r3(clamp(v, min <= 0 ? 0 : Math.min(min, 0.001), max));
   };
   const readSegPairOv = (
     idA: string,
@@ -1793,6 +1799,139 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     if (isSegOvActive(idA, builtinA)) return r3(clamp(segOverridesEarly[idA], Math.min(min, 0.001), max));
     if (isSegOvActive(idB, builtinB)) return r3(clamp(segOverridesEarly[idB], Math.min(min, 0.001), max));
     return fallback;
+  };
+  const isSegOvZeroOk = (id: string): boolean => {
+    const v = segOverridesEarly[id];
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  };
+  const hasSegOvFor = (id: string, builtinExact = false, allowZero = false): boolean => {
+    if (builtinExact && !unlockedOverrideSetEarly.has(`seg:${id}`)) return false;
+    const v = segOverridesEarly[id];
+    return typeof v === 'number' && Number.isFinite(v) && (allowZero ? v >= 0 : v > 0);
+  };
+  const readSegOvZeroOk = (
+    id: string,
+    fallback: number,
+    max: number,
+    builtinExact = false
+  ): number => {
+    if (builtinExact && !unlockedOverrideSetEarly.has(`seg:${id}`)) return fallback;
+    const v = segOverridesEarly[id];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return fallback;
+    return r3(clamp(v, 0, Math.max(0, max)));
+  };
+  interface WallSegItemSpec {
+    segId: string;
+    defaultW: number;
+    defaultStart: number;
+    minW?: number;
+    builtinExact?: boolean;
+  }
+  interface WallSegGapSpec {
+    segId: string;
+    builtinExact?: boolean;
+  }
+  const solveWallSegLayout = (
+    startPos: number,
+    endPos: number,
+    items: WallSegItemSpec[],
+    gaps: WallSegGapSpec[]
+  ) => {
+    const wallLen = r3(Math.max(0, endPos - startPos));
+    for (const it of items) markDriven(it.segId);
+    for (const g of gaps) if (g.segId) markDriven(g.segId);
+
+    const n = items.length;
+    const itemWidths = items.map((it) => {
+      if (hasSegOvFor(it.segId, it.builtinExact, false)) {
+        const minW = Math.min(it.minW ?? 0.05, wallLen);
+        return r3(clamp(segOverridesEarly[it.segId], minW, wallLen));
+      }
+      return r3(clamp(it.defaultW, 0, wallLen));
+    });
+    const itemSumRaw = itemWidths.reduce((s, w) => s + w, 0);
+    if (itemSumRaw > wallLen && itemSumRaw > 0.001) {
+      const k = wallLen / itemSumRaw;
+      for (let i = 0; i < n; i++) itemWidths[i] = r3(itemWidths[i] * k);
+    }
+    const itemSum = r3(itemWidths.reduce((s, w) => s + w, 0));
+    const freeM = r3(Math.max(0, wallLen - itemSum));
+
+    const defGaps: number[] = [];
+    let prevEnd = startPos;
+    for (let i = 0; i < n; i++) {
+      defGaps.push(r3(Math.max(0, items[i].defaultStart - prevEnd)));
+      prevEnd = items[i].defaultStart + items[i].defaultW;
+    }
+    defGaps.push(r3(Math.max(0, endPos - prevEnd)));
+
+    const gapOvs = gaps.map((g) =>
+      g.segId && hasSegOvFor(g.segId, g.builtinExact, true)
+        ? r3(clamp(segOverridesEarly[g.segId], 0, freeM))
+        : null
+    );
+    const anyGapOv = gapOvs.some((v) => v !== null);
+    const anyItemOv = items.some((it) => hasSegOvFor(it.segId, it.builtinExact, false));
+
+    let finalGaps: number[];
+    if (!anyGapOv && !anyItemOv) {
+      finalGaps = defGaps.map((v) => v);
+    } else {
+      finalGaps = new Array(n + 1).fill(0);
+      let fixedSum = 0;
+      const freeIdxs: number[] = [];
+      for (let i = 0; i <= n; i++) {
+        if (gapOvs[i] !== null) {
+          finalGaps[i] = gapOvs[i] as number;
+          fixedSum += finalGaps[i];
+        } else {
+          freeIdxs.push(i);
+        }
+      }
+      if (fixedSum > freeM && fixedSum > 0.0001) {
+        const k = freeM / fixedSum;
+        for (let i = 0; i <= n; i++) {
+          if (gapOvs[i] !== null) finalGaps[i] = r3(finalGaps[i] * k);
+        }
+        fixedSum = finalGaps.reduce((s, v) => s + v, 0);
+      }
+      const rem = r3(Math.max(0, freeM - fixedSum));
+      if (freeIdxs.length > 0) {
+        const freeDefSum = freeIdxs.reduce((s, idx) => s + defGaps[idx], 0);
+        if (freeDefSum > 0.0005) {
+          let used = 0;
+          for (let j = 0; j < freeIdxs.length; j++) {
+            const idx = freeIdxs[j];
+            if (j === freeIdxs.length - 1) {
+              finalGaps[idx] = r3(Math.max(0, rem - used));
+            } else {
+              const v = r3((rem * defGaps[idx]) / freeDefSum);
+              finalGaps[idx] = v;
+              used += v;
+            }
+          }
+        } else {
+          finalGaps[freeIdxs[freeIdxs.length - 1]] = rem;
+        }
+      } else if (rem > 0.0005) {
+        const targetIdx = n >= 2 ? n - 1 : n;
+        finalGaps[targetIdx] = r3(finalGaps[targetIdx] + rem);
+      }
+    }
+
+    const starts: number[] = [];
+    const ends: number[] = [];
+    const centers: number[] = [];
+    let cursor = startPos;
+    for (let i = 0; i < n; i++) {
+      cursor = r3(cursor + finalGaps[i]);
+      starts.push(cursor);
+      const e = r3(cursor + itemWidths[i]);
+      ends.push(e);
+      centers.push(r3((cursor + e) / 2));
+      cursor = e;
+    }
+    return { starts, ends, centers, widths: itemWidths, gaps: finalGaps, wallLen };
   };
 
   // --- CAMERA MAURIZIO EXACT INTERIOR DIMENSIONS ---
@@ -2078,10 +2217,16 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const matEstNorthCorniceLenM = r3(Math.max(0, matDoorStartZ - matEstNorthCorniceEdgeZ)); // 0.090 m
   const matEstSouthCorniceLenM = r3(Math.max(0, matEstSouthCorniceEdgeZ - matDoorEndZ)); // 0.090 m
   const matEstBareSouthLenM = r3(Math.max(0, matEndZ - matEstSouthCorniceEdgeZ)); // 0.570 m
-  const matComoFromNorthM = 1.05; // 105 cm dalla parete nord
-  const matComoWidthM = 1.09; // 109 cm esatti
-  const matComoEndZ = r3(matComoFromNorthM + matComoWidthM); // 2.140 m
-  const matEstSpazioDopoComoM = r3(Math.max(0, matEstNorthCorniceEdgeZ - matComoEndZ)); // 0.500 m
+  const matComoLayout = solveWallSegLayout(
+    0,
+    matEstNorthCorniceEdgeZ,
+    [{ segId: 'seg_mat_est_como', defaultW: 1.09, defaultStart: 1.05, minW: 0.2 }],
+    [{ segId: 'seg_mat_est_muro_n' }, { segId: 'seg_mat_est_spazio' }]
+  );
+  const matComoFromNorthM = matComoLayout.gaps[0];
+  const matComoWidthM = matComoLayout.widths[0];
+  const matComoEndZ = matComoLayout.ends[0];
+  const matEstSpazioDopoComoM = matComoLayout.gaps[1];
   const robStartZ = r3(matEndZ + tInt);
   const robWestX = r3(matEastX - cfg.robertaWidthM);
   const robEndZ = r3(robStartZ + cfg.robertaLenM);
@@ -2279,15 +2424,26 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
 
   // Bagni (East wing south of Camera Maurizio)
   // Parete Ovest Bagno Principale: Doccia 79 cm (altro lato 118,5 cm) + 21,5 cm muro + 9 cm cornice (30,5 cm a filo vano) + Porta 80 cm + 9 cm cornice + 3 cm muro (12 cm a filo vano) = 201,5 cm
-  const bpShowerW = 1.185; // 118,5 cm lato lungo (Nord)
-  const bpShowerD = 0.79; // 79 cm lato corto (Ovest)
+  const bpShowerW = readSegOv('seg_bagno_nord_doccia', 1.185, 0.4, 2.5, true); // 118,5 cm lato lungo (Nord)
+  const bpShowerD = readSegOv('seg_bagno_ovest_doccia', 0.79, 0.4, 2.5, true); // 79 cm lato corto (Ovest)
   const bagnoNorthWallToDoorM = hasSegOv('seg_bagno_ovest_nord')
     ? r3(readSegOv('seg_bagno_ovest_nord', 0.215, 0.0, 2.0) + bagnoDoorCorniceSide)
     : 0.305; // 30,5 cm cornice inclusa tra doccia e porta (21,5 cm muro + 9 cm cornice)
-  markDriven('seg_bagno_ovest_nord');
+  markDriven('seg_bagno_ovest_nord', 'seg_bagno_ovest_doccia', 'seg_bagno_nord_doccia');
   const bagnoStartZ = r3(bagnoDoorStartZ - (bpShowerD + bagnoNorthWallToDoorM)); // 3.185 m
   const mauBagnoWallThickM = r3(bagnoStartZ - mSouthZ); // 14,5 cm tra Camera Maurizio e Bagno Principale
-  const bagnoEndZ = r3(bagnoStartZ + cfg.bagnoPrincipaleLenM); // 5.200 m at 2.015 m -> 12 cm sud porta (9 cm cornice + 3 cm muro)
+  const bagnoEndZDefault = r3(bagnoStartZ + cfg.bagnoPrincipaleLenM); // 5.200 m at 2.015 m -> 12 cm sud porta (9 cm cornice + 3 cm muro)
+  const bagnoEndZ = isSegOvZeroOk('seg_bagno_ovest_sud')
+    ? r3(
+        Math.max(
+          bagnoDoorEndZ + bagnoDoorCorniceSide,
+          bagnoDoorEndZ +
+            bagnoDoorCorniceSide +
+            readSegOvZeroOk('seg_bagno_ovest_sud', Math.max(0, bagnoEndZDefault - (bagnoDoorEndZ + bagnoDoorCorniceSide)), 3.0)
+        )
+      )
+    : bagnoEndZDefault;
+  markDriven('seg_bagno_ovest_sud');
   const bagnoDoorNorthCorniceEdgeZ = r3(
     Math.max(bagnoStartZ, bagnoDoorStartZ - bagnoDoorCorniceSide)
   ); // 4.190 m
@@ -2337,16 +2493,89 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const bagnoWinGlassW = r3(
     Math.max(0.12, bagnoWinWidthM - bagnoWinOuterNM - bagnoWinOuterSM - bagnoWinInnerNM - bagnoWinInnerSM)
   );
+  const hasBpMuroN = isSegOvZeroOk('seg_bagno_est_muro_n');
+  const hasBpPensile = hasSegOv('seg_bagno_est_pensile');
+  const hasBpSpazio = isSegOvZeroOk('seg_bagno_est_spazio');
+  const hasBpMuroS = isSegOvZeroOk('seg_bagno_est_muro_s');
+
   const bagnoWinMaxSouthGapM = Math.max(0, r3(cfg.bagnoPrincipaleLenM - bagnoWinWidthM));
-  const bagnoWinSouthGapM = readSegOv(
+  let bagnoWinSouthGapM = readSegOv(
     'seg_bagno_est_muro_s',
     r3(clamp(0.14, 0.0, bagnoWinMaxSouthGapM)),
     0.0,
     bagnoWinMaxSouthGapM
   );
+  if (hasBpMuroN && hasBpSpazio && !hasBpMuroS) {
+    const northSumReqM =
+      readSegOv('seg_bagno_est_muro_n', 0.355, 0.0, cfg.bagnoPrincipaleLenM) +
+      readSegOv('seg_bagno_est_pensile', 0.62, 0.1, cfg.bagnoPrincipaleLenM) +
+      readSegOv('seg_bagno_est_spazio', 0.14, 0.0, cfg.bagnoPrincipaleLenM);
+    const clampedNorthSumM = r3(clamp(northSumReqM, 0, bagnoWinMaxSouthGapM));
+    bagnoWinSouthGapM = r3(Math.max(0, bagnoWinMaxSouthGapM - clampedNorthSumM));
+  }
   const bagnoWinEndZ = r3(bagnoEndZ - bagnoWinSouthGapM);
   const bagnoWinStartZ = r3(bagnoWinEndZ - bagnoWinWidthM);
+  const bpNorthAvailM = r3(Math.max(0, bagnoWinStartZ - bagnoStartZ));
+  const bpPensileW = hasBpPensile
+    ? r3(
+        clamp(
+          readSegOv('seg_bagno_est_pensile', 0.62, 0.1, Math.max(0.1, bpNorthAvailM)),
+          bpNorthAvailM >= 0.1 ? 0.1 : 0,
+          bpNorthAvailM
+        )
+      )
+    : r3(Math.min(0.62, Math.max(0, bpNorthAvailM)));
+  const bpMaxPensileStartOffM = r3(Math.max(0, bpNorthAvailM - bpPensileW));
+  const bpDefPensileCz = r3(
+    Math.max(
+      bagnoStartZ + bpPensileW / 2,
+      Math.min(
+        bagnoWinStartZ - bpPensileW / 2,
+        Math.max(bagnoStartZ + 0.45, Math.min(bagnoWinStartZ - 0.45, bagnoStartZ + 0.72))
+      )
+    )
+  );
+  const bpDefPensileStartOffM = r3(
+    clamp(bpDefPensileCz - bpPensileW / 2 - bagnoStartZ, 0, bpMaxPensileStartOffM)
+  );
+  const bpPensileStartOffM = hasBpMuroN
+    ? r3(
+        clamp(
+          readSegOv('seg_bagno_est_muro_n', bpDefPensileStartOffM, 0.0, bpMaxPensileStartOffM),
+          0,
+          bpMaxPensileStartOffM
+        )
+      )
+    : hasBpSpazio
+      ? r3(
+          Math.max(
+            0,
+            bpMaxPensileStartOffM -
+              r3(
+                clamp(
+                  readSegOv(
+                    'seg_bagno_est_spazio',
+                    r3(Math.max(0, bpMaxPensileStartOffM - bpDefPensileStartOffM)),
+                    0.0,
+                    bpMaxPensileStartOffM
+                  ),
+                  0,
+                  bpMaxPensileStartOffM
+                )
+              )
+          )
+        )
+      : bpDefPensileStartOffM;
+  const bpPensileStartZ = r3(bagnoStartZ + bpPensileStartOffM);
+  const bpPensileEndZ = r3(bpPensileStartZ + bpPensileW);
+  const bpPensileCz = r3((bpPensileStartZ + bpPensileEndZ) / 2);
+  const bagnoEstNorthToPensileM = r3(Math.max(0, bpPensileStartZ - bagnoStartZ));
+  const bagnoEstPensileToWinM = r3(Math.max(0, bagnoWinStartZ - bpPensileEndZ));
+  const bagnoEstWinToSouthM = r3(Math.max(0, bagnoEndZ - bagnoWinEndZ));
   markDriven(
+    'seg_bagno_est_muro_n',
+    'seg_bagno_est_pensile',
+    'seg_bagno_est_spazio',
     'seg_bagno_est_cornice_est_n',
     'seg_bagno_est_cornice_int_n',
     'seg_bagno_est_finestra',
@@ -2397,8 +2626,29 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const bagnoEastAvgThickM = r3(eastWingOuterX - eastWingBagniXAt((bagnoStartZ + bagnoEndZ) / 2));
   const ospitiEastAvgThickM = r3(eastWingOuterX - ospitiEastXAt((ospitiStartZ + ospitiEndZ) / 2));
   // Parete Est Bagno Ospiti (da Nord → Sud): 0,5 cm muro nord + Finestra (14 cm + 64,5 cm vetro + 14 cm = 92,5 cm) + tratto muro + 65 cm doccia (altro lato 85,5 cm)
-  const ospitiShowerEastLenM = 0.65;
-  const ospitiShowerSouthLenM = 0.855;
+  const ospitiShowerEastLenM = readSegOv('seg_ospiti_est_doccia', 0.65, 0.2, Math.max(0.2, cfg.bagnoOspitiLenM - 0.4));
+  const ospitiColonnaOpenW = readSegOv('seg_ospiti_sud_colonna_vano', 0.75, 0.2, Math.max(0.2, ospitiSouthTotalM - 0.4)); // 75 cm vano aperto con lavatrice e asciugatrice
+  const ospitiColonnaDoorW = readSegOv('seg_ospiti_sud_colonna_anta', 0.365, 0.1, Math.max(0.1, ospitiSouthTotalM - ospitiColonnaOpenW - 0.2)); // 36,5 cm colonna laterale con anta
+  const ospitiColonnaW = r3(ospitiColonnaOpenW + ospitiColonnaDoorW); // 111,5 cm totali
+  const ospitiShowerSouthLenM = hasSegOv('seg_ospiti_sud_doccia')
+    ? readSegOv('seg_ospiti_sud_doccia', 0.855, 0.2, Math.max(0.2, ospitiSouthTotalM - ospitiColonnaW))
+    : isSegOvZeroOk('seg_ospiti_sud_muro')
+      ? r3(
+          Math.max(
+            0.2,
+            ospitiSouthTotalM -
+              ospitiColonnaW -
+              readSegOvZeroOk('seg_ospiti_sud_muro', 0.485, Math.max(0, ospitiSouthTotalM - ospitiColonnaW - 0.2))
+          )
+        )
+      : 0.855;
+  markDriven(
+    'seg_ospiti_est_doccia',
+    'seg_ospiti_sud_colonna_vano',
+    'seg_ospiti_sud_colonna_anta',
+    'seg_ospiti_sud_muro',
+    'seg_ospiti_sud_doccia'
+  );
   const ospitiSouthWallToWinM = 0.13;
   const ospitiNorthWallToWinM = readSegOv(
     'seg_ospiti_est_muro_n',
@@ -2435,14 +2685,27 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         )
       )
     : 0.925; // 14 cm bordo + 64,5 cm vetro + 14 cm bordo
-  const ospitiWinStartZ = r3(ospitiStartZ + ospitiNorthWallToWinM);
-  const ospitiWinEndZ = r3(
+  let ospitiWinStartZ = r3(ospitiStartZ + ospitiNorthWallToWinM);
+  let ospitiWinEndZ = r3(
     Math.min(
       ospitiWinStartZ + ospitiWinMaxWidthM,
       Math.max(ospitiWinStartZ + 0.44, ospitiEndZ - ospitiShowerEastLenM - (ospitiWinAnySegOv ? 0.0 : ospitiSouthWallToWinM))
     )
   );
-  const ospitiWinWidthM = r3(ospitiWinEndZ - ospitiWinStartZ);
+  if (isSegOvZeroOk('seg_ospiti_est_muro_s')) {
+    const reqMidM = readSegOvZeroOk(
+      'seg_ospiti_est_muro_s',
+      Math.max(0, ospitiEndZ - ospitiShowerEastLenM - ospitiWinEndZ),
+      Math.max(0, cfg.bagnoOspitiLenM - ospitiShowerEastLenM - 0.35)
+    );
+    const targetWinEndZ = r3(ospitiEndZ - ospitiShowerEastLenM - reqMidM);
+    const curW = r3(ospitiWinEndZ - ospitiWinStartZ);
+    ospitiWinEndZ = r3(clamp(targetWinEndZ, ospitiStartZ + Math.min(0.35, curW), ospitiEndZ - ospitiShowerEastLenM));
+    if (!isSegOvZeroOk('seg_ospiti_est_muro_n')) {
+      ospitiWinStartZ = r3(Math.max(ospitiStartZ, ospitiWinEndZ - curW));
+    }
+  }
+  const ospitiWinWidthM = r3(Math.max(0.2, ospitiWinEndZ - ospitiWinStartZ));
   const ospitiWinGlassW = r3(
     Math.max(0.12, ospitiWinWidthM - ospitiWinOuterNM - ospitiWinOuterSM - ospitiWinInnerNM - ospitiWinInnerSM)
   );
@@ -2452,7 +2715,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     'seg_ospiti_est_cornice_int_n',
     'seg_ospiti_est_finestra',
     'seg_ospiti_est_cornice_int_s',
-    'seg_ospiti_est_cornice_est_s'
+    'seg_ospiti_est_cornice_est_s',
+    'seg_ospiti_est_muro_s'
   );
   const ospitiWinSillM = 1.04;
   const ospitiWinHeightM = Math.min(1.28, Math.max(0.6, H - ospitiWinSillM - 0.34));
@@ -2460,8 +2724,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const ospitiEstWallLenM = r3(
     Math.hypot(ospitiEastSouthX - ospitiEastNorthX, cfg.bagnoOspitiLenM)
   );
+  const ospitiNorthEffM = r3(Math.max(0, ospitiWinStartZ - ospitiStartZ));
   const ospitiEstMidWallLenM = r3(
-    Math.max(0, ospitiEstWallLenM - ospitiNorthWallToWinM - ospitiWinWidthM - ospitiShowerEastLenM)
+    Math.max(0, ospitiEstWallLenM - ospitiNorthEffM - ospitiWinWidthM - ospitiShowerEastLenM)
   );
   const corrBagnoDoorNorthCorniceEdgeZ = r3(
     Math.max(corrStartZ, bagnoDoorStartZ - bagnoDoorCorniceSide)
@@ -2492,19 +2757,32 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     Math.max(0, corrOspitiDoorSouthCorniceEdgeZ - ospitiDoorEndZ)
   ); // 0.090 m
   const corrEstBareSouthLenM = r3(Math.max(0, corrEndZ - corrOspitiDoorSouthCorniceEdgeZ)); // 0.660 m
-  const ospitiColonnaOpenW = 0.75; // 75 cm vano aperto con lavatrice e asciugatrice
-  const ospitiColonnaDoorW = 0.365; // 36,5 cm colonna laterale con anta
-  const ospitiColonnaW = r3(ospitiColonnaOpenW + ospitiColonnaDoorW); // 111,5 cm totali
-  const ospitiColonnaD = 0.65; // 65 cm profondità nicchia lavanderia
-  const ospitiSouthMidWallLenM = r3(
-    Math.max(0, ospitiSouthTotalM - ospitiColonnaW - ospitiShowerSouthLenM)
-  ); // 48,5 cm
   const ospitiDoorNorthCorniceEdgeZ = r3(
     Math.max(ospitiStartZ, ospitiDoorStartZ - ospitiDoorCorniceSide)
   );
   const ospitiDoorSouthCorniceEdgeZ = r3(
     Math.min(ospitiEndZ, ospitiDoorEndZ + ospitiDoorCorniceSide)
   );
+  const ospitiColonnaD = isSegOvZeroOk('seg_ospiti_ovest_colonna')
+    ? readSegOv('seg_ospiti_ovest_colonna', 0.65, 0.2, Math.max(0.2, cfg.bagnoOspitiLenM - 0.2))
+    : isSegOvZeroOk('seg_ospiti_ovest_sud')
+      ? r3(
+          Math.max(
+            0.2,
+            ospitiEndZ -
+              ospitiDoorSouthCorniceEdgeZ -
+              readSegOvZeroOk(
+                'seg_ospiti_ovest_sud',
+                Math.max(0, ospitiEndZ - 0.65 - ospitiDoorSouthCorniceEdgeZ),
+                Math.max(0, ospitiEndZ - ospitiDoorSouthCorniceEdgeZ - 0.2)
+              )
+          )
+        )
+      : 0.65; // 65 cm profondità nicchia lavanderia
+  markDriven('seg_ospiti_ovest_nord', 'seg_ospiti_ovest_sud', 'seg_ospiti_ovest_colonna');
+  const ospitiSouthMidWallLenM = r3(
+    Math.max(0, ospitiSouthTotalM - ospitiColonnaW - ospitiShowerSouthLenM)
+  ); // 48,5 cm
   const ospitiColonnaStartZ = r3(Math.max(ospitiStartZ, ospitiEndZ - ospitiColonnaD));
   const ospitiWestBareNorthLenM = r3(
     Math.max(0, ospitiDoorNorthCorniceEdgeZ - ospitiStartZ)
@@ -2700,8 +2978,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
   const ripWidth = clamp(cfg.ripostiglioWidthM, 0.7, Math.max(0.9, saloneExactWidthM - 1.2));
   const ripEastX = r3(saloneWestX + ripWidth);
   // Cucina (parete nord lunga 73 cm verso est da fine parete est salone + 15 cm paretina attrezzata = 88 cm)
-  const cucNorthWallFreeLenM = 0.73; // 73 cm verso est
-  const cucParetinaDepthM = 0.15; // 15 cm di profondità della paretina attrezzata
+  const cucNorthWallFreeLenM = readSegOv('seg_cuc_nord_parete', 0.73, 0.05, 3.0); // 73 cm verso est
+  const cucParetinaDepthM = readSegOv('seg_cuc_nord_paretina', 0.15, 0.01, 1.0); // 15 cm di profondità della paretina attrezzata
+  markDriven('seg_cuc_nord_parete', 'seg_cuc_nord_paretina');
   const cucParetinaWidthM = 0.7; // 70 cm di larghezza lungo la parete est
   const cucParetinaNorthGapM = 0.01; // 1 cm distante dalla parete nord della cucina
   const cucBaseHeightM = 0.895; // 89,5 cm da terra (top Veneta Cucine)
@@ -4341,7 +4620,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     widthM: bagnoWinWidthM,
     heightM: bagnoWinHeightM,
     sillM: bagnoWinSillM,
-    leafThicknessM: 0.055,
+    leafThicknessM: 0.02,
     wallThicknessM: r3(eastWingOuterX - bagnoWinInnerX),
     corniceSideM: bagnoWinOuterFrameM,
     corniceTopM: bagnoWinOuterFrameM,
@@ -4433,7 +4712,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     widthM: ospitiWinWidthM,
     heightM: ospitiWinHeightM,
     sillM: ospitiWinSillM,
-    leafThicknessM: 0.055,
+    leafThicknessM: 0.02,
     wallThicknessM: r3(eastWingOuterX - ospitiWinInnerX),
     corniceSideM: 0.14,
     corniceTopM: 0.12,
@@ -6647,61 +6926,372 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     focusDistance: 7.4,
   });
 
+  // --- SHARED SOLVED INTERIOR WALL LAYOUTS (single source of truth for compositeWalls & furniture) ---
+  const mauDeskNordLayout = solveWallSegLayout(
+    0,
+    mNorthWestWall,
+    [
+      { segId: 'seg_nord_scrivania', defaultW: 1.2, defaultStart: 0.015, minW: 0.3 },
+      { segId: 'seg_nord_pc', defaultW: 0.21, defaultStart: 1.235, minW: 0.08 },
+    ],
+    [{ segId: 'seg_nord_muro_o' }, { segId: 'seg_nord_spazio_pc' }, { segId: 'seg_nord_muro_vet' }]
+  );
+  const mauDeskOvestLayout = solveWallSegLayout(
+    0,
+    mWestLen,
+    [
+      { segId: 'seg_mau_ovest_scrivania', defaultW: 1.2, defaultStart: 0.015, minW: 0.3 },
+      { segId: 'seg_mau_ovest_pc', defaultW: 0.21, defaultStart: 1.235, minW: 0.08 },
+    ],
+    [
+      { segId: 'seg_mau_ovest_muro_n' },
+      { segId: 'seg_mau_ovest_spazio_pc' },
+      { segId: 'seg_mau_ovest_muro_s' },
+    ]
+  );
+  const mauArmchairPairW = hasSegOv('seg_mau_est_poltrona')
+    ? readSegOv('seg_mau_est_poltrona', 0.66, 0.2, 1.5)
+    : hasSegOv('seg_mau_sud_poltrona')
+      ? readSegOv('seg_mau_sud_poltrona', 0.66, 0.2, 1.5)
+      : 0.66;
+  const mauEstLayout = solveWallSegLayout(
+    0,
+    mSouthZ,
+    [
+      { segId: 'seg_mau_est_scaffale', defaultW: 0.52, defaultStart: 0.16, minW: 0.15 },
+      { segId: 'seg_mau_est_chitarra_ac', defaultW: 0.4, defaultStart: 0.76, minW: 0.1 },
+      { segId: 'seg_mau_est_ukulele', defaultW: 0.22, defaultStart: 1.17, minW: 0.08 },
+      { segId: 'seg_mau_est_chitarra_el', defaultW: 0.34, defaultStart: 1.45, minW: 0.1 },
+      { segId: 'seg_mau_est_ampli', defaultW: 0.32, defaultStart: 1.82, minW: 0.1 },
+      {
+        segId: 'seg_mau_est_poltrona',
+        defaultW: mauArmchairPairW,
+        defaultStart: r3(mSouthZ - 0.42 - mauArmchairPairW / 2),
+        minW: 0.2,
+      },
+    ],
+    [
+      { segId: 'seg_mau_est_muro_n' },
+      { segId: 'seg_mau_est_spazio_1' },
+      { segId: 'seg_mau_est_spazio_2' },
+      { segId: 'seg_mau_est_spazio_3' },
+      { segId: 'seg_mau_est_spazio_4' },
+      { segId: 'seg_mau_est_spazio_5' },
+      { segId: 'seg_mau_est_muro_s' },
+    ]
+  );
+  const mauSudLayout = solveWallSegLayout(
+    mDoorWallTotal,
+    mSouthEastX,
+    [
+      { segId: 'seg_mau_sud_sedie', defaultW: 0.46, defaultStart: 2.35, minW: 0.15 },
+      {
+        segId: 'seg_mau_sud_poltrona',
+        defaultW: mauArmchairPairW,
+        defaultStart: r3(mSouthEastX - 0.42 - mauArmchairPairW / 2),
+        minW: 0.2,
+      },
+    ],
+    [{ segId: 'seg_mau_sud_muro_o' }, { segId: 'seg_mau_sud_spazio' }, { segId: 'seg_mau_sud_muro_e' }]
+  );
+
+  // Bagno Principale Nord & Sud
+  const bpCenterZShared = r3((bagnoStartZ + bagnoEndZ) / 2);
+  const bpFixturesCxDef = r3(eastWingBagniXAt(bpCenterZShared) - 0.46);
+  const bpShowerX0Def = r3(
+    Math.max(bagnoWestXAt(bagnoStartZ), bagnoWestXAt(bagnoStartZ + bpShowerD))
+  );
+  const bpNordLayout = solveWallSegLayout(
+    bagnoWestXAt(bagnoStartZ),
+    bagnoEastNorthX,
+    [
+      {
+        segId: 'seg_bagno_nord_doccia',
+        defaultW: bpShowerW,
+        defaultStart: bpShowerX0Def,
+        minW: 0.4,
+        builtinExact: true,
+      },
+      {
+        segId: 'seg_bagno_nord_wc',
+        defaultW: 0.36,
+        defaultStart: r3(bpFixturesCxDef - 0.18),
+        minW: 0.2,
+      },
+    ],
+    [
+      { segId: 'seg_bagno_nord_muro_o' },
+      { segId: 'seg_bagno_nord_spazio' },
+      { segId: 'seg_bagno_nord_muro_e' },
+    ]
+  );
+  const bpSudLayout = solveWallSegLayout(
+    bagnoWestXAt(bagnoEndZ),
+    bagnoEastSouthX,
+    [
+      {
+        segId: 'seg_bagno_sud_mobile',
+        defaultW: 1.05,
+        defaultStart: r3(bagnoWestXAt(bagnoEndZ) + 0.36),
+        minW: 0.3,
+        builtinExact: true,
+      },
+      {
+        segId: 'seg_bagno_sud_bidet',
+        defaultW: 0.36,
+        defaultStart: r3(bpFixturesCxDef - 0.18),
+        minW: 0.2,
+      },
+    ],
+    [
+      { segId: 'seg_bagno_sud_muro_o' },
+      { segId: 'seg_bagno_sud_spazio' },
+      { segId: 'seg_bagno_sud_muro_e' },
+    ]
+  );
+
+  // Bagno Ospiti Nord
+  const ospWestNorthXShared = bagnoWestXAt(ospitiStartZ);
+  const ospVanityStartDef = r3(ospWestNorthXShared + 0.27);
+  const ospWcEndDef = r3(ospitiEastNorthX - 0.21);
+  const ospMidSpanDef = Math.max(0.37, ospWcEndDef - 0.37 - (ospVanityStartDef + 0.86));
+  const ospBidetStartDef = r3(ospVanityStartDef + 0.86 + (ospMidSpanDef - 0.37) / 2);
+  const ospNordLayout = solveWallSegLayout(
+    ospWestNorthXShared,
+    ospitiEastNorthX,
+    [
+      {
+        segId: 'seg_ospiti_nord_lavabo',
+        defaultW: 0.86,
+        defaultStart: ospVanityStartDef,
+        minW: 0.3,
+        builtinExact: true,
+      },
+      {
+        segId: 'seg_ospiti_nord_bidet',
+        defaultW: 0.37,
+        defaultStart: ospBidetStartDef,
+        minW: 0.2,
+        builtinExact: true,
+      },
+      {
+        segId: 'seg_ospiti_nord_wc',
+        defaultW: 0.37,
+        defaultStart: r3(ospWcEndDef - 0.37),
+        minW: 0.2,
+        builtinExact: true,
+      },
+    ],
+    [
+      { segId: 'seg_ospiti_nord_muro_o' },
+      { segId: 'seg_ospiti_nord_spazio_1' },
+      { segId: 'seg_ospiti_nord_spazio_2' },
+      { segId: 'seg_ospiti_nord_muro_e' },
+    ]
+  );
+
+  // Camera Matrimoniale Nord & Sud
+  const matMidXShared = r3((matWestX + matEastX) / 2);
+  const matDesiredOffShared = 1.82 / 2 + 0.14 + 0.55 / 2;
+  const matMaxOffShared = Math.max(
+    1.82 / 2 + 0.55 / 2 + 0.03,
+    cfg.matrimonialeWidthM / 2 - 0.55 / 2 - 0.08
+  );
+  const matNsOffDef = r3(Math.min(matDesiredOffShared, matMaxOffShared));
+  const matNordLayout = solveWallSegLayout(
+    matWestX,
+    matEastX,
+    [
+      {
+        segId: 'seg_mat_nord_comodino_sx',
+        defaultW: 0.55,
+        defaultStart: r3(matMidXShared - matNsOffDef - 0.55 / 2),
+        minW: 0.2,
+      },
+      {
+        segId: 'seg_mat_nord_letto',
+        defaultW: 1.82,
+        defaultStart: r3(matMidXShared - 1.82 / 2),
+        minW: 0.8,
+      },
+      {
+        segId: 'seg_mat_nord_comodino_dx',
+        defaultW: 0.55,
+        defaultStart: r3(matMidXShared + matNsOffDef - 0.55 / 2),
+        minW: 0.2,
+      },
+    ],
+    [
+      { segId: 'seg_mat_nord_muro_o' },
+      { segId: 'seg_mat_nord_spazio_sx' },
+      { segId: 'seg_mat_nord_spazio_dx' },
+      { segId: 'seg_mat_nord_muro_e' },
+    ]
+  );
+  const armadioWestGapShared = readSegOvZeroOk(
+    'seg_mat_sud_muro_o',
+    0.22,
+    Math.max(0, cfg.matrimonialeWidthM - 1.0)
+  );
+  const armadioEastGapShared = readSegOvZeroOk(
+    'seg_mat_sud_muro_e',
+    0.02,
+    Math.max(0, cfg.matrimonialeWidthM - armadioWestGapShared - 0.8)
+  );
+  const armadioWidthShared = r3(
+    Math.max(0.8, cfg.matrimonialeWidthM - armadioWestGapShared - armadioEastGapShared)
+  );
+  const armadioGolaDef = 0.022;
+  const armadioSeamGapDef = 0.004;
+  const armadioDoorWeightsEOShared = [0.132, 0.145, 0.148, 0.148, 0.148, 0.148, 0.131];
+  const armadioAvailDoorsWShared =
+    armadioWidthShared - 4 * armadioGolaDef - 2 * armadioSeamGapDef;
+  const armadioBaseDoorOE = [
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[6],
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[5],
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[4] + armadioSeamGapDef,
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[3],
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[2] + armadioSeamGapDef,
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[1],
+    armadioAvailDoorsWShared * armadioDoorWeightsEOShared[0],
+  ].map((w) => r3(w));
+  armadioBaseDoorOE[6] = r3(
+    Math.max(
+      0.1,
+      armadioWidthShared -
+        (armadioBaseDoorOE.slice(0, 6).reduce((s, w) => s + w, 0) + 4 * armadioGolaDef)
+    )
+  );
+  const armadioSegDefs = [
+    { id: 'seg_mat_sud_armadio_anta_1', def: armadioBaseDoorOE[0] },
+    { id: 'seg_mat_sud_armadio_gola_1', def: armadioGolaDef },
+    { id: 'seg_mat_sud_armadio_anta_2', def: armadioBaseDoorOE[1] },
+    { id: 'seg_mat_sud_armadio_anta_3', def: armadioBaseDoorOE[2] },
+    { id: 'seg_mat_sud_armadio_gola_2', def: armadioGolaDef },
+    { id: 'seg_mat_sud_armadio_anta_4', def: armadioBaseDoorOE[3] },
+    { id: 'seg_mat_sud_armadio_anta_5', def: armadioBaseDoorOE[4] },
+    { id: 'seg_mat_sud_armadio_gola_3', def: armadioGolaDef },
+    { id: 'seg_mat_sud_armadio_anta_6', def: armadioBaseDoorOE[5] },
+    { id: 'seg_mat_sud_armadio_gola_4', def: armadioGolaDef },
+    { id: 'seg_mat_sud_armadio_anta_7', def: armadioBaseDoorOE[6] },
+  ];
+  const armadioRawSegs = armadioSegDefs.map((d) =>
+    readSegOv(d.id, d.def, 0.005, armadioWidthShared)
+  );
+  const armadioRawSegSum = armadioRawSegs.reduce((s, v) => s + v, 0) || armadioWidthShared;
+  const armadioSegScale = armadioWidthShared / armadioRawSegSum;
+  const armadioSolvedSegs = armadioRawSegs.map((v, idx) =>
+    idx === armadioRawSegs.length - 1
+      ? r3(
+          Math.max(
+            0.005,
+            armadioWidthShared -
+              armadioRawSegs
+                .slice(0, armadioRawSegs.length - 1)
+                .reduce((s, x) => s + r3(x * armadioSegScale), 0)
+          )
+        )
+      : r3(v * armadioSegScale)
+  );
+  markDriven('seg_mat_sud_muro_o', 'seg_mat_sud_muro_e', ...armadioSegDefs.map((d) => d.id));
+
+  // Camera Roberta Nord, Est & Sud
+  const robNordLayout = solveWallSegLayout(
+    robWestX,
+    matEastX,
+    [
+      { segId: 'seg_rob_nord_mobiletto', defaultW: 0.56, defaultStart: r3(robWestX + 0.2), minW: 0.2 },
+      {
+        segId: 'seg_rob_nord_scrivania',
+        defaultW: 1.22,
+        defaultStart: r3(matEastX - 1.04 - 1.22),
+        minW: 0.3,
+      },
+    ],
+    [{ segId: 'seg_rob_nord_muro_o' }, { segId: 'seg_rob_nord_spazio' }, { segId: 'seg_rob_nord_muro_e' }]
+  );
+  const robEstLayout = solveWallSegLayout(
+    robDoorSouthCorniceEdgeZ,
+    robEndZ,
+    [
+      {
+        segId: 'seg_rob_est_tavolino',
+        defaultW: 0.48,
+        defaultStart: r3(robDoorEndZ + 0.16),
+        minW: 0.15,
+      },
+    ],
+    [{ segId: 'seg_rob_est_centro' }, { segId: 'seg_rob_est_sud' }]
+  );
+  const robSofaX0Def = r3(matEastX - 0.44 - 1.72);
+  const robSudLayout = solveWallSegLayout(
+    robWestX,
+    matEastX,
+    [
+      {
+        segId: 'seg_rob_sud_piantana',
+        defaultW: 0.34,
+        defaultStart: r3(robWestX + 0.42 - 0.34 / 2),
+        minW: 0.1,
+      },
+      {
+        segId: 'seg_rob_sud_stampante',
+        defaultW: 0.62,
+        defaultStart: r3(robSofaX0Def - 0.06 - 0.62),
+        minW: 0.2,
+      },
+      {
+        segId: 'seg_rob_sud_divano',
+        defaultW: 1.72,
+        defaultStart: robSofaX0Def,
+        minW: 0.5,
+      },
+    ],
+    [
+      { segId: 'seg_rob_sud_muro_o' },
+      { segId: 'seg_rob_sud_spazio_1' },
+      { segId: 'seg_rob_sud_spazio_2' },
+      { segId: 'seg_rob_sud_muro_e' },
+    ]
+  );
+
   const compositeWalls: MappaCompositeWallGroup[] = [
     ...(() => {
-      const mauDeskMargin = 0.015;
-      const mauDeskW = 1.2;
-      const mauPcW = 0.21;
-      const mauPcStart = r3(1.34 - mauPcW / 2); // 1.235 m
-      const mauPcEnd = r3(mauPcStart + mauPcW); // 1.445 m
-      const mauDeskEnd = r3(mauDeskMargin + mauDeskW); // 1.215 m
-      const mauDeskPcGap = r3(Math.max(0, mauPcStart - mauDeskEnd)); // 0.020 m
-      const mauNordPcVetGap = r3(Math.max(0, mNorthWestWall - mauPcEnd)); // 0.060 m
+      const mauDeskMargin =
+        mauDeskOrientation === 'nord' ? mauDeskNordLayout.gaps[0] : mauDeskOvestLayout.gaps[0];
+      const mauDeskW =
+        mauDeskOrientation === 'nord' ? mauDeskNordLayout.widths[0] : mauDeskOvestLayout.widths[0];
+      const mauPcW =
+        mauDeskOrientation === 'nord' ? mauDeskNordLayout.widths[1] : mauDeskOvestLayout.widths[1];
+      const mauDeskPcGap =
+        mauDeskOrientation === 'nord' ? mauDeskNordLayout.gaps[1] : mauDeskOvestLayout.gaps[1];
+      const mauNordPcVetGap = mauDeskNordLayout.gaps[2];
       const mauVetGlassW = r3(Math.max(0.2, mVetrataWidth - 0.06 * 2 - 0.05 * 2)); // 1.195 m
       const mauNordTitleWest =
         mauDeskOrientation === 'nord'
           ? `${formatMappaMeasurement(mauDeskMargin)} + ${formatMappaMeasurement(mauDeskW)}${mauDeskPcGap >= 0.0005 ? ` + ${formatMappaMeasurement(mauDeskPcGap)}` : ''} + ${formatMappaMeasurement(mauPcW)}${mauNordPcVetGap >= 0.0005 ? ` + ${formatMappaMeasurement(mauNordPcVetGap)}` : ''}`
           : formatMappaMeasurement(mNorthWestWall);
 
-      // Parete Est (Nord -> Sud): muro N + scaffale + spazio + chitarra ac. + spazio + ukulele + spazio + chitarra el. + spazio + ampli + spazio + poltrona + muro S
-      const mauShelfZ0 = r3(0.42 - 0.52 / 2); // 0.16
-      const mauShelfW = 0.52;
-      const mauShelfZ1 = r3(mauShelfZ0 + mauShelfW); // 0.68
-      const mauAcZ0 = r3(0.96 - 0.4 / 2); // 0.76
-      const mauAcW = 0.4;
-      const mauAcZ1 = r3(mauAcZ0 + mauAcW); // 1.16
-      const mauUkuZ0 = r3(1.28 - 0.22 / 2); // 1.17
-      const mauUkuW = 0.22;
-      const mauUkuZ1 = r3(mauUkuZ0 + mauUkuW); // 1.39
-      const mauElZ0 = r3(1.62 - 0.34 / 2); // 1.45
-      const mauElW = 0.34;
-      const mauElZ1 = r3(mauElZ0 + mauElW); // 1.79
-      const mauAmpZ0 = r3(1.98 - 0.32 / 2); // 1.82
-      const mauAmpW = 0.32;
-      const mauAmpZ1 = r3(mauAmpZ0 + mauAmpW); // 2.14
-      const mauArmchairW = 0.66;
-      const mauArmchairZ0 = r3(mSouthZ - 0.42 - mauArmchairW / 2); // 2.29
-      const mauArmchairZ1 = r3(mauArmchairZ0 + mauArmchairW); // 2.95
-      const mauEstGap0 = r3(Math.max(0, mauShelfZ0));
-      const mauEstGap1 = r3(Math.max(0, mauAcZ0 - mauShelfZ1));
-      const mauEstGap2 = r3(Math.max(0, mauUkuZ0 - mauAcZ1));
-      const mauEstGap3 = r3(Math.max(0, mauElZ0 - mauUkuZ1));
-      const mauEstGap4 = r3(Math.max(0, mauAmpZ0 - mauElZ1));
-      const mauEstGap5 = r3(Math.max(0, mauArmchairZ0 - mauAmpZ1));
-      const mauEstGap6 = r3(Math.max(0, mSouthZ - mauArmchairZ1));
+      const mauShelfW = mauEstLayout.widths[0];
+      const mauAcW = mauEstLayout.widths[1];
+      const mauUkuW = mauEstLayout.widths[2];
+      const mauElW = mauEstLayout.widths[3];
+      const mauAmpW = mauEstLayout.widths[4];
+      const mauArmchairW = mauEstLayout.widths[5];
+      const mauEstGap0 = mauEstLayout.gaps[0];
+      const mauEstGap1 = mauEstLayout.gaps[1];
+      const mauEstGap2 = mauEstLayout.gaps[2];
+      const mauEstGap3 = mauEstLayout.gaps[3];
+      const mauEstGap4 = mauEstLayout.gaps[4];
+      const mauEstGap5 = mauEstLayout.gaps[5];
+      const mauEstGap6 = mauEstLayout.gaps[6];
 
-      // Parete Sud (Ovest -> Est): muro O + sedie pieghevoli + spazio + poltrona + muro E
-      const mauFoldW = 0.46;
-      const mauFoldX0 = r3(2.58 - mauFoldW / 2); // 2.35
-      const mauFoldX1 = r3(mauFoldX0 + mauFoldW); // 2.81
-      const mauArmchairX0 = r3(mSouthEastX - 0.42 - mauArmchairW / 2); // 2.865
-      const mauArmchairX1 = r3(mauArmchairX0 + mauArmchairW); // 3.525
-      const mauSudGap0 = r3(Math.max(0, mauFoldX0 - mDoorWallTotal)); // 1.245
-      const mauSudGap1 = r3(Math.max(0, mauArmchairX0 - mauFoldX1)); // 0.055
-      const mauSudGap2 = r3(Math.max(0, mSouthEastX - mauArmchairX1)); // 0.090
+      const mauFoldW = mauSudLayout.widths[0];
+      const mauSudGap0 = mauSudLayout.gaps[0];
+      const mauSudGap1 = mauSudLayout.gaps[1];
+      const mauSudGap2 = mauSudLayout.gaps[2];
 
-      // Parete Ovest (Nord -> Sud, solo quando scrivania è a ovest)
-      const mauOvestPcSouthGap = r3(Math.max(0, mWestLen - mauPcEnd)); // 0.985
+      const mauOvestPcSouthGap = mauDeskOvestLayout.gaps[2];
 
       return [
         {
@@ -7501,43 +8091,23 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       ],
     },
       ...(() => {
-        const bpCenterZ = r3((bagnoStartZ + bagnoEndZ) / 2);
-        const bpFixturesCx = r3(eastWingBagniXAt(bpCenterZ) - 0.46);
-        const bpWcW = 0.36;
-        const bpBidetW = 0.36;
-        const bpVanityW = 1.05;
-        const bpPensileW = 0.62;
-        const bpShowerX0 = r3(
-          Math.max(bagnoWestXAt(bagnoStartZ), bagnoWestXAt(bagnoStartZ + bpShowerD))
-        );
-        const bpShowerEndX = r3(bpShowerX0 + bpShowerW);
-        const bpWcX0 = r3(bpFixturesCx - bpWcW / 2);
-        const bpWcX1 = r3(bpFixturesCx + bpWcW / 2);
+        const bpShowerW = bpNordLayout.widths[0];
+        const bpWcW = bpNordLayout.widths[1];
         const bagnoNordTotalM = r3(Math.max(0.2, bagnoEastNorthX - bagnoWestXAt(bagnoStartZ)));
-        const bagnoNordShowerGapM = r3(Math.max(0, bpShowerX0 - bagnoWestXAt(bagnoStartZ)));
-        const bagnoNordShowerToWcM = r3(Math.max(0, bpWcX0 - bpShowerEndX));
-        const bagnoNordWcToEastM = r3(Math.max(0, bagnoEastNorthX - bpWcX1));
+        const bagnoNordShowerGapM = bpNordLayout.gaps[0];
+        const bagnoNordShowerToWcM = bpNordLayout.gaps[1];
+        const bagnoNordWcToEastM = bpNordLayout.gaps[2];
 
-        const bpPensileCz = r3(
-          Math.max(bagnoStartZ + 0.45, Math.min(bagnoWinStartZ - 0.45, bagnoStartZ + 0.72))
-        );
-        const bpPensileStartZ = r3(bpPensileCz - bpPensileW / 2);
-        const bpPensileEndZ = r3(bpPensileCz + bpPensileW / 2);
         const bagnoEstWallLenM = r3(
           Math.hypot(bagnoEastSouthX - bagnoEastNorthX, cfg.bagnoPrincipaleLenM)
         );
-        const bagnoEstNorthToPensileM = r3(Math.max(0, bpPensileStartZ - bagnoStartZ));
-        const bagnoEstPensileToWinM = r3(Math.max(0, bagnoWinStartZ - bpPensileEndZ));
-        const bagnoEstWinToSouthM = r3(Math.max(0, bagnoEndZ - bagnoWinEndZ));
 
-        const bpVanityStartX = r3(bagnoWestXAt(bagnoEndZ) + 0.36);
-        const bpVanityEndX = r3(bpVanityStartX + bpVanityW);
-        const bpBidetX0 = r3(bpFixturesCx - bpBidetW / 2);
-        const bpBidetX1 = r3(bpFixturesCx + bpBidetW / 2);
+        const bpVanityW = bpSudLayout.widths[0];
+        const bpBidetW = bpSudLayout.widths[1];
         const bagnoSudTotalM = r3(Math.max(0.2, bagnoEastSouthX - bagnoWestXAt(bagnoEndZ)));
-        const bagnoSudWestToVanityM = r3(Math.max(0, bpVanityStartX - bagnoWestXAt(bagnoEndZ)));
-        const bagnoSudVanityToBidetM = r3(Math.max(0, bpBidetX0 - bpVanityEndX));
-        const bagnoSudBidetToEastM = r3(Math.max(0, bagnoEastSouthX - bpBidetX1));
+        const bagnoSudWestToVanityM = bpSudLayout.gaps[0];
+        const bagnoSudVanityToBidetM = bpSudLayout.gaps[1];
+        const bagnoSudBidetToEastM = bpSudLayout.gaps[2];
 
         return [
           {
@@ -7615,7 +8185,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           },
           {
             id: 'composite_bagno_est' as const,
-            title: `Parete Est Bagno Principale (${bagnoEstNorthToPensileM >= 0.0005 ? `${formatMappaMeasurement(bagnoEstNorthToPensileM)} + ` : ''}${formatMappaMeasurement(bpPensileW)}${bagnoEstPensileToWinM >= 0.0005 ? ` + ${formatMappaMeasurement(bagnoEstPensileToWinM)}` : ''} + ${formatMappaMeasurement(bagnoWinOuterFrameM)} + ${formatMappaMeasurement(bagnoWinInnerFrameM)} + ${formatMappaMeasurement(bagnoWinGlassW)} + ${formatMappaMeasurement(bagnoWinInnerFrameM)} + ${formatMappaMeasurement(bagnoWinOuterFrameM)}${bagnoEstWinToSouthM >= 0.0005 ? ` + ${formatMappaMeasurement(bagnoEstWinToSouthM)}` : ''})`,
+            title: `Parete Est Bagno Principale (${bagnoEstNorthToPensileM >= 0.0005 ? `${formatMappaMeasurement(bagnoEstNorthToPensileM)} + ` : ''}${formatMappaMeasurement(bpPensileW)}${bagnoEstPensileToWinM >= 0.0005 ? ` + ${formatMappaMeasurement(bagnoEstPensileToWinM)}` : ''} + ${formatMappaMeasurement(bagnoWinOuterNM)} + ${formatMappaMeasurement(bagnoWinInnerNM)} + ${formatMappaMeasurement(bagnoWinGlassW)} + ${formatMappaMeasurement(bagnoWinInnerSM)} + ${formatMappaMeasurement(bagnoWinOuterSM)}${bagnoEstWinToSouthM >= 0.0005 ? ` + ${formatMappaMeasurement(bagnoEstWinToSouthM)}` : ''})`,
             roomId: 'bagno_principale' as const,
             totalLengthM: bagnoEstWallLenM,
             x1: bagnoEastNorthX,
@@ -7883,21 +8453,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         ],
       },
       ...(() => {
-        const ospWestNorthX = bagnoWestXAt(ospitiStartZ);
-        const ospVanityW = 0.86;
-        const ospBidetW = 0.37;
-        const ospWcW = 0.37;
-        const ospVanityStartX = r3(ospWestNorthX + 0.27);
-        const ospVanityEndX = r3(ospVanityStartX + ospVanityW);
-        const ospWcX1 = r3(ospitiEastNorthX - 0.21);
-        const ospWcX0 = r3(ospWcX1 - ospWcW);
-        const ospMidSpan = Math.max(ospBidetW, ospWcX0 - ospVanityEndX);
-        const ospBidetX0 = r3(ospVanityEndX + (ospMidSpan - ospBidetW) / 2);
-        const ospBidetX1 = r3(ospBidetX0 + ospBidetW);
-        const ospNordMuroOM = r3(Math.max(0, ospVanityStartX - ospWestNorthX));
-        const ospNordSpazio1M = r3(Math.max(0, ospBidetX0 - ospVanityEndX));
-        const ospNordSpazio2M = r3(Math.max(0, ospWcX0 - ospBidetX1));
-        const ospNordMuroEM = r3(Math.max(0, ospitiEastNorthX - ospWcX1));
+        const ospWestNorthX = ospWestNorthXShared;
+        const ospVanityW = ospNordLayout.widths[0];
+        const ospBidetW = ospNordLayout.widths[1];
+        const ospWcW = ospNordLayout.widths[2];
+        const ospNordMuroOM = ospNordLayout.gaps[0];
+        const ospNordSpazio1M = ospNordLayout.gaps[1];
+        const ospNordSpazio2M = ospNordLayout.gaps[2];
+        const ospNordMuroEM = ospNordLayout.gaps[3];
 
         return [
           {
@@ -7999,7 +8562,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           },
           {
             id: 'composite_ospiti_est' as const,
-            title: `Parete Est Bagno Ospiti (${ospitiNorthWallToWinM >= 0.0005 ? `${formatMappaMeasurement(ospitiNorthWallToWinM)} + ` : ''}${formatMappaMeasurement(ospitiWinOuterFrameM)} + ${formatMappaMeasurement(ospitiWinInnerFrameM)} + ${formatMappaMeasurement(ospitiWinGlassW)} + ${formatMappaMeasurement(ospitiWinInnerFrameM)} + ${formatMappaMeasurement(ospitiWinOuterFrameM)}${ospitiEstMidWallLenM >= 0.0005 ? ` + ${formatMappaMeasurement(ospitiEstMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerEastLenM)})`,
+            title: `Parete Est Bagno Ospiti (${ospitiNorthEffM >= 0.0005 ? `${formatMappaMeasurement(ospitiNorthEffM)} + ` : ''}${formatMappaMeasurement(ospitiWinOuterNM)} + ${formatMappaMeasurement(ospitiWinInnerNM)} + ${formatMappaMeasurement(ospitiWinGlassW)} + ${formatMappaMeasurement(ospitiWinInnerSM)} + ${formatMappaMeasurement(ospitiWinOuterSM)}${ospitiEstMidWallLenM >= 0.0005 ? ` + ${formatMappaMeasurement(ospitiEstMidWallLenM)}` : ''} + ${formatMappaMeasurement(ospitiShowerEastLenM)})`,
             roomId: 'bagno_ospiti' as const,
             totalLengthM: ospitiEstWallLenM,
             x1: ospitiEastNorthX,
@@ -8010,13 +8573,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
             nz: ospitiEastNz,
             heightM: H,
             segments: [
-              ...(ospitiNorthWallToWinM >= 0.0005
+              ...(ospitiNorthEffM >= 0.0005
                 ? [
                     {
                       id: 'seg_ospiti_est_muro_n',
-                      label: `Muro nord → cornice esterna (${formatMappaMeasurement(ospitiNorthWallToWinM)})`,
+                      label: `Muro nord → cornice esterna (${formatMappaMeasurement(ospitiNorthEffM)})`,
                       shortLabel: 'Muro N',
-                      lengthM: ospitiNorthWallToWinM,
+                      lengthM: ospitiNorthEffM,
                       kind: 'wall' as const,
                       targetKind: 'face' as const,
                       targetId: 'face_ospiti_est',
@@ -8363,154 +8926,43 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         ],
       },
       ...(() => {
-        const matBedW = 1.82;
-        const matNsW = 0.55;
-        const matDesiredOff = matBedW / 2 + 0.14 + matNsW / 2;
-        const matMaxOff = Math.max(
-          matBedW / 2 + matNsW / 2 + 0.03,
-          cfg.matrimonialeWidthM / 2 - matNsW / 2 - 0.08
-        );
-        const matNsOff = r3(Math.min(matDesiredOff, matMaxOff));
-        const matMidXLocal = r3((matWestX + matEastX) / 2);
-        const matNsSxX0 = r3(matMidXLocal - matNsOff - matNsW / 2);
-        const matNsSxX1 = r3(matNsSxX0 + matNsW);
-        const matBedX0 = r3(matMidXLocal - matBedW / 2);
-        const matBedX1 = r3(matBedX0 + matBedW);
-        const matNsDxX0 = r3(matMidXLocal + matNsOff - matNsW / 2);
-        const matNsDxX1 = r3(matNsDxX0 + matNsW);
-        const matNordMuroOM = r3(Math.max(0, matNsSxX0 - matWestX));
-        const matNordSpazioSxM = r3(Math.max(0, matBedX0 - matNsSxX1));
-        const matNordSpazioDxM = r3(Math.max(0, matNsDxX0 - matBedX1));
-        const matNordMuroEM = r3(Math.max(0, matEastX - matNsDxX1));
+        const matBedW = matNordLayout.widths[1];
+        const matNsSxW = matNordLayout.widths[0];
+        const matNsDxW = matNordLayout.widths[2];
+        const matNordMuroOM = matNordLayout.gaps[0];
+        const matNordSpazioSxM = matNordLayout.gaps[1];
+        const matNordSpazioDxM = matNordLayout.gaps[2];
+        const matNordMuroEM = matNordLayout.gaps[3];
 
-        const armadioWestGapM = 0.22;
-        const armadioEastGapM = 0.02;
-        const armadioWidthM = r3(
-          Math.max(1.8, cfg.matrimonialeWidthM - armadioWestGapM - armadioEastGapM)
-        );
-        // Exact door/gola layout matching MappaCanvas3D wardrobe renderer (ordered Ovest -> Est)
-        const armadioGolaW = 0.022;
-        const armadioSeamGap = 0.004;
-        const armadioDoorWeightsEO = [0.132, 0.145, 0.148, 0.148, 0.148, 0.148, 0.131];
-        const armadioAvailDoorsW = armadioWidthM - 4 * armadioGolaW - 2 * armadioSeamGap;
-        const armadioRawDoorOE = [
-          armadioAvailDoorsW * armadioDoorWeightsEO[6],
-          armadioAvailDoorsW * armadioDoorWeightsEO[5],
-          armadioAvailDoorsW * armadioDoorWeightsEO[4] + armadioSeamGap,
-          armadioAvailDoorsW * armadioDoorWeightsEO[3],
-          armadioAvailDoorsW * armadioDoorWeightsEO[2] + armadioSeamGap,
-          armadioAvailDoorsW * armadioDoorWeightsEO[1],
-          armadioAvailDoorsW * armadioDoorWeightsEO[0],
-        ].map((w) => r3(w));
-        const armadioUsedWithoutLast =
-          armadioRawDoorOE.slice(0, 6).reduce((s, w) => s + w, 0) + 4 * armadioGolaW;
-        armadioRawDoorOE[6] = r3(Math.max(0.1, armadioWidthM - armadioUsedWithoutLast));
-        const armadioSegments: MappaCompositeSegment[] = [
-          {
-            id: 'seg_mat_sud_armadio_anta_1',
-            label: `Anta 1 ovest (${formatMappaMeasurement(armadioRawDoorOE[0])})`,
-            shortLabel: 'Anta 1',
-            lengthM: armadioRawDoorOE[0],
+        const armadioWestGapM = armadioWestGapShared;
+        const armadioEastGapM = armadioEastGapShared;
+        const armadioWidthM = armadioWidthShared;
+        const armadioSegments: MappaCompositeSegment[] = armadioSegDefs.map((d, idx) => {
+          const w = armadioSolvedSegs[idx];
+          const isGola = d.id.includes('_gola_');
+          const num = d.id.split('_').pop() || '';
+          const label = isGola
+            ? `Gola ${num} verticale (${formatMappaMeasurement(w)})`
+            : idx === 0
+              ? `Anta 1 ovest (${formatMappaMeasurement(w)})`
+              : idx === armadioSegDefs.length - 1
+                ? `Anta 7 est (${formatMappaMeasurement(w)})`
+                : `Anta ${num} (${formatMappaMeasurement(w)})`;
+          return {
+            id: d.id,
+            label,
+            shortLabel: isGola ? `Gola ${num}` : `Anta ${num}`,
+            lengthM: w,
             kind: 'furniture',
             targetKind: 'furniture',
             targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_gola_1',
-            label: `Gola 1 verticale (${formatMappaMeasurement(armadioGolaW)})`,
-            shortLabel: 'Gola 1',
-            lengthM: armadioGolaW,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_2',
-            label: `Anta 2 (${formatMappaMeasurement(armadioRawDoorOE[1])})`,
-            shortLabel: 'Anta 2',
-            lengthM: armadioRawDoorOE[1],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_3',
-            label: `Anta 3 (${formatMappaMeasurement(armadioRawDoorOE[2])})`,
-            shortLabel: 'Anta 3',
-            lengthM: armadioRawDoorOE[2],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_gola_2',
-            label: `Gola 2 verticale (${formatMappaMeasurement(armadioGolaW)})`,
-            shortLabel: 'Gola 2',
-            lengthM: armadioGolaW,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_4',
-            label: `Anta 4 (${formatMappaMeasurement(armadioRawDoorOE[3])})`,
-            shortLabel: 'Anta 4',
-            lengthM: armadioRawDoorOE[3],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_5',
-            label: `Anta 5 (${formatMappaMeasurement(armadioRawDoorOE[4])})`,
-            shortLabel: 'Anta 5',
-            lengthM: armadioRawDoorOE[4],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_gola_3',
-            label: `Gola 3 verticale (${formatMappaMeasurement(armadioGolaW)})`,
-            shortLabel: 'Gola 3',
-            lengthM: armadioGolaW,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_6',
-            label: `Anta 6 (${formatMappaMeasurement(armadioRawDoorOE[5])})`,
-            shortLabel: 'Anta 6',
-            lengthM: armadioRawDoorOE[5],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_gola_4',
-            label: `Gola 4 verticale (${formatMappaMeasurement(armadioGolaW)})`,
-            shortLabel: 'Gola 4',
-            lengthM: armadioGolaW,
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-          {
-            id: 'seg_mat_sud_armadio_anta_7',
-            label: `Anta 7 est (${formatMappaMeasurement(armadioRawDoorOE[6])})`,
-            shortLabel: 'Anta 7',
-            lengthM: armadioRawDoorOE[6],
-            kind: 'furniture',
-            targetKind: 'furniture',
-            targetId: 'furn_mat_armadio',
-          },
-        ];
+          };
+        });
 
         return [
           {
             id: 'composite_mat_nord' as const,
-            title: `Parete Nord Matrimoniale (${matNordMuroOM >= 0.0005 ? `${formatMappaMeasurement(matNordMuroOM)} + ` : ''}${formatMappaMeasurement(matNsW)}${matNordSpazioSxM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordSpazioSxM)}` : ''} + ${formatMappaMeasurement(matBedW)}${matNordSpazioDxM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordSpazioDxM)}` : ''} + ${formatMappaMeasurement(matNsW)}${matNordMuroEM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordMuroEM)}` : ''})`,
+            title: `Parete Nord Matrimoniale (${matNordMuroOM >= 0.0005 ? `${formatMappaMeasurement(matNordMuroOM)} + ` : ''}${formatMappaMeasurement(matNsSxW)}${matNordSpazioSxM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordSpazioSxM)}` : ''} + ${formatMappaMeasurement(matBedW)}${matNordSpazioDxM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordSpazioDxM)}` : ''} + ${formatMappaMeasurement(matNsDxW)}${matNordMuroEM >= 0.0005 ? ` + ${formatMappaMeasurement(matNordMuroEM)}` : ''})`,
             roomId: 'camera_matrimoniale' as const,
             totalLengthM: cfg.matrimonialeWidthM,
             x1: matWestX,
@@ -8536,9 +8988,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 : []),
               {
                 id: 'seg_mat_nord_comodino_sx',
-                label: `Comodino Sinistro (${formatMappaMeasurement(matNsW)})`,
+                label: `Comodino Sinistro (${formatMappaMeasurement(matNsSxW)})`,
                 shortLabel: 'Comod. sx',
-                lengthM: matNsW,
+                lengthM: matNsSxW,
                 kind: 'furniture' as const,
                 targetKind: 'furniture' as const,
                 targetId: 'furn_mat_comodino_sx',
@@ -8580,9 +9032,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
                 : []),
               {
                 id: 'seg_mat_nord_comodino_dx',
-                label: `Comodino Destro (${formatMappaMeasurement(matNsW)})`,
+                label: `Comodino Destro (${formatMappaMeasurement(matNsDxW)})`,
                 shortLabel: 'Comod. dx',
-                lengthM: matNsW,
+                lengthM: matNsDxW,
                 kind: 'furniture' as const,
                 targetKind: 'furniture' as const,
                 targetId: 'furn_mat_comodino_dx',
@@ -8821,38 +9273,23 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         ];
       })(),
       ...(() => {
-        // Parete Nord (Ovest -> Est): 20cm muro + Mobiletto 56cm + spazio + Scrivania 122cm + 104cm muro
-        const robMobW = 0.56;
-        const robMobX0 = r3(robWestX + 0.2);
-        const robMobX1 = r3(robMobX0 + robMobW);
-        const robDeskW = 1.22;
-        const robDeskX1 = r3(matEastX - 1.04);
-        const robDeskX0 = r3(robDeskX1 - robDeskW);
-        const robNordMuroOM = r3(Math.max(0, robMobX0 - robWestX));
-        const robNordSpazioM = r3(Math.max(0, robDeskX0 - robMobX1));
-        const robNordMuroEM = r3(Math.max(0, matEastX - robDeskX1));
+        const robMobW = robNordLayout.widths[0];
+        const robDeskW = robNordLayout.widths[1];
+        const robNordMuroOM = robNordLayout.gaps[0];
+        const robNordSpazioM = robNordLayout.gaps[1];
+        const robNordMuroEM = robNordLayout.gaps[2];
 
-        // Parete Est (Nord -> Sud): muro N + cornice N + Porta 81cm + cornice S + spazio + Tavolino 48cm + muro S
-        const robSideTableW = 0.48;
-        const robSideTableStartZ = r3(robDoorEndZ + 0.16);
-        const robSideTableEndZ = r3(robSideTableStartZ + robSideTableW);
-        const robEstCentroM = r3(Math.max(0, robSideTableStartZ - robDoorSouthCorniceEdgeZ));
-        const robEstMuroSM = r3(Math.max(0, robEndZ - robSideTableEndZ));
+        const robSideTableW = robEstLayout.widths[0];
+        const robEstCentroM = robEstLayout.gaps[0];
+        const robEstMuroSM = robEstLayout.gaps[1];
 
-        // Parete Sud (Ovest -> Est): muro O + Piantana 34cm + spazio + Mobile Stampante 62cm + 6cm + Divano 172cm + 44cm muro E
-        const robLampW = 0.34;
-        const robLampX0 = r3(robWestX + 0.42 - robLampW / 2);
-        const robLampX1 = r3(robLampX0 + robLampW);
-        const robSofaW = 1.72;
-        const robSofaX1 = r3(matEastX - 0.44);
-        const robSofaX0 = r3(robSofaX1 - robSofaW);
-        const robPrinterW = 0.62;
-        const robPrinterX1 = r3(robSofaX0 - 0.06);
-        const robPrinterX0 = r3(robPrinterX1 - robPrinterW);
-        const robSudMuroOM = r3(Math.max(0, robLampX0 - robWestX));
-        const robSudSpazio1M = r3(Math.max(0, robPrinterX0 - robLampX1));
-        const robSudSpazio2M = r3(Math.max(0, robSofaX0 - robPrinterX1));
-        const robSudMuroEM = r3(Math.max(0, matEastX - robSofaX1));
+        const robLampW = robSudLayout.widths[0];
+        const robPrinterW = robSudLayout.widths[1];
+        const robSofaW = robSudLayout.widths[2];
+        const robSudMuroOM = robSudLayout.gaps[0];
+        const robSudSpazio1M = robSudLayout.gaps[1];
+        const robSudSpazio2M = robSudLayout.gaps[2];
+        const robSudMuroEM = robSudLayout.gaps[3];
 
         // Parete Ovest (Nord -> Sud): 4cm + Tenda Bianca + 4cm
         const robCurtainGapM = 0.04;
@@ -9696,7 +10133,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       })(),
       {
         id: 'composite_cuc_nord',
-        title: 'Parete Nord Cucina (73 + 15cm)',
+        title: `Parete Nord Cucina (${formatMappaMeasurement(cucNorthWallFreeLenM)} + ${formatMappaMeasurement(cucParetinaDepthM)})`,
         roomId: 'cucina',
         totalLengthM: cucNorthWallTotalM,
         x1: saloneEastX,
@@ -9709,7 +10146,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         segments: [
           {
             id: 'seg_cuc_nord_parete',
-            label: 'Parete verso Est (73cm)',
+            label: `Parete verso Est (${formatMappaMeasurement(cucNorthWallFreeLenM)})`,
             shortLabel: 'Parete',
             lengthM: cucNorthWallFreeLenM,
             kind: 'wall',
@@ -9718,7 +10155,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           },
           {
             id: 'seg_cuc_nord_paretina',
-            label: 'Paretina attrezzata (profondità 15cm)',
+            label: `Paretina attrezzata (profondità ${formatMappaMeasurement(cucParetinaDepthM)})`,
             shortLabel: 'Paretina',
             lengthM: cucParetinaDepthM,
             kind: 'wall',
@@ -11412,7 +11849,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         !drivenSegIdSet.has(seg.id) &&
         typeof customLen === 'number' &&
         Number.isFinite(customLen) &&
-        customLen > 0
+        (seg.kind === 'wall' ? customLen >= 0 : customLen > 0)
       ) {
         if (Math.abs(seg.lengthM - customLen) >= 0.0005) {
           seg.lengthM = customLen;
@@ -11452,48 +11889,50 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       }
     }
     if (anySegLenOverridden) {
+      cg.segments = cg.segments.filter((s) => !(s.kind === 'wall' && s.lengthM < 0.0005));
       cg.totalLengthM = r3(cg.segments.reduce((acc, s) => acc + s.lengthM, 0));
     }
   }
 
-  // Scrivania Nera 120x60 cm in Camera Maurizio NW corner (x=0, z=0)
+  // Scrivania Nera in Camera Maurizio NW corner (guidata da mauDeskNordLayout / mauDeskOvestLayout)
   const links = cfg.furnitureLinks || {};
   const deskOrientation = cfg.deskOrientation === 'ovest' ? 'ovest' : 'nord';
-  const deskSpanX = deskOrientation === 'nord' ? 1.2 : 0.6;
-  const deskSpanZ = deskOrientation === 'nord' ? 0.6 : 1.2;
+  const mauDeskLayout = deskOrientation === 'nord' ? mauDeskNordLayout : mauDeskOvestLayout;
+  const deskW = mauDeskLayout.widths[0];
+  const deskSpanX = deskOrientation === 'nord' ? deskW : 0.6;
+  const deskSpanZ = deskOrientation === 'nord' ? 0.6 : deskW;
   const deskMargin = 0.015;
-  const deskCx = r3(deskMargin + deskSpanX / 2);
-  const deskCz = r3(deskMargin + deskSpanZ / 2);
+  const deskCx = deskOrientation === 'nord' ? mauDeskLayout.centers[0] : r3(deskMargin + deskSpanX / 2);
+  const deskCz = deskOrientation === 'nord' ? r3(deskMargin + deskSpanZ / 2) : mauDeskLayout.centers[0];
+  const deskScaleX = deskW / 1.2;
   const deskLocalToWorld = (lx: number, lz: number) =>
     deskOrientation === 'nord'
-      ? { cx: r3(deskCx + lx), cz: r3(deskCz + lz) }
-      : { cx: r3(deskCx + lz), cz: r3(deskCz - lx) };
+      ? { cx: r3(deskCx + lx * deskScaleX), cz: r3(deskCz + lz) }
+      : { cx: r3(deskCx + lz), cz: r3(deskCz - lx * deskScaleX) };
+  const mauPcW = mauDeskLayout.widths[1];
+  const mauPcCx = deskOrientation === 'nord' ? mauDeskLayout.centers[1] : 0.285;
+  const mauPcCz = deskOrientation === 'nord' ? 0.285 : mauDeskLayout.centers[1];
 
-  // Camera Matrimoniale Bed, Nightstands & Wallpaper behind bed (always on North wall)
-  const bedW = 1.82;
+  // Camera Matrimoniale Bed, Nightstands & Wallpaper behind bed (guidati da matNordLayout)
+  const bedW = matNordLayout.widths[1];
   const bedD = 2.16;
   const bedH = 1.12;
-  const nsW = 0.55;
+  const nsSxW = matNordLayout.widths[0];
+  const nsDxW = matNordLayout.widths[2];
   const nsD = 0.47;
   const nsH = 0.5;
   const wallGap = 0.02;
 
-  const matMidX = r3((matWestX + matEastX) / 2);
-  const desiredOff = bedW / 2 + 0.14 + nsW / 2;
-  const maxOff = Math.max(bedW / 2 + nsW / 2 + 0.03, cfg.matrimonialeWidthM / 2 - nsW / 2 - 0.08);
-  const nsOff = r3(Math.min(desiredOff, maxOff));
-
-  const bedCx = matMidX;
+  const bedCx = matNordLayout.centers[1];
   const bedCz = r3(wallGap + bedD / 2);
   const bedSpanX = bedW;
   const bedSpanZ = bedD;
   const bedFacing = 'sud' as const;
 
-  const nsSxCx = r3(matMidX - nsOff);
+  const nsSxCx = matNordLayout.centers[0];
   const nsSxCz = r3(wallGap + nsD / 2);
-  const nsDxCx = r3(matMidX + nsOff);
+  const nsDxCx = matNordLayout.centers[2];
   const nsDxCz = r3(wallGap + nsD / 2);
-  const nsSpanX = nsW;
   const nsSpanZ = nsD;
 
   const wallpapers: MappaWallpaperItem[] = [
@@ -11535,8 +11974,8 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_maurizio',
       roomName: 'Camera Maurizio',
       label: 'Scrivania Nera',
-      subtitle: 'Angolo Nord-Ovest · 120 × 60cm',
-      widthM: 1.2,
+      subtitle: `Angolo Nord-Ovest · ${Math.round(deskW * 100)} × 60cm`,
+      widthM: deskW,
       depthM: 0.6,
       heightM: 0.75,
       spanX: deskSpanX,
@@ -11687,14 +12126,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Case PC Fisso',
       subtitle: 'Torre desktop nera a pavimento lato destro scrivania',
-      widthM: 0.21,
+      widthM: mauPcW,
       depthM: 0.46,
       heightM: 0.45,
       baseY: 0,
-      spanX: deskOrientation === 'nord' ? 0.21 : 0.46,
-      spanZ: deskOrientation === 'nord' ? 0.46 : 0.21,
-      cx: deskOrientation === 'nord' ? 1.34 : 0.285,
-      cz: deskOrientation === 'nord' ? 0.285 : 1.34,
+      spanX: deskOrientation === 'nord' ? mauPcW : 0.46,
+      spanZ: deskOrientation === 'nord' ? 0.46 : mauPcW,
+      cx: mauPcCx,
+      cz: mauPcCz,
       orientation: deskOrientation,
       colorHex: '#18181b',
       linkedProductId: links.furn_mau_pc_tower,
@@ -11707,14 +12146,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Scaffale Metallico 4 Ripiani',
       subtitle: 'Angolo Nord-Est · griglia nera con contenitori',
-      widthM: 0.52,
+      widthM: mauEstLayout.widths[0],
       depthM: 0.34,
       heightM: 0.72,
       baseY: 0,
       spanX: 0.34,
-      spanZ: 0.52,
-      cx: r3(mauEastXAt(0.42) - 0.02 - 0.34 / 2),
-      cz: 0.42,
+      spanZ: mauEstLayout.widths[0],
+      cx: r3(mauEastXAt(mauEstLayout.centers[0]) - 0.02 - 0.34 / 2),
+      cz: mauEstLayout.centers[0],
       orientation: 'ovest',
       colorHex: '#27272a',
       linkedProductId: links.furn_mau_scaffale,
@@ -11727,14 +12166,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Chitarra Acustica Sunburst',
       subtitle: 'Su supporto a pavimento · Parete Est',
-      widthM: 0.4,
+      widthM: mauEstLayout.widths[1],
       depthM: 0.28,
       heightM: 1.02,
       baseY: 0,
       spanX: 0.28,
-      spanZ: 0.4,
-      cx: r3(mauEastXAt(0.96) - 0.22),
-      cz: 0.96,
+      spanZ: mauEstLayout.widths[1],
+      cx: r3(mauEastXAt(mauEstLayout.centers[1]) - 0.22),
+      cz: mauEstLayout.centers[1],
       orientation: 'ovest',
       colorHex: '#b45309',
       linkedProductId: links.furn_mau_chitarra_acustica,
@@ -11747,14 +12186,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Ukulele in Legno',
       subtitle: 'Su supporto basso tra le due chitarre · Parete Est',
-      widthM: 0.22,
+      widthM: mauEstLayout.widths[2],
       depthM: 0.18,
       heightM: 0.58,
       baseY: 0,
       spanX: 0.18,
-      spanZ: 0.22,
-      cx: r3(mauEastXAt(1.28) - 0.16),
-      cz: 1.28,
+      spanZ: mauEstLayout.widths[2],
+      cx: r3(mauEastXAt(mauEstLayout.centers[2]) - 0.16),
+      cz: mauEstLayout.centers[2],
       orientation: 'ovest',
       colorHex: '#78350f',
       linkedProductId: links.furn_mau_ukulele,
@@ -11767,14 +12206,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Chitarra Elettrica Blu Ibanez',
       subtitle: 'Su supporto a pavimento · Parete Est',
-      widthM: 0.34,
+      widthM: mauEstLayout.widths[3],
       depthM: 0.28,
       heightM: 1.0,
       baseY: 0,
       spanX: 0.28,
-      spanZ: 0.34,
-      cx: r3(mauEastXAt(1.62) - 0.22),
-      cz: 1.62,
+      spanZ: mauEstLayout.widths[3],
+      cx: r3(mauEastXAt(mauEstLayout.centers[3]) - 0.22),
+      cz: mauEstLayout.centers[3],
       orientation: 'ovest',
       colorHex: '#1e3a8a',
       linkedProductId: links.furn_mau_chitarra_elettrica,
@@ -11787,14 +12226,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Amplificatore Chitarra Ibanez',
       subtitle: 'Nero a pavimento · lato sud chitarre',
-      widthM: 0.32,
+      widthM: mauEstLayout.widths[4],
       depthM: 0.22,
       heightM: 0.32,
       baseY: 0,
       spanX: 0.22,
-      spanZ: 0.32,
-      cx: r3(mauEastXAt(1.98) - 0.02 - 0.22 / 2),
-      cz: 1.98,
+      spanZ: mauEstLayout.widths[4],
+      cx: r3(mauEastXAt(mauEstLayout.centers[4]) - 0.02 - 0.22 / 2),
+      cz: mauEstLayout.centers[4],
       orientation: 'ovest',
       colorHex: '#18181b',
       linkedProductId: links.furn_mau_ampli,
@@ -11826,14 +12265,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Poltrona Nera',
       subtitle: 'Angolo Sud-Est · ecopelle nera con braccioli',
-      widthM: 0.66,
-      depthM: 0.66,
+      widthM: mauSudLayout.widths[1],
+      depthM: mauEstLayout.widths[5],
       heightM: 0.88,
       baseY: 0,
-      spanX: 0.66,
-      spanZ: 0.66,
-      cx: r3(mSouthEastX - 0.42),
-      cz: r3(mSouthZ - 0.42),
+      spanX: mauSudLayout.widths[1],
+      spanZ: mauEstLayout.widths[5],
+      cx: mauSudLayout.centers[1],
+      cz: mauEstLayout.centers[5],
       orientation: 'nord',
       colorHex: '#18181b',
       linkedProductId: links.furn_mau_poltrona,
@@ -11845,13 +12284,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Maurizio',
       label: 'Sedie Pieghevoli Bianche',
       subtitle: 'Appoggiate alla parete Sud · accanto alla poltrona',
-      widthM: 0.46,
+      widthM: mauSudLayout.widths[0],
       depthM: 0.16,
       heightM: 0.82,
       baseY: 0,
-      spanX: 0.46,
+      spanX: mauSudLayout.widths[0],
       spanZ: 0.16,
-      cx: 2.58,
+      cx: mauSudLayout.centers[0],
       cz: r3(mSouthZ - 0.11),
       orientation: 'nord',
       colorHex: '#f8fafc',
@@ -11946,13 +12385,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Scrivania Tortora',
       subtitle: 'Parete Nord · avorio/tortora con gambe sagomate e mensole sopra',
-      widthM: 1.22,
+      widthM: robNordLayout.widths[1],
       depthM: 0.56,
       heightM: 0.77,
       baseY: 0,
-      spanX: 1.22,
+      spanX: robNordLayout.widths[1],
       spanZ: 0.56,
-      cx: r3(matEastX - 1.04 - 1.22 / 2),
+      cx: robNordLayout.centers[1],
       cz: r3(robStartZ + 0.02 + 0.56 / 2),
       orientation: 'nord',
       colorHex: '#dcd4c8',
@@ -11972,7 +12411,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       baseY: 0,
       spanX: 0.58,
       spanZ: 0.58,
-      cx: r3(matEastX - 1.04 - 1.22 / 2 + 0.06),
+      cx: r3(robNordLayout.centers[1] + 0.06),
       cz: r3(robStartZ + 0.94),
       orientation: 'nord',
       colorHex: '#e7e0d4',
@@ -11985,13 +12424,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Mobiletto Alto Tortora',
       subtitle: 'Angolo Nord-Ovest · anta chiusa e stampa d’epoca appesa',
-      widthM: 0.56,
+      widthM: robNordLayout.widths[0],
       depthM: 0.42,
       heightM: 1.48,
       baseY: 0,
-      spanX: 0.56,
+      spanX: robNordLayout.widths[0],
       spanZ: 0.42,
-      cx: r3(robWestX + 0.2 + 0.56 / 2),
+      cx: robNordLayout.centers[0],
       cz: r3(robStartZ + 0.02 + 0.42 / 2),
       orientation: 'nord',
       colorHex: '#dcd4c8',
@@ -12011,7 +12450,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       baseY: 1.48,
       spanX: 0.58,
       spanZ: 0.16,
-      cx: r3(robWestX + 0.2 + 0.56 / 2),
+      cx: robNordLayout.centers[0],
       cz: r3(robStartZ + 0.02 + 0.42 / 2),
       orientation: 'nord',
       colorHex: '#18181b',
@@ -12024,14 +12463,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Tavolino Tortora con Abat-jour',
       subtitle: 'Parete Est accanto alla porta · gambe sagomate',
-      widthM: 0.48,
+      widthM: robEstLayout.widths[0],
       depthM: 0.38,
       heightM: 0.7,
       baseY: 0,
       spanX: 0.38,
-      spanZ: 0.48,
+      spanZ: robEstLayout.widths[0],
       cx: r3(matEastX - 0.02 - 0.38 / 2),
-      cz: r3(robDoorEndZ + 0.16 + 0.48 / 2),
+      cz: robEstLayout.centers[0],
       orientation: 'ovest',
       colorHex: '#dcd4c8',
       linkedProductId: links.furn_rob_tavolino,
@@ -12051,7 +12490,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       spanX: 0.07,
       spanZ: 0.07,
       cx: r3(matEastX - 0.02 - 0.38 / 2 - 0.05),
-      cz: r3(robDoorEndZ + 0.16 + 0.48 / 2 - 0.08),
+      cz: r3(robEstLayout.centers[0] - 0.08),
       orientation: 'ovest',
       colorHex: '#f8fafc',
       linkedProductId: sharedCamProductId,
@@ -12067,13 +12506,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Divano Rosso 2 Posti',
       subtitle: 'Parete Sud · tessuto rosso con cuscini e quadro floreale sopra',
-      widthM: 1.72,
+      widthM: robSudLayout.widths[2],
       depthM: 0.86,
       heightM: 0.84,
       baseY: 0,
-      spanX: 1.72,
+      spanX: robSudLayout.widths[2],
       spanZ: 0.86,
-      cx: r3(matEastX - 0.44 - 1.72 / 2),
+      cx: robSudLayout.centers[2],
       cz: r3(robEndZ - 0.02 - 0.86 / 2),
       orientation: 'sud',
       colorHex: '#b91c1c',
@@ -12087,13 +12526,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Mobiletto Bianco Stampante',
       subtitle: 'Parete Sud · ripiani aperti sotto la stampante',
-      widthM: 0.62,
+      widthM: robSudLayout.widths[1],
       depthM: 0.4,
       heightM: 0.72,
       baseY: 0,
-      spanX: 0.62,
+      spanX: robSudLayout.widths[1],
       spanZ: 0.4,
-      cx: r3(matEastX - 0.44 - 1.72 - 0.06 - 0.62 / 2),
+      cx: robSudLayout.centers[1],
       cz: r3(robEndZ - 0.02 - 0.4 / 2),
       orientation: 'sud',
       colorHex: '#f8fafc',
@@ -12113,7 +12552,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       baseY: 0.72,
       spanX: 0.42,
       spanZ: 0.3,
-      cx: r3(matEastX - 0.44 - 1.72 - 0.06 - 0.62 / 2),
+      cx: robSudLayout.centers[1],
       cz: r3(robEndZ - 0.02 - 0.4 / 2),
       orientation: 'sud',
       colorHex: '#18181b',
@@ -12126,13 +12565,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomName: 'Camera Roberta',
       label: 'Piantana Paralume Bianco',
       subtitle: 'Angolo Sud-Ovest · davanti alla tenda bianca',
-      widthM: 0.34,
+      widthM: robSudLayout.widths[0],
       depthM: 0.34,
       heightM: 1.62,
       baseY: 0,
-      spanX: 0.34,
+      spanX: robSudLayout.widths[0],
       spanZ: 0.34,
-      cx: r3(robWestX + 0.42),
+      cx: robSudLayout.centers[0],
       cz: r3(robEndZ - 0.32),
       orientation: 'nord',
       colorHex: '#f8fafc',
@@ -12206,11 +12645,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_matrimoniale',
       roomName: 'Camera Matrimoniale',
       label: 'Comodino Sinistro',
-      subtitle: 'Grigio tortora · 2 cassetti · 55 × 47 × 50cm',
-      widthM: nsW,
+      subtitle: `Grigio tortora · 2 cassetti · ${Math.round(nsSxW * 100)} × 47 × 50cm`,
+      widthM: nsSxW,
       depthM: nsD,
       heightM: nsH,
-      spanX: nsSpanX,
+      spanX: nsSxW,
       spanZ: nsSpanZ,
       cx: nsSxCx,
       cz: nsSxCz,
@@ -12225,11 +12664,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'camera_matrimoniale',
       roomName: 'Camera Matrimoniale',
       label: 'Comodino Destro',
-      subtitle: 'Grigio tortora · 2 cassetti · 55 × 47 × 50cm',
-      widthM: nsW,
+      subtitle: `Grigio tortora · 2 cassetti · ${Math.round(nsDxW * 100)} × 47 × 50cm`,
+      widthM: nsDxW,
       depthM: nsD,
       heightM: nsH,
-      spanX: nsSpanX,
+      spanX: nsDxW,
       spanZ: nsSpanZ,
       cx: nsDxCx,
       cz: nsDxCz,
@@ -12239,11 +12678,9 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       compositeGroupId: 'composite_mat_nord',
     },
     (() => {
-      const armadioWestGapM = 0.22; // 22 cm lato ovest per tenda/finestra
-      const armadioEastGapM = 0.02; // 2 cm vicino parete est / stipite porta
-      const armadioWidthM = r3(
-        Math.max(1.8, cfg.matrimonialeWidthM - armadioWestGapM - armadioEastGapM)
-      );
+      const armadioWestGapM = armadioWestGapShared;
+      const armadioEastGapM = armadioEastGapShared;
+      const armadioWidthM = armadioWidthShared;
       const armadioDepthM = 0.6;
       const armadioHeightM = r3(Math.min(H - 0.14, 2.54));
       return {
@@ -12272,18 +12709,18 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       };
     })(),
     (() => {
-      const comoWidthM = 1.09; // 109 cm esatti
+      const comoWidthM = matComoWidthM;
       const comoDepthM = 0.48; // 48 cm
       const comoHeightM = 0.78; // 78 cm (3 cassetti)
       const comoWallGapM = 0.015; // 1.5 cm da parete est
-      const comoFromNorthM = 1.05; // 105 cm dalla parete nord (lascia 50 cm fino alla cornice da 9 cm = 2m 73cm totali)
+      const comoFromNorthM = matComoFromNorthM;
       return {
         id: 'furn_mat_como' as const,
         kind: 'dresser' as const,
         roomId: 'camera_matrimoniale' as const,
         roomName: 'Camera Matrimoniale',
         label: 'Comò 3 cassetti tortora',
-        subtitle: 'Parete Est · 109 × 48cm · 105cm da Nord · 50cm da cornice · Specchio rotondo',
+        subtitle: `Parete Est · ${Math.round(comoWidthM * 100)} × 48cm · ${Math.round(comoFromNorthM * 100)}cm da Nord · Specchio rotondo`,
         widthM: comoWidthM,
         depthM: comoDepthM,
         heightM: comoHeightM,
@@ -12299,11 +12736,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       };
     })(),
     (() => {
-      const comoWidthM = 1.09;
+      const comoWidthM = matComoWidthM;
       const comoDepthM = 0.48;
       const comoHeightM = 0.78;
       const comoWallGapM = 0.015;
-      const comoFromNorthM = 1.05;
+      const comoFromNorthM = matComoFromNorthM;
       const comoCx = r3(matEastX - comoWallGapM - comoDepthM / 2);
       const comoCz = r3(comoFromNorthM + comoWidthM / 2);
       return {
@@ -12447,15 +12884,15 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       roomId: 'salone',
       roomName: 'Salone',
       label: 'Alexa Bianca (Echo Dot)',
-      subtitle: 'Altoparlante smart bianco · Lato sinistro vicino alla TV',
+      subtitle: 'Altoparlante smart bianco · Dietro la pigna rossa a sinistra della TV',
       widthM: 0.11,
       depthM: 0.11,
       heightM: 0.1,
       baseY: cassettoniHeightM,
       spanX: 0.11,
       spanZ: 0.11,
-      cx: r3(cassettoniCx - cassettoniWidthM / 2 + 0.69),
-      cz: r3(cassettoniCz - 0.02),
+      cx: r3(cassettoniCx - cassettoniWidthM / 2 + 0.495),
+      cz: r3(cassettoniCz - 0.1),
       orientation: 'nord',
       colorHex: '#f1f5f9',
       linkedProductId: links.furn_salone_alexa_bianca,
@@ -12739,9 +13176,10 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
       const kWinInnerOpenH = Math.max(0.08, cucWinH - kWinOuterFrameY * 2);
       const kWinSashRailY = Math.min(0.09, kWinInnerOpenH * 0.25);
       const kWinGlassH = Math.max(0.06, kWinInnerOpenH - kWinSashRailY * 2);
-      const cucShadePaneH = r3(kWinGlassH);
+      const cucShadePaneH = r3(kWinGlassH + kWinSashRailY);
       const cucShadeBaseY = r3(cucEstWinCutY1 + kWinOuterFrameY + kWinSashRailY);
-      const cucShadeCx = r3(cucEastX - 0.034);
+      // Inner frame spans x = [cucEastX - 0.04, cucEastX - 0.02]; hang pleats cleanly in front (covering top rail of inner frame)
+      const cucShadeCx = r3(cucEastX - 0.0475);
       return [
         {
           id: 'furn_cuc_tenda_nord' as const,
@@ -12749,7 +13187,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Tenda Finestra Nord',
-          subtitle: 'Vetro nord · parte dalla cornice interna nord e scende fino a tutto il vetro',
+          subtitle: 'Appoggiata sui 2 cm superiori della cornice interna · copre la parte alta e il vetro nord',
           widthM: cucShadePane1W,
           depthM: 0.04,
           heightM: cucShadePaneH,
@@ -12769,7 +13207,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Tenda Finestra Sud',
-          subtitle: 'Vetro sud · parte dalla cornice interna e scende fino a tutto il vetro',
+          subtitle: 'Appoggiata sui 2 cm superiori della cornice interna · copre la parte alta e il vetro sud',
           widthM: cucShadePane2W,
           depthM: 0.04,
           heightM: cucShadePaneH,
@@ -12865,7 +13303,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           fixedW: drawer40W,
           label: 'Cassettone 40cm',
           subtitle:
-            'Cassettone singolo bianco opaco con gola antracite a destra dei cassettoni sotto induzione (40 cm)',
+            'Cassettone estraibile bianco opaco (40 cm) con olio e cassetta di patate',
           role: 'Cassettone 40cm',
         },
         {
@@ -12874,7 +13312,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           fixedW: sinkDrawersW,
           label: 'Cassettoni sotto Lavello',
           subtitle:
-            '2 cassettoni bianchi opachi con gola antracite sotto il lavello 2 vasche (90 cm)',
+            '90 cm · cassetto superiore con pastiglie lavastoviglie · cassettone inferiore con 3 bidoni della spazzatura',
           role: 'Cassettoni lavello',
         },
         {
@@ -12944,7 +13382,7 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
 
       const winW = cucEstWinW;
       const winH = cucEstWinH;
-      const winD = 0.06;
+      const winD = 0.04;
       const winCz = cucEstWinCenterZ;
       const winBaseY = cucEstWinCutY1;
       const sinkW = 0.82;
@@ -13021,14 +13459,14 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomId: 'cucina' as const,
           roomName: 'Cucina',
           label: 'Finestra Cucina',
-          subtitle: 'Finestra sopra il lavello con telaio beige a 2 ante apribili verso l’interno (misure stimate)',
+          subtitle: 'Finestra sopra il lavello con cornice esterna (2 cm) e interna (2 cm, tot. 4 cm dalla parete)',
           widthM: winW,
           depthM: winD,
           heightM: winH,
           baseY: winBaseY,
           spanX: winD,
           spanZ: winW,
-          cx: r3(cucEastX - 0.015),
+          cx: r3(cucEastX - 0.02),
           cz: winCz,
           orientation: 'est' as const,
           colorHex: '#c2a586',
@@ -13108,6 +13546,31 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         orientation: 'est' as const,
         colorHex: '#09090b',
         linkedProductId: links.furn_cuc_induzione,
+      };
+    })(),
+    (() => {
+      const ov = cfg.furnitureMeasureOverrides?.furn_cuc_fornetto;
+      const miniW = ov?.widthM && ov.widthM > 0 ? r3(clamp(ov.widthM, 0.2, 0.9)) : 0.42;
+      const miniD = ov?.depthM && ov.depthM > 0 ? r3(clamp(ov.depthM, 0.15, 0.6)) : 0.30;
+      const miniH = ov?.heightM && ov.heightM > 0 ? r3(clamp(ov.heightM, 0.12, 0.6)) : 0.24;
+      return {
+        id: 'furn_cuc_fornetto' as const,
+        kind: 'kitchen_mini_oven' as const,
+        roomId: 'cucina' as const,
+        roomName: 'Cucina',
+        label: 'Fornetto Nero',
+        subtitle: `Appoggiato sul top marmo sotto Pensile Sud · ${formatMappaMeasurement(miniW)} × ${formatMappaMeasurement(miniD)} × H ${formatMappaMeasurement(miniH)}`,
+        widthM: miniW,
+        depthM: miniD,
+        heightM: miniH,
+        baseY: cucBaseHeightM,
+        spanX: miniD,
+        spanZ: miniW,
+        cx: r3(cucEastX - 0.03 - miniD / 2),
+        cz: r3(saloneEndZ + cucRunLenM - 0.05 - miniW / 2),
+        orientation: 'est' as const,
+        colorHex: '#18181b',
+        linkedProductId: links.furn_cuc_fornetto,
       };
     })(),
     (() => {
@@ -13309,17 +13772,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     ...(() => {
       const ospCenterZ = r3((ospitiStartZ + ospitiEndZ) / 2);
       const ospCenterX = r3((bagnoWestXAt(ospCenterZ) + ospitiEastXAt(ospCenterZ)) / 2);
-      const ospWestNorthX = bagnoWestXAt(ospitiStartZ);
-      const ospVanityW = 0.86; // 86 cm lunghezza mobile lavandino
+      const ospVanityW = ospNordLayout.widths[0];
       const ospVanityD = 0.38; // 38 cm profondità mobile lavandino
-      const ospVanityCx = r3(ospWestNorthX + 0.27 + ospVanityW / 2); // 27 cm dal muro ovest
-      const ospBidetW = 0.37; // 37 cm larghezza bidet
-      const ospWcW = 0.37; // 37 cm larghezza water
-      const ospWcCx = r3(ospitiEastNorthX - 0.21 - ospWcW / 2); // 21 cm finali dal muro est
-      const ospVanityRightX = ospWestNorthX + 0.27 + ospVanityW;
-      const ospWcLeftX = ospitiEastNorthX - 0.21 - ospWcW;
-      const ospMidSpan = Math.max(ospBidetW, ospWcLeftX - ospVanityRightX);
-      const ospBidetCx = r3(ospVanityRightX + (ospMidSpan - ospBidetW) / 2 + ospBidetW / 2); // ~21 cm da lavandino e ~21 cm da water
+      const ospVanityCx = ospNordLayout.centers[0];
+      const ospBidetW = ospNordLayout.widths[1];
+      const ospBidetCx = ospNordLayout.centers[1];
+      const ospWcW = ospNordLayout.widths[2];
+      const ospWcCx = ospNordLayout.centers[2];
       const ospColonnaOpenW = ospitiColonnaOpenW; // 75 cm vano aperto con lavatrice e asciugatrice
       const ospColonnaW = ospitiColonnaW; // 111,5 cm totali
       const ospColonnaD = ospitiColonnaD; // 65 cm profondità nicchia
@@ -13515,21 +13974,19 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
     ...(() => {
       const bpCenterZ = r3((bagnoStartZ + bagnoEndZ) / 2);
       const bpCenterX = r3((bagnoWestXAt(bpCenterZ) + eastWingBagniXAt(bpCenterZ)) / 2);
-      const bpShowerX0 = r3(
-        Math.max(bagnoWestXAt(bagnoStartZ), bagnoWestXAt(bagnoStartZ + bpShowerD))
-      );
-      const bpShowerCx = r3(bpShowerX0 + bpShowerW / 2);
+      const bpShowerWAct = bpNordLayout.widths[0];
+      const bpShowerCx = bpNordLayout.centers[0];
       const bpShowerCz = r3(bagnoStartZ + bpShowerD / 2);
-      const bpVanityW = 1.05;
+      const bpWcW = bpNordLayout.widths[1];
+      const bpWcCx = bpNordLayout.centers[1];
+      const bpVanityW = bpSudLayout.widths[0];
       const bpMirrorW = 1.04;
       const bpMirrorH = 0.91;
       const bpVanityD = 0.5;
-      const bpVanityCx = r3(bagnoWestXAt(bagnoEndZ) + 0.36 + bpVanityW / 2);
+      const bpVanityCx = bpSudLayout.centers[0];
       const bpVanityCz = r3(bagnoEndZ - bpVanityD / 2 - 0.005);
-      const bpPensileCz = r3(
-        Math.max(bagnoStartZ + 0.45, Math.min(bagnoWinStartZ - 0.45, bagnoStartZ + 0.72))
-      );
-      const bpFixturesCx = r3(eastWingBagniXAt(bpCenterZ) - 0.46);
+      const bpBidetW = bpSudLayout.widths[1];
+      const bpBidetCx = bpSudLayout.centers[1];
 
       return [
         {
@@ -13540,11 +13997,11 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           label: 'Box Doccia Angolare',
           subtitle:
             '118.5 × 79cm (angolo Nord-Ovest) · cristallo trasparente, profili cromati, soffione pioggia e 2 accappatoi su parete Nord',
-          widthM: bpShowerW,
+          widthM: bpShowerWAct,
           depthM: bpShowerD,
           heightM: 2.0,
           baseY: 0.016,
-          spanX: bpShowerW,
+          spanX: bpShowerWAct,
           spanZ: bpShowerD,
           cx: bpShowerCx,
           cz: bpShowerCz,
@@ -13600,12 +14057,12 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomName: 'Bagno Principale',
           label: 'Pensile Bagno Rovere a Giorno',
           subtitle: 'Pensile in rovere con anta e vani a giorno su parete Est',
-          widthM: 0.62,
+          widthM: bpPensileW,
           depthM: 0.22,
           heightM: 0.45,
           baseY: 1.48,
           spanX: 0.22,
-          spanZ: 0.62,
+          spanZ: bpPensileW,
           cx: r3(eastWingBagniXAt(bpPensileCz) - 0.11),
           cz: bpPensileCz,
           orientation: 'est' as const,
@@ -13620,13 +14077,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomName: 'Bagno Principale',
           label: 'WC Sospeso',
           subtitle: 'Vaso sospeso in ceramica bianca su parete Nord fronte bidet',
-          widthM: 0.36,
+          widthM: bpWcW,
           depthM: 0.54,
           heightM: 0.38,
           baseY: 0.09,
-          spanX: 0.36,
+          spanX: bpWcW,
           spanZ: 0.54,
-          cx: bpFixturesCx,
+          cx: bpWcCx,
           cz: r3(bagnoStartZ + 0.27),
           orientation: 'nord' as const,
           colorHex: '#f8fafc',
@@ -13640,13 +14097,13 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
           roomName: 'Bagno Principale',
           label: 'Bidet Sospeso',
           subtitle: 'Bidet sospeso in ceramica bianca su parete Sud fronte WC',
-          widthM: 0.36,
+          widthM: bpBidetW,
           depthM: 0.52,
           heightM: 0.35,
           baseY: 0.1,
-          spanX: 0.36,
+          spanX: bpBidetW,
           spanZ: 0.52,
-          cx: bpFixturesCx,
+          cx: bpBidetCx,
           cz: r3(bagnoEndZ - 0.26),
           orientation: 'sud' as const,
           colorHex: '#f8fafc',
