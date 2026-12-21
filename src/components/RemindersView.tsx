@@ -22,6 +22,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  RefreshCw,
   Repeat,
   RotateCcw,
   Search,
@@ -69,6 +70,7 @@ import {
 } from '../utils/remindersStore';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
+import { RemindersDesktopView } from './RemindersDesktopView';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -825,7 +827,7 @@ export function RemindersView({
       }
       setNotice({
         tone: 'ok',
-        text: `${r.title}: segnato fatto${stepShort ? ` (+${stepShort})` : ''}. Prossima scadenza: ${formatIsoToItDate(nextDueIso)}.`,
+        text: `${r.title}: rinnovato${stepShort ? ` (+${stepShort})` : ''}. Prossima scadenza: ${formatIsoToItDate(nextDueIso)}.`,
       });
     } catch (err) {
       setNotice({
@@ -1339,7 +1341,7 @@ export function RemindersView({
       postponeMonths: r.postponeMonths,
       repeatDaily: r.repeatDaily,
     });
-    const doneBtnLabel = isRec ? (stepShort ? `Fatto +${stepShort}` : 'Fatto') : r.completed ? 'Riapri' : 'Fatto';
+    const doneBtnLabel = isRec ? (stepShort ? `Rinnova +${stepShort}` : 'Rinnova') : r.completed ? 'Riapri' : 'Fatto';
     const totalAttachments = entry.linkedDocs.length + (entry.qMeta ? 1 : 0);
     const links = r.links || [];
     const attachmentsOpen = Boolean(openAttachmentsMap[entry.key]);
@@ -1546,6 +1548,12 @@ export function RemindersView({
               >
                 {r.completed && !isRec ? (
                   <RotateCcw className="w-3 h-3 shrink-0" />
+                ) : isRec ? (
+                  <RefreshCw
+                    className={`w-3 h-3 shrink-0 stroke-[2.3] ${
+                      busyId === entry.key ? 'animate-spin' : ''
+                    }`}
+                  />
                 ) : (
                   <Check className="w-3 h-3 shrink-0 stroke-[2.6]" />
                 )}
@@ -1745,6 +1753,12 @@ export function RemindersView({
               >
                 {r.completed && !isRec ? (
                   <RotateCcw className="w-4 h-4 shrink-0" />
+                ) : isRec ? (
+                  <RefreshCw
+                    className={`w-4 h-4 shrink-0 stroke-[2.3] ${
+                      busyId === entry.key ? 'animate-spin' : ''
+                    }`}
+                  />
                 ) : (
                   <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
                 )}
@@ -1840,13 +1854,94 @@ export function RemindersView({
   }
 
   return (
-    <div className="w-full max-w-3xl lg:max-w-4xl mx-auto px-3.5 sm:px-6 pt-3 sm:pt-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4">
+    <>
       <input
         ref={fileInputRef}
         type="file"
         className="hidden"
         onChange={handleFileSelected}
       />
+
+      <RemindersDesktopView
+        recurringEntries={recurringEntries}
+        onceEntries={onceEntries}
+        otherEntries={otherEntries}
+        visibleRecurring={visibleRecurring}
+        visibleOnce={visibleOnce}
+        visibleOthers={visibleOthers}
+        filterMode={filterMode}
+        onChangeFilterMode={setFilterMode}
+        sortMode={sortMode}
+        onChangeSortMode={setSortMode}
+        viewMode={viewMode}
+        onChangeViewMode={(next) => void handleChangeViewMode(next)}
+        savingViewMode={savingViewMode}
+        onlyUrgent={onlyUrgent}
+        onToggleOnlyUrgent={() => setOnlyUrgent((v) => !v)}
+        hideCompleted={hideCompleted}
+        onToggleHideCompleted={() => setHideCompleted((v) => !v)}
+        onlyWithAttachments={onlyWithAttachments}
+        onToggleOnlyWithAttachments={() => setOnlyWithAttachments((v) => !v)}
+        showOtherSaved={showOtherSaved}
+        onToggleShowOtherSaved={() => setShowOtherSaved((v) => !v)}
+        searchQuery={searchQuery}
+        onChangeSearchQuery={setSearchQuery}
+        hasActiveFilters={activeSettingsFilterCount > 0 || searchQuery.trim() !== ''}
+        onResetFilters={resetAllFilters}
+        readOnly={readOnly}
+        busyId={busyId}
+        uploadingId={uploadingId}
+        deletingDocBusy={deletingDocBusy}
+        downloadingKey={downloadingKey}
+        openAttachmentsMap={openAttachmentsMap}
+        onToggleAttachments={(key) =>
+          setOpenAttachmentsMap((prev) => ({ ...prev, [key]: !prev[key] }))
+        }
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
+        notifyEmail={notifyConfig.defaultEmail}
+        notifyWhatsapp={notifyConfig.whatsappPhone}
+        onOpenNotificationsModal={() => setSettingsOpen(true)}
+        onOpenCreate={(kind) => openCreateModal(kind)}
+        onOpenEdit={openEditModal}
+        onRequestDelete={setPendingDelete}
+        onRenewRecurring={(entry) => void handleMarkRecurringDone(entry)}
+        onToggleOnce={(entry) => void handleToggleOnce(entry)}
+        onTriggerUpload={triggerUploadFor}
+        canUploadLinkedDocument={Boolean(onUploadLinkedDocument)}
+        onPreviewQuietanza={handlePreviewQuietanza}
+        onDownloadQuietanza={(rem, qMeta) => void handleDownloadQuietanza(rem, qMeta)}
+        onPreviewDoc={handlePreviewDoc}
+        onDownloadDoc={(doc) => void handleDownloadDoc(doc)}
+        onUnlinkDoc={
+          onUnlinkLinkedDocument
+            ? (rem, doc) => setPendingDocAction({ mode: 'unlink', reminder: rem, doc })
+            : undefined
+        }
+        onDeleteDoc={
+          onDeleteLinkedDocument
+            ? (rem, doc) => setPendingDocAction({ mode: 'delete', reminder: rem, doc })
+            : undefined
+        }
+        onToggleDocPinned={
+          onToggleLinkedDocumentPinned
+            ? (doc) => void onToggleLinkedDocumentPinned(doc)
+            : undefined
+        }
+        onRenameDoc={
+          onRenameLinkedDocument
+            ? (doc, value) => setRenamingDoc({ doc, value })
+            : undefined
+        }
+        onOpenCar={onOpenCar}
+        onOpenDocuments={onOpenDocuments}
+        resolveEntryVisual={resolveEntryVisual}
+        formatRepeatLabel={formatRepeatLabel}
+        formatDueRelative={formatDueRelative}
+        isEntryUrgentOrSoon={isEntryUrgentOrSoon}
+      />
+
+      <div className="md:hidden w-full max-w-3xl mx-auto px-3.5 pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4">
 
       {/* Spesa-inspired 1-row crisp header: Title + Impostazioni */}
       <header className="flex items-center justify-between gap-2 min-h-[44px]">
@@ -2602,7 +2697,7 @@ export function RemindersView({
       {/* Spesa-style Liquid Glass Floating Bottom Bar (Search + Nuovo) */}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+          <div className="fixed md:hidden inset-x-0 bottom-0 z-40 pointer-events-none px-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
             <div className="pointer-events-auto w-full max-w-lg mx-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-2">
               <span
                 className="w-9 h-9 rounded-full shrink-0 inline-flex items-center justify-center border bg-emerald-500/14 dark:bg-emerald-400/20 border-emerald-500/25 dark:border-emerald-300/25 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
@@ -2658,12 +2753,12 @@ export function RemindersView({
         createPortal(
           <SwipeableSheet
             onDismiss={() => setSettingsOpen(false)}
-            mobileBreakpoint="always"
-            backdropClassName="fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
-            sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[85vh] flex flex-col animate-sheet-slide-up"
+            mobileBreakpoint="md"
+            backdropClassName="fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end md:items-center justify-center md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full max-w-lg rounded-t-3xl md:rounded-3xl bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-4 shadow-2xl max-h-[85vh] flex flex-col animate-sheet-slide-up"
             ariaLabel="Impostazioni Promemoria"
           >
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0 md:hidden" />
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Settings className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -2990,6 +3085,7 @@ export function RemindersView({
           </SwipeableSheet>,
           document.body
         )}
-    </div>
+      </div>
+    </>
   );
 }

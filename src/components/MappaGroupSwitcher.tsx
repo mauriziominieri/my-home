@@ -272,7 +272,7 @@ export const MappaGroupSwitcher: React.FC<MappaGroupSwitcherProps> = ({
                 type="button"
                 aria-pressed={isSel}
                 onClick={() => onSelect(member)}
-                title={`${member.label} · ${formatMappaMeasurement(member.widthM)} × ${formatMappaMeasurement(member.depthM)}`}
+                title={`${member.label} · ${formatMappaMeasurement(member.widthM)} × ${formatMappaMeasurement(member.kind === 'curtain' ? member.heightM : member.depthM)}`}
                 className={
                   members.length <= 5
                     ? `flex-1 min-w-fit min-h-[25px] px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors duration-150 whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${

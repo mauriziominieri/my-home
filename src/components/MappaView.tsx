@@ -12,8 +12,10 @@ import {
   EyeOff,
   Home,
   Layers,
+  Lightbulb,
   Link2,
   Lock,
+  Moon,
   Music,
   PanelRightClose,
   PanelRightOpen,
@@ -25,6 +27,8 @@ import {
   Settings,
   SlidersHorizontal,
   Sofa,
+  Sun,
+  Sunset,
   Unlink,
   X,
 } from 'lucide-react';
@@ -62,7 +66,7 @@ import {
   sanitizeMappaConfig,
   writeLocalMappaConfig,
 } from '../utils/mappaModel';
-import { MappaCameraPreset, MappaCanvas3D } from './MappaCanvas3D';
+import { MappaCameraPreset, MappaCanvas3D, MappaTimeOfDay } from './MappaCanvas3D';
 import { MappaGroupSwitcher } from './MappaGroupSwitcher';
 import { SwipeableSheet } from './SwipeableSheet';
 import { PianoKeyboardBar } from './PianoKeyboardBar';
@@ -175,6 +179,27 @@ export function MappaView({
   const [curtainOpenByKey, setCurtainOpenByKey] = useState<Record<string, boolean>>({});
   const [showRoomLabels, setShowRoomLabels] = useState(false);
   const [showFurniture, setShowFurniture] = useState(() => Boolean(focusFurnitureRequest));
+  const [timeOfDay, setTimeOfDay] = useState<MappaTimeOfDay>(() => {
+    if (typeof window === 'undefined') return 'giorno';
+    const saved = window.localStorage.getItem('myhome_mappa_time_of_day');
+    return saved === 'giorno' || saved === 'pomeriggio' || saved === 'sera' || saved === 'notte'
+      ? saved
+      : 'giorno';
+  });
+  const [lightsOnByKey, setLightsOnByKey] = useState<Record<string, boolean>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem('myhome_mappa_lights_on');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const [lightsMenuOpen, setLightsMenuOpen] = useState(false);
+  const [lightToast, setLightToast] = useState<string | null>(null);
+  const lightToastTimerRef = useRef<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [pianoOpen, setPianoOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
@@ -624,13 +649,15 @@ export function MappaView({
           globalSeen.set(globalKey, true);
         }
 
+        const hasDepth = furn.kind !== 'curtain';
+        const expectedAxes = hasDepth ? 3 : 2;
         const axesCount =
           (furn.confirmedAxes?.w ? 1 : 0) +
-          (furn.confirmedAxes?.d ? 1 : 0) +
+          (hasDepth && furn.confirmedAxes?.d ? 1 : 0) +
           (furn.confirmedAxes?.h ? 1 : 0);
-        const fullyConfirmed = axesCount === 3;
+        const fullyConfirmed = axesCount === expectedAxes;
         perRoomMeasures[furn.roomId].totalItems += 1;
-        perRoomMeasures[furn.roomId].totalAxes += 3;
+        perRoomMeasures[furn.roomId].totalAxes += expectedAxes;
         perRoomMeasures[furn.roomId].confirmedAxes += axesCount;
         if (fullyConfirmed) {
           perRoomMeasures[furn.roomId].confirmedItems += 1;
@@ -1933,7 +1960,7 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return false;
     const parsedCm = Number(normalized);
-    const minCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 0.5 : 1;
+    const minCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 0.5 : 0.1;
     const maxCm = seg.id === 'seg_terr_sud_vetro_spessore' ? 5 : 2000;
     if (!Number.isFinite(parsedCm) || parsedCm < minCm || parsedCm > maxCm) return false;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
@@ -1958,7 +1985,7 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return;
     const parsedCm = Number(normalized);
-    if (!Number.isFinite(parsedCm) || parsedCm < 1 || parsedCm > 2000) return;
+    if (!Number.isFinite(parsedCm) || parsedCm < 0.1 || parsedCm > 2000) return;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
     const baseCfg = configRef.current;
     const prevSegOverrides = baseCfg.segmentMeasureOverrides || {};
@@ -2031,10 +2058,11 @@ export function MappaView({
   const getFurnAxisLabel = (axis: MappaFurnitureAxis): string =>
     axis === 'w' ? 'Larghezza' : axis === 'd' ? 'Profondità' : 'Altezza';
 
+  const getFurnEditableAxes = (furn: MappaFurnitureItem): readonly MappaFurnitureAxis[] =>
+    furn.kind === 'curtain' ? (['w', 'h'] as const) : (['w', 'd', 'h'] as const);
+
   const getFurnConfirmedAxesCount = (furn: MappaFurnitureItem): number =>
-    (furn.confirmedAxes?.w ? 1 : 0) +
-    (furn.confirmedAxes?.d ? 1 : 0) +
-    (furn.confirmedAxes?.h ? 1 : 0);
+    getFurnEditableAxes(furn).reduce((acc, axis) => acc + (furn.confirmedAxes?.[axis] ? 1 : 0), 0);
 
   const openFurnAxisEditor = (
     furn: MappaFurnitureItem,
@@ -2088,7 +2116,7 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return false;
     const parsedCm = Number(normalized);
-    if (!Number.isFinite(parsedCm) || parsedCm < 1 || parsedCm > 1000) return false;
+    if (!Number.isFinite(parsedCm) || parsedCm < 0.1 || parsedCm > 1000) return false;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
     return Math.abs(nextMeters - getFurnAxisValueM(furn, axis)) >= 0.0005;
   };
@@ -2103,7 +2131,7 @@ export function MappaView({
     const normalized = rawCm.trim().replace(',', '.');
     if (!normalized) return;
     const parsedCm = Number(normalized);
-    if (!Number.isFinite(parsedCm) || parsedCm < 1 || parsedCm > 1000) return;
+    if (!Number.isFinite(parsedCm) || parsedCm < 0.1 || parsedCm > 1000) return;
     const nextMeters = Math.round((parsedCm / 100) * 1000) / 1000;
     const baseCfg = configRef.current;
     const measureKey = `${furn.id}:${axis}`;
@@ -2583,7 +2611,83 @@ export function MappaView({
     });
   };
 
-  const activeMobileToggleCount = (showRoomLabels ? 1 : 0) + (showFurniture ? 1 : 0);
+  const lightItems = useMemo(
+    () => [
+      { key: 'cucina_faretti', label: 'Faretti cucina (3)', plate: 'Placca 1 · sx', onText: 'accesi', offText: 'spenti' },
+      { key: 'cucina_snack', label: 'Luci piano snack (2)', plate: 'Placca 1 · dx', onText: 'accese', offText: 'spente' },
+      { key: 'salone_lampadario', label: 'Lampadario salone', plate: 'Placca 2 · sx', onText: 'acceso', offText: 'spento' },
+      { key: 'salone_faretti', label: 'Faretti salone', plate: 'Placca 2 · dx', onText: 'accesi', offText: 'spenti' },
+    ],
+    []
+  );
+
+  const timeOfDayOptions: Array<{
+    id: MappaTimeOfDay;
+    label: string;
+    shortLabel: string;
+  }> = useMemo(
+    () => [
+      { id: 'giorno', label: 'Giorno (sole Est)', shortLabel: 'Giorno' },
+      { id: 'pomeriggio', label: 'Pomeriggio (SO)', shortLabel: 'Pom' },
+      { id: 'sera', label: 'Sera (tramonto Ovest)', shortLabel: 'Sera' },
+      { id: 'notte', label: 'Notte (luna)', shortLabel: 'Notte' },
+    ],
+    []
+  );
+
+  const setAndPersistTimeOfDay = useCallback((next: MappaTimeOfDay) => {
+    setTimeOfDay(next);
+    try {
+      window.localStorage.setItem('myhome_mappa_time_of_day', next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const cycleTimeOfDay = useCallback(() => {
+    const order: MappaTimeOfDay[] = ['giorno', 'pomeriggio', 'sera', 'notte'];
+    const idx = order.indexOf(timeOfDay);
+    const next = order[(idx + 1) % order.length];
+    triggerHaptic('light');
+    setAndPersistTimeOfDay(next);
+  }, [setAndPersistTimeOfDay, timeOfDay]);
+
+  const handleToggleLightKey = useCallback(
+    (key: string) => {
+      triggerHaptic('light');
+      setLightsOnByKey((prev) => {
+        const nextVal = !prev[key];
+        const next = { ...prev, [key]: nextVal };
+        try {
+          window.localStorage.setItem('myhome_mappa_lights_on', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        const meta = lightItems.find((i) => i.key === key);
+        const msg = meta
+          ? `${meta.label}: ${nextVal ? meta.onText : meta.offText}`
+          : nextVal
+            ? 'Luce accesa'
+            : 'Luce spenta';
+        setLightToast(msg);
+        if (lightToastTimerRef.current) window.clearTimeout(lightToastTimerRef.current);
+        lightToastTimerRef.current = window.setTimeout(() => setLightToast(null), 1900);
+        return next;
+      });
+    },
+    [lightItems]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (lightToastTimerRef.current) window.clearTimeout(lightToastTimerRef.current);
+    };
+  }, []);
+
+  const activeLightsCount = lightItems.filter((i) => Boolean(lightsOnByKey[i.key])).length;
+
+  const activeMobileToggleCount =
+    (showRoomLabels ? 1 : 0) + (showFurniture ? 1 : 0) + (activeLightsCount > 0 ? 1 : 0);
 
   const renderQuickToggleButtons = () => (
     <>
@@ -2687,6 +2791,9 @@ export function MappaView({
             }))
           }
           onOpenPiano={() => setPianoOpen(true)}
+          timeOfDay={timeOfDay}
+          lightsOnByKey={lightsOnByKey}
+          onToggleLightKey={handleToggleLightKey}
           showRoomLabels={showRoomLabels}
           showFurniture={showFurniture}
           isDark={isDark}
@@ -2694,6 +2801,35 @@ export function MappaView({
           linkedProductTitles={linkedProductTitles}
           isActive={isActive}
         />
+
+        {/* Compact mobile top-left Day/Night cycle pill */}
+        <div className="pointer-events-none flex lg:hidden absolute top-2.5 left-2.5 z-20 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={cycleTimeOfDay}
+            title="Cambia fascia oraria (Giorno, Pomeriggio, Sera, Notte)"
+            className="pointer-events-auto h-10 px-3 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-stone-900/95 text-slate-800 dark:text-stone-100 shadow-md inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform"
+          >
+            {timeOfDay === 'giorno' ? (
+              <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+            ) : timeOfDay === 'pomeriggio' ? (
+              <Sun className="w-4 h-4 text-orange-500 shrink-0" />
+            ) : timeOfDay === 'sera' ? (
+              <Sunset className="w-4 h-4 text-rose-500 shrink-0" />
+            ) : (
+              <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
+            )}
+            <span className="capitalize">{timeOfDay}</span>
+          </button>
+        </div>
+
+        {/* Transient feedback toast when toggling BTicino lights in 3D */}
+        {lightToast && (
+          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-semibold shadow-lg inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>{lightToast}</span>
+          </div>
+        )}
 
         {/* Mobile-only compact top-right settings button (plus save pill only when unsaved) */}
         <div className="pointer-events-none flex lg:hidden absolute top-2.5 right-2.5 z-20 items-center gap-2">
@@ -2731,9 +2867,114 @@ export function MappaView({
         </div>
 
         {/* Desktop-only floating Top Bar Overlay */}
-        <div className="pointer-events-none hidden lg:flex absolute top-3 inset-x-3 z-20 flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
-            {renderStatusPillContent()}
+        <div className="pointer-events-none hidden lg:flex absolute top-3 inset-x-3 z-20 flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-col items-start gap-1.5">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
+              {renderStatusPillContent()}
+            </div>
+
+            {/* Compact Day/Afternoon/Evening/Night selector + BTicino Lights popover */}
+            <div className="pointer-events-auto relative flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs">
+              {timeOfDayOptions.map((opt) => {
+                const active = timeOfDay === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setAndPersistTimeOfDay(opt.id);
+                    }}
+                    title={opt.label}
+                    className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? opt.id === 'notte'
+                          ? 'bg-indigo-700 text-white'
+                          : opt.id === 'sera'
+                            ? 'bg-orange-600 text-white'
+                            : 'bg-amber-500 text-white'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {opt.id === 'giorno' ? (
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
+                    ) : opt.id === 'pomeriggio' ? (
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
+                    ) : opt.id === 'sera' ? (
+                      <Sunset className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+              <span className="h-4 w-px bg-slate-200 dark:bg-white/10 mx-0.5 shrink-0" />
+              <button
+                type="button"
+                onClick={() => setLightsMenuOpen((v) => !v)}
+                title="Accendi o spegni le luci BTicino"
+                className={`px-2 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  activeLightsCount > 0 || lightsMenuOpen
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-stone-300 dark:hover:bg-white/10'
+                }`}
+              >
+                <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                <span>Luci</span>
+                {activeLightsCount > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums font-bold">
+                    {activeLightsCount}/4
+                  </span>
+                )}
+              </button>
+
+              {lightsMenuOpen && (
+                <div className="absolute left-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-stone-900/95 shadow-lg p-1.5 z-30">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 flex items-center justify-between">
+                    <span>Tasti BTicino</span>
+                    <button
+                      type="button"
+                      onClick={() => setLightsMenuOpen(false)}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-stone-200"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="space-y-0.5">
+                    {lightItems.map((item) => {
+                      const on = Boolean(lightsOnByKey[item.key]);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => handleToggleLightKey(item.key)}
+                          className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors ${
+                            on
+                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                              : 'text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{item.label}</div>
+                            <div className="text-[10px] opacity-70">{item.plate}</div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                              on
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-stone-400'
+                            }`}
+                          >
+                            {on ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-stone-900/95 shadow-xs overflow-x-auto max-w-full">
@@ -4063,6 +4304,8 @@ export function MappaView({
                                                                                                                 ? furn.subtitle
                                                                                                                 : 'Parete Nord';
 
+                  const editableAxes = getFurnEditableAxes(furn);
+                  const totalAxesCount = editableAxes.length;
                   const confirmedAxesCount = getFurnConfirmedAxesCount(furn);
                   return (
                     <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 space-y-1.5 max-h-[min(360px,46vh)] overflow-y-auto">
@@ -4086,16 +4329,18 @@ export function MappaView({
                           <div className="flex items-baseline gap-1.5">
                             <span className="text-[13px] font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none whitespace-nowrap">
                               {formatMappaMeasurement(furn.widthM)} ×{' '}
-                              {formatMappaMeasurement(furn.depthM)}
+                              {formatMappaMeasurement(
+                                furn.kind === 'curtain' ? furn.heightM : furn.depthM
+                              )}
                             </span>
                             <span
                               className={`text-[10px] font-medium tabular-nums leading-none whitespace-nowrap ${
-                                confirmedAxesCount === 3
+                                confirmedAxesCount === totalAxesCount
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-amber-600 dark:text-amber-400'
                               }`}
                             >
-                              {confirmedAxesCount}/3
+                              {confirmedAxesCount}/{totalAxesCount}
                             </span>
                           </div>
                           {!readOnly && furn.id === 'furn_mau_scrivania' && (
@@ -4923,8 +5168,12 @@ export function MappaView({
                           editingFurnAxis.source === 'bottom';
                         return (
                           <div className="pt-1 border-t border-slate-200/80 dark:border-white/10">
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {(['w', 'd', 'h'] as const).map((axis) => {
+                            <div
+                              className={`grid gap-1.5 ${
+                                editableAxes.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                              }`}
+                            >
+                              {editableAxes.map((axis) => {
                                 const isConfirmed = Boolean(furn.confirmedAxes?.[axis]);
                                 const isAxisLocked = isFurnAxisLockedByDb(furn, axis);
                                 const isEditingThis =
@@ -5534,8 +5783,10 @@ export function MappaView({
                       const groupedMemberIds = new Set(roomGroups.flatMap((g) => g.memberIds));
                       const standaloneFurn = [...roomFurn.filter((f) => !groupedMemberIds.has(f.id))].sort(
                         (a, b) => {
-                          const aFull = getFurnConfirmedAxesCount(a) === 3 ? 1 : 0;
-                          const bFull = getFurnConfirmedAxesCount(b) === 3 ? 1 : 0;
+                          const aFull =
+                            getFurnConfirmedAxesCount(a) === getFurnEditableAxes(a).length ? 1 : 0;
+                          const bFull =
+                            getFurnConfirmedAxesCount(b) === getFurnEditableAxes(b).length ? 1 : 0;
                           if (aFull !== bFull) return aFull - bFull;
                           return getFurnConfirmedAxesCount(b) - getFurnConfirmedAxesCount(a);
                         }
@@ -5556,8 +5807,10 @@ export function MappaView({
                         displayLabel?: string,
                         compactPadding = false
                       ) => {
+                        const rowEditableAxes = getFurnEditableAxes(furn);
+                        const rowTotalAxes = rowEditableAxes.length;
                         const confirmedCount = getFurnConfirmedAxesCount(furn);
-                        const isFullyConfirmed = confirmedCount === 3;
+                        const isFullyConfirmed = confirmedCount === rowTotalAxes;
                         const isFurnLinked = Boolean(
                           resolveFurnitureEffectiveLinkedProductId(furn, model.furniture).productId
                         );
@@ -5613,13 +5866,17 @@ export function MappaView({
                                         : 'bg-slate-100 text-slate-600 dark:bg-white/[0.08] dark:text-stone-400'
                                   }`}
                                 >
-                                  {confirmedCount}/3
+                                  {confirmedCount}/{rowTotalAxes}
                                 </span>
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {(['w', 'd', 'h'] as const).map((axis) => {
+                            <div
+                              className={`grid gap-1.5 ${
+                                rowEditableAxes.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                              }`}
+                            >
+                              {rowEditableAxes.map((axis) => {
                                 const isAxisOk = Boolean(furn.confirmedAxes?.[axis]);
                                 const isAxisLocked = isFurnAxisLockedByDb(furn, axis);
                                 const isEditingAxis =
@@ -5793,7 +6050,7 @@ export function MappaView({
                               ).productId
                             );
                             const grpConfirmedMembers = members.filter(
-                              (m) => getFurnConfirmedAxesCount(m) === 3
+                              (m) => getFurnConfirmedAxesCount(m) === getFurnEditableAxes(m).length
                             ).length;
 
                             return (
@@ -6794,6 +7051,88 @@ export function MappaView({
           </div>
 
           <div className="overflow-y-auto overscroll-contain py-3 space-y-5">
+            {/* Sezione 0: Sole & Luci di casa */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Sole &amp; Luci di casa
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {timeOfDayOptions.map((opt) => {
+                  const active = timeOfDay === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setAndPersistTimeOfDay(opt.id);
+                      }}
+                      className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                        active
+                          ? opt.id === 'notte'
+                            ? 'bg-indigo-700 border-indigo-600 text-white'
+                            : opt.id === 'sera'
+                              ? 'bg-orange-600 border-orange-500 text-white'
+                              : 'bg-amber-500 border-amber-400 text-white'
+                          : 'bg-slate-50 dark:bg-stone-950/65 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-stone-200'
+                      }`}
+                    >
+                      {opt.id === 'giorno' ? (
+                        <Sun className="w-4 h-4 shrink-0" />
+                      ) : opt.id === 'pomeriggio' ? (
+                        <Sun className="w-4 h-4 shrink-0" />
+                      ) : opt.id === 'sera' ? (
+                        <Sunset className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Moon className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{opt.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden mt-2">
+                {lightItems.map((item) => {
+                  const on = Boolean(lightsOnByKey[item.key]);
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleToggleLightKey(item.key)}
+                      className="w-full min-h-[52px] px-3.5 py-2 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                            on
+                              ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                              : 'bg-slate-200/70 dark:bg-white/10 text-slate-500 dark:text-stone-400'
+                          }`}
+                        >
+                          <Lightbulb className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                            {item.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                            {item.plate}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                          on ? 'bg-amber-500 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Sezione 1: Visualizzazione */}
             <div className="space-y-1.5">
               <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
