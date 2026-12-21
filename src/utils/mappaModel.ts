@@ -534,6 +534,7 @@ export type MappaFurnitureId =
   | 'furn_mat_armadio'
   | 'furn_mat_como'
   | 'furn_mat_telecamera'
+  | 'furn_mat_tenda'
   | 'furn_salone_madia'
   | 'furn_salone_cassettoni'
   | 'furn_salone_pensili_tv'
@@ -12767,6 +12768,26 @@ export function buildMappaModel(rawCfg: MappaDimensionsConfig): MappaModelState 
         groupRoleLabel: 'Camera Matrimoniale',
       };
     })(),
+    {
+      id: 'furn_mat_tenda',
+      kind: 'curtain',
+      roomId: 'camera_matrimoniale',
+      roomName: 'Camera Matrimoniale',
+      label: 'Tenda Bianca',
+      subtitle: 'Parete Ovest · tenda ondulata a soffitto davanti a Vetrata Camera Matrimoniale',
+      widthM: r3(matVetrataWidth + 0.16),
+      depthM: 0.08,
+      heightM: r3(H - 0.08),
+      baseY: 0.04,
+      spanX: 0.08,
+      spanZ: r3(matVetrataWidth + 0.16),
+      cx: r3(matWestX + 0.095),
+      cz: r3(matVetrataStartZ + matVetrataWidth / 2),
+      orientation: 'ovest',
+      curtainMode: 'drape',
+      colorHex: '#f8fafc',
+      linkedProductId: links.furn_mat_tenda,
+    },
     {
       id: 'furn_salone_madia',
       kind: 'sideboard',

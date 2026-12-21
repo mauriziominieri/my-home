@@ -326,29 +326,41 @@ function runDailyRemindersCore_(forceRun) {
       }
 
       if (r.isQuick) {
-        var quickStartIso =
-          normalizeIso_(r.alertStartDate) ||
+        var quickDueIso =
           normalizeIso_(r.customEndDate) ||
+          normalizeIso_(r.alertStartDate) ||
           normalizeIso_(r.startDate) ||
           todayIso;
+        var quickLeadDays = r.repeatDaily
+          ? Math.max(0, Number(r.leadDays) || 0)
+          : Math.max(1, Number(r.leadDays) || 0);
+        var quickStartIso = r.repeatDaily
+          ? normalizeIso_(r.alertStartDate) || quickDueIso
+          : addDurationToIso_(quickDueIso, 0, -(Number(r.leadMonths) || 0), -quickLeadDays);
         if (todayIso < quickStartIso) {
-          Logger.log('Saltato promemoria rapido "' + r.title + '": parte il ' + quickStartIso);
+          Logger.log('Saltato promemoria rapido "' + r.title + '": avviso dal ' + quickStartIso);
           return;
         }
-        if (!forceRun && !r.repeatDaily && r.lastNotifiedDate) {
-          Logger.log('Saltato promemoria rapido singolo "' + r.title + '": già notificato il ' + r.lastNotifiedDate);
-          return;
-        }
+        var quickDueParts = quickDueIso.split('-');
+        var quickDueUtc = Date.UTC(Number(quickDueParts[0]), Number(quickDueParts[1]) - 1, Number(quickDueParts[2]));
+        var quickDiffDays = Math.round((quickDueUtc - todayUtc) / 86400000);
+        var quickStatus = r.repeatDaily
+          ? 'ogni giorno'
+          : quickDiffDays < 0
+            ? 'SCADUTO da ' + Math.abs(quickDiffDays) + ' gg'
+            : quickDiffDays === 0
+              ? 'SCADE OGGI'
+              : quickDiffDays === 1
+                ? 'SCADE DOMANI'
+                : 'tra ' + quickDiffDays + ' gg';
         var quickTimeNote = r.dueTime ? ' ore ' + r.dueTime : '';
-        var quickRepeatNote = r.repeatDaily ? ' · ogni giorno' : ' · avviso singolo';
         var quickNotesPart = r.notes ? ' — ' + r.notes : '';
         var quickLine =
-          '• [Rapido] ' +
+          '• [' + quickStatus + '] ' +
           r.title +
-          ' (dal ' +
-          quickStartIso +
+          ' (' +
+          quickDueIso +
           quickTimeNote +
-          quickRepeatNote +
           ')' +
           quickNotesPart;
         if (r.notifyEmail !== false) {
@@ -366,11 +378,14 @@ function runDailyRemindersCore_(forceRun) {
       var dueIso =
         normalizeIso_(r.customEndDate) ||
         addDurationToIso_(startIso, Number(r.durationYears) || 0, Number(r.durationMonths) || 0, Number(r.durationDays) || 0);
+      var rawLeadMonths = Math.max(0, Number(r.leadMonths) || 0);
+      var rawLeadDays = Math.max(0, Number(r.leadDays) || 0);
+      var effectiveLeadDays = rawLeadMonths === 0 && rawLeadDays === 0 ? 1 : rawLeadDays;
       var warningStartIso = addDurationToIso_(
         dueIso,
         0,
-        -(Number(r.leadMonths) || 0),
-        -(Number(r.leadDays) || 0)
+        -rawLeadMonths,
+        -effectiveLeadDays
       );
 
       var dueParts = dueIso.split('-');

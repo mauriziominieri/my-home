@@ -41,7 +41,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 
 export type ReminderFilterMode = 'all' | 'recurring' | 'once';
-export type ReminderSortMode = 'default' | 'due_asc' | 'pct_desc' | 'title_asc';
+export type ReminderSortMode = 'pct_desc' | 'due_asc' | 'title_asc';
 export type ReminderViewMode = 'grid' | 'list';
 
 export interface ResolvedReminderEntry {
@@ -81,6 +81,10 @@ interface RemindersDesktopViewProps {
   onToggleHideCompleted: () => void;
   onlyWithAttachments: boolean;
   onToggleOnlyWithAttachments: () => void;
+  showRecurring: boolean;
+  onToggleShowRecurring: () => void;
+  showOnce: boolean;
+  onToggleShowOnce: () => void;
   showOtherSaved: boolean;
   onToggleShowOtherSaved: () => void;
   searchQuery: string;
@@ -99,7 +103,10 @@ interface RemindersDesktopViewProps {
   notifyEmail?: string;
   notifyWhatsapp?: string;
   onOpenNotificationsModal: () => void;
-  onOpenCreate: (defaultKind?: ReminderKind) => void;
+  onOpenCreate: (defaultKind?: ReminderKind, initialTitle?: string) => void;
+  onQuickAddSingle?: (rawTitle: string) => void;
+  addingFromSearch?: boolean;
+  quickAddDueDateLabel?: string;
   onOpenEdit: (entry: ResolvedReminderEntry) => void;
   onRequestDelete: (entry: ResolvedReminderEntry) => void;
   onRenewRecurring: (entry: ResolvedReminderEntry) => void;
@@ -148,6 +155,10 @@ export function RemindersDesktopView({
   onToggleHideCompleted,
   onlyWithAttachments,
   onToggleOnlyWithAttachments,
+  showRecurring,
+  onToggleShowRecurring,
+  showOnce,
+  onToggleShowOnce,
   showOtherSaved,
   onToggleShowOtherSaved,
   searchQuery,
@@ -167,6 +178,9 @@ export function RemindersDesktopView({
   notifyWhatsapp,
   onOpenNotificationsModal,
   onOpenCreate,
+  onQuickAddSingle,
+  addingFromSearch = false,
+  quickAddDueDateLabel,
   onOpenEdit,
   onRequestDelete,
   onRenewRecurring,
@@ -259,12 +273,12 @@ export function RemindersDesktopView({
       postponeMonths: r.postponeMonths,
       repeatDaily: r.repeatDaily,
     });
-    const actionLabel = isRec
-      ? stepShort
-        ? `Rinnova +${stepShort}`
-        : 'Rinnova'
-      : r.completed
-        ? 'Riapri'
+    const actionLabel = r.completed
+      ? 'Riapri'
+      : isRec
+        ? stepShort
+          ? `Rinnova +${stepShort}`
+          : 'Rinnova'
         : 'Segna fatto';
     const totalAttachments = entry.linkedDocs.length + (entry.qMeta ? 1 : 0);
     const links = r.links || [];
@@ -274,10 +288,10 @@ export function RemindersDesktopView({
     const isBusy = busyId === entry.key;
 
     const { Icon, iconBoxClass, cornerClass } = resolveEntryVisual(entry);
-    const cornerLabel = isRec
-      ? stepShort || 'Ciclo'
-      : r.completed
-        ? 'Completato'
+    const cornerLabel = r.completed
+      ? 'Completato'
+      : isRec
+        ? stepShort || 'Ciclo'
         : 'Singolo';
 
     const cardSurfaceClass = r.completed
@@ -531,11 +545,11 @@ export function RemindersDesktopView({
               disabled={isBusy}
               onClick={() => {
                 triggerHaptic('medium');
-                if (isRec) onRenewRecurring(entry);
+                if (!r.completed && isRec) onRenewRecurring(entry);
                 else onToggleOnce(entry);
               }}
               className={`w-full h-9 px-3.5 rounded-xl text-[12.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-                r.completed && !isRec
+                r.completed
                   ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
                   : isRec
                     ? isUrgent
@@ -546,7 +560,7 @@ export function RemindersDesktopView({
                     : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.38)] hover:brightness-105'
               }`}
             >
-              {r.completed && !isRec ? (
+              {r.completed ? (
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               ) : isRec ? (
                 <RefreshCw
@@ -598,12 +612,12 @@ export function RemindersDesktopView({
                 postponeMonths: r.postponeMonths,
                 repeatDaily: r.repeatDaily,
               });
-              const actionLabel = isRec
-                ? stepShort
-                  ? `Rinnova +${stepShort}`
-                  : 'Rinnova'
-                : r.completed
-                  ? 'Riapri'
+              const actionLabel = r.completed
+                ? 'Riapri'
+                : isRec
+                  ? stepShort
+                    ? `Rinnova +${stepShort}`
+                    : 'Rinnova'
                   : 'Fatto';
               const totalAttachments = entry.linkedDocs.length + (entry.qMeta ? 1 : 0);
               const links = r.links || [];
@@ -783,11 +797,11 @@ export function RemindersDesktopView({
                           disabled={isBusy}
                           onClick={() => {
                             triggerHaptic('medium');
-                            if (isRec) onRenewRecurring(entry);
+                            if (!r.completed && isRec) onRenewRecurring(entry);
                             else onToggleOnce(entry);
                           }}
                           className={`h-8 px-3 rounded-lg text-[12px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-                            r.completed && !isRec
+                            r.completed
                               ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
                               : isRec
                                 ? isUrgent
@@ -798,7 +812,7 @@ export function RemindersDesktopView({
                                 : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 hover:brightness-105'
                           }`}
                         >
-                          {r.completed && !isRec ? (
+                          {r.completed ? (
                             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                           ) : isRec ? (
                             <RefreshCw
@@ -1088,7 +1102,6 @@ export function RemindersDesktopView({
               aria-label="Ordinamento promemoria"
               className="h-9 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/70 dark:bg-spesa-canvas text-[12.5px] font-semibold text-slate-700 dark:text-stone-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400/45"
             >
-              <option value="default">Ordine predefinito</option>
               <option value="due_asc">Scadenza più vicina</option>
               <option value="pct_desc">Urgenza (%)</option>
               <option value="title_asc">Nome (A–Z)</option>
@@ -1180,61 +1193,151 @@ export function RemindersDesktopView({
         </div>
       </section>
 
-      {/* Section: Ricorrenti */}
-      {filterMode !== 'once' && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[12.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 tabular-nums">
-              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>Ricorrenti ({visibleRecurring.length})</span>
-            </h2>
-            <span className="text-[12px] font-medium text-slate-500 dark:text-stone-400">
-              Si rinnovano automaticamente alla prossima scadenza
-            </span>
-          </div>
-
-          {visibleRecurring.length > 0 ? (
-            viewMode === 'grid' ? (
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
-                {visibleRecurring.map(renderDesktopCard)}
+      {/* Quick-add single reminder when search finds zero matches */}
+      {searchQuery.trim() !== '' &&
+        visibleRecurring.length === 0 &&
+        visibleOnce.length === 0 &&
+        visibleOthers.length === 0 &&
+        onQuickAddSingle && (() => {
+          const cleanRaw = searchQuery.trim().replace(/\s+/g, ' ');
+          const displayTitle = cleanRaw.charAt(0).toUpperCase() + cleanRaw.slice(1);
+          return (
+            <section className="rounded-2xl border-[1.5px] border-dashed border-sky-400/80 dark:border-sky-400/55 bg-sky-50/75 dark:bg-sky-950/25 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <span className="w-10 h-10 rounded-xl border border-sky-200/90 dark:border-sky-500/35 bg-white dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 inline-flex items-center justify-center shrink-0">
+                  <Plus className="w-5 h-5 stroke-[2.4]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 truncate">
+                    Aggiungi &ldquo;{displayTitle}&rdquo;
+                  </div>
+                  <div className="text-[12px] text-slate-600 dark:text-stone-400">
+                    Nessun risultato · Singolo
+                    {quickAddDueDateLabel ? ` · domani ${quickAddDueDateLabel}` : ' · domani'} alle 09:00
+                  </div>
+                </div>
               </div>
-            ) : (
-              renderDesktopTable(visibleRecurring, true)
-            )
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-10 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
-              Nessun promemoria ricorrente trovato con i filtri attuali.
-            </div>
-          )}
-        </section>
-      )}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={readOnly || addingFromSearch}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenCreate('once', displayTitle);
+                  }}
+                  className="h-9 px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card hover:bg-slate-50 dark:hover:bg-spesa-subtle text-[12px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Modifica prima</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={readOnly || addingFromSearch}
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onQuickAddSingle(cleanRaw);
+                  }}
+                  className="h-9 px-4 rounded-xl bg-gradient-to-br from-sky-600 to-sky-500 dark:from-sky-500 dark:to-sky-400 text-white dark:text-stone-950 text-[12.5px] font-bold inline-flex items-center gap-1.5 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.42)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                >
+                  {addingFromSearch ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                  )}
+                  <span>Aggiungi</span>
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
       {/* Section: Singoli */}
       {filterMode !== 'recurring' && (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[12.5px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 inline-flex items-center gap-1.5 tabular-nums">
+          <button
+            type="button"
+            aria-expanded={showOnce}
+            onClick={() => {
+              triggerHaptic('light');
+              onToggleShowOnce();
+            }}
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-sky-200/75 dark:border-sky-500/20 hover:opacity-80 transition-opacity cursor-pointer"
+          >
+            <span className="text-[12.5px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 inline-flex items-center gap-1.5 tabular-nums">
               <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
               <span>Singoli ({visibleOnce.length})</span>
-            </h2>
-            <span className="text-[12px] font-medium text-slate-500 dark:text-stone-400">
-              Attività una tantum da completare una sola volta
             </span>
-          </div>
+            <span className="flex items-center gap-2 shrink-0">
+              <span className="text-[12px] font-medium text-slate-500 dark:text-stone-400">
+                Attività una tantum da completare una sola volta
+              </span>
+              {showOnce ? (
+                <ChevronUp className="w-4 h-4 text-sky-700/80 dark:text-sky-300/80 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-sky-700/80 dark:text-sky-300/80 shrink-0" />
+              )}
+            </span>
+          </button>
 
-          {visibleOnce.length > 0 ? (
-            viewMode === 'grid' ? (
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
-                {visibleOnce.map(renderDesktopCard)}
-              </div>
+          {showOnce &&
+            (visibleOnce.length > 0 ? (
+              viewMode === 'grid' ? (
+                <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+                  {visibleOnce.map(renderDesktopCard)}
+                </div>
+              ) : (
+                renderDesktopTable(visibleOnce, false)
+              )
             ) : (
-              renderDesktopTable(visibleOnce, false)
-            )
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-10 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
-              Nessun promemoria singolo trovato con i filtri attuali.
-            </div>
-          )}
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-10 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun promemoria singolo trovato con i filtri attuali.
+              </div>
+            ))}
+        </section>
+      )}
+
+      {/* Section: Ricorrenti */}
+      {filterMode !== 'once' && (
+        <section className="space-y-3">
+          <button
+            type="button"
+            aria-expanded={showRecurring}
+            onClick={() => {
+              triggerHaptic('light');
+              onToggleShowRecurring();
+            }}
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-emerald-200/75 dark:border-emerald-500/20 hover:opacity-80 transition-opacity cursor-pointer"
+          >
+            <span className="text-[12.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 tabular-nums">
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>Ricorrenti ({visibleRecurring.length})</span>
+            </span>
+            <span className="flex items-center gap-2 shrink-0">
+              <span className="text-[12px] font-medium text-slate-500 dark:text-stone-400">
+                Si rinnovano automaticamente alla prossima scadenza
+              </span>
+              {showRecurring ? (
+                <ChevronUp className="w-4 h-4 text-emerald-700/80 dark:text-emerald-300/80 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-emerald-700/80 dark:text-emerald-300/80 shrink-0" />
+              )}
+            </span>
+          </button>
+
+          {showRecurring &&
+            (visibleRecurring.length > 0 ? (
+              viewMode === 'grid' ? (
+                <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+                  {visibleRecurring.map(renderDesktopCard)}
+                </div>
+              ) : (
+                renderDesktopTable(visibleRecurring, true)
+              )
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-10 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun promemoria ricorrente trovato con i filtri attuali.
+              </div>
+            ))}
         </section>
       )}
 
@@ -1243,20 +1346,20 @@ export function RemindersDesktopView({
         <section className="pt-1">
           <button
             type="button"
+            aria-expanded={showOtherSaved}
             onClick={() => {
               triggerHaptic('light');
               onToggleShowOtherSaved();
             }}
-            className="w-full min-h-[44px] flex items-center justify-between px-4 rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-white/85 dark:bg-spesa-card/75 text-[13px] font-semibold text-slate-700 dark:text-stone-200 hover:bg-white dark:hover:bg-spesa-card transition-colors cursor-pointer"
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-slate-200/90 dark:border-spesa-border text-[12.5px] font-bold uppercase tracking-wider text-slate-600 dark:text-stone-300 hover:opacity-80 transition-opacity cursor-pointer"
           >
-            <span>
-              Altri promemoria salvati (
-              <span className="font-mono tabular-nums">{visibleOthers.length}</span>)
+            <span className="tabular-nums">
+              Completati ({visibleOthers.length})
             </span>
             {showOtherSaved ? (
-              <ChevronUp className="w-4 h-4" />
+              <ChevronUp className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
             ) : (
-              <ChevronDown className="w-4 h-4" />
+              <ChevronDown className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
             )}
           </button>
 

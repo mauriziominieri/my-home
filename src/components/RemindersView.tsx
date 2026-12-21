@@ -5,20 +5,19 @@ import {
   AlertCircle,
   ArrowUpDown,
   BatteryCharging,
-  Beef,
   Bell,
   Car,
   Check,
   ChevronDown,
   ChevronUp,
-  Droplets,
   ExternalLink,
   FolderOpen,
-  Gift,
   Home,
   LayoutGrid,
   Link2,
   List,
+  Mail,
+  MessageCircle,
   Paperclip,
   Pencil,
   Plus,
@@ -29,7 +28,6 @@ import {
   Settings,
   Trash2,
   Upload,
-  Wind,
   X,
 } from 'lucide-react';
 import { triggerHaptic } from '../utils/haptics';
@@ -155,6 +153,12 @@ function computeNextIso(
   const baseDt = parseIsoLocalDate(baseIso) || new Date();
   const nextDt = addDurationToDate(baseDt, years, months, days);
   return toIsoLocalDate(nextDt);
+}
+
+function formatQuickReminderTitle(raw: string): string {
+  const clean = raw.trim().replace(/\s+/g, ' ');
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
 function formatRepeatLabel(r: Pick<HomeReminderRecord, 'durationYears' | 'durationMonths' | 'durationDays'>): string {
@@ -391,7 +395,7 @@ function buildEffectiveReminderForSlot(
     renewable: slot.kind === 'recurring',
     notifyEnabled: true,
     leadMonths: 0,
-    leadDays: slot.kind === 'recurring' ? 14 : 0,
+    leadDays: 1,
     notifyEmail: true,
     notifyWhatsapp: false,
     completed: false,
@@ -467,6 +471,9 @@ interface EditorState {
   newLinkLabel: string;
   newLinkUrl: string;
   category: ReminderCategory;
+  notifyEmail: boolean;
+  notifyWhatsapp: boolean;
+  leadDays: string;
 }
 
 const REPEAT_PRESETS: { label: string; years: number; months: number; days: number }[] = [
@@ -478,7 +485,7 @@ const REPEAT_PRESETS: { label: string; years: number; months: number; days: numb
   { label: '4 anni e 6 mesi', years: 4, months: 6, days: 0 },
 ];
 
-type SortMode = 'default' | 'due_asc' | 'pct_desc' | 'title_asc';
+type SortMode = 'pct_desc' | 'due_asc' | 'title_asc';
 type ViewMode = 'grid' | 'list';
 const VIEW_MODE_STORAGE_KEY = 'myhome_reminders_view_mode';
 
@@ -512,7 +519,7 @@ export function RemindersView({
   onSaveNotifyConfig,
 }: RemindersViewProps) {
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
-  const [sortMode, setSortMode] = useState<SortMode>('default');
+  const [sortMode, setSortMode] = useState<SortMode>('due_asc');
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     notifyConfig.preferredViewMode === 'list' || notifyConfig.preferredViewMode === 'grid'
       ? notifyConfig.preferredViewMode
@@ -565,7 +572,17 @@ export function RemindersView({
   const [draftAutoDigest, setDraftAutoDigest] = useState(Boolean(notifyConfig.autoEmailOnOpen));
   const [savingNotify, setSavingNotify] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchPortalRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchOpenRef = useRef(false);
+  const kbOpenedDuringSearchRef = useRef(false);
+  const searchBlurCloseTimerRef = useRef<number | null>(null);
+  const searchActionPressedRef = useRef(false);
+  searchOpenRef.current = searchOpen;
   const [openAttachmentsMap, setOpenAttachmentsMap] = useState<Record<string, boolean>>({});
+  const [showRecurring, setShowRecurring] = useState(true);
+  const [showOnce, setShowOnce] = useState(true);
   const [showOtherSaved, setShowOtherSaved] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -574,7 +591,96 @@ export function RemindersView({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err' | 'info'; text: string } | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [savingEditor, setSavingEditor] = useState(false);
+  const [addingFromSearch, setAddingFromSearch] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ResolvedEntry | null>(null);
+
+  const closeMobileSearch = () => {
+    if (searchBlurCloseTimerRef.current !== null) {
+      window.clearTimeout(searchBlurCloseTimerRef.current);
+      searchBlurCloseTimerRef.current = null;
+    }
+    kbOpenedDuringSearchRef.current = false;
+    searchOpenRef.current = false;
+    searchInputRef.current?.blur();
+    setSearchOpen(false);
+  };
+
+  useEffect(() => {
+    const portalEl = searchPortalRef.current;
+    if (!searchOpen || typeof window === 'undefined' || !portalEl) {
+      if (portalEl) {
+        portalEl.style.top = '';
+        portalEl.style.height = '';
+        delete portalEl.dataset.kb;
+      }
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeMobileSearch();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    const vv = window.visualViewport;
+    if (!vv) {
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+
+    let rafId: number | null = null;
+    const applyViewport = () => {
+      rafId = null;
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const height = Math.max(220, Math.round(vv.height));
+      const kbHeight = window.innerHeight - vv.height;
+      const kbOpen = kbHeight > 100;
+      portalEl.style.top = `${top}px`;
+      portalEl.style.height = `${height}px`;
+      portalEl.dataset.kb = kbOpen ? '1' : '0';
+
+      if (kbOpen) {
+        kbOpenedDuringSearchRef.current = true;
+        if (searchBlurCloseTimerRef.current !== null) {
+          window.clearTimeout(searchBlurCloseTimerRef.current);
+          searchBlurCloseTimerRef.current = null;
+        }
+      } else if (
+        kbOpenedDuringSearchRef.current &&
+        kbHeight <= 60 &&
+        searchOpenRef.current &&
+        !searchActionPressedRef.current
+      ) {
+        kbOpenedDuringSearchRef.current = false;
+        closeMobileSearch();
+      }
+    };
+
+    const scheduleViewportSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(applyViewport);
+    };
+
+    applyViewport();
+    const settleTimers = [100, 260].map((ms) => window.setTimeout(scheduleViewportSync, ms));
+    vv.addEventListener('resize', scheduleViewportSync);
+    vv.addEventListener('scroll', scheduleViewportSync);
+    window.addEventListener('resize', scheduleViewportSync);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      settleTimers.forEach((t) => window.clearTimeout(t));
+      vv.removeEventListener('resize', scheduleViewportSync);
+      vv.removeEventListener('scroll', scheduleViewportSync);
+      window.removeEventListener('resize', scheduleViewportSync);
+      portalEl.style.top = '';
+      portalEl.style.height = '';
+      delete portalEl.dataset.kb;
+    };
+  }, [searchOpen]);
 
   useEffect(() => {
     if (settingsOpen) {
@@ -603,6 +709,7 @@ export function RemindersView({
     const usedIds = new Set<string>();
     const recurring: ResolvedEntry[] = [];
     const once: ResolvedEntry[] = [];
+    const completed: ResolvedEntry[] = [];
 
     const docCountByReminder = (r: HomeReminderRecord) =>
       getLinkedDocumentsForReminder(allDocuments, r.id, r.quietanzaDocId, r.sourceDocId).length;
@@ -631,40 +738,65 @@ export function RemindersView({
         qMeta,
         lifecycle,
       };
-      if (slot.kind === 'recurring') recurring.push(entry);
+      if (effective.completed) completed.push(entry);
+      else if (slot.kind === 'recurring') recurring.push(entry);
       else once.push(entry);
     }
 
-    const others: ResolvedEntry[] = reminders
-      .filter((r) => !usedIds.has(r.id))
-      .map((r) => {
-        const isRec = Boolean(
-          r.renewable || r.repeatDaily || (typeof r.postponeMonths === 'number' && r.postponeMonths > 0)
-        );
-        const linkedDocs = getLinkedDocumentsForReminder(allDocuments, r.id, r.quietanzaDocId, r.sourceDocId);
-        const qMeta = resolveQuietanzaMeta(r, allDocuments);
-        return {
-          key: r.id,
-          reminder: r,
-          kind: (isRec ? 'recurring' : 'once') as ReminderKind,
-          isVirtual: false,
-          linkedDocs,
-          qMeta,
-          lifecycle: computeReminderLifecycle(r, todayIso, carProfile.currentKm),
-        };
-      })
-      .sort((a, b) => {
-        if (a.reminder.completed !== b.reminder.completed) return a.reminder.completed ? 1 : -1;
+    const extraActiveRecurring: ResolvedEntry[] = [];
+    const extraActiveOnce: ResolvedEntry[] = [];
+
+    for (const r of reminders) {
+      if (usedIds.has(r.id)) continue;
+      const isRec = Boolean(
+        r.renewable || r.repeatDaily || (typeof r.postponeMonths === 'number' && r.postponeMonths > 0)
+      );
+      const linkedDocs = getLinkedDocumentsForReminder(allDocuments, r.id, r.quietanzaDocId, r.sourceDocId);
+      const qMeta = resolveQuietanzaMeta(r, allDocuments);
+      const entry: ResolvedEntry = {
+        key: r.id,
+        reminder: r,
+        kind: (isRec ? 'recurring' : 'once') as ReminderKind,
+        isVirtual: false,
+        linkedDocs,
+        qMeta,
+        lifecycle: computeReminderLifecycle(r, todayIso, carProfile.currentKm),
+      };
+      if (r.completed) completed.push(entry);
+      else if (isRec) extraActiveRecurring.push(entry);
+      else extraActiveOnce.push(entry);
+    }
+
+    const compareByDueAsc = (a: ResolvedEntry, b: ResolvedEntry) => {
+      if (a.lifecycle.remainingDays !== b.lifecycle.remainingDays) {
         return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
-      });
+      }
+      const aTime = normalizeTimeHHMM(a.reminder.dueTime) || '23:59';
+      const bTime = normalizeTimeHHMM(b.reminder.dueTime) || '23:59';
+      if (aTime !== bTime) return aTime.localeCompare(bTime);
+      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
+    };
+
+    const compareByUrgencyDesc = (a: ResolvedEntry, b: ResolvedEntry) => {
+      const aPct = formatReminderProgressPct(a.lifecycle, a.reminder.completed);
+      const bPct = formatReminderProgressPct(b.lifecycle, b.reminder.completed);
+      if (aPct !== bPct) return bPct - aPct;
+      return compareByDueAsc(a, b);
+    };
+
+    const allActiveRecurring = [...recurring, ...extraActiveRecurring].sort(compareByUrgencyDesc);
+    const allActiveOnce = [...once, ...extraActiveOnce].sort(compareByDueAsc);
+    completed.sort((a, b) => {
+      const aDate = normalizeReminderDateIso(a.reminder.completedDate) || '';
+      const bDate = normalizeReminderDateIso(b.reminder.completedDate) || '';
+      if (aDate !== bDate) return bDate.localeCompare(aDate);
+      return compareByDueAsc(a, b);
+    });
 
     return {
-      recurringEntries: recurring,
-      onceEntries: [...once].sort((a, b) => {
-        if (a.reminder.completed !== b.reminder.completed) return a.reminder.completed ? 1 : -1;
-        return 0;
-      }),
-      otherEntries: others,
+      recurringEntries: allActiveRecurring,
+      onceEntries: allActiveOnce,
+      otherEntries: completed,
     };
   }, [reminders, allDocuments, todayIso, carProfile.currentKm]);
 
@@ -701,16 +833,31 @@ export function RemindersView({
     return hay.includes(q);
   };
 
-  const sortEntries = (list: ResolvedEntry[]) => {
-    if (sortMode === 'default') return list;
+  const sortEntries = (list: ResolvedEntry[], preserveCompletedOrder = false) => {
+    if (preserveCompletedOrder && sortMode === 'due_asc') return list;
     return [...list].sort((a, b) => {
       if (a.reminder.completed !== b.reminder.completed) return a.reminder.completed ? 1 : -1;
-      if (sortMode === 'due_asc') return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
+      if (sortMode === 'due_asc') {
+        if (a.lifecycle.remainingDays !== b.lifecycle.remainingDays) {
+          return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
+        }
+        const aTime = normalizeTimeHHMM(a.reminder.dueTime) || '23:59';
+        const bTime = normalizeTimeHHMM(b.reminder.dueTime) || '23:59';
+        if (aTime !== bTime) return aTime.localeCompare(bTime);
+        return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
+      }
       if (sortMode === 'pct_desc') {
-        return (
+        const diff =
           formatReminderProgressPct(b.lifecycle, b.reminder.completed) -
-          formatReminderProgressPct(a.lifecycle, a.reminder.completed)
-        );
+          formatReminderProgressPct(a.lifecycle, a.reminder.completed);
+        if (diff !== 0) return diff;
+        if (a.lifecycle.remainingDays !== b.lifecycle.remainingDays) {
+          return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
+        }
+        const aTime = normalizeTimeHHMM(a.reminder.dueTime) || '23:59';
+        const bTime = normalizeTimeHHMM(b.reminder.dueTime) || '23:59';
+        if (aTime !== bTime) return aTime.localeCompare(bTime);
+        return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
       }
       return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
     });
@@ -731,14 +878,15 @@ export function RemindersView({
           if (filterMode === 'recurring' && entry.kind !== 'recurring') return false;
           if (filterMode === 'once' && entry.kind !== 'once') return false;
           return matchesFilters(entry);
-        })
+        }),
+        true
       ),
     [filterMode, otherEntries, searchQuery, sortMode, onlyUrgent, hideCompleted, onlyWithAttachments]
   );
 
   const activeSettingsFilterCount =
     (filterMode !== 'all' ? 1 : 0) +
-    (sortMode !== 'default' ? 1 : 0) +
+    (sortMode !== 'due_asc' ? 1 : 0) +
     (onlyUrgent ? 1 : 0) +
     (hideCompleted ? 1 : 0) +
     (onlyWithAttachments ? 1 : 0) +
@@ -746,7 +894,7 @@ export function RemindersView({
 
   function resetAllFilters() {
     setFilterMode('all');
-    setSortMode('default');
+    setSortMode('due_asc');
     setOnlyUrgent(false);
     setHideCompleted(false);
     setOnlyWithAttachments(false);
@@ -845,11 +993,12 @@ export function RemindersView({
       return;
     }
     const r = entry.reminder;
+    const isRec = entry.kind === 'recurring';
     const nextCompleted = !r.completed;
     const payload: Omit<HomeReminderRecord, 'id'> = {
       ...stripIdForSave(r),
-      renewable: false,
-      repeatDaily: false,
+      renewable: isRec,
+      repeatDaily: isRec ? Boolean(r.repeatDaily) : false,
       completed: nextCompleted,
       completedDate: nextCompleted ? todayIso : undefined,
       lastNotifiedDate: nextCompleted ? todayIso : undefined,
@@ -876,7 +1025,7 @@ export function RemindersView({
     }
   }
 
-  function openCreateModal(defaultKind: ReminderKind = 'recurring') {
+  function openCreateModal(defaultKind: ReminderKind = 'once', initialTitle = '') {
     if (readOnly) {
       setNotice({ tone: 'info', text: 'Modalità sola lettura attiva.' });
       return;
@@ -887,8 +1036,11 @@ export function RemindersView({
       isVirtual: false,
       original: null,
       kind: defaultKind,
-      title: '',
-      dueDate: defaultKind === 'recurring' ? computeNextIso(todayIso, 0, 3, 0) : todayIso,
+      title: initialTitle,
+      dueDate:
+        defaultKind === 'recurring'
+          ? computeNextIso(todayIso, 0, 3, 0)
+          : computeNextIso(todayIso, 0, 0, 1),
       dueTime: '09:00',
       durationYears: 0,
       durationMonths: defaultKind === 'recurring' ? 3 : 0,
@@ -900,7 +1052,61 @@ export function RemindersView({
       newLinkLabel: '',
       newLinkUrl: '',
       category: 'altro',
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      leadDays: '1',
     });
+  }
+
+  async function handleQuickAddFromSearch(rawTitle: string) {
+    if (readOnly) {
+      setNotice({ tone: 'info', text: 'Modalità sola lettura attiva.' });
+      return;
+    }
+    const title = formatQuickReminderTitle(rawTitle);
+    if (!title || addingFromSearch) return;
+    const dueIso = computeNextIso(todayIso, 0, 0, 1);
+    const dueTime = '09:00';
+    const payload: Omit<HomeReminderRecord, 'id'> = {
+      title,
+      category: 'altro',
+      startDate: todayIso,
+      customEndDate: dueIso,
+      alertStartDate: dueIso,
+      dueTime,
+      targetAtMs: computeLocalTargetMs(dueIso, dueTime),
+      durationYears: 0,
+      durationMonths: 0,
+      durationDays: 0,
+      renewable: false,
+      isQuick: true,
+      repeatDaily: false,
+      postponeMonths: undefined,
+      notifyEnabled: true,
+      leadMonths: 0,
+      leadDays: 1,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      completed: false,
+    };
+
+    setAddingFromSearch(true);
+    try {
+      await onAddReminder(payload, { skipAutoDocCreation: true });
+      setSearchQuery('');
+      if (searchOpenRef.current) closeMobileSearch();
+      setNotice({
+        tone: 'ok',
+        text: `Promemoria "${title}" aggiunto (domani ${formatIsoToItDate(dueIso)} alle 09:00).`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore nel salvataggio.',
+      });
+    } finally {
+      setAddingFromSearch(false);
+    }
   }
 
   function openEditModal(entry: ResolvedEntry) {
@@ -928,6 +1134,11 @@ export function RemindersView({
       newLinkLabel: '',
       newLinkUrl: '',
       category: r.category || 'altro',
+      notifyEmail: r.notifyEnabled !== false && Boolean(r.notifyEmail),
+      notifyWhatsapp: r.notifyEnabled !== false && Boolean(r.notifyWhatsapp),
+      leadDays: String(
+        Math.max(1, Math.round((r.leadMonths || 0) * 30 + (r.leadDays || 0)))
+      ),
     });
   }
 
@@ -990,7 +1201,7 @@ export function RemindersView({
           startDate: todayIso,
           notifyEnabled: true,
           leadMonths: 0,
-          leadDays: isRec ? 14 : 0,
+          leadDays: 1,
           notifyEmail: true,
           notifyWhatsapp: false,
           renewable: isRec,
@@ -1009,6 +1220,15 @@ export function RemindersView({
       alertStartDate: !isRec ? dueIso : base.alertStartDate,
       dueTime,
       targetAtMs: !isRec ? computeLocalTargetMs(dueIso, dueTime || '09:00') : undefined,
+      notifyEnabled: editor.notifyEmail || editor.notifyWhatsapp,
+      notifyEmail: editor.notifyEmail,
+      notifyWhatsapp: editor.notifyWhatsapp,
+      leadMonths: 0,
+      leadDays: (() => {
+        const parsed = Number(editor.leadDays);
+        if (!Number.isFinite(parsed)) return 1;
+        return Math.min(365, Math.max(1, Math.round(parsed)));
+      })(),
       durationYears: years,
       durationMonths: months,
       durationDays: days,
@@ -1029,6 +1249,13 @@ export function RemindersView({
     try {
       if (editor.mode === 'create' || editor.isVirtual || !editor.targetId) {
         await onAddReminder(payload, { skipAutoDocCreation: true });
+        if (
+          editor.mode === 'create' &&
+          searchQuery.trim() !== '' &&
+          title.toLowerCase() === searchQuery.trim().replace(/\s+/g, ' ').toLowerCase()
+        ) {
+          setSearchQuery('');
+        }
         setNotice({ tone: 'ok', text: `Promemoria "${title}" salvato.` });
       } else {
         await onUpdateReminder(editor.targetId, payload);
@@ -1247,60 +1474,6 @@ export function RemindersView({
     const isRec = entry.kind === 'recurring';
     const titleLower = (r.title || '').toLowerCase();
 
-    if (entry.slotKey === 'batteria_auto' || isCarBatteryReminder(r)) {
-      return {
-        Icon: BatteryCharging,
-        iconBoxClass:
-          'bg-gradient-to-br from-amber-500/20 to-rose-500/10 dark:from-amber-400/25 dark:to-rose-500/15 text-amber-700 dark:text-amber-300 border-amber-300/70 dark:border-amber-400/35',
-        cornerClass:
-          'bg-amber-50/90 dark:bg-amber-500/18 text-amber-800 dark:text-amber-200 border-amber-200/90 dark:border-amber-400/30',
-      };
-    }
-    if (entry.slotKey === 'bollo_auto' || r.sourceCarDeadlineKey === 'bollo' || /\bbollo\b/.test(titleLower)) {
-      return {
-        Icon: Car,
-        iconBoxClass:
-          'bg-gradient-to-br from-orange-500/18 to-amber-500/10 dark:from-orange-400/25 dark:to-amber-500/12 text-orange-700 dark:text-orange-300 border-orange-300/70 dark:border-orange-400/35',
-        cornerClass:
-          'bg-orange-50/90 dark:bg-orange-500/18 text-orange-800 dark:text-orange-200 border-orange-200/90 dark:border-orange-400/30',
-      };
-    }
-    if (entry.slotKey === 'bottega_carne' || /\bbottega\b|\bcarne\b/.test(titleLower)) {
-      return {
-        Icon: Beef,
-        iconBoxClass:
-          'bg-gradient-to-br from-rose-500/18 to-rose-400/8 dark:from-rose-400/25 dark:to-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-300/70 dark:border-rose-400/35',
-        cornerClass:
-          'bg-rose-50/90 dark:bg-rose-500/18 text-rose-800 dark:text-rose-200 border-rose-200/90 dark:border-rose-400/30',
-      };
-    }
-    if (entry.slotKey === 'filtro_brocca' || /\bbrocca\b/.test(titleLower)) {
-      return {
-        Icon: Droplets,
-        iconBoxClass:
-          'bg-gradient-to-br from-sky-500/18 to-cyan-400/10 dark:from-sky-400/25 dark:to-cyan-500/12 text-sky-700 dark:text-sky-300 border-sky-300/70 dark:border-sky-400/35',
-        cornerClass:
-          'bg-sky-50/90 dark:bg-sky-500/18 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-400/30',
-      };
-    }
-    if (entry.slotKey === 'filtro_vmc' || /\b(vmc|mvc)\b/.test(titleLower)) {
-      return {
-        Icon: Wind,
-        iconBoxClass:
-          'bg-gradient-to-br from-teal-500/18 to-emerald-400/10 dark:from-teal-400/25 dark:to-emerald-500/12 text-teal-700 dark:text-teal-300 border-teal-300/70 dark:border-teal-400/35',
-        cornerClass:
-          'bg-teal-50/90 dark:bg-teal-500/18 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-400/30',
-      };
-    }
-    if (entry.slotKey === 'incarta_regali' || /\bregali\b|\bincarta\b/.test(titleLower)) {
-      return {
-        Icon: Gift,
-        iconBoxClass:
-          'bg-gradient-to-br from-fuchsia-500/18 to-rose-400/10 dark:from-fuchsia-400/25 dark:to-rose-500/12 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-300/70 dark:border-fuchsia-400/35',
-        cornerClass:
-          'bg-fuchsia-50/90 dark:bg-fuchsia-500/18 text-fuchsia-800 dark:text-fuchsia-200 border-fuchsia-200/90 dark:border-fuchsia-400/30',
-      };
-    }
     if (entry.slotKey === 'mutuo_casa' || r.category === 'casa_mutuo' || /\bmutuo\b/.test(titleLower)) {
       return {
         Icon: Home,
@@ -1341,7 +1514,13 @@ export function RemindersView({
       postponeMonths: r.postponeMonths,
       repeatDaily: r.repeatDaily,
     });
-    const doneBtnLabel = isRec ? (stepShort ? `Rinnova +${stepShort}` : 'Rinnova') : r.completed ? 'Riapri' : 'Fatto';
+    const doneBtnLabel = r.completed
+      ? 'Riapri'
+      : isRec
+        ? stepShort
+          ? `Rinnova +${stepShort}`
+          : 'Rinnova'
+        : 'Fatto';
     const totalAttachments = entry.linkedDocs.length + (entry.qMeta ? 1 : 0);
     const links = r.links || [];
     const attachmentsOpen = Boolean(openAttachmentsMap[entry.key]);
@@ -1349,10 +1528,10 @@ export function RemindersView({
     const isWarning = !r.completed && !isUrgent && pct >= 70;
 
     const { Icon, iconBoxClass, cornerClass } = resolveEntryVisual(entry);
-    const cornerLabel = isRec
-      ? stepShort || 'Ciclo'
-      : r.completed
-        ? 'Fatto'
+    const cornerLabel = r.completed
+      ? 'Fatto'
+      : isRec
+        ? stepShort || 'Ciclo'
         : 'Singolo';
 
     const cardSurfaceClass = r.completed
@@ -1531,11 +1710,11 @@ export function RemindersView({
                 disabled={busyId === entry.key}
                 onClick={() => {
                   triggerHaptic('medium');
-                  if (isRec) void handleMarkRecurringDone(entry);
+                  if (!r.completed && isRec) void handleMarkRecurringDone(entry);
                   else void handleToggleOnce(entry);
                 }}
                 className={`w-full min-h-[34px] px-2 rounded-xl text-[11.5px] sm:text-[12px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-all cursor-pointer disabled:opacity-50 ${
-                  r.completed && !isRec
+                  r.completed
                     ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
                     : isRec
                       ? isUrgent
@@ -1546,7 +1725,7 @@ export function RemindersView({
                       : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.38)] hover:brightness-105'
                 }`}
               >
-                {r.completed && !isRec ? (
+                {r.completed ? (
                   <RotateCcw className="w-3 h-3 shrink-0" />
                 ) : isRec ? (
                   <RefreshCw
@@ -1736,11 +1915,11 @@ export function RemindersView({
                 disabled={busyId === entry.key}
                 onClick={() => {
                   triggerHaptic('medium');
-                  if (isRec) void handleMarkRecurringDone(entry);
+                  if (!r.completed && isRec) void handleMarkRecurringDone(entry);
                   else void handleToggleOnce(entry);
                 }}
                 className={`flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl text-[13.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer disabled:opacity-50 ${
-                  r.completed && !isRec
+                  r.completed
                     ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
                     : isRec
                       ? isUrgent
@@ -1751,7 +1930,7 @@ export function RemindersView({
                       : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.4)] hover:brightness-105'
                 }`}
               >
-                {r.completed && !isRec ? (
+                {r.completed ? (
                   <RotateCcw className="w-4 h-4 shrink-0" />
                 ) : isRec ? (
                   <RefreshCw
@@ -1882,6 +2061,10 @@ export function RemindersView({
         onToggleHideCompleted={() => setHideCompleted((v) => !v)}
         onlyWithAttachments={onlyWithAttachments}
         onToggleOnlyWithAttachments={() => setOnlyWithAttachments((v) => !v)}
+        showRecurring={showRecurring}
+        onToggleShowRecurring={() => setShowRecurring((v) => !v)}
+        showOnce={showOnce}
+        onToggleShowOnce={() => setShowOnce((v) => !v)}
         showOtherSaved={showOtherSaved}
         onToggleShowOtherSaved={() => setShowOtherSaved((v) => !v)}
         searchQuery={searchQuery}
@@ -1902,7 +2085,10 @@ export function RemindersView({
         notifyEmail={notifyConfig.defaultEmail}
         notifyWhatsapp={notifyConfig.whatsappPhone}
         onOpenNotificationsModal={() => setSettingsOpen(true)}
-        onOpenCreate={(kind) => openCreateModal(kind)}
+        onOpenCreate={(kind, initialTitle) => openCreateModal(kind, initialTitle)}
+        onQuickAddSingle={(rawTitle) => void handleQuickAddFromSearch(rawTitle)}
+        addingFromSearch={addingFromSearch}
+        quickAddDueDateLabel={formatIsoToItCompactDate(computeNextIso(todayIso, 0, 0, 1))}
         onOpenEdit={openEditModal}
         onRequestDelete={setPendingDelete}
         onRenewRecurring={(entry) => void handleMarkRecurringDone(entry)}
@@ -2024,63 +2210,151 @@ export function RemindersView({
         </div>
       )}
 
-      {/* Section: Ricorrenti */}
-      {filterMode !== 'once' && (
-        <section className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[12.5px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 tabular-nums">
-              Ricorrenti ({visibleRecurring.length})
-            </h2>
-            <span className="text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
-              Si ripetono ogni X tempo
-            </span>
-          </div>
-
-          {visibleRecurring.length > 0 ? (
-            <div
-              className={
-                viewMode === 'grid'
-                  ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
-                  : 'grid grid-cols-1 gap-3'
-              }
-            >
-              {visibleRecurring.map((entry) => renderEntryCard(entry))}
+      {/* Quick-add card in mobile list view when search has zero matches */}
+      {!searchOpen &&
+        searchQuery.trim() !== '' &&
+        visibleRecurring.length === 0 &&
+        visibleOnce.length === 0 &&
+        visibleOthers.length === 0 && (() => {
+          const quickTitle = formatQuickReminderTitle(searchQuery);
+          const tomorrowCompact = formatIsoToItCompactDate(computeNextIso(todayIso, 0, 0, 1));
+          return (
+            <div className="rounded-2xl border-[1.5px] border-dashed border-sky-500/75 dark:border-sky-400/60 bg-sky-50/75 dark:bg-sky-950/30 p-3 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={readOnly || addingFromSearch}
+                onClick={() => {
+                  triggerHaptic('medium');
+                  void handleQuickAddFromSearch(searchQuery);
+                }}
+                className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer disabled:opacity-50 active:scale-[0.985] transition-transform"
+              >
+                <span className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-sky-500/35 bg-white dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 inline-flex items-center justify-center shrink-0">
+                  {addingFromSearch ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-stone-100 truncate">
+                    {quickTitle}
+                  </div>
+                  <div className="text-[11.5px] text-slate-600 dark:text-stone-400 truncate">
+                    Singolo · domani {tomorrowCompact} · 09:00
+                  </div>
+                </div>
+                <span className="text-[12.5px] font-bold text-sky-700 dark:text-sky-300 shrink-0 inline-flex items-center gap-1">
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Aggiungi</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={readOnly || addingFromSearch}
+                onClick={() => {
+                  triggerHaptic('light');
+                  openCreateModal('once', quickTitle);
+                }}
+                aria-label="Modifica prima di aggiungere"
+                title="Modifica prima di aggiungere"
+                className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-sky-500/35 bg-white/90 dark:bg-spesa-card text-sky-700 dark:text-sky-300 inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
             </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
-              Nessun promemoria ricorrente trovato.
-            </div>
-          )}
-        </section>
-      )}
+          );
+        })()}
 
       {/* Section: Singoli */}
       {filterMode !== 'recurring' && (
         <section className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-[12.5px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-300 tabular-nums">
+          <button
+            type="button"
+            aria-expanded={showOnce}
+            onClick={() => {
+              triggerHaptic('light');
+              setShowOnce((prev) => !prev);
+            }}
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-sky-200/75 dark:border-sky-500/20 hover:opacity-80 transition-opacity active:opacity-65 cursor-pointer"
+          >
+            <span className="text-[12.5px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-300 tabular-nums">
               Singoli ({visibleOnce.length})
-            </h2>
-            <span className="text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
-              Una sola volta
             </span>
-          </div>
+            <span className="flex items-center gap-2 shrink-0">
+              <span className="text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
+                Una sola volta
+              </span>
+              {showOnce ? (
+                <ChevronUp className="w-4 h-4 text-sky-700/80 dark:text-sky-300/80 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-sky-700/80 dark:text-sky-300/80 shrink-0" />
+              )}
+            </span>
+          </button>
 
-          {visibleOnce.length > 0 ? (
-            <div
-              className={
-                viewMode === 'grid'
-                  ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
-                  : 'grid grid-cols-1 gap-3'
-              }
-            >
-              {visibleOnce.map((entry) => renderEntryCard(entry))}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
-              Nessun promemoria singolo trovato.
-            </div>
-          )}
+          {showOnce &&
+            (visibleOnce.length > 0 ? (
+              <div
+                className={
+                  viewMode === 'grid'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
+                {visibleOnce.map((entry) => renderEntryCard(entry))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun promemoria singolo trovato.
+              </div>
+            ))}
+        </section>
+      )}
+
+      {/* Section: Ricorrenti */}
+      {filterMode !== 'once' && (
+        <section className="space-y-2.5 pt-1">
+          <button
+            type="button"
+            aria-expanded={showRecurring}
+            onClick={() => {
+              triggerHaptic('light');
+              setShowRecurring((prev) => !prev);
+            }}
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-emerald-200/75 dark:border-emerald-500/20 hover:opacity-80 transition-opacity active:opacity-65 cursor-pointer"
+          >
+            <span className="text-[12.5px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 tabular-nums">
+              Ricorrenti ({visibleRecurring.length})
+            </span>
+            <span className="flex items-center gap-2 shrink-0">
+              <span className="text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
+                Si ripetono ogni X tempo
+              </span>
+              {showRecurring ? (
+                <ChevronUp className="w-4 h-4 text-emerald-700/80 dark:text-emerald-300/80 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-emerald-700/80 dark:text-emerald-300/80 shrink-0" />
+              )}
+            </span>
+          </button>
+
+          {showRecurring &&
+            (visibleRecurring.length > 0 ? (
+              <div
+                className={
+                  viewMode === 'grid'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
+                {visibleRecurring.map((entry) => renderEntryCard(entry))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun promemoria ricorrente trovato.
+              </div>
+            ))}
         </section>
       )}
 
@@ -2089,19 +2363,20 @@ export function RemindersView({
         <section className="pt-2">
           <button
             type="button"
+            aria-expanded={showOtherSaved}
             onClick={() => {
               triggerHaptic('light');
               setShowOtherSaved((prev) => !prev);
             }}
-            className="w-full min-h-[44px] flex items-center justify-between px-4 rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/70 text-[13px] font-semibold text-slate-600 dark:text-stone-300 hover:bg-white dark:hover:bg-spesa-card transition-all active:scale-[0.99] cursor-pointer"
+            className="w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b border-slate-200/90 dark:border-spesa-border text-[12.5px] font-bold uppercase tracking-wide text-slate-600 dark:text-stone-300 hover:opacity-80 transition-opacity active:opacity-65 cursor-pointer"
           >
-            <span>
-              Altri promemoria salvati (<span className="font-mono tabular-nums">{visibleOthers.length}</span>)
+            <span className="tabular-nums">
+              Completati ({visibleOthers.length})
             </span>
             {showOtherSaved ? (
-              <ChevronUp className="w-4 h-4" />
+              <ChevronUp className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
             ) : (
-              <ChevronDown className="w-4 h-4" />
+              <ChevronDown className="w-4 h-4 text-slate-500 dark:text-stone-400 shrink-0" />
             )}
           </button>
 
@@ -2122,34 +2397,49 @@ export function RemindersView({
       {/* Create / Edit Modal */}
       {editor &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4">
-            <div
-              role="dialog"
-              aria-modal="true"
-              className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong shadow-2xl"
-            >
-              <form onSubmit={handleSaveEditor} className="p-5 sm:p-6 space-y-4">
-                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-spesa-border-focus mx-auto sm:hidden -mt-1 mb-1" />
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[18px] font-bold text-slate-900 dark:text-stone-100">
-                    {editor.mode === 'create' ? 'Nuovo promemoria' : 'Modifica promemoria'}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setEditor(null)}
-                    className="w-10 h-10 rounded-xl inline-flex items-center justify-center text-slate-500 dark:text-stone-300 bg-slate-100 dark:bg-spesa-subtle hover:bg-slate-200 dark:hover:bg-spesa-control cursor-pointer active:scale-95 transition-all"
-                    aria-label="Chiudi"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+          (() => {
+            const isOnceEditor = editor.kind === 'once';
+            const fieldFocusClass = isOnceEditor
+              ? 'focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 focus:ring-2 focus:ring-sky-400/40'
+              : 'focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/40';
+            return (
+              <SwipeableSheet
+                onDismiss={() => setEditor(null)}
+                disabled={savingEditor}
+                mobileBreakpoint="sm"
+                asForm
+                onSubmit={handleSaveEditor}
+                ariaLabel={editor.mode === 'create' ? 'Nuovo promemoria' : 'Modifica promemoria'}
+                backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 animate-sheet-backdrop-in"
+                sheetClassName="w-full sm:max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong shadow-2xl animate-sheet-slide-up"
+              >
+                <div
+                  data-sheet-drag-handle="true"
+                  className="px-5 sm:px-6 pt-3 pb-3 shrink-0 border-b border-slate-100 dark:border-spesa-border/80 touch-none select-none"
+                >
+                  <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-spesa-border-focus mx-auto sm:hidden mb-2.5" />
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[18px] font-bold text-slate-900 dark:text-stone-100">
+                      {editor.mode === 'create' ? 'Nuovo promemoria' : 'Modifica promemoria'}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setEditor(null)}
+                      className="w-10 h-10 rounded-xl inline-flex items-center justify-center text-slate-500 dark:text-stone-300 bg-slate-100 dark:bg-spesa-subtle hover:bg-slate-200 dark:hover:bg-spesa-control cursor-pointer active:scale-95 transition-all"
+                      aria-label="Chiudi"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* 2-way typology switch */}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-4">
+                {/* 2-way typology switch (Singolo first/default, Ricorrente second) */}
                 <div className="grid grid-cols-2 gap-2.5">
                   {(
                     [
-                      { id: 'recurring', label: 'Ricorrente', desc: 'Ogni X tempo', activeClass: 'border-emerald-500 dark:border-emerald-400 bg-emerald-50/90 dark:bg-emerald-500/18 text-emerald-900 dark:text-emerald-100' },
                       { id: 'once', label: 'Singolo', desc: 'Una sola volta', activeClass: 'border-sky-500 dark:border-sky-400 bg-sky-50/90 dark:bg-sky-500/18 text-sky-900 dark:text-sky-100' },
+                      { id: 'recurring', label: 'Ricorrente', desc: 'Ogni X tempo', activeClass: 'border-emerald-500 dark:border-emerald-400 bg-emerald-50/90 dark:bg-emerald-500/18 text-emerald-900 dark:text-emerald-100' },
                     ] as const
                   ).map((opt) => {
                     const active = editor.kind === opt.id;
@@ -2159,7 +2449,25 @@ export function RemindersView({
                         type="button"
                         onClick={() => {
                           triggerHaptic('selection');
-                          setEditor((prev) => (prev ? { ...prev, kind: opt.id } : null));
+                          const tomorrowIso = computeNextIso(todayIso, 0, 0, 1);
+                          const threeMonthsIso = computeNextIso(todayIso, 0, 3, 0);
+                          setEditor((prev) => {
+                            if (!prev || prev.kind === opt.id) return prev;
+                            let nextDueDate = prev.dueDate;
+                            if (prev.mode === 'create') {
+                              if (opt.id === 'once' && prev.dueDate === threeMonthsIso) {
+                                nextDueDate = tomorrowIso;
+                              } else if (opt.id === 'recurring' && prev.dueDate === tomorrowIso) {
+                                nextDueDate = threeMonthsIso;
+                              }
+                            }
+                            return {
+                              ...prev,
+                              kind: opt.id,
+                              dueDate: nextDueDate,
+                              dueTime: prev.dueTime || '09:00',
+                            };
+                          });
                         }}
                         className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer active:scale-[0.97] ${
                           active
@@ -2175,8 +2483,8 @@ export function RemindersView({
                 </div>
 
                 {/* Title */}
-                <label className="block space-y-1">
-                  <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                <label className="block min-w-0 space-y-1.5">
+                  <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                     Titolo
                   </span>
                   <input
@@ -2185,14 +2493,20 @@ export function RemindersView({
                     value={editor.title}
                     onChange={(e) => setEditor((prev) => (prev ? { ...prev, title: e.target.value } : null))}
                     placeholder={editor.kind === 'recurring' ? 'Es. Cambia filtro brocca' : 'Es. Incarta regali'}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14.5px] text-slate-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+                    className={`block w-full min-w-0 max-w-full box-border h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[16px] sm:text-[14.5px] text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                   />
                 </label>
 
                 {/* Due date + time for once */}
-                <div className={`grid gap-3 ${editor.kind === 'once' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                  <label className="block space-y-1">
-                    <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                <div
+                  className={`grid gap-3 ${
+                    editor.kind === 'once'
+                      ? 'grid-cols-1 min-[360px]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]'
+                      : 'grid-cols-1'
+                  }`}
+                >
+                  <label className="block min-w-0 overflow-hidden space-y-1.5">
+                    <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                       {editor.kind === 'recurring' ? 'Prossima scadenza' : 'Data'}
                     </span>
                     <input
@@ -2202,13 +2516,13 @@ export function RemindersView({
                       onChange={(e) =>
                         setEditor((prev) => (prev ? { ...prev, dueDate: e.target.value } : null))
                       }
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+                      className={`block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[15px] sm:text-[14px] tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                     />
                   </label>
 
                   {editor.kind === 'once' && (
-                    <label className="block space-y-1">
-                      <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                    <label className="block min-w-0 overflow-hidden space-y-1.5">
+                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                         Ora
                       </span>
                       <input
@@ -2217,7 +2531,7 @@ export function RemindersView({
                         onChange={(e) =>
                           setEditor((prev) => (prev ? { ...prev, dueTime: e.target.value } : null))
                         }
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-sky-400/50"
+                        className={`block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[15px] sm:text-[14px] tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                       />
                     </label>
                   )}
@@ -2242,7 +2556,7 @@ export function RemindersView({
                               prev ? { ...prev, durationYears: Number(e.target.value) || 0 } : null
                             )
                           }
-                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100"
+                          className={`w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                         />
                       </label>
                       <label className="block space-y-1">
@@ -2257,7 +2571,7 @@ export function RemindersView({
                               prev ? { ...prev, durationMonths: Number(e.target.value) || 0 } : null
                             )
                           }
-                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100"
+                          className={`w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                         />
                       </label>
                       <label className="block space-y-1">
@@ -2272,7 +2586,7 @@ export function RemindersView({
                               prev ? { ...prev, durationDays: Number(e.target.value) || 0 } : null
                             )
                           }
-                          className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100"
+                          className={`w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                         />
                       </label>
                     </div>
@@ -2305,9 +2619,9 @@ export function RemindersView({
 
                 {/* Battery capacity (shown when relevant or already present) */}
                 {(editor.capacityPct !== '' || /\bbatteria\b/i.test(editor.title)) && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block space-y-1">
-                      <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-3">
+                    <label className="block min-w-0 space-y-1.5">
+                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                         Capacità batteria (%)
                       </span>
                       <input
@@ -2319,11 +2633,11 @@ export function RemindersView({
                           setEditor((prev) => (prev ? { ...prev, capacityPct: e.target.value } : null))
                         }
                         placeholder="Es. 36"
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100"
+                        className={`block w-full min-w-0 max-w-full box-border h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[15px] sm:text-[14px] tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                       />
                     </label>
-                    <label className="block space-y-1">
-                      <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                    <label className="block min-w-0 overflow-hidden space-y-1.5">
+                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                         Data misurazione
                       </span>
                       <input
@@ -2334,7 +2648,7 @@ export function RemindersView({
                             prev ? { ...prev, capacityCheckedDate: e.target.value } : null
                           )
                         }
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono tabular-nums text-slate-900 dark:text-stone-100"
+                        className={`block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[15px] sm:text-[14px] tabular-nums text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                       />
                     </label>
                   </div>
@@ -2350,9 +2664,126 @@ export function RemindersView({
                     value={editor.notes}
                     onChange={(e) => setEditor((prev) => (prev ? { ...prev, notes: e.target.value } : null))}
                     placeholder="Informazioni aggiuntive..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13.5px] text-slate-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13.5px] text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                   />
                 </label>
+
+                {/* Notification channels per reminder */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                      Avvisami su
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500">
+                      {editor.notifyEmail && editor.notifyWhatsapp
+                        ? 'Email + WhatsApp'
+                        : editor.notifyEmail
+                          ? 'Solo Email'
+                          : editor.notifyWhatsapp
+                            ? 'Solo WhatsApp'
+                            : 'Disattivati'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={editor.notifyEmail}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setEditor((prev) =>
+                          prev ? { ...prev, notifyEmail: !prev.notifyEmail } : null
+                        );
+                      }}
+                      className={`h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
+                        editor.notifyEmail
+                          ? 'border-sky-500 dark:border-sky-400 bg-sky-50 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200'
+                          : 'border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-slate-500 dark:text-stone-400'
+                      }`}
+                    >
+                      <Mail className="w-4 h-4 shrink-0" />
+                      <span>Email</span>
+                      {editor.notifyEmail && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.6]" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={editor.notifyWhatsapp}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setEditor((prev) =>
+                          prev ? { ...prev, notifyWhatsapp: !prev.notifyWhatsapp } : null
+                        );
+                      }}
+                      className={`h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer ${
+                        editor.notifyWhatsapp
+                          ? 'border-emerald-500 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
+                          : 'border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-slate-500 dark:text-stone-400'
+                      }`}
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>WhatsApp</span>
+                      {editor.notifyWhatsapp && (
+                        <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.6]" />
+                      )}
+                    </button>
+                  </div>
+                  {!editor.notifyEmail && !editor.notifyWhatsapp ? (
+                    <p className="text-[11.5px] text-slate-500 dark:text-stone-400 px-0.5">
+                      Nessun avviso automatico inviato per questo promemoria.
+                    </p>
+                  ) : (
+                    <div className="pt-1.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-semibold text-slate-600 dark:text-stone-300">
+                          Anticipo avviso (giorni prima)
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500">
+                          Poi ogni giorno finché non completi
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          inputMode="numeric"
+                          value={editor.leadDays}
+                          onChange={(e) =>
+                            setEditor((prev) =>
+                              prev ? { ...prev, leadDays: e.target.value } : null
+                            )
+                          }
+                          aria-label="Giorni prima della scadenza"
+                          className={`w-[72px] h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[14px] font-mono font-bold tabular-nums text-center text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
+                        />
+                        {([1, 3, 7, 14, 30] as const).map((days) => {
+                          const active = Number(editor.leadDays) === days;
+                          return (
+                            <button
+                              key={days}
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setEditor((prev) =>
+                                  prev ? { ...prev, leadDays: String(days) } : null
+                                );
+                              }}
+                              className={`h-[38px] px-2.5 rounded-xl border text-[12px] font-bold tabular-nums transition-all active:scale-[0.96] cursor-pointer ${
+                                active
+                                  ? isOnceEditor
+                                    ? 'border-sky-500 dark:border-sky-400 bg-sky-50 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200'
+                                    : 'border-emerald-500 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
+                                  : 'border-slate-200 dark:border-spesa-border bg-slate-50/60 dark:bg-spesa-canvas/60 text-slate-600 dark:text-stone-300'
+                              }`}
+                            >
+                              {days}g
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {/* Links */}
                 <div className="space-y-2">
@@ -2409,7 +2840,7 @@ export function RemindersView({
                         setEditor((prev) => (prev ? { ...prev, newLinkLabel: e.target.value } : null))
                       }
                       placeholder="Etichetta (opz.)"
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13px] text-slate-900 dark:text-stone-100"
+                      className={`min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13px] text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                     />
                     <input
                       type="url"
@@ -2418,7 +2849,7 @@ export function RemindersView({
                         setEditor((prev) => (prev ? { ...prev, newLinkUrl: e.target.value } : null))
                       }
                       placeholder="https://..."
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13px] text-slate-900 dark:text-stone-100"
+                      className={`min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13px] text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                     />
                     <button
                       type="button"
@@ -2524,7 +2955,9 @@ export function RemindersView({
                   );
                 })()}
 
-                <div className="pt-3 flex items-center justify-between gap-2 border-t border-slate-200 dark:border-spesa-border">
+                </div>
+
+                <div className="shrink-0 px-5 sm:px-6 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] sm:pb-4 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-spesa-border/80 bg-white dark:bg-spesa-card">
                   <div>
                     {editor.mode === 'edit' && !editor.isVirtual && editor.original && (
                       <button
@@ -2558,15 +2991,19 @@ export function RemindersView({
                     <button
                       type="submit"
                       disabled={savingEditor}
-                      className="min-h-[44px] px-5 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-500 dark:from-emerald-500 dark:to-emerald-400 text-white dark:text-stone-950 text-[13.5px] font-bold shadow-[0_3px_10px_-2px_rgba(16,185,129,0.45)] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50"
+                      className={`min-h-[44px] px-5 rounded-xl text-white dark:text-stone-950 text-[13.5px] font-bold active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 ${
+                        isOnceEditor
+                          ? 'bg-gradient-to-br from-sky-600 to-sky-500 dark:from-sky-500 dark:to-sky-400 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.45)]'
+                          : 'bg-gradient-to-br from-emerald-600 to-emerald-500 dark:from-emerald-500 dark:to-emerald-400 shadow-[0_3px_10px_-2px_rgba(16,185,129,0.45)]'
+                      }`}
                     >
                       {savingEditor ? 'Salvataggio...' : 'Salva'}
                     </button>
                   </div>
                 </div>
-              </form>
-            </div>
-          </div>,
+              </SwipeableSheet>
+            );
+          })(),
           document.body
         )}
 
@@ -2694,54 +3131,298 @@ export function RemindersView({
 
       <DocumentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
 
-      {/* Spesa-style Liquid Glass Floating Bottom Bar (Search + Nuovo) */}
+      {/* Spesa-style Liquid Glass Floating Bottom Bar (Search + Nuovo) lifted above keyboard via visualViewport */}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed md:hidden inset-x-0 bottom-0 z-40 pointer-events-none px-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-            <div className="pointer-events-auto w-full max-w-lg mx-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-2">
-              <span
-                className="w-9 h-9 rounded-full shrink-0 inline-flex items-center justify-center border bg-emerald-500/14 dark:bg-emerald-400/20 border-emerald-500/25 dark:border-emerald-300/25 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
-                aria-hidden="true"
-              >
-                <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
-              </span>
-
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cerca promemoria..."
-                aria-label="Cerca promemoria"
-                className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14.5px] font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-500/80 dark:placeholder:text-stone-400/90 py-1"
-              />
-
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setSearchQuery('');
-                  }}
-                  aria-label="Svuota ricerca"
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-slate-500 dark:text-stone-300 hover:bg-slate-900/10 dark:hover:bg-white/15 shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-
+          <div
+            ref={searchPortalRef}
+            data-reminders-search-portal="true"
+            className={`group/portal fixed md:hidden left-0 right-0 flex flex-col justify-end pointer-events-none ${
+              searchOpen ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-40'
+            }`}
+            style={!searchOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
+          >
+            {searchOpen && (
               <button
                 type="button"
-                disabled={readOnly}
-                onClick={() => {
-                  triggerHaptic('light');
-                  openCreateModal(filterMode === 'once' ? 'once' : 'recurring');
+                tabIndex={-1}
+                aria-label="Chiudi ricerca"
+                onTouchMove={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeMobileSearch();
                 }}
-                aria-label="Nuovo promemoria"
-                className="min-h-[38px] px-3.5 rounded-full bg-gradient-to-br from-emerald-600 to-emerald-500 dark:from-emerald-500 dark:to-emerald-400 text-white dark:text-stone-950 text-[13px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 shadow-[0_4px_12px_-2px_rgba(16,185,129,0.5)] active:scale-[0.95] transition-all cursor-pointer disabled:opacity-45"
-              >
-                <Plus className="w-4 h-4 stroke-[2.6]" />
-                <span>Nuovo</span>
-              </button>
+                className="pointer-events-auto absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default bg-stone-950/25 dark:bg-black/50 backdrop-blur-[2px]"
+              />
+            )}
+
+            <div
+              className={`relative z-10 w-full max-w-lg mx-auto px-3.5 flex flex-col justify-end ${
+                searchOpen
+                  ? 'pointer-events-auto pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:pb-2 max-h-[min(420px,78%)]'
+                  : 'pb-[max(0.85rem,env(safe-area-inset-bottom))]'
+              }`}
+            >
+              {/* Live matching results card directly above keyboard while typing */}
+              {searchOpen && searchQuery.trim() !== '' && (() => {
+                const liveMatches = [...visibleRecurring, ...visibleOnce, ...visibleOthers];
+                return (
+                  <div className="mb-2.5 flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-white/92 dark:bg-spesa-card/92 backdrop-blur-2xl backdrop-saturate-[185%] border border-white/95 dark:border-white/[0.18] ring-1 ring-slate-900/[0.06] dark:ring-black/35 shadow-[0_14px_40px_-8px_rgba(15,23,42,0.24)] dark:shadow-[0_18px_44px_-8px_rgba(0,0,0,0.82)]">
+                    <div className="px-4 py-2 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wide text-slate-500 dark:text-stone-400 tabular-nums">
+                        Risultati ({liveMatches.length})
+                      </span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          searchActionPressedRef.current = true;
+                        }}
+                        onTouchStart={() => {
+                          searchActionPressedRef.current = true;
+                        }}
+                        onClick={() => {
+                          searchActionPressedRef.current = false;
+                          closeMobileSearch();
+                        }}
+                        className="text-[12px] font-semibold text-sky-700 dark:text-sky-300 cursor-pointer"
+                      >
+                        Vedi lista
+                      </button>
+                    </div>
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-spesa-border/80">
+                      {liveMatches.length > 0 ? (
+                        liveMatches.map((entry) => {
+                          const vis = resolveEntryVisual(entry);
+                          const EntryIcon = vis.Icon;
+                          const isDone = Boolean(entry.reminder.completed);
+                          return (
+                            <button
+                              key={`sr-${entry.key}`}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                searchActionPressedRef.current = true;
+                              }}
+                              onTouchStart={() => {
+                                searchActionPressedRef.current = true;
+                              }}
+                              onClick={() => {
+                                triggerHaptic('light');
+                                searchActionPressedRef.current = false;
+                                closeMobileSearch();
+                                openEditModal(entry);
+                              }}
+                              className="w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-spesa-subtle/60 active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors cursor-pointer"
+                            >
+                              <span
+                                className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 ${
+                                  isDone
+                                    ? 'bg-slate-100 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-400 dark:text-stone-400'
+                                    : vis.iconBoxClass
+                                }`}
+                              >
+                                <EntryIcon className="w-4 h-4" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`text-[13.5px] font-bold truncate ${
+                                    isDone
+                                      ? 'line-through text-slate-400 dark:text-stone-500'
+                                      : 'text-slate-900 dark:text-stone-100'
+                                  }`}
+                                >
+                                  {entry.reminder.title}
+                                </div>
+                                <div className="text-[11.5px] text-slate-500 dark:text-stone-400 truncate">
+                                  {isDone
+                                    ? 'Completato'
+                                    : entry.kind === 'recurring'
+                                      ? 'Ricorrente'
+                                      : 'Singolo'}{' '}
+                                  · {formatIsoToItCompactDate(entry.lifecycle.dueDateIso)}
+                                  {!isDone && ` · ${formatDueRelativeCompact(entry.lifecycle, false)}`}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      ) : (() => {
+                        const quickTitle = formatQuickReminderTitle(searchQuery);
+                        const tomorrowCompact = formatIsoToItCompactDate(computeNextIso(todayIso, 0, 0, 1));
+                        return (
+                          <div className="p-3 space-y-2.5">
+                            <div className="flex items-center gap-2 rounded-2xl border-[1.5px] border-dashed border-sky-500/75 dark:border-sky-400/65 bg-sky-50/80 dark:bg-sky-950/35 px-3 py-2.5">
+                              <button
+                                type="button"
+                                disabled={readOnly || addingFromSearch}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  searchActionPressedRef.current = true;
+                                }}
+                                onTouchStart={() => {
+                                  searchActionPressedRef.current = true;
+                                }}
+                                onClick={() => {
+                                  triggerHaptic('medium');
+                                  searchActionPressedRef.current = false;
+                                  void handleQuickAddFromSearch(searchQuery);
+                                }}
+                                className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer disabled:opacity-50 active:scale-[0.985] transition-transform"
+                              >
+                                <span className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-sky-500/35 bg-white dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 inline-flex items-center justify-center shrink-0">
+                                  {addingFromSearch ? (
+                                    <RefreshCw className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                                  )}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug truncate">
+                                    {quickTitle}
+                                  </div>
+                                  <div className="text-[11.5px] text-slate-600 dark:text-stone-400 leading-snug truncate">
+                                    Singolo · domani {tomorrowCompact} · 09:00
+                                  </div>
+                                </div>
+                                <span className="text-[12.5px] font-bold shrink-0 text-sky-700 dark:text-sky-300 inline-flex items-center gap-1">
+                                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                  <span>Aggiungi</span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={readOnly || addingFromSearch}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  searchActionPressedRef.current = true;
+                                }}
+                                onTouchStart={() => {
+                                  searchActionPressedRef.current = true;
+                                }}
+                                onClick={() => {
+                                  triggerHaptic('light');
+                                  searchActionPressedRef.current = false;
+                                  closeMobileSearch();
+                                  openCreateModal('once', quickTitle);
+                                }}
+                                aria-label="Modifica data e dettagli"
+                                title="Modifica data e dettagli"
+                                className="w-9 h-9 rounded-xl border border-sky-200/90 dark:border-sky-500/35 bg-white/90 dark:bg-spesa-card text-sky-700 dark:text-sky-300 inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="text-center text-[12px] text-slate-500 dark:text-stone-400 pb-0.5">
+                              Nessun promemoria trovato per &ldquo;{searchQuery.trim()}&rdquo;.
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="pointer-events-auto w-full rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/92 via-white/82 to-white/76 dark:from-spesa-strong/82 dark:via-spesa-subtle/76 dark:to-spesa-card/88 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-2">
+                <span
+                  className="w-9 h-9 rounded-full shrink-0 inline-flex items-center justify-center border bg-sky-500/14 dark:bg-sky-400/20 border-sky-500/25 dark:border-sky-300/25 text-sky-700 dark:text-sky-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
+                  aria-hidden="true"
+                >
+                  <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
+                </span>
+
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  enterKeyHint="search"
+                  value={searchQuery}
+                  onFocus={() => {
+                    if (searchBlurCloseTimerRef.current !== null) {
+                      window.clearTimeout(searchBlurCloseTimerRef.current);
+                      searchBlurCloseTimerRef.current = null;
+                    }
+                    setSearchOpen(true);
+                  }}
+                  onBlur={() => {
+                    if (searchActionPressedRef.current) return;
+                    searchBlurCloseTimerRef.current = window.setTimeout(() => {
+                      if (document.activeElement !== searchInputRef.current && !searchActionPressedRef.current) {
+                        closeMobileSearch();
+                      }
+                    }, 180);
+                  }}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (!searchOpen) setSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      closeMobileSearch();
+                    }
+                  }}
+                  placeholder="Cerca promemoria..."
+                  aria-label="Cerca promemoria"
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-[16px] sm:text-[14.5px] font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-500/80 dark:placeholder:text-stone-400/90 py-1"
+                />
+
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      searchActionPressedRef.current = true;
+                    }}
+                    onTouchStart={() => {
+                      searchActionPressedRef.current = true;
+                    }}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setSearchQuery('');
+                      searchActionPressedRef.current = false;
+                      searchInputRef.current?.focus({ preventScroll: true });
+                    }}
+                    aria-label="Svuota ricerca"
+                    className="w-8 h-8 rounded-full inline-flex items-center justify-center text-slate-500 dark:text-stone-300 hover:bg-slate-900/10 dark:hover:bg-white/15 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    searchActionPressedRef.current = true;
+                  }}
+                  onTouchStart={() => {
+                    searchActionPressedRef.current = true;
+                  }}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    searchActionPressedRef.current = false;
+                    const draftTitle =
+                      searchQuery.trim() !== '' &&
+                      visibleRecurring.length === 0 &&
+                      visibleOnce.length === 0 &&
+                      visibleOthers.length === 0
+                        ? formatQuickReminderTitle(searchQuery)
+                        : '';
+                    if (searchOpen) closeMobileSearch();
+                    openCreateModal(
+                      draftTitle ? 'once' : filterMode === 'recurring' ? 'recurring' : 'once',
+                      draftTitle
+                    );
+                  }}
+                  aria-label="Nuovo promemoria"
+                  className="min-h-[38px] px-3.5 rounded-full bg-gradient-to-br from-sky-600 to-sky-500 dark:from-sky-500 dark:to-sky-400 text-white dark:text-stone-950 text-[13px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 shadow-[0_4px_12px_-2px_rgba(14,165,233,0.48)] active:scale-[0.95] transition-all cursor-pointer disabled:opacity-45"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.6]" />
+                  <span>Nuovo</span>
+                </button>
+              </div>
             </div>
           </div>,
           document.body
@@ -2836,52 +3517,16 @@ export function RemindersView({
                 </div>
               </div>
 
-              {/* Sezione 1: Tipologia */}
-              <div className="space-y-1.5">
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
-                  Tipologia mostrata
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { id: 'all', label: 'Tutti' },
-                      { id: 'recurring', label: 'Ricorrenti' },
-                      { id: 'once', label: 'Singoli' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = filterMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setFilterMode(opt.id);
-                        }}
-                        className={`min-h-[42px] px-2.5 rounded-xl border text-[13px] font-bold transition-all active:scale-[0.97] cursor-pointer ${
-                          active
-                            ? 'bg-emerald-50/95 dark:bg-emerald-500/18 border-emerald-400/85 dark:border-emerald-400/50 text-emerald-800 dark:text-emerald-200'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200/80 dark:border-spesa-border text-slate-600 dark:text-stone-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Sezione 2: Ordinamento */}
+              {/* Sezione 1: Ordinamento */}
               <div className="space-y-1.5">
                 <div className="px-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
                   <ArrowUpDown className="w-3.5 h-3.5" />
                   Ordinamento
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'default', label: 'Predefinito' },
-                      { id: 'due_asc', label: 'Scadenza vicina' },
+                      { id: 'due_asc', label: 'Scadenza' },
                       { id: 'pct_desc', label: 'Urgenza (%)' },
                       { id: 'title_asc', label: 'Nome (A–Z)' },
                     ] as const
@@ -2895,7 +3540,7 @@ export function RemindersView({
                           triggerHaptic('selection');
                           setSortMode(opt.id);
                         }}
-                        className={`min-h-[42px] px-3 rounded-xl border text-[13px] font-semibold text-left transition-all active:scale-[0.97] cursor-pointer ${
+                        className={`min-h-[42px] px-2 rounded-xl border text-[12.5px] font-semibold text-center whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
                           active
                             ? 'bg-sky-50/95 dark:bg-sky-500/18 border-sky-400/85 dark:border-sky-400/50 text-sky-900 dark:text-sky-200'
                             : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-300'
@@ -2936,8 +3581,8 @@ export function RemindersView({
                     ...(otherEntries.length > 0
                       ? [
                           {
-                            label: `Mostra archivio (${otherEntries.length})`,
-                            desc: 'Espande gli altri promemoria salvati',
+                            label: `Mostra completati (${otherEntries.length})`,
+                            desc: 'Espande i promemoria completati',
                             checked: showOtherSaved,
                             onToggle: () => setShowOtherSaved((v) => !v),
                           },

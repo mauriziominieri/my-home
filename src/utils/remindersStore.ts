@@ -742,14 +742,22 @@ export function computeReminderLifecycle(
       nowMs,
     });
 
-    const isInWarningWindow = isQuickTriggered && reminder.notifyEnabled;
+    const effectiveLeadDays = reminder.repeatDaily
+      ? Math.max(0, reminder.leadDays || 0)
+      : Math.max(1, reminder.leadDays || 0);
+    const warningStartDt = reminder.repeatDaily
+      ? parseIsoLocalDate(alertStartIso) || dueDt
+      : addDurationToDate(dueDt, 0, -(reminder.leadMonths || 0), -effectiveLeadDays);
+    const warningStartIso = toIsoLocal(warningStartDt);
+    const isInWarningWindow =
+      !reminder.completed &&
+      reminder.notifyEnabled &&
+      (isQuickTriggered || (!reminder.repeatDaily && diffDays(warningStartDt, todayDt) >= 0));
     const isOverdue = isQuickTriggered && !reminder.repeatDaily;
     const needsNotificationToday =
       isInWarningWindow &&
       (reminder.notifyEmail || reminder.notifyWhatsapp) &&
-      (reminder.repeatDaily
-        ? reminder.lastNotifiedDate !== todayIso
-        : !reminder.lastNotifiedDate);
+      reminder.lastNotifiedDate !== todayIso;
 
     let remainingHumanLabel: string;
     if (reminder.completed) {
@@ -769,7 +777,7 @@ export function computeReminderLifecycle(
     return {
       startDateIso: toIsoLocal(startDt),
       dueDateIso,
-      warningStartIso: alertStartIso,
+      warningStartIso,
       alertStartIso,
       totalDays,
       elapsedDays,
@@ -804,11 +812,14 @@ export function computeReminderLifecycle(
     completed: reminder.completed,
   });
 
+  const rawLeadMonths = Math.max(0, reminder.leadMonths || 0);
+  const rawLeadDays = Math.max(0, reminder.leadDays || 0);
+  const effectiveLeadDays = rawLeadMonths === 0 && rawLeadDays === 0 ? 1 : rawLeadDays;
   const warningStartDt = addDurationToDate(
     dueDt,
     0,
-    -(reminder.leadMonths || 0),
-    -(reminder.leadDays || 0)
+    -rawLeadMonths,
+    -effectiveLeadDays
   );
   const warningStartIso = toIsoLocal(warningStartDt);
 

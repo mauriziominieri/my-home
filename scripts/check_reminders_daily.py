@@ -405,23 +405,45 @@ def main() -> None:
 
         title = str(r.get("title", "Promemoria") or "Promemoria")
         if r.get("isQuick"):
-            quick_start_iso = (
-                normalize_iso(r.get("alertStartDate"))
-                or normalize_iso(r.get("customEndDate"))
+            quick_due_iso = (
+                normalize_iso(r.get("customEndDate"))
+                or normalize_iso(r.get("alertStartDate"))
                 or normalize_iso(r.get("startDate"))
                 or today_iso
             )
+            is_repeat_daily = bool(r.get("repeatDaily"))
+            quick_lead_days = (
+                max(0, int(r.get("leadDays") or 0))
+                if is_repeat_daily
+                else max(1, int(r.get("leadDays") or 0))
+            )
+            quick_start_iso = (
+                normalize_iso(r.get("alertStartDate")) or quick_due_iso
+                if is_repeat_daily
+                else add_duration_to_iso(
+                    quick_due_iso, 0, -float(r.get("leadMonths") or 0), -float(quick_lead_days)
+                )
+            )
             if today_iso < quick_start_iso:
                 continue
-            if not force_run and not r.get("repeatDaily") and r.get("lastNotifiedDate"):
-                continue
+            quick_due_date = datetime.strptime(quick_due_iso, "%Y-%m-%d").date()
+            quick_diff_days = (quick_due_date - today_date).days
+            if is_repeat_daily:
+                quick_status = "ogni giorno"
+            elif quick_diff_days < 0:
+                quick_status = f"SCADUTO da {abs(quick_diff_days)} gg"
+            elif quick_diff_days == 0:
+                quick_status = "SCADE OGGI"
+            elif quick_diff_days == 1:
+                quick_status = "SCADE DOMANI"
+            else:
+                quick_status = f"tra {quick_diff_days} gg"
             due_time = str(r.get("dueTime") or "").strip()
             quick_time_note = f" ore {due_time}" if due_time else ""
-            quick_repeat_note = " · ogni giorno" if r.get("repeatDaily") else " · avviso singolo"
             notes = str(r.get("notes") or "").strip()
             quick_notes_part = f" — {notes}" if notes else ""
             quick_line = (
-                f"• [Rapido] {title} (dal {quick_start_iso}{quick_time_note}{quick_repeat_note})"
+                f"• [{quick_status}] {title} ({quick_due_iso}{quick_time_note})"
                 f"{quick_notes_part}"
             )
             if r.get("notifyEmail") is not False:
@@ -439,11 +461,14 @@ def main() -> None:
             float(r.get("durationMonths") or 0),
             float(r.get("durationDays") or 0),
         )
+        raw_lead_months = max(0.0, float(r.get("leadMonths") or 0))
+        raw_lead_days = max(0.0, float(r.get("leadDays") or 0))
+        effective_lead_days = 1.0 if raw_lead_months == 0.0 and raw_lead_days == 0.0 else raw_lead_days
         warning_start_iso = add_duration_to_iso(
             due_iso,
             0,
-            -float(r.get("leadMonths") or 0),
-            -float(r.get("leadDays") or 0),
+            -raw_lead_months,
+            -effective_lead_days,
         )
 
         due_date = datetime.strptime(due_iso, "%Y-%m-%d").date()

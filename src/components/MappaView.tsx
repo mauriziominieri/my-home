@@ -3890,18 +3890,28 @@ export function MappaView({
 
                   return (
                     <div className="px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-2 max-h-[300px] overflow-y-auto">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug break-words">
-                            {op.roomName} · {op.openingNote}
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
+                        <div className="flex items-start justify-between gap-2 min-w-0 sm:flex-1">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug">
+                              {op.roomName} · {op.openingNote}
+                            </div>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 leading-tight mt-0.5 break-words sm:truncate">
+                              {displayOpTitle}
+                            </h3>
                           </div>
-                          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 leading-tight mt-0.5 truncate">
-                            {displayOpTitle}
-                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setSelection(null)}
+                            aria-label="Chiudi selezione apertura"
+                            className="sm:hidden w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="text-right">
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
+                          <div className="text-left sm:text-right">
                             <div className="text-sm sm:text-base font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400 leading-none whitespace-nowrap">
                               {formatMappaMeasurement(op.widthM)} ×{' '}
                               {formatMappaMeasurement(op.heightM)}
@@ -3916,86 +3926,88 @@ export function MappaView({
                               {confirmedAxesCount}/4 confermate
                             </div>
                           </div>
-                          {op.kind === 'door' ? (
-                            (() => {
-                              const defaultDoorOpen = !(op.defaultClosed ?? false);
-                              const isDoorOpen = doorOpenByKey[physKey] ?? defaultDoorOpen;
-                              return (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDoorOpenByKey((prev) => ({
-                                      ...prev,
-                                      [physKey]: !(prev[physKey] ?? defaultDoorOpen),
-                                    }))
-                                  }
-                                  className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                                >
-                                  <DoorOpen className="w-3.5 h-3.5" />
-                                  <span>{isDoorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
-                                </button>
-                              );
-                            })()
-                          ) : (
-                            (() => {
-                              const isVetOpen = vetrataOpenByKey[physKey] ?? false;
-                              const isWin = op.kind === 'window';
-                              return (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setVetrataOpenByKey((prev) => ({
-                                      ...prev,
-                                      [physKey]: !(prev[physKey] ?? false),
-                                    }))
-                                  }
-                                  className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                                >
-                                  <DoorOpen className="w-3.5 h-3.5" />
-                                  <span>
-                                    {isWin
-                                      ? isVetOpen
-                                        ? 'Chiudi finestra'
-                                        : 'Apri finestra'
-                                      : isVetOpen
-                                        ? 'Chiudi vetrata'
-                                        : 'Apri vetrata'}
-                                  </span>
-                                </button>
-                              );
-                            })()
-                          )}
-                          {!readOnly && canToggleOpConfirm && (
-                            <button
-                              type="button"
-                              onClick={() => toggleFaceConfirmed(op.id)}
-                              title="Conferma intera apertura"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shrink-0"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {!readOnly &&
-                            isOpConfirmed &&
-                            Boolean(config.confirmedFaceIds?.includes(op.id)) && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {op.kind === 'door' ? (
+                              (() => {
+                                const defaultDoorOpen = !(op.defaultClosed ?? false);
+                                const isDoorOpen = doorOpenByKey[physKey] ?? defaultDoorOpen;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDoorOpenByKey((prev) => ({
+                                        ...prev,
+                                        [physKey]: !(prev[physKey] ?? defaultDoorOpen),
+                                      }))
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                                  >
+                                    <DoorOpen className="w-3.5 h-3.5" />
+                                    <span>{isDoorOpen ? 'Chiudi porta' : 'Apri porta'}</span>
+                                  </button>
+                                );
+                              })()
+                            ) : (
+                              (() => {
+                                const isVetOpen = vetrataOpenByKey[physKey] ?? false;
+                                const isWin = op.kind === 'window';
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setVetrataOpenByKey((prev) => ({
+                                        ...prev,
+                                        [physKey]: !(prev[physKey] ?? false),
+                                      }))
+                                    }
+                                    className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-stone-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                                  >
+                                    <DoorOpen className="w-3.5 h-3.5" />
+                                    <span>
+                                      {isWin
+                                        ? isVetOpen
+                                          ? 'Chiudi finestra'
+                                          : 'Apri finestra'
+                                        : isVetOpen
+                                          ? 'Chiudi vetrata'
+                                          : 'Apri vetrata'}
+                                    </span>
+                                  </button>
+                                );
+                              })()
+                            )}
+                            {!readOnly && canToggleOpConfirm && (
                               <button
                                 type="button"
-                                onClick={() => requestUnconfirmFace(op.id, displayOpTitle)}
-                                title="Rimuovi conferma"
-                                aria-label="Rimuovi conferma apertura"
-                                className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                                onClick={() => toggleFaceConfirmed(op.id)}
+                                title="Conferma intera apertura"
+                                className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shrink-0"
                               >
-                                <RotateCcw className="w-3.5 h-3.5" />
+                                <Check className="w-3.5 h-3.5" />
                               </button>
                             )}
-                          <button
-                            type="button"
-                            onClick={() => setSelection(null)}
-                            aria-label="Chiudi selezione apertura"
-                            className="w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white inline-flex items-center justify-center shrink-0"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
+                            {!readOnly &&
+                              isOpConfirmed &&
+                              Boolean(config.confirmedFaceIds?.includes(op.id)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => requestUnconfirmFace(op.id, displayOpTitle)}
+                                  title="Rimuovi conferma"
+                                  aria-label="Rimuovi conferma apertura"
+                                  className="w-7 h-7 rounded-md inline-flex items-center justify-center border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-white/15 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 transition-colors shrink-0"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              onClick={() => setSelection(null)}
+                              aria-label="Chiudi selezione apertura"
+                              className="hidden sm:inline-flex w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-stone-400 dark:hover:bg-white/10 dark:hover:text-white items-center justify-center shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       </div>
 
@@ -7433,7 +7445,93 @@ export function MappaView({
           </div>
 
           <div className="overflow-y-auto overscroll-contain py-3 space-y-5">
-            {/* Sezione 0: Sole & Luci di casa */}
+            {/* Sezione 0: Visualizzazione */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Visualizzazione
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    toggleRoomLabels();
+                  }}
+                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showRoomLabels
+                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {showRoomLabels ? (
+                        <Eye className="w-[18px] h-[18px]" />
+                      ) : (
+                        <EyeOff className="w-[18px] h-[18px]" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Nomi stanze
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        {showRoomLabels
+                          ? 'Etichette visibili sulla mappa 3D'
+                          : 'Etichette nascoste sulla mappa 3D'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                      showRoomLabels ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    toggleFurniture();
+                  }}
+                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showFurniture
+                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <Sofa className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Arredi 3D
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+                        {furnitureTotals.linked}/{furnitureTotals.total} prodotti collegati
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                      showFurniture ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Sezione 1: Sole & Luci di casa */}
             <div className="space-y-1.5">
               <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
                 Sole &amp; Luci di casa
@@ -7547,92 +7645,6 @@ export function MappaView({
                     </button>
                   );
                 })}
-              </div>
-            </div>
-
-            {/* Sezione 1: Visualizzazione */}
-            <div className="space-y-1.5">
-              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
-                Visualizzazione
-              </div>
-              <div className="rounded-2xl bg-slate-50 dark:bg-stone-950/65 border border-slate-200/80 dark:border-white/10 divide-y divide-slate-200/80 dark:divide-white/10 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    toggleRoomLabels();
-                  }}
-                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        showRoomLabels
-                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
-                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
-                      }`}
-                    >
-                      {showRoomLabels ? (
-                        <Eye className="w-[18px] h-[18px]" />
-                      ) : (
-                        <EyeOff className="w-[18px] h-[18px]" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        Nomi stanze
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-stone-400">
-                        {showRoomLabels
-                          ? 'Etichette visibili sulla mappa 3D'
-                          : 'Etichette nascoste sulla mappa 3D'}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                      showRoomLabels ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    toggleFurniture();
-                  }}
-                  className="w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-white/5 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        showFurniture
-                          ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
-                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-stone-300'
-                      }`}
-                    >
-                      <Sofa className="w-[18px] h-[18px]" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        Arredi 3D
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums">
-                        {furnitureTotals.linked}/{furnitureTotals.total} prodotti collegati
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                      showFurniture ? 'bg-indigo-600 justify-end' : 'bg-slate-300 dark:bg-white/20 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                  </span>
-                </button>
               </div>
             </div>
 
