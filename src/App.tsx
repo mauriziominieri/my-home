@@ -966,6 +966,7 @@ import {
   DEFAULT_PRESENCE_ROOMS,
   formatTimeSlotString,
   getDayEffectiveSlots,
+  getRomeDateAndTime,
   getSessionRoomTempMaps,
   isPresenceScheduleSession,
   roomTempMapsSignature,
@@ -10881,11 +10882,15 @@ export default function App() {
     batch.set(doc(db, statePath), statePayload);
 
     if (removeTodayAutoSession) {
-      for (const log of climateLogs.filter((l) => l.date === todayIso)) {
+      const romeTodayIso = getRomeDateAndTime().isoDate;
+      const datesToClear = new Set([todayIso, romeTodayIso]);
+      for (const log of climateLogs.filter((l) => datesToClear.has(l.date))) {
         batch.delete(doc(db, `users/${dataOwnerUid}/climateLogs/${log.id}`));
       }
-      const todayDocId = getAutoClimateDocId(todayIso);
-      batch.delete(doc(db, `users/${dataOwnerUid}/climateLogs/${todayDocId}`));
+      for (const dateKey of datesToClear) {
+        const autoDocId = getAutoClimateDocId(dateKey);
+        batch.delete(doc(db, `users/${dataOwnerUid}/climateLogs/${autoDocId}`));
+      }
     }
 
     try {
@@ -10898,7 +10903,8 @@ export default function App() {
           return [...rest, { ...artPayload, id: CLIMATE_AUTOPILOT_DOC_ID, familyWarranty: false }];
         });
         if (removeTodayAutoSession) {
-          setClimateLogs((prev) => prev.filter((l) => l.date !== todayIso));
+          const datesToClear = new Set([todayIso, getRomeDateAndTime().isoDate]);
+          setClimateLogs((prev) => prev.filter((l) => !datesToClear.has(l.date)));
         }
       }
     } catch (error) {

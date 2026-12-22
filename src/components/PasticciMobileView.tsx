@@ -4,7 +4,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  Filter,
   Layers,
   LayoutGrid,
   List,
@@ -28,9 +27,12 @@ import {
   updateAppSettings,
 } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
-import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
+import {
+  acquireOverlayScrollLock,
+  scheduleResetLockedMobileViewportScroll,
+} from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type PasticcioSortField = 'order' | 'recent' | 'title';
@@ -230,7 +232,7 @@ export function PasticciMobileView({
   onOpenLightbox,
 }: PasticciMobileViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [showFilterSheet, setShowFilterSheet] = useState(false);
+  const [sectionSheetOpen, setSectionSheetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -295,21 +297,21 @@ export function PasticciMobileView({
 
   const toggleShowKpis = () => {
     triggerHaptic('selection');
-    setShowKpis((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(PASTICCI_MOBILE_SHOW_KPI_KEY, String(next));
-      } catch {
-        // ignore
-      }
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    try {
+      window.localStorage.setItem(PASTICCI_MOBILE_SHOW_KPI_KEY, String(next));
+    } catch {
+      // ignore
+    }
+    if (getAppSettings().pasticciMobileShowKpis !== next) {
       updateAppSettings({ pasticciMobileShowKpis: next });
-      return next;
-    });
+    }
   };
 
   // Android back gesture closes open bottom sheets / search drawer
   const overlayOpen = Boolean(
-    drawerOpen || showFilterSheet || settingsOpen || selectedItem
+    drawerOpen || sectionSheetOpen || settingsOpen || selectedItem
   );
   const wasOverlayOpenRef = useRef(false);
   const closedByPopstateRef = useRef(false);
@@ -344,8 +346,8 @@ export function PasticciMobileView({
       closedByPopstateRef.current = true;
       if (selectedItem) {
         setSelectedItemId(null);
-      } else if (showFilterSheet) {
-        setShowFilterSheet(false);
+      } else if (sectionSheetOpen) {
+        setSectionSheetOpen(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
       } else if (drawerOpen) {
@@ -358,7 +360,7 @@ export function PasticciMobileView({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [overlayOpen, selectedItem, showFilterSheet, settingsOpen, drawerOpen]);
+  }, [overlayOpen, selectedItem, sectionSheetOpen, settingsOpen, drawerOpen]);
 
   // Long-press haptics
   const longPressTimerRef = useRef<number | null>(null);
@@ -482,8 +484,21 @@ export function PasticciMobileView({
       return;
     }
 
+    const releaseScrollLock = acquireOverlayScrollLock();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeDrawer();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv) {
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+        releaseScrollLock();
+      };
+    }
 
     let rafId: number | null = null;
     const applyViewport = () => {
@@ -506,6 +521,7 @@ export function PasticciMobileView({
     vv.addEventListener('scroll', scheduleViewportSync);
     window.addEventListener('resize', scheduleViewportSync);
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       settleTimers.forEach((t) => window.clearTimeout(t));
       vv.removeEventListener('resize', scheduleViewportSync);
@@ -514,6 +530,7 @@ export function PasticciMobileView({
       portalEl.style.top = '';
       portalEl.style.height = '';
       delete portalEl.dataset.kb;
+      releaseScrollLock();
     };
   }, [drawerOpen]);
 
@@ -650,10 +667,17 @@ export function PasticciMobileView({
     return tokens;
   }, [filterCat, onlyIconic, search]);
 
-  const bottomFilterLabel = useMemo(() => {
+  const sectionSwitcherLabel = useMemo(() => {
     if (filterCat !== 'all') return filterCat;
     if (onlyIconic) return 'Iconici';
-    return 'Filtri';
+    return 'Tutti';
+  }, [filterCat, onlyIconic]);
+
+  const sectionSwitcherClass = useMemo(() => {
+    if (onlyIconic && filterCat === 'all') {
+      return 'border-amber-300/85 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200';
+    }
+    return 'border-rose-300/80 dark:border-rose-500/35 bg-rose-50/90 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200';
   }, [filterCat, onlyIconic]);
 
   const drawerLiveResults = useMemo(() => {
@@ -752,117 +776,366 @@ export function PasticciMobileView({
     ]
   );
 
-  // ==================== FILTER & SORT SHEET (z-[80]) ====================
-  const filterSheetNode = showFilterSheet ? (
+  // ==================== SECTION / CATEGORY PICKER SHEET (like Spesa & Bollette) ====================
+  const sectionSheetNode = sectionSheetOpen ? (
     <SwipeableSheet
       mobileBreakpoint="md"
       portal
-      onDismiss={() => setShowFilterSheet(false)}
+      onDismiss={() => setSectionSheetOpen(false)}
       backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
       sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
-      ariaLabel="Filtra e ordina pasticci"
+      ariaLabel="Scegli vista o categoria Pasticci"
     >
-      <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 shrink-0" />
-      <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
-            Filtra e Ordina Episodi
-          </h3>
+      <div className="pt-3 pb-1 flex justify-center shrink-0">
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
+      </div>
+
+      <div className="px-4 pb-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Layers className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+          <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+            Scegli categoria
+          </span>
         </div>
-        {hasActiveFilters ? (
+        <button
+          type="button"
+          onClick={() => setSectionSheetOpen(false)}
+          className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
+        >
+          Chiudi
+        </button>
+      </div>
+
+      <div className="p-4 overflow-y-auto overscroll-contain space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
           <button
             type="button"
             onClick={() => {
-              triggerHaptic('light');
-              onResetFilters();
+              triggerHaptic('selection');
+              onChangeFilterCat('all');
+              if (onlyIconic) onToggleOnlyIconic();
+              setSectionSheetOpen(false);
             }}
-            className="min-h-[38px] px-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 rounded-xl"
+            className={`w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+              filterCat === 'all' && !onlyIconic
+                ? 'bg-rose-50/75 dark:bg-rose-500/10'
+                : 'active:bg-slate-100 dark:active:bg-spesa-subtle'
+            }`}
           >
-            Azzera tutto
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Layers className="w-[18px] h-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                  Tutti gli episodi
+                </div>
+                <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                  Diario completo di Roberta
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-stone-400">
+                {numberedEntries.length}
+              </span>
+              {filterCat === 'all' && !onlyIconic && (
+                <Check className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              )}
+            </div>
           </button>
-        ) : (
+
           <button
             type="button"
-            onClick={() => setShowFilterSheet(false)}
-            aria-label="Chiudi filtri"
-            className="w-9 h-9 -mr-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
+            onClick={() => {
+              triggerHaptic('selection');
+              onChangeFilterCat('all');
+              if (!onlyIconic) onToggleOnlyIconic();
+              setSectionSheetOpen(false);
+            }}
+            className={`w-full min-h-[56px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+              onlyIconic && filterCat === 'all'
+                ? 'bg-amber-50/75 dark:bg-amber-500/10'
+                : 'active:bg-slate-100 dark:active:bg-spesa-subtle'
+            }`}
           >
-            <X className="w-5 h-5" />
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Star className="w-[18px] h-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                  Hall of Fame
+                </div>
+                <div className="text-xs text-slate-500 dark:text-stone-400 truncate">
+                  Solo episodi iconici
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-stone-400">
+                {stats.iconicCount}
+              </span>
+              {onlyIconic && filterCat === 'all' && (
+                <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              )}
+            </div>
           </button>
-        )}
+
+          {PASTICCI_CATEGORIES.map((cat) => {
+            const count = stats.catCounts[cat] || 0;
+            const active = filterCat === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onChangeFilterCat(cat);
+                  setSectionSheetOpen(false);
+                }}
+                className={`w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                  active
+                    ? 'bg-rose-50/75 dark:bg-rose-500/10'
+                    : 'active:bg-slate-100 dark:active:bg-spesa-subtle'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300 flex items-center justify-center shrink-0">
+                    <Tag className="w-[17px] h-[17px]" />
+                  </span>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                    {cat}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-stone-400">
+                    {count}
+                  </span>
+                  {active && (
+                    <Check className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </SwipeableSheet>
+  ) : null;
+
+  // ==================== UNIFIED SETTINGS & FILTERS SHEET (like Bollette & Prodotti) ====================
+  const settingsSheetNode = settingsOpen ? (
+    <SwipeableSheet
+      mobileBreakpoint="md"
+      portal
+      onDismiss={() => setSettingsOpen(false)}
+      backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      ariaLabel="Impostazioni Pasticci"
+    >
+      <div className="pt-3 pb-1 flex justify-center shrink-0">
+        <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full" />
       </div>
 
-      <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto space-y-5">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            onToggleOnlyIconic();
-          }}
-          className={`w-full min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
-            onlyIconic
-              ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
-              : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Star
-              className={`w-4 h-4 ${
-                onlyIconic ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
-              }`}
-            />
-            <span>Solo episodi Hall of Fame (iconici)</span>
+      <div className="px-4 pb-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Settings className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+          <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+            Impostazioni Pasticci
           </span>
-          <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
-            {stats.iconicCount}
-          </span>
-        </button>
-
-        <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-            Categoria
-          </div>
-          <div className="flex flex-wrap gap-1.5">
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {hasActiveFilters && (
             <button
               type="button"
               onClick={() => {
-                triggerHaptic('selection');
-                onChangeFilterCat('all');
+                triggerHaptic('light');
+                onResetFilters();
               }}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                filterCat === 'all'
-                  ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-stone-950'
-                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
-              }`}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
             >
-              Tutti
+              Azzera
             </button>
-            {PASTICCI_CATEGORIES.map((c) => {
-              const active = filterCat === c;
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    onChangeFilterCat(active ? 'all' : c);
-                  }}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-stone-950'
-                      : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+          )}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(false)}
+            className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
+          >
+            Chiudi
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="flex-1 min-h-0 p-4 overflow-y-auto overscroll-contain space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        data-no-sheet-swipe="true"
+      >
+        {/* Sezione 1: Visualizzazione */}
+        <div className="space-y-1.5">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+            Visualizzazione
+          </div>
+          <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showKpis}
+              onClick={toggleShowKpis}
+              className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    showKpis
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                      : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
                   }`}
                 >
-                  {c}
+                  <LayoutGrid className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                    Mostra riepilogo e KPI in alto
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-stone-400">
+                    Archivio, Hall of Fame, categoria top e ultimo
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                  showKpis
+                    ? 'bg-rose-600 dark:bg-rose-500'
+                    : 'bg-slate-300 dark:bg-spesa-control'
+                }`}
+                aria-hidden="true"
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                    showKpis ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            <div className="px-3.5 py-3 space-y-2.5">
+              <div className="text-xs font-medium text-slate-500 dark:text-stone-400">
+                Formato episodi
+              </div>
+              <div
+                className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
+                role="group"
+                aria-label="Formato episodi"
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleLayoutMode('grid')}
+                  aria-pressed={layoutMode === 'grid'}
+                  className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                    layoutMode === 'grid'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4 shrink-0" />
+                  <span>Griglia</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => toggleLayoutMode('list')}
+                  aria-pressed={layoutMode === 'list'}
+                  className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                    layoutMode === 'list'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-stone-300'
+                  }`}
+                >
+                  <List className="w-4 h-4 shrink-0" />
+                  <span>Elenco</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
+        {/* Sezione 2: Filtri */}
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+            Filtri
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              onToggleOnlyIconic();
+            }}
+            className={`w-full min-h-[48px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
+              onlyIconic
+                ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
+                : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Star
+                className={`w-4 h-4 ${
+                  onlyIconic ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
+                }`}
+              />
+              <span>Solo episodi Hall of Fame (iconici)</span>
+            </span>
+            <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
+              {stats.iconicCount}
+            </span>
+          </button>
+
+          <div className="pt-1 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+              Categoria
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onChangeFilterCat('all');
+                }}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                  filterCat === 'all'
+                    ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-stone-950'
+                    : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                }`}
+              >
+                Tutti
+              </button>
+              {PASTICCI_CATEGORIES.map((c) => {
+                const active = filterCat === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onChangeFilterCat(active ? 'all' : c);
+                    }}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                    }`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Sezione 3: Ordinamento */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
             Ordina episodi
           </div>
           <div className="space-y-1.5">
@@ -907,119 +1180,19 @@ export function PasticciMobileView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowFilterSheet(false)}
-          className="w-full min-h-[46px] rounded-2xl bg-rose-600 text-white dark:bg-rose-500 dark:text-stone-950 text-xs font-semibold"
-        >
-          Applica e mostra ({filteredEntries.length})
-        </button>
-      </div>
-    </SwipeableSheet>
-  ) : null;
-
-  // ==================== SETTINGS & LAYOUT SHEET (z-[80]) ====================
-  const settingsSheetNode = settingsOpen ? (
-    <SwipeableSheet
-      mobileBreakpoint="md"
-      portal
-      onDismiss={() => setSettingsOpen(false)}
-      backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
-      sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
-      ariaLabel="Vista e impostazioni Pasticci"
-    >
-      <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
-      <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-spesa-border">
-        <h3 className="text-base font-bold text-slate-900 dark:text-stone-50">
-          Vista &amp; Impostazioni
-        </h3>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(false)}
-          aria-label="Chiudi impostazioni"
-          className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
-
-      <div className="space-y-4 overflow-y-auto overscroll-contain" data-no-sheet-swipe="true">
-        <div className="space-y-1.5">
-          <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
-            Layout diario episodi
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => toggleLayoutMode('list')}
-              className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                layoutMode === 'list'
-                  ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-400/70 dark:border-rose-400/50 text-rose-900 dark:text-rose-100'
-                  : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-              }`}
-            >
-              <List className="w-4 h-4 shrink-0" />
-              <span>Elenco</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleLayoutMode('grid')}
-              className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                layoutMode === 'grid'
-                  ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-400/70 dark:border-rose-400/50 text-rose-900 dark:text-rose-100'
-                  : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-              }`}
-            >
-              <LayoutGrid className="w-4 h-4 shrink-0" />
-              <span>Schede</span>
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showKpis}
-          onClick={toggleShowKpis}
-          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
-        >
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-              Mostra schede riepilogo
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-stone-400">
-              Archivio, Hall of Fame, categoria top e ultimo
-            </div>
-          </div>
-          <span
-            aria-hidden="true"
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-              showKpis ? 'bg-rose-500' : 'bg-slate-300 dark:bg-spesa-strong'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                showKpis ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </span>
-        </button>
-
         {hasActiveFilters && (
-          <div className="pt-1 border-t border-slate-100 dark:border-spesa-border">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onResetFilters();
-                setSettingsOpen(false);
-              }}
-              className="w-full min-h-[46px] px-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
-            >
-              <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>Azzera tutti i filtri</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection');
+              onResetFilters();
+              setSettingsOpen(false);
+            }}
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" />
+            <span>Azzera tutti i filtri</span>
+          </button>
         )}
       </div>
     </SwipeableSheet>
@@ -1173,7 +1346,7 @@ export function PasticciMobileView({
       className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
         drawerOpen
           ? 'top-0 z-[75]'
-          : 'z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))]'
+          : 'z-[70] px-4 pt-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
       }`}
       style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
@@ -1187,7 +1360,7 @@ export function PasticciMobileView({
             e.stopPropagation();
             closeDrawer();
           }}
-          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/22 dark:bg-black/48 backdrop-blur-[2.5px] animate-sheet-backdrop-in"
         />
       )}
 
@@ -1437,29 +1610,6 @@ export function PasticciMobileView({
               )}
             </form>
 
-            <button
-              type="button"
-              data-bar-action="true"
-              onClick={() => {
-                triggerHaptic('light');
-                setShowFilterSheet(true);
-              }}
-              aria-label="Filtra e ordina pasticci"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                hasActiveFilters
-                  ? 'bg-rose-500/18 dark:bg-rose-400/20 border-rose-400/60 dark:border-rose-400/40 text-rose-900 dark:text-rose-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {hasActiveFilters ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">{bottomFilterLabel}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
-
             {!readOnly && (
               <button
                 type="button"
@@ -1483,12 +1633,37 @@ export function PasticciMobileView({
 
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
-      {/* Header */}
-      <header className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            I Pasticci di Roberta
-          </h1>
+      {/* ==================== CLEAN NATIVE MOBILE HEADER (1 row like Spesa, Bollette & Prodotti) ==================== */}
+      <header className="flex items-center justify-between gap-2 min-h-[44px]">
+        <h1
+          aria-label="I Pasticci di Roberta"
+          className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-none truncate"
+        >
+          Pasticci
+        </h1>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSectionSheetOpen(true);
+            }}
+            aria-label={`Filtro selezionato: ${sectionSwitcherLabel}. Tocca per cambiare`}
+            className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${sectionSwitcherClass}`}
+          >
+            {onlyIconic && filterCat === 'all' ? (
+              <Star className="w-4 h-4 shrink-0" />
+            ) : filterCat !== 'all' ? (
+              <Tag className="w-4 h-4 shrink-0" />
+            ) : (
+              <Layers className="w-4 h-4 shrink-0" />
+            )}
+            <span className="uppercase tracking-wide max-w-[110px] truncate">
+              {sectionSwitcherLabel}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
 
           <button
             type="button"
@@ -1496,8 +1671,8 @@ export function PasticciMobileView({
               triggerHaptic('light');
               setSettingsOpen(true);
             }}
-            aria-label="Vista e impostazioni pasticci"
-            title="Vista e impostazioni pasticci"
+            aria-label="Impostazioni Pasticci"
+            title="Impostazioni Pasticci"
             className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform shrink-0"
           >
             <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
@@ -1510,29 +1685,6 @@ export function PasticciMobileView({
               </span>
             )}
           </button>
-        </div>
-
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {numberedEntries.length}
-            </strong>{' '}
-            {numberedEntries.length === 1 ? 'episodio' : 'episodi'}
-          </span>
-          {stats.iconicCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-300 font-medium">
-                {stats.iconicCount} iconici
-              </span>
-            </>
-          )}
-          {stats.topCategory && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">Top: {stats.topCategory.name}</span>
-            </>
-          )}
         </div>
       </header>
 
@@ -1584,81 +1736,35 @@ export function PasticciMobileView({
         </section>
       )}
 
-      {/* Active Filter Summary Strip */}
+      {/* Compact escape chip ONLY when filters/search are active (like Bollette & Prodotti) */}
       {hasActiveFilters && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/35">
-          <div className="text-xs text-rose-950 dark:text-rose-100 truncate">
-            <span className="font-semibold">Filtri: </span>
-            <span>{activeFilterSummaryTokens.join(' · ')}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onResetFilters();
-            }}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-rose-200 dark:border-rose-500/40 text-xs font-semibold text-rose-700 dark:text-rose-300 shrink-0"
-          >
-            Azzera
-          </button>
-        </div>
-      )}
-
-      {/* Thumb-Swipeable Category Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            onChangeFilterCat('all');
-          }}
-          className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-            filterCat === 'all'
-              ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-              : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-          }`}
-        >
-          Tutti ({numberedEntries.length})
-        </button>
-        {PASTICCI_CATEGORIES.map((cat) => {
-          const count = stats.catCounts[cat] || 0;
-          const active = filterCat === cat;
-          return (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          <div className="min-w-0 inline-flex items-stretch rounded-xl border bg-rose-50 dark:bg-rose-500/15 border-rose-400/70 dark:border-rose-500/45 text-rose-900 dark:text-rose-100 overflow-hidden">
             <button
-              key={cat}
               type="button"
               onClick={() => {
-                triggerHaptic('selection');
-                onChangeFilterCat(active ? 'all' : cat);
+                triggerHaptic('light');
+                setSettingsOpen(true);
               }}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                active
-                  ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                  : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-              }`}
+              className="min-w-0 min-h-[32px] px-2.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5"
             >
-              {cat}
-              {count > 0 ? ` (${count})` : ''}
+              <Tag className="w-3 h-3 shrink-0" />
+              <span className="truncate">{activeFilterSummaryTokens.join(' · ')}</span>
             </button>
-          );
-        })}
-      </div>
-
-      {/* Inline Context & Split Sort Row */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 tabular-nums truncate">
-          {filteredEntries.length} {filteredEntries.length === 1 ? 'episodio' : 'episodi'}
-        </span>
-        <SplitSortControl
-          value={sortField}
-          direction={sortDirection}
-          options={sortOptions}
-          onChangeKey={onChangeSortKey}
-          onToggleDirection={onToggleSortDirection}
-          ariaLabel="Ordina episodi"
-          arrowClassName="text-rose-700 dark:text-rose-300"
-        />
-      </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onResetFilters();
+              }}
+              aria-label="Azzera filtri"
+              className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center border-l border-rose-300/70 dark:border-rose-500/30"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Native Touch Episodes List / Grid */}
       {filteredEntries.length === 0 ? (
@@ -1879,7 +1985,7 @@ export function PasticciMobileView({
         </div>
       )}
 
-      {filterSheetNode}
+      {sectionSheetNode}
       {settingsSheetNode}
       {detailSheetNode}
       {typeof document !== 'undefined' ? createPortal(bottomDockPortalNode, document.body) : null}

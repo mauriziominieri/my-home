@@ -115,7 +115,10 @@ import {
   updateAppSettings,
 } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
-import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
+import {
+  acquireOverlayScrollLock,
+  scheduleResetLockedMobileViewportScroll,
+} from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
@@ -123,7 +126,7 @@ import { SwipeableSheet } from './SwipeableSheet';
 import { isTendeDaSoleProduct, TendeDaSoleTaxCard } from './TendeDaSoleTaxCard';
 
 type MobileResearchLayoutMode = 'grid' | 'list';
-type ResearchArtKind = 'list_total' | 'paid' | 'extra' | 'rooms';
+type ResearchArtKind = 'list_total' | 'paid' | 'extra' | 'rooms' | 'lavori';
 
 const RESEARCHES_MOBILE_LAYOUT_KEY = 'myhome_researches_mobile_layout_v1';
 const RESEARCHES_MOBILE_SHOW_KPI_KEY = 'myhome_researches_mobile_show_kpi_v1';
@@ -233,6 +236,40 @@ const ResearchMetricArt = React.memo(function ResearchMetricArt({
               rx="1"
               fill="#fffbeb"
               stroke="#b45309"
+              strokeWidth="1.1"
+            />
+          </>
+        );
+      case 'lavori':
+        return (
+          <>
+            <circle cx="20" cy="20" r="12.5" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+            <rect
+              x="13"
+              y="13"
+              width="12"
+              height="6.2"
+              rx="1.8"
+              fill="#fbbf24"
+              stroke="#b45309"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M25 16.1 H26.8 C27.4 16.1 27.8 16.5 27.8 17.1 V19.6 C27.8 20.2 27.4 20.6 26.8 20.6 H20 V22.4"
+              fill="none"
+              stroke="#b45309"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <rect
+              x="18.2"
+              y="22.4"
+              width="3.6"
+              height="5.6"
+              rx="1.2"
+              fill="#d97706"
+              stroke="#92400e"
               strokeWidth="1.1"
             />
           </>
@@ -969,7 +1006,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   // Mobile-only overlay & view preference states
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sectionSheetOpen, setSectionSheetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [actionItemId, setActionItemId] = useState<string | null>(null);
@@ -1015,16 +1052,16 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
   const toggleShowKpis = () => {
     triggerHaptic('selection');
-    setShowKpis((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(RESEARCHES_MOBILE_SHOW_KPI_KEY, next ? 'true' : 'false');
-      } catch {
-        // ignore storage errors
-      }
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    try {
+      window.localStorage.setItem(RESEARCHES_MOBILE_SHOW_KPI_KEY, next ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+    if (getAppSettings().researchesMobileShowKpis !== next) {
       updateAppSettings({ researchesMobileShowKpis: next });
-      return next;
-    });
+    }
   };
 
   // Portaled dock touch/keyboard refs (exact DocumentsMobileView physics)
@@ -1070,7 +1107,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   const overlayOpen = Boolean(
     drawerOpen ||
       addSheetOpen ||
-      filtersOpen ||
+      sectionSheetOpen ||
       settingsOpen ||
       detailItemId ||
       actionItemId ||
@@ -1116,8 +1153,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         draftForm.onClose();
       } else if (detailItemId) {
         setDetailItemId(null);
-      } else if (filtersOpen) {
-        setFiltersOpen(false);
+      } else if (sectionSheetOpen) {
+        setSectionSheetOpen(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
       } else if (addSheetOpen) {
@@ -1138,7 +1175,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     editForm,
     draftForm,
     detailItemId,
-    filtersOpen,
+    sectionSheetOpen,
     settingsOpen,
     addSheetOpen,
     drawerOpen,
@@ -1197,8 +1234,21 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       return;
     }
 
+    const releaseScrollLock = acquireOverlayScrollLock();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeDrawer();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv) {
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+        releaseScrollLock();
+      };
+    }
 
     let rafId: number | null = null;
     const applyViewport = () => {
@@ -1221,6 +1271,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     vv.addEventListener('scroll', scheduleViewportSync);
     window.addEventListener('resize', scheduleViewportSync);
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       settleTimers.forEach((t) => window.clearTimeout(t));
       vv.removeEventListener('resize', scheduleViewportSync);
@@ -1229,6 +1280,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       portalEl.style.top = '';
       portalEl.style.height = '';
       delete portalEl.dataset.kb;
+      releaseScrollLock();
     };
   }, [drawerOpen]);
 
@@ -1486,19 +1538,38 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           onToggleGroupByRoom();
         },
       },
+      {
+        id: 'lavori',
+        art: 'lavori' as ResearchArtKind,
+        cornerLabel: `${allLavoriItems.length} voci`,
+        cornerClass:
+          'border-amber-300/80 bg-amber-100/90 text-amber-900 dark:border-amber-400/35 dark:bg-amber-500/20 dark:text-amber-200',
+        surfaceClass: allLavoriItems.length > 0 ? CARD_SURFACE_AMBER : CARD_SURFACE_NEUTRAL,
+        title: 'Lavori & Finiture',
+        value: formatEuroIt(lavoriTotals.listTotal),
+        subtitle:
+          allLavoriItems.length > 0 ? 'Tocca per aprire sezione' : 'Nessun lavoro inserito',
+        subToneClass:
+          allLavoriItems.length > 0
+            ? 'text-amber-800 dark:text-amber-300 font-medium'
+            : 'text-slate-500 dark:text-stone-400',
+        onTap: () => {
+          triggerHaptic('selection');
+          onChangePageTab('lavori');
+        },
+      },
     ],
     [
-      allResearches.length,
+      allLavoriItems.length,
       assignedRoomsCount,
-      extraFamilyCount,
       groupByRoom,
+      lavoriTotals.listTotal,
+      onChangePageTab,
       onToggleGroupByRoom,
-      onlyExtraFamily,
       pageTotals.itemCount,
       pageTotals.listTotal,
       pageTotals.paidCount,
       pageTotals.paidTotal,
-      setOnlyExtraFamily,
       setStatusFilter,
       statusCounts.acquistato,
       statusCounts.da_acquistare,
@@ -1601,6 +1672,144 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         : totalAttachmentCount === 1
           ? '1 allegato'
           : `${totalAttachmentCount} allegati`;
+
+    if (layoutMode === 'grid') {
+      const gridCornerLabel =
+        effective.status === 'acquistato'
+          ? 'Acquistato'
+          : effective.status === 'da_acquistare'
+            ? 'Da acq.'
+            : 'Valutare';
+      const gridCornerClass =
+        effective.status === 'acquistato'
+          ? 'bg-emerald-600/90 dark:bg-emerald-500/85 text-white dark:text-stone-950 border-emerald-600/30'
+          : effective.status === 'da_acquistare'
+            ? 'bg-sky-50/95 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-400/30'
+            : 'bg-slate-100/95 dark:bg-spesa-subtle text-slate-700 dark:text-stone-300 border-slate-200/90 dark:border-spesa-border';
+      const gridCardSurface = isHighlightedHere
+        ? 'border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-500/40 bg-white dark:bg-spesa-card'
+        : isLocalDraft || hasPendingEdits
+          ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-spesa-card'
+          : localQueueChange
+            ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-spesa-card'
+            : 'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95';
+      const displayPriceText = hasListPrice
+        ? formatEuroIt(effective.priceEur!)
+        : hasComputedStationPrice
+          ? formatEuroIt(pcStationTotalEur)
+          : 'n/d';
+
+      return (
+        <article
+          id={`research-mobile-card-${item.id}`}
+          key={item.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => openDetailFor(item.id, false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openDetailFor(item.id, false);
+            }
+          }}
+          className={`relative h-full flex flex-col justify-between rounded-2xl border overflow-hidden transition-all duration-200 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97] cursor-pointer px-3 pt-7 pb-3 gap-2 select-none [-webkit-touch-callout:none] ${gridCardSurface}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[9.5px] font-bold uppercase tracking-wide leading-none ${gridCornerClass}`}
+          >
+            {gridCornerLabel}
+          </span>
+
+          {(isLocalDraft || hasPendingEdits || localQueueChange || isRefreshingHere) && (
+            <span
+              aria-hidden="true"
+              className={`absolute top-1.5 right-2 w-2 h-2 rounded-full ${
+                isLocalDraft || hasPendingEdits
+                  ? 'bg-sky-500'
+                  : localQueueChange
+                    ? 'bg-amber-500'
+                    : 'bg-sky-400 animate-pulse'
+              }`}
+            />
+          )}
+
+          <div className="flex flex-col items-center gap-2 min-w-0">
+            <div
+              className={`w-16 h-16 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
+                displayImgUrl
+                  ? 'bg-white p-1.5 shadow-[0_1px_4px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] dark:ring-white/10'
+                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-400 dark:text-stone-400'
+              }`}
+            >
+              {displayImgUrl ? (
+                <img
+                  src={displayImgUrl}
+                  alt={effective.title}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (effectiveImgUrl) {
+                      onMarkBrokenImage(item.id, effectiveImgUrl);
+                    }
+                  }}
+                  className="w-full h-full object-contain"
+                />
+              ) : effective.imageUrl ? (
+                <ImageOff className="w-5 h-5" />
+              ) : (
+                <ShoppingBag className="w-5 h-5" />
+              )}
+            </div>
+
+            <div className="w-full text-center min-w-0 space-y-0.5">
+              {kickerParts.length > 0 && (
+                <div className="text-[10.5px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                  {kickerParts[0]}
+                </div>
+              )}
+              <h3 className="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-stone-50 line-clamp-2 min-h-[2.1em]">
+                {effective.title}
+              </h3>
+            </div>
+          </div>
+
+          <div className="w-full pt-2 border-t border-slate-100 dark:border-spesa-border/80 flex items-end justify-between gap-1.5">
+            <div className="min-w-0">
+              <div className="font-mono text-[14.5px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums leading-none truncate">
+                {displayPriceText}
+              </div>
+              {effective.status === 'acquistato' && typeof effective.paidPriceEur === 'number' ? (
+                <div className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
+                  Pag. {formatEuroIt(effective.paidPriceEur)}
+                </div>
+              ) : totalAttachmentCount > 0 ? (
+                <div className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                  <Paperclip className="w-2.5 h-2.5 shrink-0" />
+                  <span>{totalAttachmentCount}</span>
+                </div>
+              ) : effective.store ? (
+                <div className="mt-1 text-[10px] text-slate-400 dark:text-stone-500 truncate">
+                  {effective.store}
+                </div>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                setActionItemId(item.id);
+              }}
+              aria-label={`Azioni per ${effective.title}`}
+              className="w-7 h-7 -mr-1 -mb-0.5 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle shrink-0"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          </div>
+        </article>
+      );
+    }
 
     return (
       <article id={`research-mobile-card-${item.id}`} key={item.id} className={containerClass}>
@@ -3437,7 +3646,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
               drawerOpen
                 ? 'top-0 z-[75]'
-                : 'z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))]'
+                : 'z-[70] px-4 pt-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
             }`}
             style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
           >
@@ -3451,7 +3660,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   e.stopPropagation();
                   closeDrawer();
                 }}
-                className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+                className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/22 dark:bg-black/48 backdrop-blur-[2.5px] animate-sheet-backdrop-in"
               />
             )}
 
@@ -3705,31 +3914,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     )}
                   </form>
 
-                  <button
-                    type="button"
-                    data-bar-action="true"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setFiltersOpen(true);
-                    }}
-                    aria-label="Filtri e ordinamento"
-                    className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                      activeFilterCount > 0
-                        ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                        : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-                    }`}
-                  >
-                    {activeFilterCount > 0 ? (
-                      <Tag className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-                    )}
-                    <span className="truncate">
-                      {activeFilterCount > 0 ? `Filtri (${activeFilterCount})` : 'Filtri'}
-                    </span>
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-                  </button>
-
                   {!readOnly && (
                     <button
                       type="button"
@@ -3753,108 +3937,60 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] min-w-0">
-      {/* Compact Header & Clean Summary Strip */}
-      <header className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-stone-100 tracking-tight truncate">
-            Prodotti
-          </h2>
+    <div className="md:hidden space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] min-w-0 select-none [-webkit-touch-callout:none]">
+      {/* ==================== CLEAN NATIVE MOBILE HEADER (1 row like Spesa & Bollette) ==================== */}
+      <header className="flex items-center justify-between gap-2 min-h-[44px]">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-none truncate">
+          Prodotti
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onToggleGroupByRoom();
-              }}
-              aria-pressed={groupByRoom}
-              title="Dividi per stanze"
-              aria-label="Dividi per stanze di casa"
-              className={`w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-all active:scale-[0.97] ${
-                groupByRoom
-                  ? 'bg-emerald-600 border-emerald-600 text-white dark:bg-emerald-500 dark:border-emerald-500 dark:text-stone-950'
-                  : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
-              }`}
-            >
-              <Home className="w-[18px] h-[18px]" />
-            </button>
-
-            {filteredResearches.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  void onCopyFilteredList();
-                }}
-                title="Copia elenco filtrato"
-                aria-label="Copia elenco filtrato"
-                className="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 active:scale-[0.97] transition-all"
-              >
-                {listCopied ? (
-                  <Check className="w-[18px] h-[18px] text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <Copy className="w-[18px] h-[18px]" />
-                )}
-              </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSectionSheetOpen(true);
+            }}
+            aria-label={`Sezione selezionata: ${
+              activePageTab === 'lavori' ? 'Lavori e finiture' : 'Prodotti'
+            }. Tocca per cambiare`}
+            className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${
+              activePageTab === 'lavori'
+                ? 'border-amber-300/85 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                : 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+            }`}
+          >
+            {activePageTab === 'lavori' ? (
+              <Paintbrush className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShoppingBag className="w-4 h-4 shrink-0" />
             )}
+            <span className="uppercase tracking-wide">
+              {activePageTab === 'lavori' ? 'Lavori' : 'Prodotti'}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setSettingsOpen(true);
-              }}
-              title="Vista e impostazioni Prodotti"
-              aria-label="Vista e impostazioni Prodotti"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeFilterCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Unboxed KPI Summary Line */}
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {pageTotals.itemCount}
-            </strong>{' '}
-            {pageTotals.itemCount === 1 ? 'articolo' : 'articoli'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Totale{' '}
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {formatEuroIt(pageTotals.listTotal)}
-            </strong>
-          </span>
-          {pageTotals.paidCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-emerald-700 dark:text-emerald-400">
-                Pagato{' '}
-                <strong className="font-semibold">{formatEuroIt(pageTotals.paidTotal)}</strong>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsOpen(true);
+            }}
+            title="Impostazioni e filtri Prodotti"
+            aria-label="Impostazioni Prodotti"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeFilterCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
+              >
+                {activeFilterCount}
               </span>
-            </>
-          )}
-          {lavoriTotals.itemCount > 0 && categoryFilter === 'all' && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-300">
-                incl. {formatEuroIt(lavoriTotals.listTotal)} Lavori
-              </span>
-            </>
-          )}
+            )}
+          </button>
         </div>
       </header>
 
@@ -3868,54 +4004,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           'Allega file PDF, link diretti, ricevute, garanzie o foto direttamente a ciascun prodotto',
         ]}
       />
-
-      {/* Page Tabs: Prodotti | Lavori e finiture */}
-      <div
-        role="tablist"
-        aria-label="Sezioni pagina Prodotti"
-        className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-spesa-subtle border border-slate-200/80 dark:border-spesa-border"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activePageTab === 'prodotti'}
-          onClick={() => {
-            triggerHaptic('selection');
-            onChangePageTab('prodotti');
-          }}
-          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
-            activePageTab === 'prodotti'
-              ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 shadow-xs'
-              : 'text-slate-600 dark:text-stone-400'
-          }`}
-        >
-          <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Prodotti</span>
-          <span className="text-[11px] font-mono tabular-nums opacity-70">
-            {allResearches.length - allLavoriItems.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activePageTab === 'lavori'}
-          onClick={() => {
-            triggerHaptic('selection');
-            onChangePageTab('lavori');
-          }}
-          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
-            activePageTab === 'lavori'
-              ? 'bg-white dark:bg-spesa-card text-amber-800 dark:text-amber-200 shadow-xs'
-              : 'text-slate-600 dark:text-stone-400'
-          }`}
-        >
-          <Paintbrush className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Lavori e finiture</span>
-          <span className="text-[11px] font-mono tabular-nums opacity-70">
-            {allLavoriItems.length}
-          </span>
-        </button>
-      </div>
 
       {activePageTab === 'lavori' ? (
         <HomeWorksSection
@@ -3933,6 +4021,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           hideItemsList={false}
           linkedFurnitureByResearchId={linkedFurnitureByResearchId}
           onOpenFurnitureOnMap={onOpenFurnitureOnMap}
+          layoutMode={layoutMode}
         />
       ) : (
       <>
@@ -4011,53 +4100,33 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
 
 
 
-      {/* Active Filter Summary Strip (only shown when filters/search active) */}
+      {/* Compact escape chip ONLY when filters/search are active (like Bollette) */}
       {hasAnyActiveFilter && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35">
-          <div className="text-xs text-emerald-950 dark:text-emerald-100 truncate">
-            <span className="font-semibold">Filtri: </span>
-            <span>{activeFilterSummaryTokens.join(' · ')}</span>
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          <div className="min-w-0 inline-flex items-stretch rounded-xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSettingsOpen(true);
+              }}
+              className="min-w-0 min-h-[32px] px-2.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5"
+            >
+              <Tag className="w-3 h-3 shrink-0" />
+              <span className="truncate">{activeFilterSummaryTokens.join(' · ')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                handleClearAllFilters();
+              }}
+              aria-label="Azzera filtri"
+              className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleClearAllFilters}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-emerald-200 dark:border-emerald-500/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
-          >
-            Azzera
-          </button>
-        </div>
-      )}
-
-      {/* Inline Context & Split Sort Strip */}
-      {allResearches.length > 0 && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
-            {filteredResearches.length}{' '}
-            {filteredResearches.length === 1 ? 'prodotto' : 'prodotti'}
-          </span>
-          <SplitSortControl
-            value={sortField}
-            direction={sortDirection}
-            options={
-              [
-                { key: 'title', label: 'Nome', shortLabel: 'Nome', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                { key: 'price', label: 'Prezzo', shortLabel: 'Prezzo', defaultDir: 'asc', ascLabel: 'Crescente (€)', descLabel: 'Decrescente (€)' },
-                { key: 'brand', label: 'Marca', shortLabel: 'Marca', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                { key: 'store', label: 'Negozio', shortLabel: 'Negozio', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                { key: 'room', label: 'Stanza', shortLabel: 'Stanza', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                { key: 'status', label: 'Stato', shortLabel: 'Stato', defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
-                { key: 'recent', label: 'Più recenti', shortLabel: 'Recenti', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-              ] satisfies SplitSortOption<ResearchSortField>[]
-            }
-            onChangeKey={(key, defaultDir) => {
-              setSortField(key);
-              setSortDirection(defaultDir);
-            }}
-            onToggleDirection={() =>
-              setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-            }
-            ariaLabel="Ordina prodotti per"
-          />
         </div>
       )}
 
@@ -4146,7 +4215,13 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 </div>
 
                 {!isRoomCollapsed && (
-                  <div className="divide-y divide-slate-100 dark:divide-spesa-border">
+                  <div
+                    className={
+                      layoutMode === 'grid'
+                        ? 'grid grid-cols-2 gap-2.5 p-2.5 bg-slate-50/45 dark:bg-spesa-canvas/35'
+                        : 'divide-y divide-slate-100 dark:divide-spesa-border'
+                    }
+                  >
                     {group.items.map((item) => renderMobileProductItem(item, true))}
                   </div>
                 )}
@@ -4155,7 +4230,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
           })}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={layoutMode === 'grid' ? 'grid grid-cols-2 gap-2.5' : 'space-y-3'}>
           {displayedProductResearches.map((item) => renderMobileProductItem(item, false))}
         </div>
       )}
@@ -4314,264 +4389,398 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </SwipeableSheet>
       )}
 
-      {/* ==================== 2. FILTERS & SORT SHEET ==================== */}
-      {filtersOpen && (
+      {/* ==================== 2. SECTION PICKER SHEET (like Spesa & Bollette) ==================== */}
+      {sectionSheetOpen && (
         <SwipeableSheet
           mobileBreakpoint="always"
           portal
-          onDismiss={() => setFiltersOpen(false)}
+          onDismiss={() => setSectionSheetOpen(false)}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Scegli sezione Prodotti"
+        >
+          <div className="pt-3 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong" />
+          </div>
+
+          <div className="px-4 pb-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+                Scegli sezione
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSectionSheetOpen(false)}
+              className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
+            >
+              Chiudi
+            </button>
+          </div>
+
+          <div className="p-4 overflow-y-auto overscroll-contain pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+              {(
+                [
+                  {
+                    id: 'prodotti' as const,
+                    label: 'Prodotti',
+                    sub: `Totale ${formatEuroIt(Math.max(0, pageTotals.listTotal - (categoryFilter === 'all' ? lavoriTotals.listTotal : 0)))}`,
+                    count: allResearches.length - allLavoriItems.length,
+                    Icon: ShoppingBag,
+                    iconTone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+                  },
+                  {
+                    id: 'lavori' as const,
+                    label: 'Lavori e finiture',
+                    sub:
+                      allLavoriItems.length > 0
+                        ? `Totale ${formatEuroIt(lavoriTotals.listTotal)}`
+                        : 'Nessun lavoro inserito',
+                    count: allLavoriItems.length,
+                    Icon: Paintbrush,
+                    iconTone: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                  },
+                ]
+              ).map((opt) => {
+                const active = activePageTab === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      onChangePageTab(opt.id);
+                      setSectionSheetOpen(false);
+                    }}
+                    className={`w-full min-h-[58px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                      active
+                        ? opt.id === 'lavori'
+                          ? 'bg-amber-50/75 dark:bg-amber-500/10'
+                          : 'bg-emerald-50/75 dark:bg-emerald-500/10'
+                        : 'active:bg-slate-100 dark:active:bg-spesa-subtle'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${opt.iconTone}`}
+                      >
+                        <opt.Icon className="w-[18px] h-[18px]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                          {opt.label}
+                        </div>
+                        <div className="text-xs tabular-nums truncate text-slate-500 dark:text-stone-400">
+                          {opt.sub}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-stone-400">
+                        {opt.count}
+                      </span>
+                      {active && (
+                        <Check
+                          className={`w-4 h-4 shrink-0 ${
+                            opt.id === 'lavori'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 2B. UNIFIED SETTINGS & FILTERS SHEET (like Bollette) ==================== */}
+      {settingsOpen && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          onDismiss={() => setSettingsOpen(false)}
           backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
           sheetClassName="w-full max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
-          ariaLabel="Filtri e ordinamento prodotti"
+          ariaLabel="Impostazioni Prodotti"
         >
-          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-spesa-border shrink-0">
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mb-2.5" />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <SlidersHorizontal className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-stone-50 truncate">
-                  Filtri &amp; Ordine
-                </h3>
-              </div>
+          <div className="pt-3 pb-1 flex justify-center shrink-0">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full" />
+          </div>
+
+          <div className="px-4 pb-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Settings className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+                Impostazioni Prodotti
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {hasAnyActiveFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    handleClearAllFilters();
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
+                >
+                  Azzera
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setFiltersOpen(false)}
-                aria-label="Chiudi filtri"
-                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
+                onClick={() => setSettingsOpen(false)}
+                className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
               >
-                <X className="w-5 h-5" />
+                Chiudi
               </button>
             </div>
           </div>
 
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-5"
+            className="flex-1 min-h-0 p-4 overflow-y-auto overscroll-contain space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             data-no-sheet-swipe="true"
           >
-            {/* View Toggles */}
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onToggleGroupByRoom();
-                }}
-                aria-pressed={groupByRoom}
-                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
-                  groupByRoom
-                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-spesa-canvas/65 dark:border-spesa-border dark:text-stone-200'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5 text-sm font-medium">
-                  <Home className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Dividi per stanze di casa</span>
-                </span>
-                <span
-                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    groupByRoom ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                      groupByRoom ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
-              </button>
-            </div>
-
-            {/* Status Grid */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                Stato acquisto
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { value: 'all', label: 'Tutti', count: allResearches.length },
-                    {
-                      value: 'da_valutare',
-                      label: 'Da valutare',
-                      count: statusCounts.da_valutare,
-                    },
-                    {
-                      value: 'da_acquistare',
-                      label: 'Da acquistare',
-                      count: statusCounts.da_acquistare,
-                    },
-                    {
-                      value: 'acquistato',
-                      label: 'Acquistato',
-                      count: statusCounts.acquistato,
-                    },
-                  ] as const
-                ).map((st) => {
-                  const active = statusFilter === st.value;
-                  return (
-                    <button
-                      key={st.value}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setStatusFilter(st.value);
-                      }}
-                      className={`min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold ${
-                        active
-                          ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
-                          : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-200'
-                      }`}
-                    >
-                      <span>{st.label}</span>
-                      <span className="font-mono tabular-nums opacity-80">{st.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Rooms Multi-select */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                  Stanze di casa
-                </span>
-                {selectedRooms.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRooms([])}
-                    className="text-xs font-semibold text-emerald-700 dark:text-emerald-300"
-                  >
-                    Tutte le stanze
-                  </button>
-                )}
-              </div>
-              <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
-                {RESEARCH_ROOMS.map((rm) => {
-                  const cnt = roomStats.counts[rm.id] || 0;
-                  const active = selectedRooms.includes(rm.id);
-                  return (
-                    <button
-                      key={rm.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setSelectedRooms((prev) =>
-                          prev.includes(rm.id)
-                            ? prev.filter((k) => k !== rm.id)
-                            : [...prev, rm.id]
-                        );
-                      }}
-                      className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
-                        active
-                          ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
-                          : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
-                      }`}
-                    >
-                      <span>{rm.label}</span>
-                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
-                        <span>{cnt}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </span>
-                    </button>
-                  );
-                })}
-                {roomStats.unassigned > 0 && (
+            {/* Sezione 1: Azioni */}
+            {filteredResearches.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                  Azioni
+                </div>
+                <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
                   <button
                     type="button"
                     onClick={() => {
-                      triggerHaptic('selection');
-                      setSelectedRooms((prev) =>
-                        prev.includes('none')
-                          ? prev.filter((k) => k !== 'none')
-                          : [...prev, 'none']
-                      );
+                      triggerHaptic('light');
+                      void onCopyFilteredList();
+                      setSettingsOpen(false);
                     }}
-                    className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
-                      selectedRooms.includes('none')
-                        ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
-                        : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
-                    }`}
+                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
                   >
-                    <span>Non assegnata</span>
-                    <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
-                      <span>{roomStats.unassigned}</span>
-                      {selectedRooms.includes('none') && (
-                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      )}
-                    </span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        {listCopied ? (
+                          <Check className="w-[18px] h-[18px]" />
+                        ) : (
+                          <Copy className="w-[18px] h-[18px]" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                          {listCopied ? 'Elenco copiato!' : 'Copia elenco filtrato'}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums">
+                          {filteredResearches.length}{' '}
+                          {filteredResearches.length === 1 ? 'articolo' : 'articoli'} negli appunti
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
                   </button>
-                )}
+                </div>
+              </div>
+            )}
+
+            {/* Sezione 2: Visualizzazione */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Visualizzazione
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showKpis}
+                  onClick={toggleShowKpis}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showKpis
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Mostra riepilogo e KPI in alto
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Riquadri listino, pagato reale, stanze e lavori
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      showKpis
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        showKpis ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                <div className="px-3.5 py-3 space-y-2.5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-stone-400">
+                    Formato prodotti
+                  </div>
+                  <div
+                    className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
+                    role="group"
+                    aria-label="Formato prodotti"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleLayoutMode('grid')}
+                      aria-pressed={layoutMode === 'grid'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'grid'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4 shrink-0" />
+                      <span>Griglia</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleLayoutMode('list')}
+                      aria-pressed={layoutMode === 'list'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'list'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <List className="w-4 h-4 shrink-0" />
+                      <span>Elenco</span>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={groupByRoom}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onToggleGroupByRoom();
+                  }}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        groupByRoom
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <Home className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Raggruppa per stanza di casa
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Divide i prodotti per stanza con totali separati
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      groupByRoom
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        groupByRoom ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
               </div>
             </div>
 
-            {/* Category, Brand, Store selects */}
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                  Categoria
-                </label>
-                <select
-                  value={categoryFilter}
-                  onChange={(e) =>
-                    setCategoryFilter(e.target.value as 'all' | ProductResearchCategory)
-                  }
-                  className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
-                >
-                  <option value="all">Tutte le categorie</option>
-                  {RESEARCH_CATEGORY_OPTIONS.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label} ({categoryCounts[c.value] || 0})
-                    </option>
-                  ))}
-                </select>
+            {/* Sezione 3: Filtri & Ordinamento */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Filtri &amp; Ordinamento</span>
               </div>
 
-              {(availableBrands.length > 0 || hasUnbranded) && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                    Marca
-                  </label>
-                  <select
-                    value={brandFilter}
-                    onChange={(e) => setBrandFilter(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
-                  >
-                    <option value="all">Tutte le marche</option>
-                    {availableBrands.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                    {hasUnbranded && <option value="none">Senza marca</option>}
-                  </select>
+              {/* Status Grid */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+                  Stato acquisto
                 </div>
-              )}
-
-              {availableStores.length > 0 && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-                    Negozio
-                  </label>
-                  <select
-                    value={storeFilter}
-                    onChange={(e) => setStoreFilter(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
-                  >
-                    <option value="all">Tutti i negozi</option>
-                    {availableStores.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: 'all', label: 'Tutti', count: allResearches.length },
+                      {
+                        value: 'da_valutare',
+                        label: 'Da valutare',
+                        count: statusCounts.da_valutare,
+                      },
+                      {
+                        value: 'da_acquistare',
+                        label: 'Da acquistare',
+                        count: statusCounts.da_acquistare,
+                      },
+                      {
+                        value: 'acquistato',
+                        label: 'Acquistato',
+                        count: statusCounts.acquistato,
+                      },
+                    ] as const
+                  ).map((st) => {
+                    const active = statusFilter === st.value;
+                    return (
+                      <button
+                        key={st.value}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setStatusFilter(st.value);
+                        }}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold transition-colors ${
+                          active
+                            ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-200'
+                        }`}
+                      >
+                        <span>{st.label}</span>
+                        <span className="font-mono tabular-nums opacity-80">{st.count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+              {/* Ordina per */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                   Ordina per
-                </label>
+                </div>
                 <SplitSortControl
                   value={sortField}
                   direction={sortDirection}
@@ -4591,162 +4800,147 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   className="w-full"
                 />
               </div>
-            </div>
-          </div>
 
-          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleClearAllFilters}
-              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-sm font-semibold text-slate-700 dark:text-stone-200"
-            >
-              Azzera
-            </button>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen(false)}
-              className="flex-[1.5] min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 text-sm font-semibold"
-            >
-              Applica ({filteredResearches.length})
-            </button>
-          </div>
-        </SwipeableSheet>
-      )}
-
-      {/* ==================== 2B. SETTINGS & LAYOUT SHEET ==================== */}
-      {settingsOpen && (
-        <SwipeableSheet
-          mobileBreakpoint="always"
-          portal
-          onDismiss={() => setSettingsOpen(false)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
-          sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
-          ariaLabel="Vista e impostazioni Prodotti"
-        >
-          <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-spesa-border">
-            <h3 className="text-base font-bold text-slate-900 dark:text-stone-50">
-              Vista &amp; Impostazioni
-            </h3>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(false)}
-              aria-label="Chiudi impostazioni"
-              className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="space-y-4 overflow-y-auto overscroll-contain" data-no-sheet-swipe="true">
-            <div className="space-y-1.5">
-              <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
-                Layout schede riepilogo
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => toggleLayoutMode('grid')}
-                  className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                    layoutMode === 'grid'
-                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-                  }`}
-                >
-                  <LayoutGrid className="w-4 h-4 shrink-0" />
-                  <span>Griglia</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleLayoutMode('list')}
-                  className={`min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                    layoutMode === 'list'
-                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-                  }`}
-                >
-                  <List className="w-4 h-4 shrink-0" />
-                  <span>Elenco</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showKpis}
-              onClick={toggleShowKpis}
-              className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-                  Mostra schede riepilogo
+              {/* Stanze Multi-select */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                    Stanze di casa
+                  </span>
+                  {selectedRooms.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRooms([])}
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                    >
+                      Tutte le stanze
+                    </button>
+                  )}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-stone-400">
-                  Totale lista, pagato reale, Extra Family e stanze
+                <div className="rounded-2xl border border-slate-200 dark:border-spesa-border-strong divide-y divide-slate-100 dark:divide-spesa-border overflow-hidden">
+                  {RESEARCH_ROOMS.map((rm) => {
+                    const cnt = roomStats.counts[rm.id] || 0;
+                    const active = selectedRooms.includes(rm.id);
+                    return (
+                      <button
+                        key={rm.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setSelectedRooms((prev) =>
+                            prev.includes(rm.id)
+                              ? prev.filter((k) => k !== rm.id)
+                              : [...prev, rm.id]
+                          );
+                        }}
+                        className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
+                          active
+                            ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
+                            : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
+                        }`}
+                      >
+                        <span>{rm.label}</span>
+                        <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
+                          <span>{cnt}</span>
+                          {active && (
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {roomStats.unassigned > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setSelectedRooms((prev) =>
+                          prev.includes('none')
+                            ? prev.filter((k) => k !== 'none')
+                            : [...prev, 'none']
+                        );
+                      }}
+                      className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
+                        selectedRooms.includes('none')
+                          ? 'bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-semibold'
+                          : 'bg-white dark:bg-spesa-canvas/45 text-slate-700 dark:text-stone-200'
+                      }`}
+                    >
+                      <span>Non assegnata</span>
+                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
+                        <span>{roomStats.unassigned}</span>
+                        {selectedRooms.includes('none') && (
+                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-                  showKpis ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                    showKpis ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </span>
-            </button>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={groupByRoom}
-              onClick={() => {
-                triggerHaptic('selection');
-                onToggleGroupByRoom();
-              }}
-              className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
-                  Raggruppa per stanza di casa
+              {/* Categoria, Marca, Negozio */}
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+                    Categoria
+                  </label>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) =>
+                      setCategoryFilter(e.target.value as 'all' | ProductResearchCategory)
+                    }
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    <option value="all">Tutte le categorie</option>
+                    {RESEARCH_CATEGORY_OPTIONS.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label} ({categoryCounts[c.value] || 0})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-stone-400">
-                  Organizza l&apos;elenco per stanza con totali separati
-                </div>
+
+                {(availableBrands.length > 0 || hasUnbranded) && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+                      Marca
+                    </label>
+                    <select
+                      value={brandFilter}
+                      onChange={(e) => setBrandFilter(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      <option value="all">Tutte le marche</option>
+                      {availableBrands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                      {hasUnbranded && <option value="none">Senza marca</option>}
+                    </select>
+                  </div>
+                )}
+
+                {availableStores.length > 0 && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
+                      Negozio
+                    </label>
+                    <select
+                      value={storeFilter}
+                      onChange={(e) => setStoreFilter(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      <option value="all">Tutti i negozi</option>
+                      {availableStores.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-                  groupByRoom ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-spesa-strong'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                    groupByRoom ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </span>
-            </button>
-
-            <div className="pt-1 border-t border-slate-100 dark:border-spesa-border space-y-2">
-              {filteredResearches.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    void onCopyFilteredList();
-                    setSettingsOpen(false);
-                  }}
-                  className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center gap-3 text-xs font-semibold text-slate-800 dark:text-stone-100"
-                >
-                  <Copy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Copia elenco filtrato ({filteredResearches.length})</span>
-                </button>
-              )}
 
               {hasAnyActiveFilter && (
                 <button

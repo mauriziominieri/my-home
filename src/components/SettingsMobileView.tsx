@@ -1404,68 +1404,45 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
   return (
     <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
       {/* ==================== COMPACT MOBILE HEADER ==================== */}
-      <header className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Impostazioni
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Impostazioni
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onExportBackup();
-                onSetFeedback({
-                  tone: 'ok',
-                  text: 'Backup JSON completo esportato con successo.',
-                });
-              }}
-              aria-label="Esporta Backup JSON"
-              title="Esporta Backup JSON"
-              className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 active:scale-[0.97] transition-transform"
-            >
-              <Download className="w-[18px] h-[18px]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setSettingsSheetOpen(true);
-              }}
-              aria-label="Vista e azioni impostazioni"
-              title="Vista e azioni impostazioni"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {simulatedOps.length > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {simulatedOps.length}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Unboxed Summary Strip */}
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="truncate max-w-[185px]">{userEmail || 'Sola lettura'}</span>
-          <span aria-hidden="true">·</span>
-          <span
-            className={
-              settings.firestoreWritesDisabled
-                ? 'text-emerald-700 dark:text-emerald-300 font-semibold'
-                : 'text-amber-700 dark:text-amber-300 font-semibold'
-            }
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsSheetOpen(true);
+            }}
+            aria-label="Scegli sezione impostazioni"
+            className="min-h-[44px] max-w-[148px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
           >
-            {settings.firestoreWritesDisabled ? 'Test 0 Quota' : 'Scritture DB'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono text-xs">{FIREBASE_PROJECT_ID}</span>
+            <span className="truncate">{TAB_LABELS[activeTab]}</span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsSheetOpen(true);
+            }}
+            aria-label="Vista e azioni impostazioni"
+            title="Vista e azioni impostazioni"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {simulatedOps.length > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
+              >
+                {simulatedOps.length}
+              </span>
+            )}
+          </button>
         </div>
       </header>
 
@@ -1582,32 +1559,7 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
         </section>
       )}
 
-      {/* ==================== SCROLLABLE SEGMENTED TAB STRIP ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1.5 py-0.5 min-w-max">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveTab(tab.id);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                    : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-                }`}
-              >
-                {tab.label}
-                {tab.badge !== undefined ? ` · ${tab.badge}` : ''}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+
 
       {/* ==================== TAB 1: TEST & QUOTA ==================== */}
       {activeTab === 'test_quota' && (

@@ -887,6 +887,48 @@ export function VintedMobileView({
       </div>
 
       <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto space-y-5">
+        {/* Stato vendita */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
+            Stato vendita
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onChangeFilterStatus('all');
+                setShowFilterSheet(false);
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                filterStatus === 'all'
+                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+              }`}
+            >
+              Tutti ({sales.length})
+            </button>
+            {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onChangeFilterStatus(st);
+                  setShowFilterSheet(false);
+                }}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                  filterStatus === st
+                    ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
+                    : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                }`}
+              >
+                {STATUS_SHORT_LABELS[st]} ({statusCounts[st]})
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Categoria */}
         <div className="space-y-2">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
@@ -1685,73 +1727,47 @@ export function VintedMobileView({
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
       {/* Header */}
-      <header className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Vinted
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Vinted
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!readOnly && canCsvImport && onOpenCsvImport && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenCsvImport();
-                }}
-                aria-label="Importa vendite da CSV"
-                title="Importa CSV"
-                className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 active:scale-[0.97] transition-transform"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowFilterSheet(true);
+            }}
+            aria-label="Filtra stato e categorie Vinted"
+            className="min-h-[44px] max-w-[148px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+          >
+            <span className="truncate">
+              {filterStatus === 'all' ? 'Tutti' : STATUS_SHORT_LABELS[filterStatus]}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsOpen(true);
+            }}
+            aria-label="Vista e impostazioni Vinted"
+            title="Vista e impostazioni Vinted"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeFilterCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
               >
-                <FileSpreadsheet className="w-[18px] h-[18px]" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setSettingsOpen(true);
-              }}
-              aria-label="Vista e impostazioni Vinted"
-              title="Vista e impostazioni Vinted"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeFilterCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Unboxed KPI Summary Line */}
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {stats.count}
-            </strong>{' '}
-            {stats.count === 1 ? 'vendita' : 'vendite'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Medio{' '}
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {formatEur(stats.avgProfit)}
-            </strong>
-          </span>
-          {stats.pendingBalance > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-300 font-medium">
-                In attesa {formatEur(stats.pendingBalance)}
+                {activeFilterCount}
               </span>
-            </>
-          )}
+            )}
+          </button>
         </div>
       </header>
 
@@ -1855,94 +1871,39 @@ export function VintedMobileView({
         </section>
       )}
 
-      {/* Active Filter Summary Strip */}
+      {/* Compact Active Filter Escape Chip */}
       {hasActiveFilters && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35">
-          <div className="text-xs text-emerald-950 dark:text-emerald-100 truncate">
-            <span className="font-semibold">Filtri: </span>
-            <span>{activeFilterSummaryTokens.join(' · ')}</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setShowFilterSheet(true);
+              }}
+              aria-label="Modifica filtri Vinted"
+              className="min-w-0 min-h-[38px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 active:bg-black/5 dark:active:bg-white/5"
+            >
+              <Tag className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{activeFilterSummaryTokens.join(' · ')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onResetFilters();
+              }}
+              aria-label="Azzera tutti i filtri"
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30 active:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onResetFilters();
-            }}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-emerald-200 dark:border-emerald-500/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
-          >
-            Azzera
-          </button>
+          <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums shrink-0">
+            {filteredSales.length}
+          </span>
         </div>
       )}
-
-      {/* Category Profit Strip (Interactive Filter) */}
-      {stats.categoryBreakdown.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-          {stats.categoryBreakdown.map((c) => {
-            const active = filterCat === c.cat;
-            return (
-              <button
-                key={c.cat}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onChangeFilterCat(active ? 'all' : (c.cat as VintedItemCategory));
-                }}
-                className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs tabular-nums whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
-                  active
-                    ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500 font-semibold'
-                    : 'bg-white dark:bg-spesa-card border-slate-200/90 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200'
-                }`}
-              >
-                <span>{c.cat}</span>
-                <span className={active ? 'opacity-80' : 'text-slate-400 dark:text-stone-400'}>
-                  ({c.count})
-                </span>
-                <strong
-                  className={`font-mono ${active ? '' : 'text-emerald-700 dark:text-emerald-300'}`}
-                >
-                  {formatEur(c.profit)}
-                </strong>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Thumb-Swipeable Status Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            onChangeFilterStatus('all');
-          }}
-          className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-            filterStatus === 'all'
-              ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-              : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-          }`}
-        >
-          Tutti ({sales.length})
-        </button>
-        {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => {
-              triggerHaptic('selection');
-              onChangeFilterStatus(st);
-            }}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-              filterStatus === st
-                ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-            }`}
-          >
-            {STATUS_SHORT_LABELS[st]} ({statusCounts[st]})
-          </button>
-        ))}
-      </div>
 
       {/* Inline Context & Split Sort Row */}
       <div className="flex items-center justify-between gap-2">

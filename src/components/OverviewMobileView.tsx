@@ -714,60 +714,44 @@ export function OverviewMobileView({
   return (
     <div className="md:hidden space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
       {/* ==================== CLEAN NATIVE MOBILE HEADER ==================== */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Panoramica
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Panoramica
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('year');
-              }}
-              aria-label={`Anno selezionato: ${selectedYear}. Tocca per cambiare`}
-              className="min-h-[44px] px-3 rounded-xl border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[13px] font-mono font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
-            >
-              <Calendar className="w-4 h-4 shrink-0" />
-              <span className="tabular-nums">{selectedYear}</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
-            </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('year');
+            }}
+            aria-label={`Anno selezionato: ${selectedYear}. Tocca per cambiare`}
+            className="min-h-[44px] px-3 rounded-xl border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[13px] font-mono font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
+          >
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span className="tabular-nums">{selectedYear}</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('settings');
-              }}
-              aria-label="Impostazioni Panoramica"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-                  {activeSettingsCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums flex items-center flex-wrap gap-x-1.5 gap-y-0.5 px-0.5">
-          <span>POD ••••{config.podCode.slice(-6)}</span>
-          <span aria-hidden="true">·</span>
-          <span>6 kW</span>
-          {yearReadings.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                {stats.totalKwh.toFixed(0)} kWh
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('settings');
+            }}
+            aria-label="Impostazioni Panoramica"
+            className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                {activeSettingsCount}
               </span>
-            </>
-          )}
+            )}
+          </button>
         </div>
-      </div>
+      </header>
 
       {/* ==================== INDICATORI PRINCIPALI ==================== */}
       <section className="space-y-2">

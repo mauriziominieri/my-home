@@ -1192,14 +1192,6 @@ export function BillsMobileView({
     }
   }, [utilityTab]);
 
-  const bottomSectionButtonLabel = useMemo(() => {
-    if (activeYearForTab !== 'all') return `${activeTabLabel} · ${activeYearForTab}`;
-    if (utilityTab === 'luce' && selectedBillSupplier !== 'all') {
-      return selectedBillSupplier.split(' ')[0];
-    }
-    return activeTabLabel;
-  }, [activeTabLabel, activeYearForTab, utilityTab, selectedBillSupplier]);
-
   const drawerLiveResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -1462,6 +1454,128 @@ export function BillsMobileView({
             : params.kind === 'tari'
               ? 'bg-indigo-50/90 dark:bg-indigo-500/18 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-400/30'
               : 'bg-emerald-50/90 dark:bg-emerald-500/18 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-400/30';
+
+    if (layoutMode === 'grid') {
+      return (
+        <article
+          key={params.keyId}
+          role="button"
+          tabIndex={0}
+          {...makeLongPressHandlers(itemKey, () => onOpenActionSheet(params.actionTarget))}
+          onClick={() => handleRowClick(params.actionTarget)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onTriggerRowTap(params.actionTarget);
+            }
+          }}
+          className={`relative h-full flex flex-col justify-between rounded-2xl border overflow-hidden transition-all duration-200 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97] cursor-pointer px-3 pt-8 pb-3 gap-2.5 ${cardSurfaceClass} ${getHapticCardClass(
+            itemKey
+          )}`}
+        >
+          {renderHoldProgressBar(itemKey)}
+
+          <span
+            className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[70%] truncate px-2 py-1 rounded-br-xl border-b border-r text-[9px] font-bold uppercase tracking-wider leading-none ${cornerClass}`}
+          >
+            {cornerLabel}
+          </span>
+
+          <button
+            type="button"
+            data-no-longpress="true"
+            aria-label={`Azioni per ${params.title}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerHaptic('light');
+              onOpenActionSheet(params.actionTarget);
+            }}
+            className="absolute top-1.5 right-1.5 z-10 w-7 h-7 rounded-lg border border-slate-200/80 dark:border-spesa-border bg-slate-50/90 dark:bg-spesa-subtle/75 text-slate-500 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.92] transition-all"
+          >
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
+            {renderKindIconTile(params.kind, isUnpaidTari)}
+            <div className="w-full space-y-0.5 min-w-0">
+              <div className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight line-clamp-2 break-words">
+                {params.title}
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-stone-400 font-medium tabular-nums truncate">
+                {params.subtitle}
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full pt-2 border-t border-slate-100/90 dark:border-spesa-border/70 flex flex-col items-center gap-1 text-center">
+            <span
+              className={`font-mono text-[15px] font-bold tabular-nums leading-none ${
+                params.kind === 'gse'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : isUnpaidTari
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : 'text-slate-900 dark:text-stone-100'
+              }`}
+            >
+              {params.amountText}
+            </span>
+
+            {params.tariBill ? (
+              <button
+                type="button"
+                data-no-longpress="true"
+                disabled={readOnly || !onToggleTariPaid}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!onToggleTariPaid || readOnly) return;
+                  triggerHaptic('selection');
+                  void onToggleTariPaid(params.tariBill!);
+                }}
+                className={`inline-flex items-center gap-1 text-[10.5px] font-semibold transition-colors ${
+                  params.tariBill.paid
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  {params.tariBill.paid ? 'Non pagato' : 'Segna pagato'}
+                </span>
+              </button>
+            ) : params.kind === 'gse' ? (
+              params.hasPdf ? (
+                <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                  <FileCheck2 className="w-3 h-3 shrink-0" />
+                  <span>Contabile</span>
+                </span>
+              ) : (
+                <span className="text-[10.5px] text-slate-400 dark:text-stone-500">
+                  Senza allegato
+                </span>
+              )
+            ) : (
+              !readOnly &&
+              vaultMetaLoaded &&
+              !params.hasPdf && (
+                <button
+                  type="button"
+                  data-no-longpress="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('light');
+                    onAttachPdf(params.fileKey);
+                  }}
+                  className="inline-flex items-center gap-1 text-[10.5px] text-amber-600 dark:text-amber-400 font-semibold"
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>Allega PDF</span>
+                </button>
+              )
+            )}
+          </div>
+        </article>
+      );
+    }
 
     return (
       <article
@@ -2074,45 +2188,43 @@ export function BillsMobileView({
                   </span>
                 </button>
 
-                {showKpis && (
-                  <div className="px-3.5 py-3 space-y-2.5">
-                    <div className="text-xs font-medium text-slate-500 dark:text-stone-400">
-                      Formato riquadri KPI
-                    </div>
-                    <div
-                      className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
-                      role="group"
-                      aria-label="Formato riquadri KPI"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => changeLayoutMode('grid')}
-                        aria-pressed={layoutMode === 'grid'}
-                        className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                          layoutMode === 'grid'
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-stone-300'
-                        }`}
-                      >
-                        <LayoutGrid className="w-4 h-4 shrink-0" />
-                        <span>Griglia</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => changeLayoutMode('list')}
-                        aria-pressed={layoutMode === 'list'}
-                        className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                          layoutMode === 'list'
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-stone-300'
-                        }`}
-                      >
-                        <List className="w-4 h-4 shrink-0" />
-                        <span>Elenco</span>
-                      </button>
-                    </div>
+                <div className="px-3.5 py-3 space-y-2.5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-stone-400">
+                    Formato bollette
                   </div>
-                )}
+                  <div
+                    className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
+                    role="group"
+                    aria-label="Formato bollette"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => changeLayoutMode('grid')}
+                      aria-pressed={layoutMode === 'grid'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'grid'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4 shrink-0" />
+                      <span>Griglia</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => changeLayoutMode('list')}
+                      aria-pressed={layoutMode === 'list'}
+                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                        layoutMode === 'list'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <List className="w-4 h-4 shrink-0" />
+                      <span>Elenco</span>
+                    </button>
+                  </div>
+                </div>
 
                 <button
                   type="button"
@@ -2829,28 +2941,6 @@ export function BillsMobileView({
               )}
             </form>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('section');
-              }}
-              aria-label="Cambia sezione utenza"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                hasActiveFilters
-                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {hasActiveFilters ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">{bottomSectionButtonLabel}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
-
             {!readOnly && (canAddBill || canAddGse) && (
               <button
                 type="button"
@@ -3203,7 +3293,13 @@ export function BillsMobileView({
                   })}
 
                   {!isBucketCollapsed && (
-                    <div className="grid grid-cols-1 gap-3">
+                    <div
+                      className={
+                        layoutMode === 'grid'
+                          ? 'grid grid-cols-2 gap-2.5'
+                          : 'grid grid-cols-1 gap-3'
+                      }
+                    >
                       {bucket.items.map((item) =>
                         renderMobileBillCardRow({
                           keyId: item.id,
@@ -3242,7 +3338,13 @@ export function BillsMobileView({
                   : undefined,
             })}
             {sortedElecBills.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3">
+              <div
+                className={
+                  layoutMode === 'grid'
+                    ? 'grid grid-cols-2 gap-2.5'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
                 {sortedElecBills.map((b) => {
                   const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
                   const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -3542,7 +3644,13 @@ export function BillsMobileView({
                   : undefined,
             })}
             {sortedWaterBills.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3">
+              <div
+                className={
+                  layoutMode === 'grid'
+                    ? 'grid grid-cols-2 gap-2.5'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
                 {sortedWaterBills.map((w) => {
                   const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
                   const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -3635,7 +3743,13 @@ export function BillsMobileView({
                   : undefined,
             })}
             {sortedTariBills.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3">
+              <div
+                className={
+                  layoutMode === 'grid'
+                    ? 'grid grid-cols-2 gap-2.5'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
                 {sortedTariBills.map((t) => {
                   const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
                   const hasPdf = Boolean(vaultMeta[fileKey]);
@@ -3691,7 +3805,13 @@ export function BillsMobileView({
                   : undefined,
             })}
             {sortedGsePayments.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3">
+              <div
+                className={
+                  layoutMode === 'grid'
+                    ? 'grid grid-cols-2 gap-2.5'
+                    : 'grid grid-cols-1 gap-3'
+                }
+              >
                 {sortedGsePayments.map((p) => {
                   const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
                   const mk = p.paymentDate.slice(3) || String(p.year);

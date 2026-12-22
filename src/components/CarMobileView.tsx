@@ -87,7 +87,7 @@ type TechGroupId = 'gpl' | 'manutenzione' | 'gomme';
 type PolicySubTabId = 'veicolo' | 'assicurazione' | 'soggetti';
 type MobileCarLayoutMode = 'grid' | 'list';
 type CarArtKind = 'insurance' | 'bollo' | 'revisione' | 'premium';
-type ActiveCarSheet = 'settings' | 'actions' | null;
+type ActiveCarSheet = 'section' | 'settings' | 'actions' | null;
 
 const CAR_MOBILE_LAYOUT_KEY = 'myhome_car_mobile_layout_v1';
 const CAR_MOBILE_SHOW_KPI_KEY = 'myhome_car_mobile_show_kpi_v1';
@@ -1725,116 +1725,54 @@ export function CarMobileView({
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-3.5 select-none [-webkit-touch-callout:none]">
       {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <header className="space-y-2.5 pt-0.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
-              {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
-            </h1>
-          </div>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
+          {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                setShowGlossarySheet(true);
-              }}
-              aria-label="Guida termini polizza"
-              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-emerald-600 dark:text-emerald-400 flex items-center justify-center active:scale-[0.97] transition-transform"
-            >
-              <BookOpen className="w-[18px] h-[18px]" />
-            </button>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenEditProfile();
-                }}
-                aria-label="Modifica dati veicolo"
-                className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-sky-600 dark:text-sky-400 flex items-center justify-center active:scale-[0.97] transition-transform"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('section');
+            }}
+            aria-label="Scegli sezione Macchina"
+            className="min-h-[44px] max-w-[148px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+          >
+            <span className="truncate">
+              {activeTab === 'panoramica'
+                ? 'Panoramica'
+                : activeTab === 'interventi'
+                  ? 'Interventi'
+                  : activeTab === 'documenti'
+                    ? 'Documenti'
+                    : activeTab === 'polizza'
+                      ? 'Polizza'
+                      : 'Tecnica'}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('settings');
+            }}
+            aria-label="Vista e impostazioni Macchina"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsOrFilterBadgeCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
               >
-                <Pencil className="w-[18px] h-[18px]" />
-              </button>
+                {activeSettingsOrFilterBadgeCount}
+              </span>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('settings');
-              }}
-              aria-label="Vista e impostazioni Macchina"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsOrFilterBadgeCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeSettingsOrFilterBadgeCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Europlate + unboxed specs */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="inline-flex items-stretch rounded-md overflow-hidden border border-slate-300 dark:border-spesa-border-strong bg-white shadow-2xs select-all shrink-0">
-            <div className="w-3 bg-blue-700 flex flex-col items-center justify-end pb-0.5 text-[7px] font-bold text-white leading-none">
-              I
-            </div>
-            <div className="px-2 py-0.5 font-mono text-xs font-black tracking-wider text-slate-950 whitespace-nowrap">
-              {formattedPlate}
-            </div>
-            <div className="w-2 bg-blue-700" />
-          </div>
-
-          <div className="text-[12.5px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span className="font-mono font-semibold text-slate-800 dark:text-stone-200">
-              {totals.displayKm > 0
-                ? `${totals.displayKm.toLocaleString('it-IT')} km`
-                : '150.000 km'}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{profile.fuelType || 'Benzina / GPL'}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono text-emerald-700 dark:text-emerald-300">
-              GPL{' '}
-              {profile.lpgTankLiters !== undefined
-                ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L`
-                : '31,84 L'}
-            </span>
-          </div>
-        </div>
-
-        {/* Warm Segmented 5-Tab Bar */}
-        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabButtonRefs.current[tab.id] = el;
-                }}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveTab(tab.id);
-                }}
-                className={`min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 transition-all tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+          </button>
         </div>
       </header>
 
@@ -3169,17 +3107,28 @@ export function CarMobileView({
           backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
           sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
           ariaLabel={
-            activeSheet === 'settings' ? 'Vista e impostazioni Macchina' : 'Azioni veicolo e link utili'
+            activeSheet === 'section'
+              ? 'Scegli sezione Macchina'
+              : activeSheet === 'settings'
+                ? 'Vista e impostazioni Macchina'
+                : 'Azioni veicolo e link utili'
           }
         >
           <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-spesa-border">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
-                {activeSheet === 'settings' ? 'Vista e impostazioni' : 'Azioni Veicolo & Filtri'}
+                {activeSheet === 'section'
+                  ? 'Scegli sezione'
+                  : activeSheet === 'settings'
+                    ? 'Vista e impostazioni'
+                    : 'Azioni Veicolo & Filtri'}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-stone-400">
-                {formattedPlate} · {profile.brand} {profile.model}
+              <p className="text-xs text-slate-500 dark:text-stone-400 tabular-nums">
+                {formattedPlate} ·{' '}
+                {totals.displayKm > 0
+                  ? `${totals.displayKm.toLocaleString('it-IT')} km`
+                  : '150.000 km'}
               </p>
             </div>
             <button
@@ -3190,6 +3139,33 @@ export function CarMobileView({
               Chiudi
             </button>
           </div>
+
+          {activeSheet === 'section' && (
+            <div className="space-y-1.5">
+              {tabs.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setActiveTab(tab.id);
+                      setActiveSheet(null);
+                    }}
+                    className={`w-full min-h-[48px] px-3.5 rounded-2xl border flex items-center justify-between gap-2 text-sm font-semibold transition-colors ${
+                      active
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-800 dark:text-stone-200'
+                    }`}
+                  >
+                    <span className="tabular-nums">{tab.label}</span>
+                    {active && <Check className="w-4 h-4 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {activeSheet === 'settings' && (
             <div className="space-y-4">
@@ -3241,11 +3217,9 @@ export function CarMobileView({
                 aria-checked={showKpis}
                 onClick={() => {
                   triggerHaptic('selection');
-                  setShowKpis((prev) => {
-                    const next = !prev;
-                    updateAppSettings({ carMobileShowKpis: next });
-                    return next;
-                  });
+                  const next = !showKpis;
+                  setShowKpis(next);
+                  updateAppSettings({ carMobileShowKpis: next });
                 }}
                 className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-3 text-left"
               >
@@ -3270,6 +3244,46 @@ export function CarMobileView({
                   />
                 </span>
               </button>
+
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Dati veicolo &amp; guida
+                </div>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setActiveSheet(null);
+                      setShowGlossarySheet(true);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-stone-200"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>Guida termini polizza</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400" />
+                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setActiveSheet(null);
+                        onOpenEditProfile();
+                      }}
+                      className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-stone-200"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Pencil className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                        <span>Modifica dati veicolo</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 

@@ -47,7 +47,10 @@ import {
   subscribeAppSettings,
   updateAppSettings,
 } from '../utils/appSettings';
-import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
+import {
+  acquireOverlayScrollLock,
+  scheduleResetLockedMobileViewportScroll,
+} from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { GroceryProductArt } from './GroceryProductArt';
 import {
@@ -505,7 +508,7 @@ export function RecipesMobileView({
     );
   }
 
-  // VisualViewport rAF sync to keep floating search bar docked above iOS/Android keyboard
+  // VisualViewport rAF sync + background scroll lock while floating search bar is active
   useEffect(() => {
     const portalEl = portalRef.current;
     if (!searchFocused || typeof window === 'undefined' || !portalEl) {
@@ -517,8 +520,13 @@ export function RecipesMobileView({
       return;
     }
 
+    const releaseScrollLock = acquireOverlayScrollLock();
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv) {
+      return () => {
+        releaseScrollLock();
+      };
+    }
 
     let rafId: number | null = null;
     const applyViewport = () => {
@@ -549,13 +557,19 @@ export function RecipesMobileView({
       portalEl.style.top = '';
       portalEl.style.height = '';
       delete portalEl.dataset.kb;
+      releaseScrollLock();
     };
   }, [searchFocused]);
 
+  function closeMobileSearch() {
+    inputRef.current?.blur();
+    setSearchFocused(false);
+    scheduleResetLockedMobileViewportScroll();
+  }
+
   function handleSearchFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    inputRef.current?.blur();
-    scheduleResetLockedMobileViewportScroll();
+    closeMobileSearch();
   }
 
   const activeFilterCount =
@@ -1743,12 +1757,27 @@ export function RecipesMobileView({
   const bottomDockPortalNode = (
     <div
       ref={portalRef}
-      className={`md:hidden fixed inset-x-0 bottom-0 z-[70] px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] data-[kb=1]:pb-2 flex flex-col justify-end pointer-events-none ${
-        searchFocused ? 'top-0' : ''
+      className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
+        searchFocused ? 'top-0 z-[75]' : 'z-[70]'
       }`}
       style={!searchFocused ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
-      <div className="pointer-events-auto touch-manipulation w-full max-w-lg mx-auto">
+      {searchFocused && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Chiudi ricerca"
+          onMouseDown={(e) => e.preventDefault()}
+          onTouchMove={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            closeMobileSearch();
+          }}
+          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/22 dark:bg-black/48 backdrop-blur-[2.5px] animate-sheet-backdrop-in"
+        />
+      )}
+
+      <div className="relative z-10 pointer-events-auto touch-manipulation w-full max-w-lg mx-auto px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] group-data-[kb=1]/portal:pb-2">
         <div
           className="w-full rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] pl-2 pr-1.5 py-1.5 flex items-center gap-1.5 overflow-hidden"
           style={{ transform: 'translate3d(0, 0, 0)' }}
@@ -1781,14 +1810,17 @@ export function RecipesMobileView({
               aria-label="Cerca ricetta o ingrediente"
               value={search}
               onFocus={() => setSearchFocused(true)}
-              onBlur={() => {
+              onBlur={(e) => {
+                if (e.relatedTarget && portalRef.current?.contains(e.relatedTarget as Node)) {
+                  return;
+                }
                 setSearchFocused(false);
                 scheduleResetLockedMobileViewportScroll();
               }}
               onChange={(e) => onChangeSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
-                  inputRef.current?.blur();
+                  closeMobileSearch();
                 }
               }}
               placeholder={searchFocused ? 'Cerca ricetta o ingrediente...' : 'Cerca...'}
@@ -1863,56 +1895,31 @@ export function RecipesMobileView({
   return (
     <div className="md:hidden pb-[calc(5.75rem+env(safe-area-inset-bottom))] space-y-3 select-none [-webkit-touch-callout:none]">
       {/* Header */}
-      <header className="space-y-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-[22px] leading-tight font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Ricette di Casa
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-[22px] leading-tight font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Ricette di Casa
+        </h1>
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setSettingsOpen(true);
-            }}
-            aria-label="Vista e impostazioni ricette"
-            title="Vista e impostazioni ricette"
-            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform shrink-0"
-          >
-            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-            {activeFilterCount > 0 && (
-              <span
-                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                aria-hidden="true"
-              >
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">
-              {recipes.length}
-            </strong>{' '}
-            {recipes.length === 1 ? 'ricetta' : 'ricette'}
-          </span>
-          {favoritesCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-300 font-medium">
-                {favoritesCount} preferite
-              </span>
-            </>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            setSettingsOpen(true);
+          }}
+          aria-label="Vista e impostazioni ricette"
+          title="Vista e impostazioni ricette"
+          className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform shrink-0"
+        >
+          <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+          {activeFilterCount > 0 && (
+            <span
+              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+              aria-hidden="true"
+            >
+              {activeFilterCount}
+            </span>
           )}
-          {quickCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{quickCount} veloci</span>
-            </>
-          )}
-        </div>
+        </button>
       </header>
 
       <AccessUnlockBanner

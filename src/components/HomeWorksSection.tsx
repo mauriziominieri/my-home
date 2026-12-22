@@ -71,6 +71,7 @@ export interface HomeWorksSectionProps {
   hideItemsList?: boolean;
   linkedFurnitureByResearchId?: Record<string, MappaLinkableTarget[]>;
   onOpenFurnitureOnMap?: (furnitureId: string) => void;
+  layoutMode?: 'grid' | 'list';
 }
 
 export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
@@ -88,6 +89,7 @@ export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
   hideItemsList = false,
   linkedFurnitureByResearchId,
   onOpenFurnitureOnMap,
+  layoutMode = 'list',
 }) => {
   const [expanded, setExpanded] = useState(true);
 
@@ -209,6 +211,160 @@ export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
       {expanded && !hideItemsList && (
         <div className={`${compact ? 'px-3.5 py-3 space-y-2.5' : 'px-4 py-3 space-y-3'}`}>
           {items.length > 0 ? (
+            layoutMode === 'grid' ? (
+              <div
+                className={
+                  compact
+                    ? 'grid grid-cols-2 gap-2.5'
+                    : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3'
+                }
+              >
+                {items.map((raw) => {
+                  const eff = getEffectiveItem(raw);
+                  const roomLabel = eff.room ? getResearchRoomLabel(eff.room) : '';
+                  const hasRealUrl = !isNoLinkResearchUrl(eff.url);
+                  const displayPrice =
+                    eff.status === 'acquistato' && typeof eff.paidPriceEur === 'number'
+                      ? eff.paidPriceEur
+                      : eff.priceEur;
+                  const attachCount = attachmentCountById?.[raw.id] || 0;
+                  const cornerLabel =
+                    eff.status === 'acquistato'
+                      ? 'Acquistato'
+                      : eff.status === 'da_acquistare'
+                        ? 'Da acq.'
+                        : 'Valutare';
+                  const cornerClass =
+                    eff.status === 'acquistato'
+                      ? 'bg-emerald-600/90 dark:bg-emerald-500/85 text-white dark:text-stone-950 border-emerald-600/30'
+                      : eff.status === 'da_acquistare'
+                        ? 'bg-sky-50/95 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-400/30'
+                        : 'bg-amber-100/95 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border-amber-300/80 dark:border-amber-400/35';
+
+                  return (
+                    <article
+                      key={raw.id}
+                      role={readOnly ? undefined : 'button'}
+                      tabIndex={readOnly ? undefined : 0}
+                      onClick={() => {
+                        if (!readOnly) onEditItem(raw);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          onEditItem(raw);
+                        }
+                      }}
+                      className={`relative h-full flex flex-col justify-between rounded-2xl border border-amber-200/90 dark:border-amber-500/30 bg-white dark:bg-spesa-card/95 overflow-hidden shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] px-3 pt-7 pb-3 gap-2 transition-all duration-200 ${
+                        readOnly ? '' : 'cursor-pointer active:scale-[0.97]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[78%] truncate rounded-br-xl border-b border-r px-2 py-1 text-[9.5px] font-bold uppercase tracking-wide leading-none ${cornerClass}`}
+                      >
+                        {cornerLabel}
+                      </span>
+
+                      <div className="flex flex-col items-center gap-2 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-100/80 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 flex items-center justify-center shrink-0">
+                          <Paintbrush className="w-5 h-5" />
+                        </div>
+
+                        <div className="w-full text-center min-w-0 space-y-0.5">
+                          <div className="text-[10.5px] font-medium text-slate-500 dark:text-stone-400 truncate">
+                            {[eff.store, roomLabel && roomLabel !== 'Nessuna stanza' ? roomLabel : '']
+                              .filter(Boolean)
+                              .join(' · ') || 'Lavoro'}
+                          </div>
+                          <h3 className="text-[12.5px] font-semibold leading-snug text-slate-900 dark:text-stone-50 line-clamp-2 min-h-[2.1em]">
+                            {eff.title}
+                          </h3>
+                        </div>
+
+                        {linkedFurnitureByResearchId?.[raw.id]?.length ? (
+                          <div className="w-full flex justify-center">
+                            <LinkedFurnitureMapLinks
+                              items={linkedFurnitureByResearchId[raw.id]}
+                              variant={compact ? 'mobile-card' : 'desktop'}
+                              stopPropagation
+                              onSelect={(targetId) => onOpenFurnitureOnMap?.(targetId)}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="w-full pt-2 border-t border-amber-100 dark:border-amber-500/20 flex items-end justify-between gap-1">
+                        <div className="min-w-0">
+                          <div className="font-mono text-[14.5px] font-bold tracking-tight text-slate-950 dark:text-stone-50 tabular-nums leading-none truncate">
+                            {typeof displayPrice === 'number'
+                              ? formatEuroIt(displayPrice)
+                              : 'n/d'}
+                          </div>
+                          {eff.status === 'acquistato' &&
+                          typeof eff.paidPriceEur === 'number' &&
+                          typeof eff.priceEur === 'number' &&
+                          eff.paidPriceEur !== eff.priceEur ? (
+                            <div className="mt-1 text-[10px] text-slate-400 line-through font-mono tabular-nums truncate">
+                              {formatEuroIt(eff.priceEur)}
+                            </div>
+                          ) : attachCount > 0 ? (
+                            <div className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300 tabular-nums">
+                              <Paperclip className="w-2.5 h-2.5 shrink-0" />
+                              <span>{attachCount}</span>
+                            </div>
+                          ) : eff.color ? (
+                            <div className="mt-1 text-[10px] text-slate-400 dark:text-stone-500 truncate">
+                              {eff.color}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div
+                          className="flex items-center gap-0.5 shrink-0 -mr-1 -mb-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {hasRealUrl && (
+                            <a
+                              href={eff.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Apri link riferimento"
+                              aria-label={`Apri link per ${eff.title}`}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-sky-600 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-700 transition-colors"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          {!readOnly && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onEditItem(raw)}
+                                title="Modifica voce"
+                                aria-label={`Modifica ${eff.title}`}
+                                className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 dark:text-stone-400 dark:hover:text-amber-300 dark:hover:bg-amber-500/15 transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteItem(raw)}
+                                title="Elimina voce"
+                                aria-label={`Elimina ${eff.title}`}
+                                className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-stone-400 dark:hover:text-rose-300 dark:hover:bg-rose-950/40 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
             <div className="divide-y divide-amber-200/70 dark:divide-amber-500/20 rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-white/90 dark:bg-slate-900/70 overflow-hidden">
               {items.map((raw) => {
                 const eff = getEffectiveItem(raw);
@@ -338,6 +494,7 @@ export const HomeWorksSection: React.FC<HomeWorksSectionProps> = ({
                 );
               })}
             </div>
+            )
           ) : (
             <p className="text-xs text-amber-900/75 dark:text-amber-200/75">
               Nessuna voce in Lavori &amp; Finiture ancora salvata. Puoi aggiungere spese senza link (es. pittura, posa, carta da parati, manodopera) con importo e allegati come preventivi o fatture.

@@ -650,6 +650,34 @@ export function BillsView({
     });
   }
 
+  function requestBillDelete(target: MobileBillActionTarget) {
+    if (target.kind === 'luce') {
+      setPendingBillDelete({
+        kind: 'elec',
+        label: `${target.bill.period} (#${target.bill.invoiceNumber})`,
+        bill: target.bill,
+      });
+    } else if (target.kind === 'acqua') {
+      setPendingBillDelete({
+        kind: 'water',
+        label: `${target.bill.period} (#${target.bill.invoiceNumber})`,
+        bill: target.bill,
+      });
+    } else if (target.kind === 'tari') {
+      setPendingBillDelete({
+        kind: 'tari',
+        label: `${target.bill.period} (#${target.bill.noticeNumber})`,
+        bill: target.bill,
+      });
+    } else if (target.kind === 'gse') {
+      setPendingBillDelete({
+        kind: 'gse',
+        label: `${target.title} (${target.payment.paymentDate})`,
+        payment: target.payment,
+      });
+    }
+  }
+
   async function handleConfirmBillDelete() {
     if (!pendingBillDelete) return;
     setDeletingBill(true);
@@ -2496,6 +2524,17 @@ export function BillsView({
                             >
                               <Share2 className="w-3.5 h-3.5" />
                             </button>
+                            {!readOnly && item.actionTarget.canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => requestBillDelete(item.actionTarget)}
+                                title="Elimina"
+                                aria-label={`Elimina ${item.title}`}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -4637,6 +4676,8 @@ export function BillsView({
       {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET (<768px) ==================== */}
       {mobileActionTarget && (
         <SwipeableSheet
+          portal
+          trackKeyboardViewport={false}
           mobileBreakpoint="md"
           onDismiss={() => setMobileActionTarget(null)}
           backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
@@ -4838,31 +4879,7 @@ export function BillsView({
                 onClick={() => {
                   const t = mobileActionTarget;
                   setMobileActionTarget(null);
-                  if (t.kind === 'luce') {
-                    setPendingBillDelete({
-                      kind: 'elec',
-                      label: `${t.bill.period} (#${t.bill.invoiceNumber})`,
-                      bill: t.bill,
-                    });
-                  } else if (t.kind === 'acqua') {
-                    setPendingBillDelete({
-                      kind: 'water',
-                      label: `${t.bill.period} (#${t.bill.invoiceNumber})`,
-                      bill: t.bill,
-                    });
-                  } else if (t.kind === 'tari') {
-                    setPendingBillDelete({
-                      kind: 'tari',
-                      label: `${t.bill.period} (#${t.bill.noticeNumber})`,
-                      bill: t.bill,
-                    });
-                  } else if (t.kind === 'gse') {
-                    setPendingBillDelete({
-                      kind: 'gse',
-                      label: `${t.title} (${t.payment.paymentDate})`,
-                      payment: t.payment,
-                    });
-                  }
+                  requestBillDelete(t);
                 }}
                 className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
               >
@@ -4884,6 +4901,7 @@ export function BillsView({
       {/* ==================== MODAL / BOTTOM SHEET: REGISTRA / MODIFICA BONIFICO GSE ==================== */}
       {showGseForm && !readOnly && (
         <SwipeableSheet
+          portal
           asForm
           mobileBreakpoint="md"
           disabled={gseSaving}
@@ -5010,6 +5028,7 @@ export function BillsView({
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA AVVISO TARI ==================== */}
       {editingTariBill && !readOnly && (
         <SwipeableSheet
+          portal
           asForm
           mobileBreakpoint="md"
           disabled={tariSaving}
@@ -5130,6 +5149,7 @@ export function BillsView({
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA BOLLETTA ACQUA ==================== */}
       {editingWaterBill && !readOnly && (
         <SwipeableSheet
+          portal
           asForm
           mobileBreakpoint="md"
           disabled={waterSaving}
@@ -5306,10 +5326,12 @@ export function BillsView({
 
       {pendingBillDelete && (
         <SwipeableSheet
+          portal
+          trackKeyboardViewport={false}
           mobileBreakpoint="md"
           disabled={deletingBill}
           onDismiss={() => setPendingBillDelete(null)}
-          backdropClassName="fixed inset-0 z-[80] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-[2px] md:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full md:max-w-md bg-white dark:bg-spesa-card border-t md:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl md:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingBillDelete.label}`}
         >

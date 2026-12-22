@@ -7445,6 +7445,7 @@ export function ResearchesView({
           hideItemsList={false}
           linkedFurnitureByResearchId={linkedFurnitureByResearchId}
           onOpenFurnitureOnMap={onOpenFurnitureOnMap}
+          layoutMode={viewMode === 'grid' ? 'grid' : 'list'}
         />
       ) : (
       <div className="space-y-4 sm:space-y-6">

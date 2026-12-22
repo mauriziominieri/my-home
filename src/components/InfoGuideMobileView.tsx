@@ -1268,60 +1268,45 @@ export function InfoGuideMobileView() {
   return (
     <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] select-none [-webkit-touch-callout:none]">
       {/* ==================== COMPACT MOBILE HEADER ==================== */}
-      <header className="space-y-1.5 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Info Utili
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Info Utili
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setQuickCopyOpen(true);
-              }}
-              aria-label="Copia rapida POD ed email Gmail"
-              title="Copia POD & Email"
-              className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 active:scale-[0.97] transition-transform"
-            >
-              <Copy className="w-[18px] h-[18px]" />
-            </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsOpen(true);
+            }}
+            aria-label="Scegli sezione Info Utili"
+            className="min-h-[44px] max-w-[148px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+          >
+            <span className="truncate">{TAB_LABELS[activeTab]}</span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setSettingsOpen(true);
-              }}
-              aria-label="Vista e impostazioni Info Utili"
-              title="Vista e impostazioni Info Utili"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeFilterBadgeCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeFilterBadgeCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Unboxed Summary Strip */}
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>
-            <strong className="text-slate-900 dark:text-stone-100 font-semibold">4</strong> sistemi
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>Nea Smart 2.0</span>
-          <span aria-hidden="true">·</span>
-          <span>Ariston NET</span>
-          <span aria-hidden="true">·</span>
-          <span>6 kW</span>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setSettingsOpen(true);
+            }}
+            aria-label="Vista e impostazioni Info Utili"
+            title="Vista e impostazioni Info Utili"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeFilterBadgeCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
+              >
+                {activeFilterBadgeCount}
+              </span>
+            )}
+          </button>
         </div>
       </header>
 
@@ -1403,55 +1388,39 @@ export function InfoGuideMobileView() {
         </section>
       )}
 
-      {/* ==================== ACTIVE FILTER BANNER ==================== */}
+      {/* ==================== COMPACT ACTIVE FILTER ESCAPE CHIP ==================== */}
       {hasActiveFilter && (
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35">
-          <div className="text-xs text-emerald-950 dark:text-emerald-100 truncate">
-            <span className="font-semibold">Filtro: </span>
-            <span>
-              {[
-                activeTab !== 'all' ? TAB_LABELS[activeTab] : '',
-                q ? `“${searchQuery.trim()}”` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSettingsOpen(true);
+              }}
+              aria-label="Cambia filtro Info Utili"
+              className="min-w-0 min-h-[38px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 active:bg-black/5 dark:active:bg-white/5"
+            >
+              <span className="truncate">
+                {[
+                  activeTab !== 'all' ? TAB_LABELS[activeTab] : '',
+                  q ? `“${searchQuery.trim()}”` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              aria-label="Azzera filtri"
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30 active:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-spesa-card border border-emerald-200 dark:border-emerald-500/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
-          >
-            Azzera
-          </button>
         </div>
       )}
-
-      {/* ==================== SCROLLABLE SEGMENTED TAB STRIP ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1.5 py-0.5 min-w-max">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveTab(tab.id);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-slate-900 text-white dark:bg-stone-100 dark:text-stone-950'
-                    : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       {/* ==================== OVERVIEW NOTE WHEN "TUTTE" ==================== */}
       {!q && activeTab === 'all' && (

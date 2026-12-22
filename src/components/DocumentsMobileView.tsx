@@ -2564,6 +2564,80 @@ export function DocumentsMobileView({
                   </span>
                   <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400" />
                 </button>
+                {visibleSelectableEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      if (selectionMode) {
+                        onClearSelection(true);
+                      } else {
+                        onToggleSelectionMode(true);
+                      }
+                      setActivePicker(null);
+                    }}
+                    className={`w-full min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+                      selectionMode
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                        : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-800 dark:text-stone-200'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        {selectionMode ? 'Termina selezione ZIP' : 'Seleziona documenti per ZIP'}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-400" />
+                  </button>
+                )}
+                {!readOnly && unencryptedSensitiveCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={batchEncrypting}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setActivePicker(null);
+                      onEncryptSensitiveDocuments();
+                    }}
+                    className="w-full min-h-[46px] px-3.5 rounded-2xl border border-amber-300/70 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/12 flex items-center justify-between gap-2 text-xs font-semibold text-amber-800 dark:text-amber-200 disabled:opacity-55"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>
+                        {batchEncrypting
+                          ? 'Cifratura in corso...'
+                          : `Cifra ${unencryptedSensitiveCount} sensibili`}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-70" />
+                  </button>
+                )}
+                {expiryStats.totalAttentionCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onToggleExpiryOnly();
+                      setActivePicker(null);
+                    }}
+                    className={`w-full min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-between gap-2 text-xs font-semibold ${
+                      expiryOnlyFilter
+                        ? 'border-rose-300/70 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/12 text-rose-800 dark:text-rose-200'
+                        : 'border-amber-300/70 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/12 text-amber-800 dark:text-amber-200'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>
+                        {expiryOnlyFilter
+                          ? 'Mostra tutti (disattiva scadenze)'
+                          : `Filtra ${expiryStats.totalAttentionCount} in scadenza`}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 opacity-70" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -2583,6 +2657,64 @@ export function DocumentsMobileView({
                 </button>
               </div>
             </div>
+
+            {(originFilter === 'bollette' || activeTab === 'bollette') && (
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Tipologia bolletta
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Tutte', count: billKindCounts.all },
+                      { id: 'luce', label: 'Luce', count: billKindCounts.luce },
+                      { id: 'acqua', label: 'Acqua', count: billKindCounts.acqua },
+                      { id: 'tari', label: 'TARI', count: billKindCounts.tari },
+                      { id: 'gse', label: 'GSE', count: billKindCounts.gse },
+                    ] as const
+                  )
+                    .filter((opt) => opt.id === 'all' || opt.count > 0 || billKindFilter === opt.id)
+                    .map((opt) => {
+                      const active = billKindFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            onChangeBillKindFilter(opt.id);
+                          }}
+                          className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold tabular-nums ${
+                            active
+                              ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                              : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                          }`}
+                        >
+                          {opt.label} ({opt.count})
+                        </button>
+                      );
+                    })}
+                </div>
+                {billKindFilter === 'acqua' && waterBillsCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={repairingWaterPeriods}
+                    onClick={() => {
+                      setActivePicker(null);
+                      void onRepairWaterPeriods();
+                    }}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200 text-xs font-semibold"
+                  >
+                    {repairingWaterPeriods ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4" />
+                    )}
+                    <span>Analizza periodi bollette acqua</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {hasAnyActiveFilter && (
               <button
@@ -3129,139 +3261,64 @@ export function DocumentsMobileView({
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
       {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <header className="space-y-1 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Documenti
-          </h1>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+          Documenti
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenStorageSheet();
-              }}
-              aria-label="Stato archivio e cache offline"
-              className="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <HardDrive
-                className={`w-[18px] h-[18px] ${
-                  vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : vaultStats.missingOffline > 0
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-slate-600 dark:text-stone-300'
-                }`}
-              />
-            </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActivePicker('category');
+            }}
+            aria-label="Scegli sezione o filtro documenti"
+            className="min-h-[44px] max-w-[148px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+          >
+            <span className="truncate">
+              {expiryOnlyFilter
+                ? 'Scadenze'
+                : activeSegmentId === 'periodici'
+                  ? 'Periodici'
+                  : activeSegmentId === 'documenti'
+                    ? 'Casa'
+                    : activeSegmentId === 'macchina'
+                      ? 'Auto'
+                      : activeSegmentId === 'ricerche'
+                        ? 'Prodotti'
+                        : activeSegmentId === 'bollette'
+                          ? 'Bollette'
+                          : 'Tutti'}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
 
-            {visibleSelectableEntries.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  if (selectionMode) {
-                    onClearSelection(true);
-                  } else {
-                    onToggleSelectionMode(true);
-                  }
-                }}
-                aria-pressed={selectionMode}
-                aria-label="Seleziona documenti per ZIP"
-                className={`w-11 h-11 inline-flex items-center justify-center rounded-xl border active:scale-[0.97] transition-transform ${
-                  selectionMode
-                    ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
-                    : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 border-slate-200 dark:border-spesa-border-strong'
-                }`}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActivePicker('settings');
+            }}
+            aria-label="Vista e impostazioni Documenti"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {(activeSettingsOrFilterBadgeCount > 0 ||
+              unencryptedSensitiveCount > 0 ||
+              expiryStats.totalAttentionCount > 0 ||
+              selectionMode) && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
               >
-                <CheckSquare className="w-[18px] h-[18px]" />
-              </button>
+                {activeSettingsOrFilterBadgeCount +
+                  (selectionMode ? 1 : 0) +
+                  (unencryptedSensitiveCount > 0 ? 1 : 0) +
+                  (expiryStats.totalAttentionCount > 0 ? 1 : 0)}
+              </span>
             )}
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActivePicker('settings');
-              }}
-              aria-label="Vista e impostazioni Documenti"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsOrFilterBadgeCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeSettingsOrFilterBadgeCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Crisp Unboxed 1-Line Summary */}
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-0.5 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
-          <span>
-            {totalItemsCount} {totalItemsCount === 1 ? 'elemento' : 'elementi'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {vaultStats.cachedCount}/{vaultStats.totalFiles} offline
-          </span>
-          {!readOnly && unencryptedSensitiveCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                disabled={batchEncrypting}
-                onClick={() => {
-                  triggerHaptic('light');
-                  onEncryptSensitiveDocuments();
-                }}
-                className="font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap disabled:opacity-55"
-              >
-                {batchEncrypting
-                  ? 'Cifratura...'
-                  : `Cifra ${unencryptedSensitiveCount} sensibili`}
-              </button>
-            </>
-          )}
-          {expiryStats.totalAttentionCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onToggleExpiryOnly();
-                }}
-                className={`font-semibold whitespace-nowrap ${
-                  expiryOnlyFilter
-                    ? 'text-rose-600 dark:text-rose-400 underline'
-                    : 'text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {expiryStats.totalAttentionCount} in scadenza
-              </button>
-            </>
-          )}
-          {recurringDueCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onSelectSegment('periodici');
-                }}
-                className="font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
-              >
-                {recurringDueCount} periodici
-              </button>
-            </>
-          )}
+          </button>
         </div>
       </header>
 
@@ -3392,57 +3449,9 @@ export function DocumentsMobileView({
         </section>
       )}
 
-      {/* ==================== WARM SEGMENTED SECTION TAB STRIP ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong min-w-max">
-          {(
-            [
-              { id: 'all' as const, label: `Tutti · ${totalItemsCount}` },
-              {
-                id: 'periodici' as const,
-                label: `Periodici · ${recurringTemplates.length}`,
-                dot: recurringDueCount > 0,
-              },
-              { id: 'documenti' as const, label: `Casa · ${originCounts.documenti}` },
-              { id: 'macchina' as const, label: `Auto · ${originCounts.macchina}` },
-              { id: 'ricerche' as const, label: `Prodotti · ${originCounts.ricerche}` },
-              { id: 'bollette' as const, label: `Bollette · ${totalShareableBillsCount}` },
-            ] as const
-          ).map((tab) => {
-            const active =
-              !expiryOnlyFilter &&
-              activeSegmentId === tab.id &&
-              (tab.id !== 'all' || (activeTab === 'all' && productFilter === 'all'));
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onSelectSegment(tab.id);
-                }}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {'dot' in tab && tab.dot && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
-                    aria-label={`${recurringDueCount} da produrre`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ==================== COMPACT STATUS & SORT ROW ==================== */}
-      <div className="flex items-center justify-between gap-2">
-        {hasAnyActiveFilter ? (
+      {/* ==================== COMPACT ACTIVE FILTER ESCAPE CHIP ==================== */}
+      {hasAnyActiveFilter && (
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
             <button
               type="button"
@@ -3468,105 +3477,9 @@ export function DocumentsMobileView({
               <X className="w-4 h-4" />
             </button>
           </div>
-        ) : (
-          <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
-            Tutto l’archivio · {visibleCount}
+          <span className="text-xs font-medium text-slate-500 dark:text-stone-400 tabular-nums shrink-0">
+            {visibleCount}
           </span>
-        )}
-
-        {originFilter === 'bollette' || activeTab === 'bollette' ? (
-          (() => {
-            const billParts = billSortOptionToParts(billSortBy);
-            return (
-              <SplitSortControl
-                value={billParts.key}
-                direction={billParts.dir}
-                options={
-                  [
-                    { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                    { key: 'amount', label: 'Importo', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                    { key: 'name', label: 'Titolo', shortLabel: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                  ] satisfies SplitSortOption<DocBillSortField>[]
-                }
-                onOpenOptions={() => setActivePicker('sort')}
-                onChangeKey={(key, defaultDir) =>
-                  onChangeBillSortBy(partsToBillSortOption(key, defaultDir))
-                }
-                onToggleDirection={() =>
-                  onChangeBillSortBy(
-                    partsToBillSortOption(
-                      billParts.key,
-                      billParts.dir === 'asc' ? 'desc' : 'asc'
-                    )
-                  )
-                }
-                ariaLabel="Ordina bollette"
-                size="sm"
-              />
-            );
-          })()
-        ) : (
-          <SplitSortControl
-            value={sortBy}
-            direction={sortDirection}
-            options={DOC_SORT_OPTIONS}
-            onOpenOptions={() => setActivePicker('sort')}
-            onChangeKey={(key) => onChangeSortBy(key)}
-            onToggleDirection={onToggleSortDirection}
-            ariaLabel="Ordina documenti"
-            size="sm"
-          />
-        )}
-      </div>
-
-      {/* Bill kind filter pills when looking at Bollette */}
-      {(originFilter === 'bollette' || activeTab === 'bollette') && (
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1">
-          {(
-            [
-              { id: 'all', label: 'Tutte', count: billKindCounts.all },
-              { id: 'luce', label: 'Luce', count: billKindCounts.luce },
-              { id: 'acqua', label: 'Acqua', count: billKindCounts.acqua },
-              { id: 'tari', label: 'TARI', count: billKindCounts.tari },
-              { id: 'gse', label: 'GSE', count: billKindCounts.gse },
-            ] as const
-          )
-            .filter((opt) => opt.id === 'all' || opt.count > 0 || billKindFilter === opt.id)
-            .map((opt) => {
-              const active = billKindFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    onChangeBillKindFilter(opt.id);
-                  }}
-                  className={`min-h-[40px] px-3.5 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
-                    active
-                      ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950'
-                      : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200/90 dark:border-spesa-border-strong'
-                  }`}
-                >
-                  {opt.label} ({opt.count})
-                </button>
-              );
-            })}
-          {billKindFilter === 'acqua' && waterBillsCount > 0 && (
-            <button
-              type="button"
-              disabled={repairingWaterPeriods}
-              onClick={() => void onRepairWaterPeriods()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200 text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              {repairingWaterPeriods ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" />
-              )}
-              <span>Analizza periodi</span>
-            </button>
-          )}
         </div>
       )}
 

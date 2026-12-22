@@ -28,6 +28,10 @@ import {
 import { DEFAULT_APP_SETTINGS, useAppSettings } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  acquireOverlayScrollLock,
+  scheduleResetLockedMobileViewportScroll,
+} from '../utils/mobileKeyboardScroll';
+import {
   compareValigiaCategories,
   compareValigiaSeasons,
   createValigiaItemId,
@@ -234,6 +238,8 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
   const [confirmDeleteInEditor, setConfirmDeleteInEditor] = useState(false);
 
   const quickInputRef = useRef<HTMLInputElement | null>(null);
+  const bottomPortalRef = useRef<HTMLDivElement | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
 
   useEffect(() => {
     const animTimers = animTimersRef.current;
@@ -547,10 +553,70 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
     setSearchQuery('');
     setPendingOpen(true);
     quickInputRef.current?.blur();
+    setSearchFocused(false);
+    scheduleResetLockedMobileViewportScroll();
     await commitItems(
       [item, ...localItemsRef.current],
       `Aggiunto: ${title} (${VALIGIA_SEASON_META[season].shortLabel})`
     );
+  }
+
+  useEffect(() => {
+    const portalEl = bottomPortalRef.current;
+    if (!searchFocused || typeof window === 'undefined' || !portalEl) {
+      if (portalEl) {
+        portalEl.style.top = '';
+        portalEl.style.height = '';
+        delete portalEl.dataset.kb;
+      }
+      return;
+    }
+
+    const releaseScrollLock = acquireOverlayScrollLock();
+    const vv = window.visualViewport;
+    if (!vv) {
+      return () => {
+        releaseScrollLock();
+      };
+    }
+
+    let rafId: number | null = null;
+    const applyViewport = () => {
+      rafId = null;
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const height = Math.max(180, Math.round(vv.height));
+      portalEl.style.top = `${top}px`;
+      portalEl.style.height = `${height}px`;
+      portalEl.dataset.kb = window.innerHeight - vv.height > 100 ? '1' : '0';
+    };
+
+    const scheduleViewportSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(applyViewport);
+    };
+
+    applyViewport();
+    const settleTimers = [120, 320].map((ms) => window.setTimeout(scheduleViewportSync, ms));
+    vv.addEventListener('resize', scheduleViewportSync);
+    vv.addEventListener('scroll', scheduleViewportSync);
+    window.addEventListener('resize', scheduleViewportSync);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      settleTimers.forEach((t) => window.clearTimeout(t));
+      vv.removeEventListener('resize', scheduleViewportSync);
+      vv.removeEventListener('scroll', scheduleViewportSync);
+      window.removeEventListener('resize', scheduleViewportSync);
+      portalEl.style.top = '';
+      portalEl.style.height = '';
+      delete portalEl.dataset.kb;
+      releaseScrollLock();
+    };
+  }, [searchFocused]);
+
+  function closeMobileSearch() {
+    quickInputRef.current?.blur();
+    setSearchFocused(false);
+    scheduleResetLockedMobileViewportScroll();
   }
 
   function openEditItem(item: ValigiaItem) {
@@ -797,6 +863,15 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
 
     const mutedText = item.packed ? !returnMode : returnMode;
 
+    const hasAnyBadge = showSeasonBadge || showCategoryBadge;
+    const hasBothBadges = showSeasonBadge && showCategoryBadge;
+    const compactSeasonLabel =
+      item.season === 'invernale'
+        ? 'Inv.'
+        : item.season === 'estiva'
+          ? 'Est.'
+          : seasonMeta.shortLabel;
+
     return (
       <div
         key={item.id}
@@ -811,12 +886,12 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
             void handleToggleItem(item.id);
           }
         }}
-        className={`relative min-h-[108px] rounded-2xl border px-2 pt-2 pb-2.5 flex flex-col justify-between transition-colors duration-200 select-none ${
-          readOnly ? 'cursor-default' : 'cursor-pointer active:scale-[0.97]'
-        } ${cardBorderClass} ${rowAnimClass}`}
+        className={`relative rounded-2xl border px-1.5 flex flex-col justify-between transition-all duration-200 select-none ${
+          hasAnyBadge ? 'min-h-[92px] pt-1.5 pb-2' : 'min-h-[76px] pt-1.5 pb-2'
+        } ${readOnly ? 'cursor-default' : 'cursor-pointer active:scale-[0.97]'} ${cardBorderClass} ${rowAnimClass}`}
       >
         {/* Top corners: animated checkbox (left) + edit pencil (right) */}
-        <div className="flex items-start justify-between gap-1">
+        <div className="flex items-start justify-between gap-1 px-0.5">
           {renderAnimatedCheckbox(item, anim)}
           {!readOnly && (
             <button
@@ -833,10 +908,10 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
           )}
         </div>
 
-        {/* Centered title + subtle badges */}
-        <div className="my-auto pt-1.5 text-center space-y-1.5">
+        {/* Centered title + single-line badges */}
+        <div className={`my-auto text-center ${hasAnyBadge ? 'pt-1 space-y-1.5' : 'pt-0.5'}`}>
           <div
-            className={`font-bold break-words [overflow-wrap:anywhere] transition-colors ${getGridTitleClass(
+            className={`px-0.5 font-bold break-words [overflow-wrap:anywhere] transition-colors ${getGridTitleClass(
               item.title
             )} ${
               mutedText
@@ -847,29 +922,39 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
             {item.title}
           </div>
 
-          {(showSeasonBadge || showCategoryBadge) && (
-            <div className="flex flex-wrap items-center justify-center gap-1">
+          {hasAnyBadge && (
+            <div className="flex flex-nowrap items-center justify-center gap-0.5 max-w-full overflow-hidden">
               {showSeasonBadge && (
                 <span
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold leading-none ${
+                  title={seasonMeta.label}
+                  className={`inline-flex items-center gap-0.5 rounded-md border font-semibold leading-none whitespace-nowrap shrink-0 ${
+                    hasBothBadges
+                      ? 'px-1 py-[3px] text-[8.5px] tracking-[-0.01em]'
+                      : 'px-1.5 py-0.5 text-[9.5px]'
+                  } ${
                     mutedText
                       ? 'bg-slate-100/80 dark:bg-spesa-subtle border-slate-200/80 dark:border-spesa-border text-slate-500 dark:text-stone-400'
                       : seasonMeta.badgeClass
                   }`}
                 >
                   {renderSeasonIcon(item.season, 'w-2.5 h-2.5 shrink-0')}
-                  <span>{seasonMeta.shortLabel}</span>
+                  <span>{hasBothBadges ? compactSeasonLabel : seasonMeta.shortLabel}</span>
                 </span>
               )}
               {showCategoryBadge && (
                 <span
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold leading-none ${
+                  title={catMeta.label}
+                  className={`inline-flex items-center rounded-md border font-semibold leading-none whitespace-nowrap min-w-0 max-w-full ${
+                    hasBothBadges
+                      ? 'px-1 py-[3px] text-[8.5px] tracking-[-0.01em]'
+                      : 'px-1.5 py-0.5 text-[9.5px]'
+                  } ${
                     mutedText
                       ? 'bg-slate-100/80 dark:bg-spesa-subtle border-slate-200/80 dark:border-spesa-border text-slate-500 dark:text-stone-400'
                       : catMeta.badgeClass
                   }`}
                 >
-                  {catMeta.shortLabel}
+                  <span className="truncate">{catMeta.shortLabel}</span>
                 </span>
               )}
             </div>
@@ -1121,89 +1206,135 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
 
   // Floating bottom liquid-glass search & quick-add capsule (modeled directly on GroceryMobileView)
   const bottomBarPortalNode = (
-    <div className="fixed left-0 right-0 bottom-0 z-[70] pointer-events-none px-4 pt-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent md:pl-16">
-      {/* Feedback Toast hovering neatly above the search capsule */}
-      {feedback && (
-        <div
-          key={feedback.seq}
-          className={`mx-auto mb-2 w-fit max-w-[92vw] px-3.5 py-2 rounded-2xl shadow-lg border text-[12.5px] font-bold flex items-center gap-2 pointer-events-none animate-valigia-toast-pop ${
-            feedback.kind === 'err'
-              ? 'bg-rose-600 text-white border-rose-500'
-              : feedback.kind === 'pack'
-                ? 'bg-emerald-600 text-white border-emerald-500'
-                : feedback.kind === 'unpack'
-                  ? 'bg-amber-500 text-white border-amber-400'
-                  : 'bg-slate-900 dark:bg-stone-100 text-white dark:text-stone-900 border-slate-800 dark:border-stone-200'
-          }`}
-        >
-          {feedback.kind === 'unpack' ? (
-            <Undo2 className="w-3.5 h-3.5 shrink-0" />
-          ) : feedback.kind === 'err' ? (
-            <X className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />
-          )}
-          <span className="truncate">{feedback.text}</span>
-        </div>
+    <div
+      ref={bottomPortalRef}
+      className={`group/portal fixed left-0 right-0 flex flex-col justify-end pointer-events-none ${
+        searchFocused ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-[70]'
+      }`}
+      style={!searchFocused ? { transform: 'translate3d(0, 0, 0)' } : undefined}
+    >
+      {searchFocused && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Chiudi ricerca"
+          onMouseDown={(e) => e.preventDefault()}
+          onTouchMove={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            closeMobileSearch();
+          }}
+          className="absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default pointer-events-auto bg-stone-950/22 dark:bg-black/48 backdrop-blur-[2.5px] animate-sheet-backdrop-in"
+        />
       )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!readOnly && searchQuery.trim() && !exactMatchExists) {
-            void handleQuickAddFromBar();
-          }
-        }}
-        className="pointer-events-auto w-full max-w-lg mx-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] pl-2.5 pr-2 py-1.5 bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)]"
+      <div
+        className={`relative z-10 px-4 pt-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:pb-2 md:pl-16 ${
+          !searchFocused
+            ? 'bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
+            : ''
+        }`}
       >
-        <div className="flex items-center gap-2">
-          <span
-            className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-sky-500/14 dark:bg-sky-400/20 border-sky-500/25 dark:border-sky-300/25 text-sky-700 dark:text-sky-300"
-            aria-hidden="true"
+        {/* Feedback Toast hovering neatly above the search capsule */}
+        {feedback && (
+          <div
+            key={feedback.seq}
+            className={`mx-auto mb-2 w-fit max-w-[92vw] px-3.5 py-2 rounded-2xl shadow-lg border text-[12.5px] font-bold flex items-center gap-2 pointer-events-none animate-valigia-toast-pop ${
+              feedback.kind === 'err'
+                ? 'bg-rose-600 text-white border-rose-500'
+                : feedback.kind === 'pack'
+                  ? 'bg-emerald-600 text-white border-emerald-500'
+                  : feedback.kind === 'unpack'
+                    ? 'bg-amber-500 text-white border-amber-400'
+                    : 'bg-slate-900 dark:bg-stone-100 text-white dark:text-stone-900 border-slate-800 dark:border-stone-200'
+            }`}
           >
-            <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
-          </span>
+            {feedback.kind === 'unpack' ? (
+              <Undo2 className="w-3.5 h-3.5 shrink-0" />
+            ) : feedback.kind === 'err' ? (
+              <X className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />
+            )}
+            <span className="truncate">{feedback.text}</span>
+          </div>
+        )}
 
-          <input
-            ref={quickInputRef}
-            type="search"
-            size={1}
-            enterKeyHint={searchQuery.trim() && !exactMatchExists && !readOnly ? 'send' : 'search'}
-            autoComplete="off"
-            maxLength={120}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={readOnly ? 'Cerca nella valigia...' : 'Cerca o aggiungi oggetto...'}
-            className="w-0 flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-          />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!readOnly && searchQuery.trim() && !exactMatchExists) {
+              void handleQuickAddFromBar();
+            } else {
+              closeMobileSearch();
+            }
+          }}
+          className="pointer-events-auto w-full max-w-lg mx-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] pl-2.5 pr-2 py-1.5 bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)]"
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border bg-sky-500/14 dark:bg-sky-400/20 border-sky-500/25 dark:border-sky-300/25 text-sky-700 dark:text-sky-300"
+              aria-hidden="true"
+            >
+              <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
+            </span>
 
-          {searchQuery && (
-            <button
-              type="button"
-              aria-label="Svuota ricerca"
-              onClick={() => {
-                setSearchQuery('');
-                quickInputRef.current?.focus({ preventScroll: true });
+            <input
+              ref={quickInputRef}
+              type="search"
+              size={1}
+              enterKeyHint={searchQuery.trim() && !exactMatchExists && !readOnly ? 'send' : 'search'}
+              autoComplete="off"
+              maxLength={120}
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={(e) => {
+                if (e.relatedTarget && bottomPortalRef.current?.contains(e.relatedTarget as Node)) {
+                  return;
+                }
+                setSearchFocused(false);
+                scheduleResetLockedMobileViewportScroll();
               }}
-              className="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-stone-300 dark:hover:text-white rounded-full shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  closeMobileSearch();
+                }
+              }}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={readOnly ? 'Cerca nella valigia...' : 'Cerca o aggiungi oggetto...'}
+              className="w-0 flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+            />
 
-          {!readOnly && searchQuery.trim() && !exactMatchExists && (
-            <button
-              type="submit"
-              disabled={saving}
-              aria-label={`Aggiungi ${searchQuery.trim()}`}
-              className="h-8 px-3 rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-[12px] font-bold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-45"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
-              <span>Aggiungi</span>
-            </button>
-          )}
-        </div>
-      </form>
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Svuota ricerca"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setSearchQuery('');
+                  quickInputRef.current?.focus({ preventScroll: true });
+                }}
+                className="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-stone-300 dark:hover:text-white rounded-full shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+
+            {!readOnly && searchQuery.trim() && !exactMatchExists && (
+              <button
+                type="submit"
+                disabled={saving}
+                onMouseDown={(e) => e.preventDefault()}
+                aria-label={`Aggiungi ${searchQuery.trim()}`}
+                className="h-8 px-3 rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-[12px] font-bold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-45"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
+                <span>Aggiungi</span>
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
     </div>
   );
 

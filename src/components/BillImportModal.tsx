@@ -340,6 +340,7 @@ export function BillImportModal({
 
   return (
     <SwipeableSheet
+      portal
       mobileBreakpoint="sm"
       disabled={savingAll}
       onDismiss={onClose}

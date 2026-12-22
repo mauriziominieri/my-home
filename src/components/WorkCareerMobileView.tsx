@@ -80,7 +80,7 @@ export type WorkPayslipSortKey = 'period' | 'net_pay';
 
 type MobileWorkLayoutMode = 'grid' | 'list';
 type WorkArtKind = 'net' | 'benefit' | 'school' | 'ral' | 'tfr';
-type ActiveWorkSheet = 'settings' | 'controls' | null;
+type ActiveWorkSheet = 'section' | 'settings' | 'controls' | null;
 
 const WORK_MOBILE_LAYOUT_KEY = 'myhome_work_mobile_layout_v1';
 const WORK_MOBILE_SHOW_KPI_KEY = 'myhome_work_mobile_show_kpi_v1';
@@ -1529,161 +1529,53 @@ export function WorkCareerMobileView({
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-3.5 select-none [-webkit-touch-callout:none]">
       {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <header className="space-y-2.5 pt-0.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
-              {isTeacherPa ? 'Scuola & Carriera' : 'Lavoro & Carriera'}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
-              {[
-                savedProfile.companyName ||
-                  (isTeacherPa ? 'NoiPA · MIM' : 'Profilo carriera'),
-                `${analytics.currentAge} anni`,
-                analytics.latestPartTimePct && analytics.latestPartTimePct < 100
-                  ? `PT ${analytics.latestPartTimePct}%`
-                  : formatContractTypeLabel(savedProfile.contractType),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          </div>
+      <header className="flex items-center justify-between gap-2 pt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-tight truncate">
+          {isTeacherPa ? 'Scuola' : 'Lavoro'}
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onOpenGlossary();
-              }}
-              aria-label="Guida facile voci cedolino"
-              className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-emerald-600 dark:text-emerald-400 flex items-center justify-center active:scale-[0.97] transition-transform"
-            >
-              <BookOpen className="w-[18px] h-[18px]" />
-            </button>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onOpenProfileSettings();
-                }}
-                aria-label="Profilo e impostazioni pensione"
-                className="w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-indigo-600 dark:text-indigo-400 flex items-center justify-center active:scale-[0.97] transition-transform"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('section');
+            }}
+            aria-label="Scegli titolare e sezione Lavoro"
+            className="min-h-[44px] max-w-[168px] px-3 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5 active:scale-[0.97] transition-transform"
+          >
+            <span className="truncate">
+              {formatCedolinoHolderLabel(activeHolder)} ·{' '}
+              {activeTab === 'riepilogo'
+                ? 'Riepilogo'
+                : activeTab === 'grafici'
+                  ? 'Grafici'
+                  : activeTab === 'archivio'
+                    ? 'Archivio'
+                    : 'Pensione'}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('settings');
+            }}
+            aria-label="Vista e impostazioni Lavoro"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsOrFilterBadgeCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
               >
-                <SlidersHorizontal className="w-[18px] h-[18px]" />
-              </button>
+                {activeSettingsOrFilterBadgeCount}
+              </span>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('settings');
-              }}
-              aria-label="Vista e impostazioni Lavoro"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsOrFilterBadgeCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeSettingsOrFilterBadgeCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Full-width 2-col Holder Switcher (Warm Segmented) */}
-        <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
-          {(['maurizio', 'roberta'] as WorkHolderId[]).map((h) => {
-            const active = activeHolder === h;
-            return (
-              <button
-                key={h}
-                type="button"
-                onClick={() => {
-                  if (activeHolder !== h) {
-                    triggerHaptic('selection');
-                    onChangeActiveHolder(h);
-                  }
-                }}
-                className={`min-h-[42px] rounded-xl text-[13px] transition-all whitespace-nowrap ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                {formatCedolinoHolderLabel(h)}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Swipeable Year Strip */}
-        {availableWorkYears.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onSelectWorkYear('all');
-              }}
-              className={`min-h-[38px] px-3.5 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                selectedWorkYear === 'all'
-                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
-                  : 'bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
-              }`}
-            >
-              Tutti gli anni
-            </button>
-            {availableWorkYears.map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onSelectWorkYear(yr);
-                }}
-                className={`min-h-[38px] px-3.5 rounded-2xl text-xs font-mono font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                  selectedWorkYear === yr
-                    ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
-                    : 'bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
-                }`}
-              >
-                {yr}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Warm Segmented 4-Tab Bar */}
-        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabButtonRefs.current[tab.id] = el;
-                }}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveTab(tab.id);
-                }}
-                className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap shrink-0 transition-all tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+          </button>
         </div>
       </header>
 
@@ -3325,13 +3217,21 @@ export function WorkCareerMobileView({
           backdropClassName="fixed inset-0 z-[80] md:hidden flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
           sheetClassName="w-full max-w-lg max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
           ariaLabel={
-            activeSheet === 'settings' ? 'Vista e impostazioni Lavoro' : 'Filtri e azioni lavoro'
+            activeSheet === 'section'
+              ? 'Titolare e sezione Lavoro'
+              : activeSheet === 'settings'
+                ? 'Vista e impostazioni Lavoro'
+                : 'Filtri e azioni lavoro'
           }
         >
           <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto shrink-0" />
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-spesa-border">
             <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
-              {activeSheet === 'settings' ? 'Vista e impostazioni' : 'Filtri & azioni rapide'}
+              {activeSheet === 'section'
+                ? 'Titolare & sezione'
+                : activeSheet === 'settings'
+                  ? 'Vista e impostazioni'
+                  : 'Filtri & azioni rapide'}
             </h3>
             <button
               type="button"
@@ -3341,6 +3241,70 @@ export function WorkCareerMobileView({
               Chiudi
             </button>
           </div>
+
+          {activeSheet === 'section' && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Titolare
+                </div>
+                <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong">
+                  {(['maurizio', 'roberta'] as WorkHolderId[]).map((h) => {
+                    const active = activeHolder === h;
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        onClick={() => {
+                          if (activeHolder !== h) {
+                            triggerHaptic('selection');
+                            onChangeActiveHolder(h);
+                          }
+                        }}
+                        className={`min-h-[44px] rounded-xl text-xs transition-all whitespace-nowrap ${
+                          active
+                            ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
+                            : 'text-slate-600 dark:text-stone-300 font-medium'
+                        }`}
+                      >
+                        {formatCedolinoHolderLabel(h)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Sezione
+                </div>
+                <div className="space-y-1.5">
+                  {tabs.map((tab) => {
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setActiveTab(tab.id);
+                          setActiveSheet(null);
+                        }}
+                        className={`w-full min-h-[46px] px-3.5 rounded-2xl border flex items-center justify-between gap-2 text-sm font-semibold transition-colors ${
+                          active
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+                            : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-800 dark:text-stone-200'
+                        }`}
+                      >
+                        <span className="tabular-nums">{tab.label}</span>
+                        {active && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {activeSheet === 'settings' && (
             <div className="space-y-4">

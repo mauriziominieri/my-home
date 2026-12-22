@@ -332,7 +332,7 @@ export function EnergyDatabaseMobileView({
     });
   }, []);
 
-  const [activeSheet, setActiveSheet] = useState<'year' | 'settings' | null>(null);
+  const [activeSheet, setActiveSheet] = useState<'section' | 'year' | 'settings' | null>(null);
   const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
   const [liveTick, setLiveTick] = useState<number>(() => Date.now());
 
@@ -1352,7 +1352,11 @@ export function EnergyDatabaseMobileView({
       backdropClassName="md:hidden fixed inset-0 z-[80] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
       sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[85vh] flex flex-col animate-sheet-slide-up"
       ariaLabel={
-        activeSheet === 'year' ? 'Seleziona anno consumi' : 'Impostazioni Consumi'
+        activeSheet === 'section'
+          ? 'Scegli vista consumi'
+          : activeSheet === 'year'
+            ? 'Seleziona anno consumi'
+            : 'Impostazioni Consumi'
       }
     >
       <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
@@ -1360,11 +1364,17 @@ export function EnergyDatabaseMobileView({
         <div className="flex items-center gap-2 min-w-0">
           {activeSheet === 'year' ? (
             <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          ) : activeSheet === 'section' ? (
+            <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           ) : (
             <Settings className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           )}
           <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
-            {activeSheet === 'year' ? 'Anno di riferimento' : 'Impostazioni Consumi'}
+            {activeSheet === 'section'
+              ? 'Scegli vista'
+              : activeSheet === 'year'
+                ? 'Anno di riferimento'
+                : 'Impostazioni Consumi'}
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -1394,7 +1404,67 @@ export function EnergyDatabaseMobileView({
       </div>
 
       <div className="overflow-y-auto overscroll-contain py-3 space-y-4">
-        {activeSheet === 'year' ? (
+        {activeSheet === 'section' ? (
+          <div className="space-y-3">
+            <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+              {(
+                [
+                  { id: 'principali', label: 'Principali', hint: 'Autopilot, riepilogo e mappa rapida' },
+                  { id: 'mappa', label: 'Calendario', hint: `${yearReadings.length} giorni registrati` },
+                  { id: 'classifica', label: 'Classifica', hint: `${combinationRanking.length} combinazioni clima` },
+                  { id: 'accensioni', label: 'Accensioni', hint: `${sortedYearClimateLogs.length} sessioni nell’anno` },
+                  { id: 'mese', label: `Mese · ${MONTHS_SHORT_IT[selectedMonth]}`, hint: 'Dettaglio giornaliero del mese' },
+                ] as { id: MobileEnergySection; label: string; hint: string }[]
+              ).map((tab) => {
+                const active = activeSection === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setActiveSection(tab.id);
+                      setActiveSheet(null);
+                    }}
+                    className={`w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                      active
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100'
+                        : 'text-slate-800 dark:text-stone-200 active:bg-slate-100 dark:active:bg-spesa-subtle'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{tab.label}</div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400 truncate tabular-nums">
+                        {tab.hint}
+                      </div>
+                    </div>
+                    {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActiveSheet('year');
+              }}
+              className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                  Anno di riferimento
+                </span>
+              </div>
+              <div className="flex items-center gap-1 font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                <span>{selectedYear}</span>
+                <ChevronRight className="w-4 h-4 opacity-70" />
+              </div>
+            </button>
+          </div>
+        ) : activeSheet === 'year' ? (
           <div className="space-y-1.5">
             {yearSummaries.map((yr) => {
               const active = yr.year === selectedYear;
@@ -1625,7 +1695,31 @@ export function EnergyDatabaseMobileView({
               <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
                 Azioni rapide
               </div>
-              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border overflow-hidden">
+              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActiveSheet('year');
+                  }}
+                  className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Calendar className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Anno di riferimento
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400 font-mono tabular-nums">
+                        {selectedYear} · {yearReadings.length} giorni
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -2507,71 +2601,54 @@ export function EnergyDatabaseMobileView({
 
   return (
     <div className="md:hidden space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-      {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Consumi
-          </h1>
+      {/* ==================== CLEAN 1-ROW NATIVE MOBILE HEADER ==================== */}
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-none truncate">
+          Consumi
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('year');
-              }}
-              aria-label={`Anno selezionato: ${selectedYear}. Tocca per cambiare`}
-              className="min-h-[44px] px-3 rounded-xl border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[13px] font-mono font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
-            >
-              <Calendar className="w-4 h-4 shrink-0" />
-              <span className="tabular-nums">{selectedYear}</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('settings');
-              }}
-              aria-label="Impostazioni Consumi"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-                  {activeSettingsCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="text-xs text-slate-500 dark:text-stone-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 px-0.5">
-          <span
-            className={`font-semibold ${
-              liveStatus.isOn
-                ? liveStatus.activeSession?.mode === 'riscaldamento'
-                  ? 'text-amber-700 dark:text-amber-300'
-                  : 'text-sky-700 dark:text-sky-300'
-                : 'text-slate-600 dark:text-stone-300'
-            }`}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('section');
+            }}
+            aria-label={`Vista selezionata: ${activeSection}. Tocca per cambiare`}
+            className="min-h-[44px] max-w-[168px] px-3 rounded-xl border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
           >
-            {liveStatus.modeLabel}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">{yearReadings.length} giorni</span>
-          {annualTotalKwh > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-300">
-                {annualTotalKwh.toFixed(0)} kWh
+            <span className="truncate">
+              {activeSection === 'principali'
+                ? `${selectedYear}`
+                : activeSection === 'mappa'
+                  ? 'Calendario'
+                  : activeSection === 'classifica'
+                    ? 'Classifica'
+                    : activeSection === 'accensioni'
+                      ? 'Accensioni'
+                      : MONTHS_SHORT_IT[selectedMonth]}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('settings');
+            }}
+            aria-label="Impostazioni Consumi"
+            className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                {activeSettingsCount}
               </span>
-            </>
-          )}
+            )}
+          </button>
         </div>
-      </div>
+      </header>
 
       {/* ==================== ACCESS UNLOCK BANNER ==================== */}
       <AccessUnlockBanner
@@ -2671,39 +2748,7 @@ export function EnergyDatabaseMobileView({
         )}
       </section>
 
-      {/* ==================== SECTION TABS ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong min-w-max">
-          {(
-            [
-              { id: 'principali', label: 'Principali' },
-              { id: 'mappa', label: 'Calendario' },
-              { id: 'classifica', label: `Classifica (${combinationRanking.length})` },
-              { id: 'accensioni', label: `Accensioni (${sortedYearClimateLogs.length})` },
-              { id: 'mese', label: `Mese (${MONTHS_SHORT_IT[selectedMonth]})` },
-            ] as { id: MobileEnergySection; label: string }[]
-          ).map((tab) => {
-            const active = activeSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveSection(tab.id);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* Section switcher & year selector moved into header pill and Impostazioni */}
 
       {/* ==================== CLIMATE AUTOPILOT CARD ==================== */}
       {showAutopilot &&

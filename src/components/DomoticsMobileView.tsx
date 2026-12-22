@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  ChevronDown,
   Clock,
   Droplets,
   Flame,
@@ -17,6 +18,7 @@ import {
   Settings,
   ShieldCheck,
   Snowflake,
+  Tag,
   Thermometer,
   Trash2,
   Wind,
@@ -52,7 +54,7 @@ import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ClimateAutopilotCard, ClimateAutopilotInput } from './ClimateAutopilotCard';
 import { RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
 import { NeaSmartGuideNote } from './NeaSmartGuideNote';
-import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type DomoticsMobileTabId = 'autopilot' | 'ariston' | 'neasmart' | 'consumi';
@@ -440,6 +442,7 @@ export function DomoticsMobileView({
     });
   }, []);
 
+  const [showSectionSheet, setShowSectionSheet] = useState(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [actionSession, setActionSession] = useState<ClimateSession | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -694,7 +697,13 @@ export function DomoticsMobileView({
     return climateLogs.find((l) => l.id === actionSession.id) || actionSession;
   }, [actionSession, climateLogs]);
 
-  const activeSettingsCount = (layoutMode !== 'grid' ? 1 : 0) + (!showAutopilot ? 1 : 0);
+  const hasActiveSessionFilters =
+    sessionFilter !== 'tutte' || Boolean(searchQuery.trim());
+  const activeSettingsCount =
+    (layoutMode !== 'grid' ? 1 : 0) +
+    (!showAutopilot ? 1 : 0) +
+    (sessionFilter !== 'tutte' ? 1 : 0) +
+    (sortKey !== 'date' || sortDir !== 'desc' ? 1 : 0);
 
   const isAutopilotOn = Boolean(climateAutopilot?.active);
   const isCooling = config.aristonMode === 'raffrescamento';
@@ -993,6 +1002,60 @@ export function DomoticsMobileView({
     </div>
   );
 
+  // ==================== SECTION PICKER SHEET ====================
+  const sectionSheetPortalNode = showSectionSheet ? (
+    <SwipeableSheet
+      onDismiss={() => setShowSectionSheet(false)}
+      mobileBreakpoint="always"
+      backdropClassName="md:hidden fixed inset-0 z-[80] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[85vh] flex flex-col animate-sheet-slide-up"
+      ariaLabel="Scegli sezione Clima & Domotica"
+    >
+      <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Thermometer className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+            Scegli sezione
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowSectionSheet(false)}
+          className="min-h-[44px] px-3.5 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300"
+        >
+          Chiudi
+        </button>
+      </div>
+      <div className="overflow-y-auto overscroll-contain py-3">
+        <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setActiveTab(tab.id);
+                  setShowSectionSheet(false);
+                }}
+                className={`w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                  active
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 font-semibold'
+                    : 'text-slate-800 dark:text-stone-200 active:bg-slate-100 dark:active:bg-spesa-subtle'
+                }`}
+              >
+                <span className="text-sm truncate">{tab.label}</span>
+                {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </SwipeableSheet>
+  ) : null;
+
   // ==================== SETTINGS SHEET ====================
   const settingsSheetPortalNode = showSettingsSheet ? (
     <SwipeableSheet
@@ -1018,6 +1081,10 @@ export function DomoticsMobileView({
                 triggerHaptic('light');
                 changeLayoutMode('grid');
                 if (!showAutopilot) toggleShowAutopilot();
+                setSessionFilter('tutte');
+                setSearchQuery('');
+                if (sortKey !== 'date') onChangeSort('date', 'desc');
+                else if (sortDir !== 'desc') onToggleSortDir();
               }}
               className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
             >
@@ -1136,68 +1203,134 @@ export function DomoticsMobileView({
             </button>
           </div>
         </div>
+
+        <div className="space-y-1.5">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+            Filtro accensioni
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'tutte', label: 'Tutte' },
+                { id: 'riscaldamento', label: 'Riscaldamento' },
+                { id: 'raffrescamento', label: 'Raffrescamento' },
+                { id: 'vmc', label: 'VMC Max' },
+              ] as { id: DomoticsMobileFilterId; label: string }[]
+            ).map((flt) => {
+              const active = sessionFilter === flt.id;
+              return (
+                <button
+                  key={flt.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setSessionFilter(flt.id);
+                  }}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-500'
+                      : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-200'
+                  }`}
+                >
+                  {flt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+            Ordina accensioni
+          </div>
+          <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+            {LOG_SORT_OPTIONS.map((opt) => {
+              const active = sortKey === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    if (active) {
+                      onToggleSortDir();
+                    } else {
+                      onChangeSort(opt.key, opt.defaultDir ?? 'desc');
+                    }
+                  }}
+                  className={`w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors ${
+                    active
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 font-semibold'
+                      : 'text-slate-800 dark:text-stone-200'
+                  }`}
+                >
+                  <span className="text-sm">{opt.label}</span>
+                  <span className="text-xs font-mono text-emerald-700 dark:text-emerald-300 shrink-0">
+                    {active ? (sortDir === 'desc' ? '↓' : '↑') : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </SwipeableSheet>
   ) : null;
 
   return (
     <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-      {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Clima &amp; Domotica
-          </h1>
+      {/* ==================== CLEAN 1-ROW NATIVE MOBILE HEADER ==================== */}
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-none truncate">
+          Clima
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {savedNotice && (
-              <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                <Check className="w-3.5 h-3.5" />
-                <span>Salvato</span>
-              </div>
-            )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {savedNotice && (
+            <div className="inline-flex items-center gap-1 px-2.5 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+              <Check className="w-3.5 h-3.5" />
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setShowSettingsSheet(true);
-              }}
-              aria-label="Impostazioni Clima"
-              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-                  {activeSettingsCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="text-xs text-slate-500 dark:text-stone-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 px-0.5">
-          <span
-            className={`font-semibold ${
-              isAutopilotOn
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-slate-600 dark:text-stone-300'
-            }`}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowSectionSheet(true);
+            }}
+            aria-label={`Sezione selezionata: ${activeTab}. Tocca per cambiare`}
+            className="min-h-[44px] max-w-[168px] px-3 rounded-xl border border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
           >
-            {isAutopilotOn
-              ? isPresenceScheduleSession(climateAutopilot!)
-                ? `Autopilot Pres./Ass. (~${climateAutopilot!.targetTemp.toFixed(1)} °C)`
-                : `Autopilot ${climateAutopilot!.targetTemp.toFixed(1)} °C`
-              : 'Autopilot spento'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>PdC {aristonModeLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {config.neasmartPower ? `NeaSmart ${config.neasmartTargetHumidity}%` : 'NeaSmart standby'}
-          </span>
+            <span className="truncate">
+              {activeTab === 'autopilot'
+                ? 'Log'
+                : activeTab === 'ariston'
+                  ? 'Ariston'
+                  : activeTab === 'neasmart'
+                    ? 'NeaSmart'
+                    : 'Consumi'}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowSettingsSheet(true);
+            }}
+            aria-label="Impostazioni Clima"
+            className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                {activeSettingsCount}
+              </span>
+            )}
+          </button>
         </div>
-      </div>
+      </header>
 
       {/* ==================== ACCESS UNLOCK BANNER ==================== */}
       <AccessUnlockBanner
@@ -1325,31 +1458,7 @@ export function DomoticsMobileView({
         )}
       </section>
 
-      {/* ==================== WARM SEGMENTED TAB STRIP ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong min-w-max">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setActiveTab(tab.id);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* Section tabs moved into header switcher pill */}
 
       {/* ==================== TAB 1: AUTOPILOT & SESSION LOG ==================== */}
       {activeTab === 'autopilot' && (
@@ -1365,71 +1474,28 @@ export function DomoticsMobileView({
             />
           )}
 
-          {/* Filter & SplitSort Row */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-stone-100">
-                  Registro Accensioni (6 Stanze)
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-stone-400 tabular-nums">
-                  {filteredAndSortedLogs.length} su {climateLogs.length} · Tocca o tieni premuto
-                </p>
-              </div>
-              <SplitSortControl
-                value={sortKey}
-                direction={sortDir}
-                options={LOG_SORT_OPTIONS}
-                onChangeKey={onChangeSort}
-                onToggleDirection={onToggleSortDir}
-                size="sm"
-              />
-            </div>
-
-            <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <div className="inline-flex items-center gap-1.5 min-w-max">
-                {(
-                  [
-                    { id: 'tutte', label: 'Tutte' },
-                    { id: 'riscaldamento', label: 'Risc.' },
-                    { id: 'raffrescamento', label: 'Raffr.' },
-                    { id: 'vmc', label: 'VMC Max' },
-                  ] as { id: DomoticsMobileFilterId; label: string }[]
-                ).map((flt) => {
-                  const active = sessionFilter === flt.id;
-                  return (
-                    <button
-                      key={flt.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setSessionFilter(flt.id);
-                      }}
-                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                        active
-                          ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-stone-950 shadow-xs'
-                          : 'bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-600 dark:text-stone-300'
-                      }`}
-                    >
-                      {flt.label}
-                    </button>
-                  );
-                })}
-                {searchQuery.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setSearchQuery('');
-                    }}
-                    className="min-h-[38px] px-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-semibold inline-flex items-center gap-1"
-                  >
-                    <span>&quot;{searchQuery.trim()}&quot;</span>
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
+          {/* Section Heading + Compact Active Filter Escape Chip */}
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2 className="text-[15.5px] font-bold text-slate-900 dark:text-stone-100 truncate">
+              Registro Accensioni
+            </h2>
+            {hasActiveSessionFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setSessionFilter('tutte');
+                  setSearchQuery('');
+                }}
+                className="min-h-[34px] max-w-[60%] px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300/70 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {sessionFilter !== 'tutte' ? sessionFilter : searchQuery.trim()}
+                </span>
+                <X className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
           </div>
 
           {filteredAndSortedLogs.length === 0 ? (
@@ -2020,6 +2086,10 @@ export function DomoticsMobileView({
       )}
 
       {typeof document !== 'undefined' ? createPortal(bottomDockPortalNode, document.body) : null}
+      {sectionSheetPortalNode &&
+        (typeof document !== 'undefined'
+          ? createPortal(sectionSheetPortalNode, document.body)
+          : sectionSheetPortalNode)}
       {settingsSheetPortalNode &&
         (typeof document !== 'undefined'
           ? createPortal(settingsSheetPortalNode, document.body)
