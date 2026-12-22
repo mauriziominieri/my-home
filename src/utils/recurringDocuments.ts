@@ -274,6 +274,24 @@ export function getCedolinoHolder(doc: {
   );
 }
 
+/**
+ * Risolve l'intestatario (Maurizio / Roberta) sia per i cedolini sia per i CU / CUD.
+ */
+export function resolveLavoroHolder(doc: {
+  referenceCode?: string;
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  provider?: string;
+}): CedolinoHolder | null {
+  const fromRefOrPayslip = getCedolinoHolder(doc);
+  if (fromRefOrPayslip) return fromRefOrPayslip;
+  return detectPayslipHolderFromText(
+    [doc.title, doc.notes, doc.provider].filter(Boolean).join('\n'),
+    doc.fileName || ''
+  );
+}
+
 export function formatCedolinoTitle(params: {
   month?: number | null;
   year?: number | null;
@@ -301,6 +319,62 @@ export function formatCedolinoTitle(params: {
   }
   const holderLabel = formatCedolinoHolderLabel(params.holder);
   return (holderLabel ? `${base} · ${holderLabel}` : base).slice(0, 80);
+}
+
+/**
+ * Rimuove il prefisso ridondante "Cedolino" / "Busta paga" e il suffisso finale
+ * "· Maurizio" / "· Roberta" solo in visualizzazione (senza modificare il titolo salvato in Firestore).
+ */
+export function formatDisplayCedolinoTitle(rawTitle: string): string {
+  const trimmed = (rawTitle || '').trim();
+  if (!trimmed) return rawTitle;
+  const stripped = trimmed
+    .replace(
+      /^(?:cedolin[oi](?:\s*\/\s*busta\s*paga)?|busta\s*paga|prospetto\s*paga)\s*[:\-–·/]?\s*/i,
+      ''
+    )
+    .replace(/\s*[·\-–]\s*(?:Maurizio|Roberta)\s*$/i, '')
+    .replace(/\s*\((?:Maurizio|Roberta)\)\s*$/i, '')
+    .trim();
+  if (!stripped) return trimmed;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
+/**
+ * Abbrevia i prefissi lunghi "Certificazione Unica (CU / ex CUD)" / "CU / CUD" / "Modello CU"
+ * in "CU" solo in visualizzazione (senza modificare il titolo salvato in Firestore).
+ */
+export function formatDisplayCuTitle(rawTitle: string): string {
+  const trimmed = (rawTitle || '').trim();
+  if (!trimmed) return rawTitle;
+  const shortened = trimmed
+    .replace(
+      /^(?:certificazione\s+unica(?:\s*\(\s*(?:cu|cud)(?:\s*\/\s*(?:ex\s*)?cud)?\s*\))?|mod(?:ello|\.)?\s*cu(?:\s*\/\s*(?:ex\s*)?cud)?|cu\s*\/\s*(?:ex\s*)?cud|cud)\b/i,
+      'CU'
+    )
+    .replace(/^CU\s*\(\s*(?:cu|cud)(?:\s*\/\s*(?:ex\s*)?cud)?\s*\)/i, 'CU')
+    .replace(/^CU\s*\/\s*(?:ex\s*)?cud\b/i, 'CU')
+    .replace(/\s*[·\-–]\s*(?:Maurizio|Roberta)\s*$/i, '')
+    .replace(/\s*\((?:Maurizio|Roberta)\)\s*$/i, '')
+    .replace(/^CU\s+/i, 'CU ')
+    .trim();
+  return shortened || trimmed;
+}
+
+/**
+ * Rimuove suffissi societari finali (SPA, S.p.A., SRL, ecc.) solo in visualizzazione
+ * per evitare troncamenti inutili sulle schede compatte.
+ */
+export function formatShortProviderLabel(rawProvider?: string): string {
+  const trimmed = (rawProvider || '').trim();
+  if (!trimmed) return '';
+  const shortened = trimmed
+    .replace(
+      /[,.\s]+(?:s\.?\s*p\.?\s*a\.?|s\.?\s*r\.?\s*l\.?\s*s?\.?|s\.?\s*a\.?\s*s\.?|s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|societ[aà]\s+per\s+azioni|societ[aà]\s+a\s+responsabilit[aà]\s+limitata)\.?\s*$/i,
+      ''
+    )
+    .trim();
+  return shortened || trimmed;
 }
 
 export function applyCedolinoHolderToTitle(

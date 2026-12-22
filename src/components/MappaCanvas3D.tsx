@@ -120,20 +120,42 @@ const formatSimpleLabel = (label: string): string =>
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
+function detectWebGLProfile(isMobileGpu: boolean): {
+  isSoftwareGl: boolean;
+  isLowEndMobile: boolean;
+} {
+  if (typeof document === 'undefined') {
+    return { isSoftwareGl: false, isLowEndMobile: false };
+  }
+  let gpu = '';
+  let hasContext = false;
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
+    if (!gl) return { isSoftwareGl: true, isLowEndMobile: isMobileGpu };
+    hasContext = true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
+    gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
-    return true;
+    return { isSoftwareGl: !hasContext, isLowEndMobile: isMobileGpu };
   }
+  const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  if (!isMobileGpu || isSoftwareGl) {
+    return { isSoftwareGl, isLowEndMobile: false };
+  }
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : null;
+  const lowMemOrCores =
+    (typeof nav?.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 4) ||
+    (typeof nav?.hardwareConcurrency === 'number' &&
+      nav.hardwareConcurrency > 0 &&
+      nav.hardwareConcurrency <= 4);
+  const olderMobileGpu =
+    /Adreno\s*\(TM\)\s*(?:[2345]\d\d|61\d)\b|Mali-(?:4\d\d|T\d+|G31|G51|G52|G57)\b|PowerVR|VideoCore|Vivante/i.test(
+      gpu
+    );
+  return { isSoftwareGl: false, isLowEndMobile: lowMemOrCores || olderMobileGpu };
 }
 
 function createWoodParquetTexture(isDark: boolean): THREE.CanvasTexture {
@@ -1037,22 +1059,26 @@ export function MappaCanvas3D({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
     const isMobileGpu =
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const { isSoftwareGl, isLowEndMobile } = detectWebGLProfile(isMobileGpu);
     const isLowCostGlass = isSoftwareGl || isMobileGpu;
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isLowEndMobile,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    const maxDpr = isSoftwareGl ? 1 : isMobileGpu ? 1.25 : 1.5;
+    const maxDpr = isSoftwareGl ? 1 : isLowEndMobile ? 1 : isMobileGpu ? 1.15 : 1.5;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = isLowEndMobile
+      ? THREE.BasicShadowMap
+      : isMobileGpu
+        ? THREE.PCFShadowMap
+        : THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.domElement.style.position = 'absolute';
     renderer.domElement.style.inset = '0';
@@ -1084,7 +1110,7 @@ export function MappaCanvas3D({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.07;
+    controls.dampingFactor = isLowEndMobile ? 0.14 : isMobileGpu ? 0.1 : 0.07;
     controls.minDistance = 1.8;
     controls.maxDistance = 32;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
@@ -1098,7 +1124,8 @@ export function MappaCanvas3D({
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.55);
     keyLight.position.set(7.5, 13.5, 6.5);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(isMobileGpu ? 1024 : 2048, isMobileGpu ? 1024 : 2048);
+    const shadowSize = isLowEndMobile ? 512 : isMobileGpu ? 1024 : 2048;
+    keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 36;
     const shadowBound = 13;
@@ -1242,15 +1269,12 @@ export function MappaCanvas3D({
     gridHelper.position.set(0, -0.005, 5);
     groundGroup.add(gridHelper);
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const cachedWoodLightTex = createWoodParquetTexture(false);
-    cachedWoodLightTex.anisotropy = maxAniso;
-    const cachedWoodDarkTex = createWoodParquetTexture(true);
-    cachedWoodDarkTex.anisotropy = maxAniso;
-    const cachedTerraceTileLightTex = createTerraceTileTexture(false);
-    cachedTerraceTileLightTex.anisotropy = maxAniso;
-    const cachedTerraceTileDarkTex = createTerraceTileTexture(true);
-    cachedTerraceTileDarkTex.anisotropy = maxAniso;
+    const rawMaxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = isLowEndMobile
+      ? Math.min(rawMaxAniso, 2)
+      : isMobileGpu
+        ? Math.min(rawMaxAniso, 4)
+        : rawMaxAniso;
     const cachedWallpaperTex = createBotanicalWallpaperTexture();
     cachedWallpaperTex.anisotropy = maxAniso;
     const cachedFabricTex = createUpholsteryTexture();
@@ -1258,28 +1282,57 @@ export function MappaCanvas3D({
     const cachedContactShadowTex = createContactShadowTexture();
     const cachedNarwalFrontTex = createNarwalFrontTexture();
     cachedNarwalFrontTex.anisotropy = maxAniso;
-    const cachedBathTileLightTex = createBathTileTexture(false);
-    cachedBathTileLightTex.anisotropy = maxAniso;
-    const cachedBathTileDarkTex = createBathTileTexture(true);
-    cachedBathTileDarkTex.anisotropy = maxAniso;
-    const cachedMainBathMarbleLightTex = createMainBathMarbleTexture(false);
-    cachedMainBathMarbleLightTex.anisotropy = maxAniso;
-    const cachedMainBathMarbleDarkTex = createMainBathMarbleTexture(true);
-    cachedMainBathMarbleDarkTex.anisotropy = maxAniso;
     const protectedTextures = new Set<THREE.Texture>([
-      cachedWoodLightTex,
-      cachedWoodDarkTex,
-      cachedTerraceTileLightTex,
-      cachedTerraceTileDarkTex,
       cachedWallpaperTex,
       cachedFabricTex,
       cachedContactShadowTex,
       cachedNarwalFrontTex,
-      cachedBathTileLightTex,
-      cachedBathTileDarkTex,
-      cachedMainBathMarbleLightTex,
-      cachedMainBathMarbleDarkTex,
     ]);
+    let cachedWoodLightTex: THREE.CanvasTexture | null = null;
+    let cachedWoodDarkTex: THREE.CanvasTexture | null = null;
+    let cachedTerraceTileLightTex: THREE.CanvasTexture | null = null;
+    let cachedTerraceTileDarkTex: THREE.CanvasTexture | null = null;
+    let cachedBathTileLightTex: THREE.CanvasTexture | null = null;
+    let cachedBathTileDarkTex: THREE.CanvasTexture | null = null;
+    let cachedMainBathMarbleLightTex: THREE.CanvasTexture | null = null;
+    let cachedMainBathMarbleDarkTex: THREE.CanvasTexture | null = null;
+    const registerProtectedTex = (t: THREE.CanvasTexture) => {
+      t.anisotropy = maxAniso;
+      protectedTextures.add(t);
+      return t;
+    };
+    const getWoodParquetTex = (darkTheme: boolean) => {
+      if (darkTheme) {
+        if (!cachedWoodDarkTex) cachedWoodDarkTex = registerProtectedTex(createWoodParquetTexture(true));
+        return cachedWoodDarkTex;
+      }
+      if (!cachedWoodLightTex) cachedWoodLightTex = registerProtectedTex(createWoodParquetTexture(false));
+      return cachedWoodLightTex;
+    };
+    const getTerraceTileTex = (darkTheme: boolean) => {
+      if (darkTheme) {
+        if (!cachedTerraceTileDarkTex) cachedTerraceTileDarkTex = registerProtectedTex(createTerraceTileTexture(true));
+        return cachedTerraceTileDarkTex;
+      }
+      if (!cachedTerraceTileLightTex) cachedTerraceTileLightTex = registerProtectedTex(createTerraceTileTexture(false));
+      return cachedTerraceTileLightTex;
+    };
+    const getBathTileTex = (darkTheme: boolean) => {
+      if (darkTheme) {
+        if (!cachedBathTileDarkTex) cachedBathTileDarkTex = registerProtectedTex(createBathTileTexture(true));
+        return cachedBathTileDarkTex;
+      }
+      if (!cachedBathTileLightTex) cachedBathTileLightTex = registerProtectedTex(createBathTileTexture(false));
+      return cachedBathTileLightTex;
+    };
+    const getMainBathMarbleTex = (darkTheme: boolean) => {
+      if (darkTheme) {
+        if (!cachedMainBathMarbleDarkTex) cachedMainBathMarbleDarkTex = registerProtectedTex(createMainBathMarbleTexture(true));
+        return cachedMainBathMarbleDarkTex;
+      }
+      if (!cachedMainBathMarbleLightTex) cachedMainBathMarbleLightTex = registerProtectedTex(createMainBathMarbleTexture(false));
+      return cachedMainBathMarbleLightTex;
+    };
 
     const modelRoot = new THREE.Group();
     scene.add(modelRoot);
@@ -1714,29 +1767,39 @@ export function MappaCanvas3D({
         }
       }
 
+      const overlayNowMs = performance.now();
+      const overlayMinIntervalMs = isLowEndMobile ? 36 : isMobileGpu ? 24 : 0;
+      const overlayMinMovePx = isLowEndMobile ? 1.5 : isMobileGpu ? 1.0 : 0.5;
       setOverlays((prev) => {
         if (prev.length === 0 && items.length === 0) return prev;
         if (prev.length === items.length) {
           let same = true;
+          let metaChanged = false;
           for (let i = 0; i < prev.length; i++) {
             const a = prev[i];
             const b = items[i];
+            if (a.id !== b.id || a.label !== b.label || a.sublabel !== b.sublabel) {
+              same = false;
+              metaChanged = true;
+              break;
+            }
             if (
-              a.id !== b.id ||
-              Math.abs(a.x - b.x) > 0.5 ||
-              Math.abs(a.y - b.y) > 0.5 ||
-              a.label !== b.label ||
-              a.sublabel !== b.sublabel
+              Math.abs(a.x - b.x) > overlayMinMovePx ||
+              Math.abs(a.y - b.y) > overlayMinMovePx
             ) {
               same = false;
-              break;
             }
           }
           if (same) return prev;
+          if (!metaChanged && overlayMinIntervalMs > 0 && overlayNowMs - lastOverlayCommitMs < overlayMinIntervalMs) {
+            return prev;
+          }
         }
+        lastOverlayCommitMs = overlayNowMs;
         return items;
       });
     }
+    let lastOverlayCommitMs = 0;
 
     function afterDraw(cb: () => void) {
       if (disposed) return;
@@ -2455,8 +2518,8 @@ export function MappaCanvas3D({
       bathOspitiDrawerGroups = [];
       const renderedBaseboardFaceIds = new Set<string>();
 
-      const houseWoodTex = dark ? cachedWoodDarkTex : cachedWoodLightTex;
-      const terraceTileTex = dark ? cachedTerraceTileDarkTex : cachedTerraceTileLightTex;
+      const houseWoodTex = getWoodParquetTex(dark);
+      const terraceTileTex = getTerraceTileTex(dark);
 
       // Materials
       const exactWallMat = new THREE.MeshStandardMaterial({
@@ -6510,14 +6573,14 @@ export function MappaCanvas3D({
       }
 
       // 7b. Accent Wall Paint Finishes & Ceramic Tiles (Salone, Cucina, Bagno Ospiti, Bagno Principale)
-      const bathTileTex = dark ? cachedBathTileDarkTex : cachedBathTileLightTex;
+      const bathTileTex = getBathTileTex(dark);
       const bathTileMat = new THREE.MeshStandardMaterial({
         map: bathTileTex,
         roughness: 0.72,
         metalness: 0.03,
         side: THREE.FrontSide,
       });
-      const mainBathMarbleTex = dark ? cachedMainBathMarbleDarkTex : cachedMainBathMarbleLightTex;
+      const mainBathMarbleTex = getMainBathMarbleTex(dark);
       const mainBathMarbleMat = new THREE.MeshStandardMaterial({
         map: mainBathMarbleTex,
         roughness: 0.36,
@@ -19880,6 +19943,13 @@ export function MappaCanvas3D({
     function warmUpFurniture() {
       if (isSoftwareGl) return;
       const alreadyShowingFurniture = showFurnitureRef.current;
+      // On mobile devices, skip compiling/rendering hidden furniture during initial open
+      // so the floorplan renders immediately instead of stalling the main thread.
+      if (isMobileGpu && !alreadyShowingFurniture) return;
+      if (isLowEndMobile) {
+        renderer.shadowMap.needsUpdate = true;
+        return;
+      }
       syncFurnitureVisibility(true);
       renderer.shadowMap.needsUpdate = true;
       renderer.compile(scene, camera);
@@ -20487,9 +20557,9 @@ export function MappaCanvas3D({
               <div
                 key={item.id}
                 style={{
-                  transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -50%)`,
+                  transform: `translate3d(${Math.round(item.x)}px, ${Math.round(item.y)}px, 0) translate(-50%, -50%)`,
                 }}
-                className={`absolute top-0 left-0 px-2 py-0.5 rounded-md text-center leading-tight border ${
+                className={`absolute top-0 left-0 will-change-transform px-2 py-0.5 rounded-md text-center leading-tight border ${
                   item.isExact
                     ? isDark
                       ? 'bg-stone-950/90 border-indigo-400/50 text-white'
@@ -20520,9 +20590,9 @@ export function MappaCanvas3D({
               <div
                 key={item.id}
                 style={{
-                  transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -50%)`,
+                  transform: `translate3d(${Math.round(item.x)}px, ${Math.round(item.y)}px, 0) translate(-50%, -50%)`,
                 }}
-                className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border shadow-sm text-center whitespace-nowrap ${segStyle}`}
+                className={`absolute top-0 left-0 will-change-transform px-1.5 py-0.5 rounded border shadow-sm text-center whitespace-nowrap ${segStyle}`}
               >
                 <div className="text-[10px] font-mono font-bold tabular-nums leading-tight">
                   {item.label}
@@ -20536,9 +20606,9 @@ export function MappaCanvas3D({
               <div
                 key={item.id}
                 style={{
-                  transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -100%)`,
+                  transform: `translate3d(${Math.round(item.x)}px, ${Math.round(item.y)}px, 0) translate(-50%, -100%)`,
                 }}
-                className="absolute top-0 left-0 px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-600 text-white shadow-md text-center"
+                className="absolute top-0 left-0 will-change-transform px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-600 text-white shadow-md text-center"
               >
                 <div className="text-xs font-mono font-bold tabular-nums whitespace-nowrap">
                   {item.label}
@@ -20556,9 +20626,9 @@ export function MappaCanvas3D({
             <div
               key={item.id}
               style={{
-                transform: `translate(${Math.round(item.x)}px, ${Math.round(item.y)}px) translate(-50%, -100%)`,
+                transform: `translate3d(${Math.round(item.x)}px, ${Math.round(item.y)}px, 0) translate(-50%, -100%)`,
               }}
-              className={`absolute top-0 left-0 px-2.5 py-1 rounded-lg border shadow-md text-center ${
+              className={`absolute top-0 left-0 will-change-transform px-2.5 py-1 rounded-lg border shadow-md text-center ${
                 item.isExact
                   ? 'bg-indigo-600 border-indigo-400 text-white'
                   : 'bg-sky-600 border-sky-400 text-white'

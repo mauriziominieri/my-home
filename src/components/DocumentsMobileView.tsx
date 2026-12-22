@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Bell,
+  Briefcase,
   Building2,
   CalendarClock,
   Car,
@@ -43,6 +44,7 @@ import {
   Tag,
   Unlock,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -61,10 +63,16 @@ import {
 import {
   CedolinoHolder,
   formatCedolinoHolderLabel,
+  formatDisplayCedolinoTitle,
+  formatDisplayCuTitle,
+  formatShortProviderLabel,
   getCedolinoHolder,
+  getOfficialCareerDocKind,
   isCedolinoDocument,
   isCorruptedPayslipCompanyLabel,
   RecurringDocumentsConfig,
+  resolveCedolinoHolderConfigs,
+  resolveLavoroHolder,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
 import { getAppSettings, subscribeAppSettings, updateAppSettings } from '../utils/appSettings';
@@ -92,7 +100,7 @@ import {
   UnifiedDocumentRow,
 } from './DocumentsView';
 
-type MobileSectionKey = 'periodici' | 'auto' | 'casa' | 'prodotti' | 'bollette';
+type MobileSectionKey = 'periodici' | 'auto' | 'casa' | 'lavoro' | 'identita' | 'prodotti' | 'bollette';
 type MobileDocsLayoutMode = 'grid' | 'list';
 type DocsArtKind = 'archive' | 'recurring' | 'bills' | 'expiries' | 'shield' | 'offline';
 type ActiveDocsSheet = 'category' | 'sort' | 'add' | 'link' | 'settings' | null;
@@ -101,6 +109,8 @@ const DEFAULT_MOBILE_SECTION_ORDER: MobileSectionKey[] = [
   'periodici',
   'auto',
   'casa',
+  'lavoro',
+  'identita',
   'prodotti',
   'bollette',
 ];
@@ -393,6 +403,20 @@ export interface DocumentsMobileViewProps {
     baseHouseRows: UnifiedDocumentRow[];
     houseRows: UnifiedDocumentRow[];
     houseCategoryCounts: Map<HomeDocumentCategory, number>;
+    baseLavoroRows: UnifiedDocumentRow[];
+    lavoroRows: UnifiedDocumentRow[];
+    lavoroHolderCounts: {
+      total: number;
+      maurizio: number;
+      roberta: number;
+      unassigned: number;
+    };
+    lavoroKindCounts: {
+      all: number;
+      cedolini: number;
+      cu: number;
+    };
+    identitaRows: UnifiedDocumentRow[];
     baseProductRows: UnifiedDocumentRow[];
     productRows: UnifiedDocumentRow[];
     productCategoryCounts: Map<HomeDocumentCategory, number>;
@@ -416,6 +440,8 @@ export interface DocumentsMobileViewProps {
   billKindCounts: Record<'all' | 'luce' | 'acqua' | 'tari' | 'gse', number>;
   originCounts: {
     documenti: number;
+    lavoro: number;
+    identita: number;
     ricerche: number;
     macchina: number;
   };
@@ -492,7 +518,9 @@ export interface DocumentsMobileViewProps {
   repairingWaterPeriods: boolean;
   waterBillsCount: number;
   onChangeSearchQuery: (q: string) => void;
-  onSelectSegment: (seg: 'all' | 'documenti' | 'macchina' | 'bollette' | 'ricerche' | 'periodici') => void;
+  onSelectSegment: (
+    seg: 'all' | 'documenti' | 'lavoro' | 'identita' | 'macchina' | 'bollette' | 'ricerche' | 'periodici'
+  ) => void;
   onSelectCategoryTab: (cat: 'all' | HomeDocumentCategory) => void;
   onSelectProductFilter: (groupKey: string) => void;
   onChangeYearFilter: (year: string) => void;
@@ -550,6 +578,10 @@ export interface DocumentsMobileViewProps {
   unencryptedSensitiveDocIds: Set<string>;
   batchEncrypting: boolean;
   onEncryptSensitiveDocuments: () => void;
+  lavoroHolderFilter: 'all' | CedolinoHolder | 'unassigned';
+  onChangeLavoroHolderFilter: (next: 'all' | CedolinoHolder | 'unassigned') => void;
+  lavoroKindFilter: 'all' | 'cedolini' | 'cu';
+  onChangeLavoroKindFilter: (next: 'all' | 'cedolini' | 'cu') => void;
 }
 
 interface DocsKpiCardConfig {
@@ -604,6 +636,10 @@ export function DocumentsMobileView({
   sortBy,
   sortDirection,
   billSortBy,
+  lavoroHolderFilter,
+  onChangeLavoroHolderFilter,
+  lavoroKindFilter,
+  onChangeLavoroKindFilter,
   hasAnyActiveFilter,
   selectionMode,
   selectedItemKeys,
@@ -674,6 +710,10 @@ export function DocumentsMobileView({
   batchEncrypting,
   onEncryptSensitiveDocuments,
 }: DocumentsMobileViewProps) {
+  const cedolinoHolderConfigs = useMemo(
+    () => resolveCedolinoHolderConfigs(effectiveRecurringConfig),
+    [effectiveRecurringConfig]
+  );
   const [activePicker, setActivePicker] = useState<ActiveDocsSheet>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [layoutMode, setLayoutMode] = useState<MobileDocsLayoutMode>(
@@ -689,13 +729,15 @@ export function DocumentsMobileView({
   showKpisRef.current = showKpis;
 
   const [periodiciExpanded, setPeriodiciExpanded] = useState(
-    () => originFilter === 'periodici' || recurringDueCount > 0
+    () => originFilter === 'periodici'
   );
   const [expandedSections, setExpandedSections] = useState({
-    auto: true,
-    casa: true,
-    prodotti: true,
-    bollette: true,
+    auto: false,
+    casa: false,
+    lavoro: false,
+    identita: false,
+    prodotti: false,
+    bollette: false,
   });
 
   const [sectionOrder, setSectionOrder] = useState<MobileSectionKey[]>(() =>
@@ -738,7 +780,7 @@ export function DocumentsMobileView({
     }
   }
 
-  function toggleSection(key: 'auto' | 'casa' | 'prodotti' | 'bollette') {
+  function toggleSection(key: 'auto' | 'casa' | 'lavoro' | 'identita' | 'prodotti' | 'bollette') {
     if (draggingSectionRef.current || Date.now() - sectionHoldSuppressClickAtRef.current < 600) {
       return;
     }
@@ -812,6 +854,18 @@ export function DocumentsMobileView({
         hasSearch ||
         expiryOnlyFilter ||
         originFilter === 'documenti' ||
+        activeTab !== 'all',
+      lavoro:
+        prev.lavoro ||
+        hasSearch ||
+        expiryOnlyFilter ||
+        originFilter === 'lavoro' ||
+        activeTab !== 'all',
+      identita:
+        prev.identita ||
+        hasSearch ||
+        expiryOnlyFilter ||
+        originFilter === 'identita' ||
         activeTab !== 'all',
       prodotti:
         prev.prodotti ||
@@ -1228,7 +1282,12 @@ export function DocumentsMobileView({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return { docs: [] as UnifiedDocumentRow[], bills: [] as UnifiedBillShareItem[] };
     const matchedDocs = domainDocumentBuckets.houseRows
-      .concat(domainDocumentBuckets.carRows, domainDocumentBuckets.productRows)
+      .concat(
+        domainDocumentBuckets.lavoroRows,
+        domainDocumentBuckets.identitaRows,
+        domainDocumentBuckets.carRows,
+        domainDocumentBuckets.productRows
+      )
       .slice(0, 6);
     const matchedBills = allBillsForSharing.slice(0, 4);
     return { docs: matchedDocs, bills: matchedBills };
@@ -1253,11 +1312,25 @@ export function DocumentsMobileView({
         productFilter === 'all' &&
         !searchQuery.trim()));
 
-  const { houseRows, productRows, carRows, productGroups } = domainDocumentBuckets;
+  const {
+    houseRows,
+    baseLavoroRows,
+    lavoroRows,
+    lavoroHolderCounts,
+    lavoroKindCounts,
+    identitaRows,
+    productRows,
+    carRows,
+    productGroups,
+  } = domainDocumentBuckets;
   const hasAnyContent =
     showRecurringSection ||
     (showDocsSection &&
-      (houseRows.length > 0 || productRows.length > 0 || carRows.length > 0)) ||
+      (houseRows.length > 0 ||
+        baseLavoroRows.length > 0 ||
+        identitaRows.length > 0 ||
+        productRows.length > 0 ||
+        carRows.length > 0)) ||
     (showBillsSection && allBillsForSharing.length > 0);
 
   useEffect(() => {
@@ -1268,6 +1341,8 @@ export function DocumentsMobileView({
         if (k === 'periodici') return showRecurringSection;
         if (k === 'auto') return showDocsSection && carRows.length > 0;
         if (k === 'casa') return showDocsSection && houseRows.length > 0;
+        if (k === 'lavoro') return showDocsSection && baseLavoroRows.length > 0;
+        if (k === 'identita') return showDocsSection && identitaRows.length > 0;
         if (k === 'prodotti') return showDocsSection && productRows.length > 0;
         return showBillsSection && allBillsForSharing.length > 0;
       });
@@ -1363,6 +1438,8 @@ export function DocumentsMobileView({
     showBillsSection,
     carRows.length,
     houseRows.length,
+    lavoroRows.length,
+    identitaRows.length,
     productRows.length,
     allBillsForSharing.length,
   ]);
@@ -1370,7 +1447,9 @@ export function DocumentsMobileView({
   const activeCategoryChipLabel = useMemo(() => {
     if (expiryOnlyFilter) return `Scadenze (${expiryStats.totalAttentionCount})`;
     if (originFilter === 'periodici') return 'Periodici';
-    if (originFilter === 'documenti') return 'Casa';
+    if (originFilter === 'documenti') return 'Casa & Mutuo';
+    if (originFilter === 'lavoro') return 'Cedolini & CU';
+    if (originFilter === 'identita') return 'Identità & Anagrafe';
     if (originFilter === 'macchina') return `Auto ${carPlate}`;
     if (originFilter === 'ricerche' || activeTab === 'ricerche') {
       if (productFilter !== 'all') {
@@ -1407,6 +1486,8 @@ export function DocumentsMobileView({
     if (expiryOnlyFilter) return 'Scadenze';
     if (originFilter === 'periodici') return 'Periodici';
     if (originFilter === 'documenti') return 'Casa';
+    if (originFilter === 'lavoro') return 'Lavoro';
+    if (originFilter === 'identita') return 'Identità';
     if (originFilter === 'macchina') return 'Auto';
     if (originFilter === 'ricerche' || activeTab === 'ricerche') return 'Prodotti';
     if (originFilter === 'bollette' || activeTab === 'bollette') {
@@ -1430,7 +1511,13 @@ export function DocumentsMobileView({
   const visibleCount = useMemo(() => {
     if (originFilter === 'periodici') return recurringTemplates.length;
     return (
-      (showDocsSection ? houseRows.length + productRows.length + carRows.length : 0) +
+      (showDocsSection
+        ? houseRows.length +
+          lavoroRows.length +
+          identitaRows.length +
+          productRows.length +
+          carRows.length
+        : 0) +
       (showBillsSection ? allBillsForSharing.length : 0)
     );
   }, [
@@ -1439,6 +1526,8 @@ export function DocumentsMobileView({
     showDocsSection,
     showBillsSection,
     houseRows.length,
+    lavoroRows.length,
+    identitaRows.length,
     productRows.length,
     carRows.length,
     allBillsForSharing.length,
@@ -1533,7 +1622,7 @@ export function DocumentsMobileView({
         title: 'Documenti',
         value: `${allUnifiedDocumentRows.length}`,
         unit: allUnifiedDocumentRows.length === 1 ? 'file' : 'file',
-        sub: `${originCounts.documenti} casa · ${originCounts.macchina} auto`,
+        sub: `${originCounts.documenti} casa · ${originCounts.lavoro} lavoro · ${originCounts.identita} identità`,
         surfaceClass: CARD_SURFACE_SKY,
         onClick: () => {
           triggerHaptic('selection');
@@ -1552,7 +1641,7 @@ export function DocumentsMobileView({
         title: 'Periodici',
         value: `${recurringTemplates.length}`,
         unit: 'portali',
-        sub: 'ISEE, cedolini, 730',
+        sub: 'ISEE, giacenze, 730',
         surfaceClass: recurringDueCount > 0 ? CARD_SURFACE_AMBER : CARD_SURFACE_INDIGO,
         onClick: () => {
           triggerHaptic('selection');
@@ -1588,6 +1677,8 @@ export function DocumentsMobileView({
     onSelectSegment,
     onToggleExpiryOnly,
     originCounts.documenti,
+    originCounts.lavoro,
+    originCounts.identita,
     originCounts.macchina,
     originCounts.ricerche,
     readOnly,
@@ -1621,27 +1712,37 @@ export function DocumentsMobileView({
       !doc.referenceCode.startsWith('REC:')
         ? doc.referenceCode
         : '';
-    const scopedTitle =
+    const rawScopedTitle =
       hideLinkedProduct && origin.isApplianceOrArticle
         ? formatScopedDocumentTitle(doc.title, origin.groupTitle)
         : doc.title;
+    const isCuDoc = getOfficialCareerDocKind(doc) === 'cu_cud';
+    const isLavoroDoc = isCedolinoDocument(doc) || isCuDoc;
+    const scopedTitle = isCedolinoDocument(doc)
+      ? formatDisplayCedolinoTitle(rawScopedTitle)
+      : isCuDoc
+        ? formatDisplayCuTitle(rawScopedTitle)
+        : rawScopedTitle;
     const displayNotes = formatDisplayDocumentNotes(doc.notes);
-    const cleanRowProvider =
-      isCedolinoDocument(doc) && isCorruptedPayslipCompanyLabel(doc.provider)
-        ? ''
+    const lavoroHolder = isLavoroDoc ? resolveLavoroHolder(doc) : null;
+    const rawRowProvider =
+      lavoroHolder && (!doc.provider?.trim() || isCorruptedPayslipCompanyLabel(doc.provider))
+        ? cedolinoHolderConfigs[lavoroHolder]?.provider || doc.provider || ''
         : doc.provider;
+    const cleanRowProvider = isLavoroDoc
+      ? formatShortProviderLabel(rawRowProvider)
+      : rawRowProvider;
     const providerRedundantInGroup =
       hideLinkedProduct &&
       origin.isApplianceOrArticle &&
       Boolean(cleanRowProvider?.trim()) &&
       origin.groupTitle.toLowerCase().startsWith(cleanRowProvider.trim().toLowerCase());
     const showCategoryInMeta =
-      !(hideLinkedProduct && origin.isApplianceOrArticle) ||
-      (doc.category !== 'Altro' && doc.category !== origin.attachmentTypeLabel);
+      origin.key !== 'lavoro' &&
+      (!(hideLinkedProduct && origin.isApplianceOrArticle) ||
+        (doc.category !== 'Altro' && doc.category !== origin.attachmentTypeLabel));
 
-    const cedolinoHolderLabel = isCedolinoDocument(doc)
-      ? formatCedolinoHolderLabel(getCedolinoHolder(doc))
-      : '';
+    const cedolinoHolderLabel = lavoroHolder ? formatCedolinoHolderLabel(lavoroHolder) : '';
     const showCedolinoHolderInMeta =
       Boolean(cedolinoHolderLabel) &&
       !scopedTitle.toLowerCase().includes(cedolinoHolderLabel.toLowerCase());
@@ -1653,7 +1754,9 @@ export function DocumentsMobileView({
     } else if (showCategoryInMeta) {
       metaItems.push(doc.category);
     }
-    if (origin.attachmentTypeLabel) metaItems.push(origin.attachmentTypeLabel);
+    if (origin.attachmentTypeLabel && !(isCuDoc && /^cu\b/i.test(scopedTitle.trim()))) {
+      metaItems.push(origin.attachmentTypeLabel);
+    }
     if (showCedolinoHolderInMeta) metaItems.push(cedolinoHolderLabel);
     if (cleanRef) metaItems.push(`#${cleanRef}`);
     if (doc.issueDate) metaItems.push(doc.issueDate);
@@ -1680,7 +1783,8 @@ export function DocumentsMobileView({
       ? 'Scaduto'
       : isSoon
         ? 'In scadenza'
-        : origin.attachmentTypeLabel || doc.category || 'Doc';
+        : origin.attachmentTypeLabel ||
+          (isCedolinoDocument(doc) ? 'Cedolino' : doc.category || 'Doc');
     const ribbonClass = isExpired
       ? 'bg-gradient-to-br from-rose-500 to-rose-600 text-white border-rose-600/35'
       : isSoon
@@ -1714,6 +1818,31 @@ export function DocumentsMobileView({
         )
       ) : !localFile && !doc.attachmentKey && doc.cloudUrl ? (
         <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium">
+          <Link2 className="w-3 h-3 shrink-0" />
+          Link
+        </span>
+      ) : null;
+
+    const compactGridStatusNode =
+      localFile || (doc.attachmentKey && !readOnly) ? (
+        doc.encrypted || localFile?.encrypted ? (
+          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
+            <ShieldCheck className="w-3 h-3 shrink-0" />
+            E2EE
+          </span>
+        ) : unencryptedSensitiveDocIds.has(doc.id) ? (
+          <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-medium whitespace-nowrap">
+            <Unlock className="w-3 h-3 shrink-0" />
+            Non cifrato
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
+            <FileCheck2 className="w-3 h-3 shrink-0" />
+            {isPdf ? 'PDF' : 'File'}
+          </span>
+        )
+      ) : !localFile && !doc.attachmentKey && doc.cloudUrl ? (
+        <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium whitespace-nowrap">
           <Link2 className="w-3 h-3 shrink-0" />
           Link
         </span>
@@ -1756,113 +1885,156 @@ export function DocumentsMobileView({
         {renderHoldProgressBar(itemKey)}
 
         {isGrid ? (
-          <div className="flex flex-col flex-1 px-2.5 pb-2.5 gap-2">
-            <div className="-mx-2.5 flex items-start justify-between gap-1 pr-1.5">
+          (() => {
+            const gridMetaItems = doc.issueDate
+              ? metaItems.filter((item) => item !== doc.issueDate)
+              : metaItems;
+            return (
+              <div className="flex flex-col flex-1 px-2.5 pb-2.5 gap-1.5">
+                <div className="-mx-2.5 flex items-start justify-between gap-1 pr-1.5">
+                  {ribbonLabel ? (
+                    <span
+                      className={`pointer-events-none self-start max-w-[74%] truncate px-2 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none ${ribbonClass}`}
+                    >
+                      {ribbonLabel}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-0.5 pt-1 shrink-0">
+                    {doc.pinned && (
+                      <Star
+                        aria-label="In evidenza"
+                        className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                      />
+                    )}
+                    {selectionMode ? (
+                      <span
+                        aria-hidden="true"
+                        className={`w-6 h-6 inline-flex items-center justify-center ${
+                          isRowSelected ? 'text-brand-600 dark:text-brand-400' : 'text-slate-300 dark:text-stone-600'
+                        }`}
+                      >
+                        {isRowSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-no-longpress="true"
+                        aria-label={`Azioni per ${doc.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerHaptic('light');
+                          onOpenDocActionSheet(row);
+                        }}
+                        className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle shrink-0"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${catStyle.surfaceBg}`}
+                  >
+                    {origin.isApplianceOrArticle && !hideLinkedProduct && origin.imageUrl ? (
+                      <img
+                        src={origin.imageUrl}
+                        alt=""
+                        className="w-8 h-8 rounded-lg object-cover bg-white"
+                      />
+                    ) : (
+                      <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
+                    )}
+                  </div>
+                  <h3 className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-[1.2] line-clamp-2 break-words min-w-0">
+                    {scopedTitle}
+                  </h3>
+                </div>
+
+                {isLavoroDoc ? (
+                  (Boolean(cleanRowProvider) && !providerRedundantInGroup) ||
+                  showCedolinoHolderInMeta ? (
+                    <div className="flex items-baseline gap-1 text-[11px] text-slate-500 dark:text-stone-400 leading-snug min-w-0">
+                      {!providerRedundantInGroup && cleanRowProvider && (
+                        <span className="truncate min-w-0">{cleanRowProvider}</span>
+                      )}
+                      {showCedolinoHolderInMeta && (
+                        <span className="font-medium text-slate-700 dark:text-stone-300 whitespace-nowrap shrink-0">
+                          {!providerRedundantInGroup && cleanRowProvider ? '· ' : ''}
+                          {cedolinoHolderLabel}
+                        </span>
+                      )}
+                    </div>
+                  ) : null
+                ) : (
+                  gridMetaItems.length > 0 && (
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug truncate">
+                      {gridMetaItems.join(' · ')}
+                    </div>
+                  )
+                )}
+
+                {expiryNotice && (
+                  <div
+                    className={`inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums leading-tight ${
+                      isExpired
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : isSoon
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-slate-500 dark:text-stone-400'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{expiryNotice.text}</span>
+                  </div>
+                )}
+
+                <div className="mt-auto pt-1.5 border-t border-slate-100 dark:border-spesa-border/75 flex items-center justify-between gap-1.5 text-[10.5px] tabular-nums min-w-0">
+                  <span className="shrink-0">
+                    {compactGridStatusNode || (
+                      <span className="text-slate-400 dark:text-stone-500">
+                        {doc.issueDate || 'Scheda'}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {compactGridStatusNode && doc.issueDate && (
+                      <span className="text-slate-400 dark:text-stone-500 whitespace-nowrap">
+                        {doc.issueDate}
+                      </span>
+                    )}
+                    {hasRemLink && (
+                      <button
+                        type="button"
+                        data-no-longpress="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerHaptic('light');
+                          onOpenReminders?.();
+                        }}
+                        aria-label="Apri in Promemoria"
+                        className="inline-flex items-center text-amber-700 dark:text-amber-300 shrink-0"
+                      >
+                        <Bell className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className={`relative ${ribbonLabel ? 'pt-7' : 'pt-3'} px-3.5 pb-3 flex items-start gap-3`}>
+            {ribbonLabel && (
               <span
-                className={`pointer-events-none self-start max-w-[74%] truncate px-2 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none ${ribbonClass}`}
+                className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[70%] truncate px-2.5 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none ${ribbonClass}`}
               >
                 {ribbonLabel}
               </span>
-              <div className="flex items-center gap-0.5 pt-1 shrink-0">
-                {doc.pinned && (
-                  <Star
-                    aria-label="In evidenza"
-                    className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
-                  />
-                )}
-                {selectionMode ? (
-                  <span
-                    aria-hidden="true"
-                    className={`w-6 h-6 inline-flex items-center justify-center ${
-                      isRowSelected ? 'text-brand-600 dark:text-brand-400' : 'text-slate-300 dark:text-stone-600'
-                    }`}
-                  >
-                    {isRowSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    data-no-longpress="true"
-                    aria-label={`Azioni per ${doc.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerHaptic('light');
-                      onOpenDocActionSheet(row);
-                    }}
-                    className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle shrink-0"
-                  >
-                    <MoreHorizontal className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2 min-w-0">
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${catStyle.surfaceBg}`}
-              >
-                {origin.isApplianceOrArticle && !hideLinkedProduct && origin.imageUrl ? (
-                  <img
-                    src={origin.imageUrl}
-                    alt=""
-                    className="w-8 h-8 rounded-lg object-cover bg-white"
-                  />
-                ) : (
-                  <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
-                )}
-              </div>
-              <h3 className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-[1.22] line-clamp-2 break-words min-w-0">
-                {scopedTitle}
-              </h3>
-            </div>
-
-            {metaItems.length > 0 && (
-              <div className="text-[11px] text-slate-500 dark:text-stone-400 leading-snug line-clamp-2 tabular-nums">
-                {metaItems.join(' · ')}
-              </div>
             )}
-
-            {expiryNotice && (
-              <div
-                className={`inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums leading-tight ${
-                  isExpired
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : isSoon
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-slate-500 dark:text-stone-400'
-                }`}
-              >
-                <Clock className="w-3 h-3 shrink-0" />
-                <span className="truncate">{expiryNotice.text}</span>
-              </div>
-            )}
-
-            <div className="mt-auto pt-1.5 border-t border-slate-100 dark:border-spesa-border/75 flex items-center justify-between gap-1 text-[10.5px] tabular-nums min-w-0">
-              <span className="truncate">{fileStatusNode || <span className="text-slate-400 dark:text-stone-500">{doc.issueDate || 'Scheda'}</span>}</span>
-              {hasRemLink && (
-                <button
-                  type="button"
-                  data-no-longpress="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('light');
-                    onOpenReminders?.();
-                  }}
-                  aria-label="Apri in Promemoria"
-                  className="inline-flex items-center text-amber-700 dark:text-amber-300 shrink-0"
-                >
-                  <Bell className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="relative pt-7 px-3.5 pb-3 flex items-start gap-3">
-            <span
-              className={`pointer-events-none absolute top-0 left-0 z-10 max-w-[70%] truncate px-2.5 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none ${ribbonClass}`}
-            >
-              {ribbonLabel}
-            </span>
 
             {selectionMode && (
               <span
@@ -2921,10 +3093,24 @@ export function DocumentsMobileView({
                 },
                 {
                   id: 'documenti' as const,
-                  label: 'Casa & Generali',
+                  label: 'Casa & Mutuo',
                   count: originCounts.documenti,
                   active: originFilter === 'documenti',
                   onPick: () => onSelectSegment('documenti'),
+                },
+                {
+                  id: 'lavoro' as const,
+                  label: 'Cedolini & CU',
+                  count: originCounts.lavoro,
+                  active: originFilter === 'lavoro',
+                  onPick: () => onSelectSegment('lavoro'),
+                },
+                {
+                  id: 'identita' as const,
+                  label: 'Identità & Anagrafe',
+                  count: originCounts.identita,
+                  active: originFilter === 'identita',
+                  onPick: () => onSelectSegment('identita'),
                 },
                 {
                   id: 'macchina' as const,
@@ -3796,7 +3982,7 @@ export function DocumentsMobileView({
                           </span>
                         ) : (
                           <span className="text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
-                            ISEE, 730, cedolini
+                            ISEE, 730, ANPR
                           </span>
                         )}
                         <ChevronDown
@@ -3816,6 +4002,7 @@ export function DocumentsMobileView({
                           readOnly={readOnly}
                           onSaveConfig={onSaveRecurringConfig}
                           onUploadForTemplate={onUploadForRecurringTemplate}
+                          onOpenLavoroSection={() => onSelectSegment('lavoro')}
                           onPreviewDocument={onPreviewRawDocument}
                           onDownloadDocument={onDownloadRawDocument}
                           onEditDocument={onEditDocument}
@@ -3898,6 +4085,269 @@ export function DocumentsMobileView({
                   </section>
                 );
 
+              case 'lavoro':
+                if (!showDocsSection || baseLavoroRows.length === 0) return null;
+                return (
+                  <section
+                    key="lavoro"
+                    ref={(el) => {
+                      sectionElemRefs.current.lavoro = el;
+                    }}
+                    className={`space-y-2.5 pt-1 ${dragCardClass}`}
+                  >
+                    <div
+                      {...makeSectionHoldHandlers('lavoro')}
+                      className="py-2 px-0.5 flex items-center justify-between gap-2 border-b border-indigo-200/75 dark:border-indigo-500/20 select-none [-webkit-touch-callout:none]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('lavoro')}
+                        aria-expanded={!draggingSection && expandedSections.lavoro}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left hover:opacity-80 active:opacity-65 cursor-pointer"
+                      >
+                        {draggingSection && (
+                          <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 shrink-0" />
+                        )}
+                        <Briefcase className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span className="text-[12.5px] font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 tabular-nums truncate">
+                          Cedolini &amp; CU ({lavoroRows.length})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('lavoro')}
+                        aria-expanded={!draggingSection && expandedSections.lavoro}
+                        aria-label={
+                          expandedSections.lavoro ? 'Comprimi Cedolini & CU' : 'Espandi Cedolini & CU'
+                        }
+                        className="p-0.5 text-indigo-700/80 dark:text-indigo-300/80 shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            !draggingSection && expandedSections.lavoro ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {!draggingSection && expandedSections.lavoro && (
+                      <div className="space-y-1.5">
+                        <div
+                          role="tablist"
+                          aria-label="Filtra per intestatario"
+                          className="flex items-center gap-5 border-b border-slate-200/80 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-0.5"
+                        >
+                          {(
+                            [
+                              {
+                                id: 'all' as const,
+                                label: 'Tutti',
+                                count: lavoroHolderCounts.total,
+                                underlineClass: 'border-indigo-600 dark:border-indigo-400',
+                              },
+                              {
+                                id: 'maurizio' as const,
+                                label: 'Maurizio',
+                                count: lavoroHolderCounts.maurizio,
+                                underlineClass: 'border-sky-500 dark:border-sky-400',
+                              },
+                              {
+                                id: 'roberta' as const,
+                                label: 'Roberta',
+                                count: lavoroHolderCounts.roberta,
+                                underlineClass: 'border-violet-500 dark:border-violet-400',
+                              },
+                              ...(lavoroHolderCounts.unassigned > 0
+                                ? [
+                                    {
+                                      id: 'unassigned' as const,
+                                      label: 'Da assegnare',
+                                      count: lavoroHolderCounts.unassigned,
+                                      underlineClass: 'border-amber-500 dark:border-amber-400',
+                                    },
+                                  ]
+                                : []),
+                            ] as Array<{
+                              id: 'all' | CedolinoHolder | 'unassigned';
+                              label: string;
+                              count: number;
+                              underlineClass: string;
+                            }>
+                          ).map((tab) => {
+                            const active = lavoroHolderFilter === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                role="tab"
+                                aria-selected={active}
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  onChangeLavoroHolderFilter(tab.id);
+                                }}
+                                className={`min-h-[40px] -mb-px inline-flex items-baseline gap-1.5 py-2 text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                                  active
+                                    ? `${tab.underlineClass} font-semibold text-slate-900 dark:text-stone-100`
+                                    : 'border-transparent font-medium text-slate-500 dark:text-stone-400'
+                                }`}
+                              >
+                                <span>{tab.label}</span>
+                                <span
+                                  className={`text-[11px] font-medium ${
+                                    active
+                                      ? 'text-slate-500 dark:text-stone-400'
+                                      : 'text-slate-400 dark:text-stone-500'
+                                  }`}
+                                >
+                                  {tab.count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="Filtra per tipologia"
+                          className="flex items-center gap-3.5 px-0.5 pt-0.5 text-xs"
+                        >
+                          <span className="text-[11px] font-medium text-slate-400 dark:text-stone-500">
+                            Tipo
+                          </span>
+                          <div className="flex items-center gap-3.5">
+                            {(
+                              [
+                                { id: 'all' as const, label: 'Tutti', count: lavoroKindCounts.all },
+                                { id: 'cedolini' as const, label: 'Cedolini', count: lavoroKindCounts.cedolini },
+                                { id: 'cu' as const, label: 'CU', count: lavoroKindCounts.cu },
+                              ] as const
+                            ).map((opt) => {
+                              const active = lavoroKindFilter === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('selection');
+                                    onChangeLavoroKindFilter(opt.id);
+                                  }}
+                                  className={`min-h-[30px] inline-flex items-baseline gap-1 py-1 border-b-[1.5px] transition-colors whitespace-nowrap tabular-nums ${
+                                    active
+                                      ? 'border-indigo-600 dark:border-indigo-400 text-indigo-700 dark:text-indigo-300 font-semibold'
+                                      : 'border-transparent text-slate-500 dark:text-stone-400 font-medium'
+                                  }`}
+                                >
+                                  <span>{opt.label}</span>
+                                  {opt.id !== 'all' && (
+                                    <span
+                                      className={`text-[10.5px] font-medium ${
+                                        active
+                                          ? 'text-indigo-500 dark:text-indigo-400'
+                                          : 'text-slate-400 dark:text-stone-500'
+                                      }`}
+                                    >
+                                      {opt.count}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {lavoroRows.length > 0 ? (
+                          <div
+                            className={
+                              layoutMode === 'grid'
+                                ? 'grid grid-cols-2 gap-2.5 items-stretch'
+                                : 'grid grid-cols-1 gap-3'
+                            }
+                          >
+                            {lavoroRows.map((row) => renderMobileDocRow(row, true))}
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl border border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/70 px-4 py-6 text-center text-xs text-slate-500 dark:text-stone-400">
+                            Nessun{' '}
+                            {lavoroKindFilter === 'cu'
+                              ? 'CU'
+                              : lavoroKindFilter === 'cedolini'
+                                ? 'cedolino'
+                                : 'cedolino o CU'}{' '}
+                            per{' '}
+                            <span className="font-semibold text-slate-700 dark:text-stone-200">
+                              {lavoroHolderFilter === 'maurizio'
+                                ? 'Maurizio'
+                                : lavoroHolderFilter === 'roberta'
+                                  ? 'Roberta'
+                                  : 'questa selezione'}
+                            </span>
+                            .
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+
+              case 'identita':
+                if (!showDocsSection || identitaRows.length === 0) return null;
+                return (
+                  <section
+                    key="identita"
+                    ref={(el) => {
+                      sectionElemRefs.current.identita = el;
+                    }}
+                    className={`space-y-2.5 pt-1 ${dragCardClass}`}
+                  >
+                    <div
+                      {...makeSectionHoldHandlers('identita')}
+                      className="py-2 px-0.5 flex items-center justify-between gap-2 border-b border-teal-200/75 dark:border-teal-500/20 select-none [-webkit-touch-callout:none]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('identita')}
+                        aria-expanded={!draggingSection && expandedSections.identita}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left hover:opacity-80 active:opacity-65 cursor-pointer"
+                      >
+                        {draggingSection && (
+                          <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 shrink-0" />
+                        )}
+                        <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                        <span className="text-[12.5px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300 tabular-nums truncate">
+                          Identità &amp; Anagrafe ({identitaRows.length})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('identita')}
+                        aria-expanded={!draggingSection && expandedSections.identita}
+                        aria-label={
+                          expandedSections.identita
+                            ? 'Comprimi Identità & Anagrafe'
+                            : 'Espandi Identità & Anagrafe'
+                        }
+                        className="p-0.5 text-teal-700/80 dark:text-teal-300/80 shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            !draggingSection && expandedSections.identita ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {!draggingSection && expandedSections.identita && (
+                      <div
+                        className={
+                          layoutMode === 'grid'
+                            ? 'grid grid-cols-2 gap-2.5 items-stretch'
+                            : 'grid grid-cols-1 gap-3'
+                        }
+                      >
+                        {identitaRows.map((row) => renderMobileDocRow(row, true))}
+                      </div>
+                    )}
+                  </section>
+                );
+
               case 'casa':
                 if (!showDocsSection || houseRows.length === 0) return null;
                 return (
@@ -3919,7 +4369,7 @@ export function DocumentsMobileView({
                         {draggingSection && (
                           <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 shrink-0" />
                         )}
-                        <span>Casa &amp; Generali ({houseRows.length})</span>
+                        <span>Casa &amp; Mutuo ({houseRows.length})</span>
                       </span>
                       <ChevronDown
                         className={`w-4 h-4 text-sky-700/80 dark:text-sky-300/80 shrink-0 transition-transform ${

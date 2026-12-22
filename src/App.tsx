@@ -11850,7 +11850,7 @@ export default function App() {
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-[60] backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
+        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-[60] backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-[color-mix(in_srgb,var(--surface-canvas)_92%,#ffffff_8%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-slate-200/80 dark:border-white/[0.08] ${
           sidebarPinned
             ? 'md:w-60'
             : 'md:w-14 hover:md:w-60 hover:shadow-2xl hover:shadow-slate-900/15 dark:hover:shadow-black/60'
@@ -11904,7 +11904,7 @@ export default function App() {
                       <Icon className="w-4 h-4" />
                       {(badgeCount > 0 || showWaAlert) && !sidebarPinned && (
                         <span
-                          className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 group-hover:hidden ${
+                          className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-[var(--surface-canvas)] group-hover:hidden ${
                             showWaAlert ? 'bg-rose-500' : 'bg-amber-500'
                           }`}
                         />

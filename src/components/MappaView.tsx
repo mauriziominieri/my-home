@@ -7306,7 +7306,7 @@ export function MappaView({
 
       {pendingUnlockMeasure && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
           onClick={() => setPendingUnlockMeasure(null)}
           role="dialog"
           aria-modal="true"
@@ -7362,7 +7362,7 @@ export function MappaView({
       )}
       {pendingUnconfirm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
           onClick={() => setPendingUnconfirm(null)}
           role="dialog"
           aria-modal="true"
@@ -7423,7 +7423,7 @@ export function MappaView({
           mobileBreakpoint="always"
           trackKeyboardViewport={false}
           portal
-          backdropClassName="lg:hidden fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
+          backdropClassName="lg:hidden fixed inset-0 z-[75] bg-stone-950/60 flex items-end justify-center animate-sheet-backdrop-in"
           sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-stone-900 border-t border-slate-200 dark:border-white/12 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[85dvh] flex flex-col animate-sheet-slide-up"
           ariaLabel="Impostazioni Mappa"
         >

@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  Briefcase,
   Building2,
   CalendarClock,
   ChevronDown,
@@ -13,9 +15,11 @@ import {
   Landmark,
   Link2,
   Pencil,
+  PiggyBank,
   Plus,
   Receipt,
   RotateCcw,
+  Settings2,
   ShieldCheck,
   Trash2,
   Unlock,
@@ -47,6 +51,8 @@ import {
 } from '../utils/recurringDocuments';
 import { SwipeableSheet } from './SwipeableSheet';
 
+export const DEDICATED_SECTION_RECURRING_IDS = new Set<string>(['cedolino', 'cu_cud']);
+
 interface RecurringDocumentsSectionProps {
   documents: HomeDocumentRecord[];
   config: RecurringDocumentsConfig;
@@ -61,6 +67,7 @@ interface RecurringDocumentsSectionProps {
   onPreviewDocument: (doc: HomeDocumentRecord) => void;
   onDownloadDocument: (doc: HomeDocumentRecord) => void;
   onEditDocument: (doc: HomeDocumentRecord) => void;
+  onOpenLavoroSection?: () => void;
   unencryptedSensitiveDocIds?: Set<string>;
   embeddedInSection?: boolean;
 }
@@ -76,6 +83,10 @@ function getTemplateIcon(id: string) {
       return FileCheck2;
     case 'cedolino':
       return Receipt;
+    case 'fondo_pensione':
+      return PiggyBank;
+    case 'inps_estratto':
+      return Briefcase;
     case 'cu_cud':
     case 'modello_730':
       return FileText;
@@ -90,34 +101,45 @@ function getTemplateIconClasses(id: string): { box: string; icon: string } {
   switch (id) {
     case 'giacenza_poste':
       return {
-        box: 'bg-amber-500/10 dark:bg-amber-400/10',
+        box: 'bg-amber-500/12 dark:bg-amber-400/12',
         icon: 'text-amber-600 dark:text-amber-400',
       };
     case 'isee_inps':
       return {
-        box: 'bg-indigo-500/10 dark:bg-indigo-400/10',
+        box: 'bg-indigo-500/12 dark:bg-indigo-400/12',
         icon: 'text-indigo-600 dark:text-indigo-400',
       };
     case 'giacenza_banca':
       return {
-        box: 'bg-sky-500/10 dark:bg-sky-400/10',
+        box: 'bg-sky-500/12 dark:bg-sky-400/12',
         icon: 'text-sky-600 dark:text-sky-400',
       };
+    case 'inps_estratto':
+      return {
+        box: 'bg-violet-500/12 dark:bg-violet-400/12',
+        icon: 'text-violet-600 dark:text-violet-400',
+      };
+    case 'fondo_pensione':
     case 'cedolino':
       return {
-        box: 'bg-emerald-500/10 dark:bg-emerald-400/10',
+        box: 'bg-emerald-500/12 dark:bg-emerald-400/12',
         icon: 'text-emerald-600 dark:text-emerald-400',
       };
     case 'cu_cud':
     case 'modello_730':
       return {
-        box: 'bg-teal-500/10 dark:bg-teal-400/10',
+        box: 'bg-teal-500/12 dark:bg-teal-400/12',
         icon: 'text-teal-600 dark:text-teal-400',
+      };
+    case 'anpr_certificati':
+      return {
+        box: 'bg-slate-200/80 dark:bg-slate-800',
+        icon: 'text-slate-600 dark:text-slate-300',
       };
     default:
       return {
-        box: 'bg-slate-200/70 dark:bg-slate-800',
-        icon: 'text-slate-600 dark:text-slate-300',
+        box: 'bg-brand-500/12 dark:bg-brand-400/12',
+        icon: 'text-brand-600 dark:text-brand-400',
       };
   }
 }
@@ -187,11 +209,11 @@ export function RecurringDocumentsSection({
   onPreviewDocument,
   onDownloadDocument,
   onEditDocument,
+  onOpenLavoroSection,
   unencryptedSensitiveDocIds,
   embeddedInSection = false,
 }: RecurringDocumentsSectionProps) {
   const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>('all');
-  const [cedolinoHolderFilter, setCedolinoHolderFilter] = useState<'all' | CedolinoHolder>('all');
   const [expandedGuides, setExpandedGuides] = useState<Record<string, boolean>>({});
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
   const [expandedMonthlyYears, setExpandedMonthlyYears] = useState<Record<string, boolean>>({});
@@ -232,9 +254,26 @@ export function RecurringDocumentsSection({
   const pendingUploadTemplateRef = useRef<ResolvedRecurringTemplate | null>(null);
   const pendingUploadHolderRef = useRef<CedolinoHolder | null>(null);
 
-  const templates = useMemo(
+  const allTemplates = useMemo(
     () => resolveRecurringTemplates(config, false),
     [config]
+  );
+
+  const cedolinoTemplate = useMemo(
+    () => allTemplates.find((t) => t.id === 'cedolino') || null,
+    [allTemplates]
+  );
+
+  const cuTemplate = useMemo(
+    () => allTemplates.find((t) => t.id === 'cu_cud') || null,
+    [allTemplates]
+  );
+
+  // Cedolini e CU hanno già la loro sezione dedicata ("Cedolini & CU"):
+  // li escludiamo dalle card principali di Periodici & Portali per evitare ripetizioni.
+  const templates = useMemo(
+    () => allTemplates.filter((t) => !DEDICATED_SECTION_RECURRING_IDS.has(t.id)),
+    [allTemplates]
   );
 
   const cedolinoHolderConfigs = useMemo(
@@ -247,21 +286,53 @@ export function RecurringDocumentsSection({
     [templates, documents]
   );
 
+  const availableCadenceTabs = useMemo(() => {
+    const counts: Record<RecurringCadence, number> = {
+      annuale: 0,
+      mensile: 0,
+      richiesta: 0,
+    };
+    for (const s of summaries) {
+      counts[s.template.cadence] += 1;
+    }
+    const tabs: Array<{ id: CadenceFilter; label: string; count: number }> = [
+      { id: 'all', label: 'Tutti', count: summaries.length },
+    ];
+    if (counts.annuale > 0) {
+      tabs.push({ id: 'annuale', label: 'Annuali', count: counts.annuale });
+    }
+    if (counts.mensile > 0) {
+      tabs.push({ id: 'mensile', label: 'Mensili', count: counts.mensile });
+    }
+    if (counts.richiesta > 0) {
+      tabs.push({ id: 'richiesta', label: 'Su richiesta', count: counts.richiesta });
+    }
+    return tabs;
+  }, [summaries]);
+
+  const effectiveCadenceFilter: CadenceFilter = useMemo(() => {
+    if (cadenceFilter === 'all') return 'all';
+    return availableCadenceTabs.some((t) => t.id === cadenceFilter) ? cadenceFilter : 'all';
+  }, [cadenceFilter, availableCadenceTabs]);
+
   const filteredSummaries = useMemo(() => {
-    if (cadenceFilter === 'all') return summaries;
-    return summaries.filter((s) => s.template.cadence === cadenceFilter);
-  }, [summaries, cadenceFilter]);
+    if (effectiveCadenceFilter === 'all') return summaries;
+    return summaries.filter((s) => s.template.cadence === effectiveCadenceFilter);
+  }, [summaries, effectiveCadenceFilter]);
 
   const stats = useMemo(() => {
     const tracked = summaries.filter((s) => s.template.cadence !== 'richiesta');
     const upToDate = tracked.filter((s) => s.state === 'aggiornato').length;
     const dueOrMissing = tracked.length - upToDate;
     const totalArchived = summaries.reduce((acc, s) => acc + s.matchedDocs.length, 0);
+    const progressPct =
+      tracked.length > 0 ? Math.round((upToDate / tracked.length) * 100) : 100;
     return {
       trackedCount: tracked.length,
       upToDate,
       dueOrMissing,
       totalArchived,
+      progressPct,
     };
   }, [summaries]);
 
@@ -580,26 +651,39 @@ export function RecurringDocumentsSection({
         className="hidden"
       />
 
-      {/* Compact Control & Summary Strip */}
+      {/* Toolbar: Progress Summary + Cadence Tabs + New */}
       <div
         className={`${
           embeddedInSection ? 'px-3.5 py-2.5' : 'px-4 sm:px-5 py-3'
-        } bg-slate-50/75 dark:bg-spesa-canvas/65 border-b border-slate-200/80 dark:border-spesa-border flex flex-wrap items-center justify-between gap-3`}
+        } bg-white dark:bg-spesa-card border-b border-slate-200/80 dark:border-spesa-border flex flex-wrap items-center justify-between gap-3`}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-stone-300 tabular-nums">
-          <span>
-            <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
-              {stats.upToDate}/{stats.trackedCount}
-            </strong>{' '}
-            aggiornati
-          </span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-slate-600 dark:text-stone-300 tabular-nums">
+          {stats.trackedCount > 0 && (
+            <div className="flex items-center gap-2">
+              <div
+                aria-hidden="true"
+                className="hidden sm:block w-16 h-1.5 rounded-full bg-slate-200/80 dark:bg-spesa-subtle overflow-hidden"
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-500 dark:bg-emerald-400 transition-all duration-300"
+                  style={{ width: `${stats.progressPct}%` }}
+                />
+              </div>
+              <span>
+                <strong className="font-semibold text-slate-900 dark:text-stone-100">
+                  {stats.upToDate}/{stats.trackedCount}
+                </strong>{' '}
+                in regola
+              </span>
+            </div>
+          )}
           {stats.dueOrMissing > 0 && (
             <>
               <span aria-hidden="true" className="text-slate-300 dark:text-stone-700">
                 ·
               </span>
               <span className="font-medium text-amber-700 dark:text-amber-400">
-                {stats.dueOrMissing} da produrre
+                {stats.dueOrMissing} da fare
               </span>
             </>
           )}
@@ -607,40 +691,45 @@ export function RecurringDocumentsSection({
             ·
           </span>
           <span className="text-slate-500 dark:text-stone-400">
-            {stats.totalArchived} {stats.totalArchived === 1 ? 'copia salvata' : 'copie salvate'}
+            {stats.totalArchived} {stats.totalArchived === 1 ? 'salvato' : 'salvati'}
           </span>
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-spesa-subtle/75 border border-slate-200/70 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
-            {(
-              [
-                { id: 'all', label: 'Tutti' },
-                { id: 'annuale', label: 'Annuali' },
-                { id: 'mensile', label: 'Mensili' },
-                { id: 'richiesta', label: 'Su richiesta' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setCadenceFilter(tab.id)}
-                className={`min-h-[36px] md:min-h-0 px-3 md:px-2.5 py-1.5 md:py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
-                  cadenceFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-spesa-card dark:text-stone-100'
-                    : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle/80 border border-slate-200/60 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
+            {availableCadenceTabs.map((tab) => {
+              const active = effectiveCadenceFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCadenceFilter(tab.id)}
+                  className={`min-h-[34px] md:min-h-0 px-2.5 py-1 text-xs font-semibold rounded-[10px] transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-2xs dark:bg-spesa-card dark:text-stone-100'
+                      : 'text-slate-600 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.id !== 'all' && (
+                    <span
+                      className={`ml-1 font-normal ${
+                        active ? 'text-slate-400 dark:text-stone-400' : 'text-slate-400 dark:text-stone-500'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {!readOnly && (
             <button
               type="button"
               onClick={openNewCustom}
-              className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 md:px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[36px] md:min-h-[30px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Nuovo</span>
@@ -653,8 +742,8 @@ export function RecurringDocumentsSection({
       <div
         className={
           embeddedInSection
-            ? 'divide-y divide-slate-200/80 dark:divide-spesa-border bg-transparent grid grid-cols-1'
-            : 'p-2.5 sm:p-4 lg:p-5 bg-slate-50/40 dark:bg-spesa-canvas/35 grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-3.5 sm:gap-4'
+            ? 'divide-y divide-slate-200/75 dark:divide-spesa-border bg-transparent grid grid-cols-1'
+            : 'p-3.5 sm:p-5 bg-slate-50/45 dark:bg-spesa-canvas/30 grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4'
         }
       >
         {filteredSummaries.map(({ template: tpl, matchedDocs, state, statusLabel }) => {
@@ -666,261 +755,178 @@ export function RecurringDocumentsSection({
           const historyOpen = Boolean(expandedHistory[tpl.id]);
           const visibleDocs = historyOpen ? matchedDocs : matchedDocs.slice(0, 2);
 
-          const statusClass =
+          const statusDotClass =
             state === 'aggiornato'
-              ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+              ? 'bg-emerald-500 dark:bg-emerald-400'
               : state === 'da_produrre' || state === 'mancante'
-                ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                : 'text-slate-500 dark:text-slate-400 font-medium';
+                ? 'bg-amber-500 dark:bg-amber-400'
+                : 'bg-slate-300 dark:bg-stone-600';
 
-          const cedolinoHolderSplit =
-            tpl.id === 'cedolino'
-              ? (() => {
-                  const maurizio: HomeDocumentRecord[] = [];
-                  const roberta: HomeDocumentRecord[] = [];
-                  const unassigned: HomeDocumentRecord[] = [];
-                  for (const doc of matchedDocs) {
-                    const holder = getCedolinoHolder(doc);
-                    if (holder === 'maurizio') maurizio.push(doc);
-                    else if (holder === 'roberta') roberta.push(doc);
-                    else unassigned.push(doc);
-                  }
-                  const formatLatest = (list: HomeDocumentRecord[]) => {
-                    const top = list[0];
-                    if (!top) return null;
-                    const { year, month } = extractMonthAndYearFromDoc(top);
-                    return year && month
-                      ? `${ITALIAN_MONTHS_SHORT[month - 1]} ${year}`
-                      : top.issueDate || (year ? String(year) : 'salvato');
-                  };
-                  return {
-                    maurizio,
-                    roberta,
-                    unassigned,
-                    maurizioLatest: formatLatest(maurizio),
-                    robertaLatest: formatLatest(roberta),
-                  };
-                })()
-              : null;
+          const statusTextClass =
+            state === 'aggiornato'
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : state === 'da_produrre' || state === 'mancante'
+                ? 'text-amber-700 dark:text-amber-400'
+                : 'text-slate-500 dark:text-stone-400';
 
-          const isCedolinoCard = tpl.id === 'cedolino';
           const showRecommendedWindow =
             Boolean(tpl.recommendedWhen) &&
             tpl.recommendedWhen !== tpl.cadenceLabel &&
             !(tpl.cadence === 'mensile' && /^ogni\s+mese$/i.test(tpl.recommendedWhen.trim()));
 
-          const cedolinoProviderSummary = (() => {
-            if (!isCedolinoCard) return tpl.provider;
-            const parts: string[] = [];
-            if (
-              cedolinoHolderConfigs.maurizio.provider &&
-              cedolinoHolderConfigs.maurizio.provider !== 'Datore di Lavoro'
-            ) {
-              parts.push(`Maurizio: ${cedolinoHolderConfigs.maurizio.provider}`);
-            }
-            if (
-              cedolinoHolderConfigs.roberta.provider &&
-              cedolinoHolderConfigs.roberta.provider !== 'Datore di Lavoro'
-            ) {
-              parts.push(`Roberta: ${cedolinoHolderConfigs.roberta.provider}`);
-            }
-            return parts.length > 0 ? parts.join(' · ') : 'Maurizio & Roberta';
-          })();
+          const metaParts = [
+            tpl.provider,
+            tpl.cadenceLabel,
+            showRecommendedWindow ? tpl.recommendedWhen : '',
+          ].filter(Boolean);
 
           return (
             <article
               key={tpl.id}
               className={
                 embeddedInSection
-                  ? 'bg-transparent px-3.5 py-4 flex flex-col gap-3.5'
-                  : `bg-white dark:bg-spesa-card border border-slate-200/90 dark:border-spesa-border-strong rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4 ${
-                      isCedolinoCard ? 'lg:col-span-2' : ''
-                    }`
+                  ? 'bg-transparent px-3.5 py-4 flex flex-col gap-3'
+                  : 'bg-white dark:bg-spesa-card border border-slate-200/85 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 transition-colors'
               }
             >
-              {/* Header: Icon + Title + Unboxed Metadata & Status */}
-              <div className="flex items-start gap-3.5">
+              {/* Header */}
+              <div className="flex items-start gap-3">
                 <div
-                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${iconColors.box}`}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconColors.box}`}
                 >
-                  <Icon className={`w-5 h-5 ${iconColors.icon}`} />
+                  <Icon className={`w-[18px] h-[18px] ${iconColors.icon}`} />
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <h3 className="text-[15.5px] sm:text-base font-semibold tracking-tight text-slate-900 dark:text-stone-100 leading-snug">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <h3 className="text-[14.5px] sm:text-[15px] font-semibold tracking-tight text-slate-900 dark:text-stone-100 leading-snug">
                       {tpl.title}
                     </h3>
-                    <span className={`text-xs whitespace-nowrap tabular-nums ${statusClass}`}>
-                      {statusLabel}
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap shrink-0 mt-0.5 tabular-nums ${statusTextClass}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`}
+                      />
+                      <span>{statusLabel}</span>
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-500 dark:text-stone-400 mt-1 leading-relaxed">
-                    {tpl.subtitle}
-                  </p>
-
-                  <div className="text-xs text-slate-500 dark:text-stone-400 mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-                    <span className="font-medium text-slate-700 dark:text-stone-200">
-                      {cedolinoProviderSummary}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{tpl.cadenceLabel}</span>
-                    {showRecommendedWindow && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{tpl.recommendedWhen}</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {matchedDocs.length === 0
-                        ? '0 salvati'
-                        : `${matchedDocs.length} ${matchedDocs.length === 1 ? 'salvato' : 'salvati'}`}
-                    </span>
+                  <div className="text-[11.5px] text-slate-500 dark:text-stone-400 mt-0.5 leading-snug tabular-nums">
+                    {metaParts.join(' · ')}
                   </div>
                 </div>
               </div>
 
-              {/* Direct Portal Actions + Quick Upload */}
-              {isCedolinoCard ? (
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => triggerQuickUpload(tpl)}
-                        className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 shadow-2xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
-                      >
-                        <Upload className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
-                        <span>Carica PDF cedolino</span>
-                      </button>
+              <p className="text-xs text-slate-600 dark:text-stone-400 leading-relaxed">
+                {tpl.subtitle}
+              </p>
+
+              {/* Primary Actions */}
+              <div className="flex flex-wrap items-center gap-2 mt-auto pt-0.5">
+                {hasPrimaryUrl ? (
+                  <a
+                    href={tpl.portalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 sm:flex-initial min-h-[40px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tpl.portalLabel}</span>
+                  </a>
+                ) : !readOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => openCustomizeModal(tpl)}
+                    className="flex-1 sm:flex-initial min-h-[40px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap truncate"
+                  >
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Imposta link</span>
+                  </button>
+                ) : null}
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => triggerQuickUpload(tpl)}
+                    className="min-h-[40px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle/60 hover:bg-slate-50 dark:hover:bg-spesa-subtle text-slate-700 dark:text-stone-100 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                    <span>Carica PDF</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Utility Bar: Guide toggle + Optional Secondary Portal + Personalizza */}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-2.5 border-t border-slate-100 dark:border-spesa-border">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedGuides((prev) => ({ ...prev, [tpl.id]: !prev[tpl.id] }))
+                    }
+                    aria-expanded={guideOpen}
+                    className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline py-0.5"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Dove cliccare</span>
+                    {guideOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
                     )}
+                  </button>
 
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => openCustomizeModal(tpl, 'maurizio')}
-                        className="w-full sm:w-auto min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle hover:bg-slate-50 dark:hover:bg-spesa-subtle/80 text-slate-700 dark:text-stone-200 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400 shrink-0" />
-                        <span>Personalizza Maurizio / Roberta</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {matchedDocs.length === 0 && (
-                    <span className="text-xs text-slate-500 dark:text-stone-400 leading-relaxed">
-                      Mese, anno e intestatario vengono riconosciuti e cifrati E2EE in automatico.
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {hasPrimaryUrl ? (
-                      <a
-                        href={tpl.portalUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{tpl.portalLabel}</span>
-                      </a>
-                    ) : !readOnly ? (
-                      <button
-                        type="button"
-                        onClick={() => openCustomizeModal(tpl)}
-                        className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-stone-100 dark:hover:bg-stone-200 dark:text-stone-950 transition-colors whitespace-nowrap truncate"
-                      >
-                        <Link2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Imposta link portale</span>
-                      </button>
-                    ) : null}
-
-                    {hasSecondaryUrl && (
+                  {hasSecondaryUrl && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-300 dark:text-stone-700 text-xs">
+                        ·
+                      </span>
                       <a
                         href={tpl.secondaryPortalUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 dark:text-stone-100 transition-colors whitespace-nowrap truncate"
+                        className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-stone-300 hover:text-brand-700 dark:hover:text-brand-300 hover:underline truncate max-w-[180px]"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-stone-400" />
                         <span className="truncate">{tpl.secondaryPortalLabel}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
                       </a>
-                    )}
-
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => triggerQuickUpload(tpl)}
-                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle hover:bg-slate-50 dark:hover:bg-spesa-subtle/80 text-slate-800 dark:text-stone-100 transition-colors whitespace-nowrap truncate"
-                      >
-                        <Upload className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                        <span>Carica PDF</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Utility Row: Dove cliccare toggle + Personalizza */}
-                  <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-spesa-border">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedGuides((prev) => ({ ...prev, [tpl.id]: !prev[tpl.id] }))
-                      }
-                      aria-expanded={guideOpen}
-                      className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline py-1"
-                    >
-                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Dove cliccare</span>
-                      {guideOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => openCustomizeModal(tpl)}
-                        className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                        <span>Personalizza</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Expandable Step-by-Step Guide */}
-                  {guideOpen && (
-                    <ol
-                      className={`rounded-xl px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-stone-300 ${
-                        embeddedInSection
-                          ? 'bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/70 dark:border-spesa-border'
-                          : 'bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200/80 dark:border-spesa-border'
-                      }`}
-                    >
-                      {tpl.steps.map((step, idx) => (
-                        <li
-                          key={`${tpl.id}-step-${idx}`}
-                          className="flex items-start gap-2 leading-relaxed"
-                        >
-                          <span className="font-mono text-[11px] font-bold text-brand-600 dark:text-brand-400 shrink-0 mt-0.5 tabular-nums">
-                            {idx + 1}.
-                          </span>
-                          <span>{step}</span>
-                        </li>
-                      ))}
-                    </ol>
+                    </>
                   )}
-                </>
+                </div>
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => openCustomizeModal(tpl)}
+                    className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 px-1.5 py-0.5 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors shrink-0"
+                  >
+                    <Pencil className="w-3 h-3 shrink-0" />
+                    <span>Personalizza</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Expandable Step-by-Step Guide (flat editorial style, no nested box) */}
+              {guideOpen && (
+                <ol className="border-l-2 border-brand-500/35 dark:border-brand-400/35 pl-3.5 py-0.5 space-y-1.5 text-xs text-slate-600 dark:text-stone-300">
+                  {tpl.steps.map((step, idx) => (
+                    <li
+                      key={`${tpl.id}-step-${idx}`}
+                      className="flex items-start gap-2 leading-relaxed"
+                    >
+                      <span className="font-mono text-[11px] font-bold text-brand-600 dark:text-brand-400 shrink-0 mt-0.5 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
               )}
 
               {/* Archived Documents Matched to This Template */}
-              {(isCedolinoCard || matchedDocs.length > 0) && tpl.cadence === 'mensile' && (() => {
+              {matchedDocs.length > 0 && tpl.cadence === 'mensile' && (() => {
                 const formatMonthlyPrimaryLabel = (
                   doc: HomeDocumentRecord,
                   month: number | null,
@@ -1255,310 +1261,7 @@ export function RecurringDocumentsSection({
                   );
                 };
 
-                if (tpl.id === 'cedolino' && cedolinoHolderSplit) {
-                  const holderBlocks: Array<{
-                    key: 'maurizio' | 'roberta' | 'unassigned';
-                    holder: CedolinoHolder | null;
-                    initials: string;
-                    label: string;
-                    monogramClass: string;
-                    latest: string | null;
-                    docs: HomeDocumentRecord[];
-                  }> = [
-                    {
-                      key: 'maurizio',
-                      holder: 'maurizio',
-                      initials: 'M',
-                      label: 'Maurizio',
-                      monogramClass:
-                        'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',
-                      latest: cedolinoHolderSplit.maurizioLatest,
-                      docs: cedolinoHolderSplit.maurizio,
-                    },
-                    {
-                      key: 'roberta',
-                      holder: 'roberta',
-                      initials: 'R',
-                      label: 'Roberta',
-                      monogramClass:
-                        'bg-violet-500/12 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300',
-                      latest: cedolinoHolderSplit.robertaLatest,
-                      docs: cedolinoHolderSplit.roberta,
-                    },
-                  ];
 
-                  if (cedolinoHolderSplit.unassigned.length > 0) {
-                    holderBlocks.push({
-                      key: 'unassigned',
-                      holder: null,
-                      initials: '?',
-                      label: 'Da assegnare',
-                      monogramClass:
-                        'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
-                      latest: null,
-                      docs: cedolinoHolderSplit.unassigned,
-                    });
-                  }
-
-                  const visibleBlocks =
-                    cedolinoHolderFilter === 'all'
-                      ? holderBlocks.filter(
-                          (b) =>
-                            b.docs.length > 0 ||
-                            b.key === 'maurizio' ||
-                            b.key === 'roberta'
-                        )
-                      : holderBlocks.filter((b) => b.key === cedolinoHolderFilter);
-
-                  return (
-                    <div className="pt-3 border-t border-slate-100 dark:border-spesa-border space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="inline-flex max-w-full items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-spesa-subtle/75 border border-slate-200/70 dark:border-spesa-border overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                          {(
-                            [
-                              {
-                                id: 'all' as const,
-                                label: `Tutti (${matchedDocs.length})`,
-                              },
-                              {
-                                id: 'maurizio' as const,
-                                label: `Maurizio (${cedolinoHolderSplit.maurizio.length})`,
-                              },
-                              {
-                                id: 'roberta' as const,
-                                label: `Roberta (${cedolinoHolderSplit.roberta.length})`,
-                              },
-                            ] as const
-                          ).map((tab) => (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => setCedolinoHolderFilter(tab.id)}
-                              className={`min-h-[36px] md:min-h-[30px] px-3 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 tabular-nums ${
-                                cedolinoHolderFilter === tab.id
-                                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-spesa-card dark:text-stone-100'
-                                  : 'text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-stone-100'
-                              }`}
-                            >
-                              {tab.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div
-                        className={`grid grid-cols-1 ${
-                          cedolinoHolderFilter === 'all' && visibleBlocks.length >= 2
-                            ? 'lg:grid-cols-2'
-                            : ''
-                        } gap-3.5`}
-                      >
-                        {visibleBlocks.map((block) => {
-                          const holderCfg = block.holder
-                            ? cedolinoHolderConfigs[block.holder]
-                            : null;
-                          const holderProvider =
-                            holderCfg &&
-                            holderCfg.provider &&
-                            holderCfg.provider !== 'Datore di Lavoro'
-                              ? holderCfg.provider
-                              : null;
-                          const holderGuideKey = `cedolino_${block.key}`;
-                          const holderGuideOpen = Boolean(expandedGuides[holderGuideKey]);
-                          const hasHolderPrimary = Boolean(holderCfg?.portalUrl);
-                          const hasHolderSecondary = Boolean(
-                            holderCfg?.secondaryPortalUrl && holderCfg?.secondaryPortalLabel
-                          );
-
-                          return (
-                            <div
-                              key={block.key}
-                              className={
-                                embeddedInSection
-                                  ? 'pt-3.5 border-t border-slate-200/75 dark:border-spesa-border first:pt-0 first:border-t-0 space-y-2.5'
-                                  : `rounded-xl bg-slate-50/80 dark:bg-spesa-canvas/55 border border-slate-200/75 dark:border-spesa-border p-3 sm:p-4 space-y-2.5 sm:space-y-3 ${
-                                      block.key === 'unassigned' && cedolinoHolderFilter === 'all'
-                                        ? 'lg:col-span-2'
-                                        : ''
-                                    }`
-                              }
-                            >
-                              <div className="flex items-center justify-between gap-2.5">
-                                <div className="min-w-0 flex items-center gap-2.5 flex-1">
-                                  <div
-                                    aria-hidden="true"
-                                    className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${block.monogramClass}`}
-                                  >
-                                    {block.initials}
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-baseline gap-1.5 min-w-0">
-                                      <span className="text-sm font-semibold text-slate-900 dark:text-stone-100 leading-tight truncate">
-                                        {block.label}
-                                      </span>
-                                      {holderProvider && (
-                                        <span className="text-xs font-medium text-slate-500 dark:text-stone-400 truncate">
-                                          · {holderProvider}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="text-xs text-slate-500 dark:text-stone-400 tabular-nums mt-0.5 truncate">
-                                      {block.docs.length}{' '}
-                                      {block.docs.length === 1 ? 'cedolino' : 'cedolini'}
-                                      {block.latest ? ` · Ultimo: ${block.latest}` : ''}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {!readOnly && block.holder && (
-                                  <button
-                                    type="button"
-                                    onClick={() => triggerQuickUpload(tpl, block.holder)}
-                                    className="min-h-[36px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong hover:border-brand-400 dark:hover:border-brand-500 text-slate-700 dark:text-stone-200 shadow-2xs transition-colors whitespace-nowrap shrink-0"
-                                  >
-                                    <Upload className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-                                    <span>Carica</span>
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Per-holder Portal Buttons & Utility Row */}
-                              {holderCfg && (
-                                <div className="space-y-2">
-                                  {(hasHolderPrimary || hasHolderSecondary) && (
-                                    <div
-                                      className={`grid ${
-                                        hasHolderPrimary && hasHolderSecondary
-                                          ? 'grid-cols-2'
-                                          : 'grid-cols-1'
-                                      } gap-2`}
-                                    >
-                                      {hasHolderPrimary && (
-                                        <a
-                                          href={holderCfg.portalUrl}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong hover:border-brand-400 dark:hover:border-brand-500 text-slate-800 dark:text-stone-100 transition-colors min-w-0"
-                                        >
-                                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                                          <span className="truncate">{holderCfg.portalLabel}</span>
-                                        </a>
-                                      )}
-
-                                      {hasHolderSecondary && (
-                                        <a
-                                          href={holderCfg.secondaryPortalUrl}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="min-h-[38px] md:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-200/75 hover:bg-slate-200 text-slate-700 dark:bg-spesa-subtle dark:hover:bg-spesa-subtle/80 dark:text-stone-200 transition-colors min-w-0"
-                                        >
-                                          <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-stone-400" />
-                                          <span className="truncate">
-                                            {holderCfg.secondaryPortalLabel}
-                                          </span>
-                                        </a>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-spesa-border">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedGuides((prev) => ({
-                                          ...prev,
-                                          [holderGuideKey]: !prev[holderGuideKey],
-                                        }))
-                                      }
-                                      aria-expanded={holderGuideOpen}
-                                      className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 dark:text-brand-300 hover:underline py-1"
-                                    >
-                                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Dove cliccare</span>
-                                      {holderGuideOpen ? (
-                                        <ChevronDown className="w-3.5 h-3.5" />
-                                      ) : (
-                                        <ChevronRight className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-
-                                    {!readOnly && block.holder && (
-                                      <button
-                                        type="button"
-                                        onClick={() => openCustomizeModal(tpl, block.holder!)}
-                                        className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-stone-100 px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-spesa-subtle transition-colors"
-                                      >
-                                        <Pencil className="w-3 h-3 shrink-0" />
-                                        <span>
-                                          {hasHolderPrimary || hasHolderSecondary
-                                            ? 'Personalizza'
-                                            : 'Imposta portale'}
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-
-                                  {holderGuideOpen && (
-                                    <ol
-                                      className={`rounded-xl px-3 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-stone-300 ${
-                                        embeddedInSection
-                                          ? 'bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/70 dark:border-spesa-border'
-                                          : 'bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border'
-                                      }`}
-                                    >
-                                      {holderCfg.steps.map((step, idx) => (
-                                        <li
-                                          key={`${holderGuideKey}-step-${idx}`}
-                                          className="flex items-start gap-2 leading-relaxed"
-                                        >
-                                          <span className="font-mono text-[11px] font-bold text-brand-600 dark:text-brand-400 shrink-0 mt-0.5 tabular-nums">
-                                            {idx + 1}.
-                                          </span>
-                                          <span>{step}</span>
-                                        </li>
-                                      ))}
-                                    </ol>
-                                  )}
-                                </div>
-                              )}
-
-                              {block.docs.length === 0 ? (
-                                <div
-                                  className={`rounded-xl px-4 py-4 text-center space-y-2 ${
-                                    embeddedInSection
-                                      ? 'bg-slate-50/90 dark:bg-spesa-canvas/55 border border-slate-200/70 dark:border-spesa-border'
-                                      : 'border border-dashed border-slate-200 dark:border-spesa-border bg-white/60 dark:bg-spesa-card/45 py-5'
-                                  }`}
-                                >
-                                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                                    Nessun cedolino salvato per {block.label}.
-                                  </p>
-                                  {!readOnly && block.holder && (
-                                    <button
-                                      type="button"
-                                      onClick={() => triggerQuickUpload(tpl, block.holder)}
-                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline"
-                                    >
-                                      <Upload className="w-3.5 h-3.5" />
-                                      <span>Carica il primo di {block.label}</span>
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                renderMonthlyYearGroups(
-                                  block.docs,
-                                  block.key,
-                                  block.holder,
-                                  holderProvider
-                                )
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                }
 
                 return (
                   <div className="pt-2.5 border-t border-slate-100 dark:border-spesa-border space-y-2">
@@ -1574,9 +1277,11 @@ export function RecurringDocumentsSection({
               })()}
 
               {matchedDocs.length > 0 && tpl.cadence !== 'mensile' && (
-                <div className="pt-2 border-t border-slate-100 dark:border-spesa-border space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-stone-400">
-                    <span>Copie archiviate</span>
+                <div className="pt-2.5 border-t border-slate-100 dark:border-spesa-border space-y-1">
+                  <div className="flex items-center justify-between text-[11.5px] font-medium text-slate-500 dark:text-stone-400">
+                    <span className="tabular-nums">
+                      Archiviati ({matchedDocs.length})
+                    </span>
                     {matchedDocs.length > 2 && (
                       <button
                         type="button"
@@ -1586,20 +1291,14 @@ export function RecurringDocumentsSection({
                             [tpl.id]: !prev[tpl.id],
                           }))
                         }
-                        className="min-h-[36px] md:min-h-0 px-1 text-brand-700 dark:text-brand-300 hover:underline font-semibold"
+                        className="min-h-[34px] md:min-h-0 px-1 text-brand-700 dark:text-brand-300 hover:underline font-semibold"
                       >
                         {historyOpen ? 'Mostra meno' : `Vedi tutte (${matchedDocs.length})`}
                       </button>
                     )}
                   </div>
 
-                  <div
-                    className={
-                      embeddedInSection
-                        ? 'divide-y divide-slate-100 dark:divide-spesa-border border-t border-slate-100 dark:border-spesa-border'
-                        : 'divide-y divide-slate-100 dark:divide-spesa-border rounded-xl border border-slate-200/80 dark:border-spesa-border bg-slate-50/60 dark:bg-spesa-canvas/55 overflow-hidden'
-                    }
-                  >
+                  <div className="divide-y divide-slate-100 dark:divide-spesa-border">
                     {visibleDocs.map((doc) => {
                       const localFile = doc.attachmentKey
                         ? vaultMeta[doc.attachmentKey]
@@ -1611,9 +1310,7 @@ export function RecurringDocumentsSection({
                       return (
                         <div
                           key={doc.id}
-                          className={`${
-                            embeddedInSection ? 'px-0.5 py-2.5' : 'px-3 py-2.5'
-                          } flex items-center justify-between gap-2 text-xs`}
+                          className="py-2 flex items-center justify-between gap-2 text-xs"
                         >
                           <button
                             type="button"
@@ -1622,7 +1319,7 @@ export function RecurringDocumentsSection({
                             }
                             className="min-w-0 flex-1 text-left hover:text-brand-700 dark:hover:text-brand-300 transition-colors"
                           >
-                            <div className="text-[13px] md:text-xs font-semibold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
+                            <div className="text-[12.5px] md:text-xs font-semibold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
                               <span className="truncate">{doc.title}</span>
                               {doc.encrypted || localFile?.encrypted ? (
                                 <ShieldCheck
@@ -1637,7 +1334,7 @@ export function RecurringDocumentsSection({
                                 />
                               ) : null}
                             </div>
-                            <div className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            <div className="text-[11.5px] md:text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                               {(() => {
                                 const docHolder = isCedolinoDocument(doc) ? getCedolinoHolder(doc) : null;
                                 const cfgProv = docHolder ? cedolinoHolderConfigs[docHolder]?.provider : undefined;
@@ -1659,11 +1356,11 @@ export function RecurringDocumentsSection({
                                     doc.issueDate,
                                     doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
                                     doc.encrypted || localFile?.encrypted
-                                      ? 'E2EE AES-256'
+                                      ? 'E2EE'
                                       : localFile || doc.attachmentKey
                                         ? unencryptedSensitiveDocIds?.has(doc.id)
                                           ? 'Non cifrato'
-                                          : 'PDF/File'
+                                          : 'PDF'
                                         : doc.cloudUrl
                                           ? 'Link'
                                           : '',
@@ -1684,7 +1381,7 @@ export function RecurringDocumentsSection({
                                 onClick={() => onPreviewDocument(doc)}
                                 title="Visualizza"
                                 aria-label={`Visualizza ${doc.title}`}
-                                className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg flex items-center justify-center"
+                                className="min-w-[38px] min-h-[38px] md:min-w-[30px] md:min-h-[30px] p-1.5 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg flex items-center justify-center transition-colors"
                               >
                                 <Eye className="w-4 h-4 md:w-3.5 md:h-3.5" />
                               </button>
@@ -1694,7 +1391,7 @@ export function RecurringDocumentsSection({
                               onClick={() => onDownloadDocument(doc)}
                               title="Scarica"
                               aria-label={`Scarica ${doc.title}`}
-                              className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                              className="min-w-[38px] min-h-[38px] md:min-w-[30px] md:min-h-[30px] p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg flex items-center justify-center transition-colors"
                             >
                               <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
                             </button>
@@ -1704,7 +1401,7 @@ export function RecurringDocumentsSection({
                                 onClick={() => onEditDocument(doc)}
                                 title="Modifica"
                                 aria-label={`Modifica ${doc.title}`}
-                                className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                                className="min-w-[38px] min-h-[38px] md:min-w-[30px] md:min-h-[30px] p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg flex items-center justify-center transition-colors"
                               >
                                 <Pencil className="w-4 h-4 md:w-3.5 md:h-3.5" />
                               </button>
@@ -1719,7 +1416,112 @@ export function RecurringDocumentsSection({
             </article>
           );
         })}
+
+        {/* Balanced ghost slot on 2-column desktop grid when card count is odd */}
+        {!embeddedInSection && !readOnly && filteredSummaries.length % 2 === 1 && (
+          <button
+            type="button"
+            onClick={openNewCustom}
+            className="hidden lg:flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300/90 dark:border-spesa-border-strong bg-transparent hover:bg-white dark:hover:bg-spesa-card/60 hover:border-brand-400/70 dark:hover:border-brand-500/60 p-6 text-center transition-colors group min-h-[160px]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-spesa-subtle group-hover:bg-brand-500/12 flex items-center justify-center transition-colors">
+              <Plus className="w-5 h-5 text-slate-400 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-slate-700 dark:text-stone-200 group-hover:text-brand-700 dark:group-hover:text-brand-300 transition-colors">
+                Aggiungi portale o documento
+              </div>
+              <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5">
+                Banca aggiuntiva, ente o scadenza ricorrente
+              </div>
+            </div>
+          </button>
+        )}
       </div>
+
+      {/* Compact footer strip for dedicated Cedolini & CU portals (no duplicated cards) */}
+      {(cedolinoTemplate || cuTemplate || onOpenLavoroSection) && (
+        <div
+          className={`${
+            embeddedInSection ? 'px-3.5 py-3' : 'px-4 sm:px-5 py-3'
+          } bg-slate-50/70 dark:bg-spesa-canvas/55 border-t border-slate-200/80 dark:border-spesa-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-indigo-500/10 dark:bg-indigo-400/10 flex items-center justify-center shrink-0">
+              <Briefcase className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            </div>
+            <div className="min-w-0 text-xs leading-snug">
+              <span className="font-semibold text-slate-800 dark:text-stone-100">
+                Portali lavoro
+              </span>
+              <span className="text-slate-400 dark:text-stone-600 mx-1.5" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-slate-500 dark:text-stone-400">
+                Archivio nella sezione dedicata Cedolini &amp; CU
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            {cedolinoHolderConfigs.maurizio.portalUrl && (
+              <a
+                href={cedolinoHolderConfigs.maurizio.portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-stone-300 hover:text-brand-700 dark:hover:text-brand-300 hover:underline whitespace-nowrap"
+              >
+                <span>Portale Maurizio</span>
+                <ExternalLink className="w-3 h-3 opacity-70" />
+              </a>
+            )}
+            {cedolinoHolderConfigs.roberta.portalUrl && (
+              <a
+                href={cedolinoHolderConfigs.roberta.portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-stone-300 hover:text-brand-700 dark:hover:text-brand-300 hover:underline whitespace-nowrap"
+              >
+                <span>Portale Roberta</span>
+                <ExternalLink className="w-3 h-3 opacity-70" />
+              </a>
+            )}
+            {cuTemplate?.portalUrl && (
+              <a
+                href={cuTemplate.portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-stone-300 hover:text-brand-700 dark:hover:text-brand-300 hover:underline whitespace-nowrap"
+              >
+                <span>Agenzia Entrate</span>
+                <ExternalLink className="w-3 h-3 opacity-70" />
+              </a>
+            )}
+
+            {!readOnly && cedolinoTemplate && (
+              <button
+                type="button"
+                onClick={() => openCustomizeModal(cedolinoTemplate, 'maurizio')}
+                className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1 font-medium text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 whitespace-nowrap"
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                <span>Configura</span>
+              </button>
+            )}
+
+            {onOpenLavoroSection && (
+              <button
+                type="button"
+                onClick={onOpenLavoroSection}
+                className="min-h-[34px] md:min-h-0 inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300 hover:underline whitespace-nowrap"
+              >
+                <span>Vai a Cedolini &amp; CU</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ==================== MODAL: PERSONALIZZA PORTALE & GUIDA ==================== */}
       {editingTemplate && !readOnly && (

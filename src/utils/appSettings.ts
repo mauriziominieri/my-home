@@ -30,7 +30,14 @@ export type AppBillsAllSortKey =
   | 'name_desc';
 export type AppBillsUtilitySectionKey = 'luce' | 'acqua' | 'tari' | 'gse';
 export type AppDocsSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'date_desc';
-export type AppDocsDomainSectionKey = 'periodici' | 'casa' | 'prodotti' | 'auto' | 'bollette';
+export type AppDocsDomainSectionKey =
+  | 'periodici'
+  | 'casa'
+  | 'lavoro'
+  | 'identita'
+  | 'prodotti'
+  | 'auto'
+  | 'bollette';
 export type AppResearchesSortField =
   | 'title'
   | 'price'
@@ -321,11 +328,13 @@ export const DEFAULT_BILLS_COLLAPSED_SECTIONS: Record<AppBillsUtilitySectionKey,
 };
 
 export const DEFAULT_DOCS_COLLAPSED_SECTIONS: Record<AppDocsDomainSectionKey, boolean> = {
-  periodici: false,
-  casa: false,
-  prodotti: false,
-  auto: false,
-  bollette: false,
+  periodici: true,
+  casa: true,
+  lavoro: true,
+  identita: true,
+  prodotti: true,
+  auto: true,
+  bollette: true,
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {

@@ -290,7 +290,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
             className={`w-7 h-7 rounded-[10px] inline-flex items-center justify-center shrink-0 transition-colors ${
               active
                 ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 shadow-xs'
-                : 'bg-white/80 dark:bg-white/[0.07] text-slate-500 dark:text-stone-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none'
+                : 'bg-[var(--surface-card-light)]/90 dark:bg-white/[0.07] text-slate-500 dark:text-stone-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-none'
             }`}
           >
             <Icon className="w-[15px] h-[15px]" strokeWidth={active ? 2.25 : 2} />
@@ -335,7 +335,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
       {/* Floating Liquid Glass Sidebar Sheet */}
       <div
         ref={drawerRef}
-        className={`relative z-[1] w-[min(19.5rem,calc(100vw-2rem))] h-full flex flex-col overflow-hidden rounded-[28px] backdrop-blur-xl bg-white/95 dark:bg-[#2a2825]/96 border border-white/95 dark:border-white/[0.14] ring-1 ring-slate-900/[0.08] dark:ring-black/40 shadow-[0_24px_56px_-12px_rgba(15,23,42,0.28),0_8px_20px_-4px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_26px_60px_-10px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`relative z-[1] w-[min(19.5rem,calc(100vw-2rem))] h-full flex flex-col overflow-hidden rounded-[28px] backdrop-blur-xl bg-[color-mix(in_srgb,var(--surface-canvas)_92%,#ffffff_8%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_93%,#ffffff_7%)] border border-slate-200/80 dark:border-white/[0.12] ring-1 ring-slate-900/[0.06] dark:ring-black/40 shadow-[0_24px_56px_-12px_rgba(15,23,42,0.28),0_8px_20px_-4px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_26px_60px_-10px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           visible ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)]'
         }`}
       >
@@ -413,7 +413,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
                       className={`w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 transition-colors ${
                         active
                           ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
-                          : 'bg-white/80 dark:bg-white/[0.07] text-slate-500 dark:text-stone-300'
+                          : 'bg-[var(--surface-card-light)]/90 dark:bg-white/[0.07] text-slate-500 dark:text-stone-300'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" strokeWidth={active ? 2.25 : 2} />
@@ -482,7 +482,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
                       <span>{userInitials}</span>
                     )}
                   </span>
-                  <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong ring-1 ring-white/80 dark:ring-[#2a2825] flex items-center justify-center shadow-2xs">
+                  <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--surface-card-light)] dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong ring-1 ring-[var(--surface-canvas)] flex items-center justify-center shadow-2xs">
                     <Camera className="w-2.5 h-2.5 text-brand-600 dark:text-brand-400" />
                   </span>
                 </button>
