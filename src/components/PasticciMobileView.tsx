@@ -33,6 +33,7 @@ import {
 } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type PasticcioSortField = 'order' | 'recent' | 'title';
@@ -657,7 +658,10 @@ export function PasticciMobileView({
     closeDrawer();
   }
 
-  const activeFilterCount = (filterCat !== 'all' ? 1 : 0) + (onlyIconic ? 1 : 0);
+  const activeFilterCount =
+    (filterCat !== 'all' ? 1 : 0) +
+    (onlyIconic ? 1 : 0) +
+    (sortField !== 'order' || sortDirection !== 'desc' ? 1 : 0);
 
   const activeFilterSummaryTokens = useMemo(() => {
     const tokens: string[] = [];
@@ -1138,46 +1142,25 @@ export function PasticciMobileView({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
             Ordina episodi
           </div>
-          <div className="space-y-1.5">
-            {sortOptions.map((opt) => {
-              const active = sortField === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    if (active) {
-                      onToggleSortDirection();
-                    } else {
-                      onChangeSortKey(opt.key, opt.defaultDir || 'desc');
-                    }
-                  }}
-                  className={`w-full min-h-[46px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-900 dark:text-rose-100 border border-rose-300 dark:border-rose-500/45'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                    {active ? (
-                      <>
-                        <span>
-                          {sortDirection === 'asc'
-                            ? opt.ascLabel || 'Crescente'
-                            : opt.descLabel || 'Decrescente'}
-                        </span>
-                        <Check className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                      </>
-                    ) : (
-                      <span className="text-slate-400 dark:text-stone-400">Seleziona</span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <SettingsSortList
+            value={sortField}
+            direction={sortDirection}
+            options={sortOptions.map((opt) => ({
+              key: opt.key,
+              label: opt.label,
+              defaultDir: opt.defaultDir || 'desc',
+              ascLabel: opt.ascLabel || 'Crescente',
+              descLabel: opt.descLabel || 'Decrescente',
+            }))}
+            accent="rose"
+            onSelect={(key, nextDir) => {
+              if (key === sortField) {
+                if (nextDir !== sortDirection) onToggleSortDirection();
+              } else {
+                onChangeSortKey(key, nextDir);
+              }
+            }}
+          />
         </div>
 
         {hasActiveFilters && (

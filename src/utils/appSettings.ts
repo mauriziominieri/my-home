@@ -107,6 +107,7 @@ export interface AppSettings {
   domoticsSortKey: AppDomoticsSortKey;
   domoticsSortDir: 'asc' | 'desc';
   energyMobileLayout: AppLayoutMode;
+  energyMobileShowKpis: boolean;
   energyMobileShowAutopilot: boolean;
   energyMobileShowLegend: boolean;
   energyOpenSections: Record<AppEnergySectionKey, boolean>;
@@ -161,6 +162,7 @@ export interface AppSettings {
   valigiaShowCategoryBadge: boolean;
   valigiaReturnMode: boolean;
   sectionOrders: Record<string, string[]>;
+  kpisDefaultHiddenV1: boolean;
 }
 
 const SESSION_ONLY_SETTING_KEYS = [
@@ -258,6 +260,7 @@ const LEGACY_OVERVIEW_SHOW_CLIMATE_KEY = 'myhome_overview_mobile_show_climate_v1
 const LEGACY_DOMOTICS_MOBILE_LAYOUT_KEY = 'myhome_domotics_mobile_layout_v1';
 const LEGACY_DOMOTICS_SHOW_AUTOPILOT_KEY = 'myhome_domotics_mobile_show_autopilot_v1';
 const LEGACY_ENERGY_MOBILE_LAYOUT_KEY = 'myhome_energy_mobile_layout_v1';
+const LEGACY_ENERGY_SHOW_KPI_KEY = 'myhome_energy_mobile_show_kpi_v1';
 const LEGACY_ENERGY_SHOW_AUTOPILOT_KEY = 'myhome_energy_mobile_show_autopilot_v1';
 const LEGACY_ENERGY_SHOW_LEGEND_KEY = 'myhome_energy_mobile_show_legend_v1';
 const LEGACY_BILLS_VIEW_MODE_KEY = 'myhome_bills_view_mode_v1';
@@ -298,6 +301,7 @@ interface AppSettingsSyncMeta {
   updatedAt: number;
   pendingCloudSync: boolean;
   accountUid?: string | null;
+  lastAccountUid?: string | null;
   schemaVer?: number;
 }
 
@@ -348,7 +352,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   remindersSortDir: 'asc',
   recipesMobileLayout: 'grid',
   recipesGroupByCategory: true,
-  recipesMobileShowKpis: true,
+  recipesMobileShowKpis: false,
   recipesSortKey: 'title',
   recipesSortDir: 'asc',
   homeMobileLayout: 'grid',
@@ -361,6 +365,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   domoticsSortKey: 'date',
   domoticsSortDir: 'desc',
   energyMobileLayout: 'grid',
+  energyMobileShowKpis: false,
   energyMobileShowAutopilot: true,
   energyMobileShowLegend: true,
   energyOpenSections: { ...DEFAULT_ENERGY_OPEN_SECTIONS },
@@ -379,42 +384,43 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   docsBillSortBy: 'date_desc',
   docsCollapsedSections: { ...DEFAULT_DOCS_COLLAPSED_SECTIONS },
   docsMobileLayout: 'grid',
-  docsMobileShowKpis: true,
+  docsMobileShowKpis: false,
   researchesViewMode: 'list',
   researchesGroupByRoom: false,
   researchesSortField: 'title',
   researchesSortDir: 'asc',
   researchesCollapsedRooms: {},
   researchesMobileLayout: 'grid',
-  researchesMobileShowKpis: true,
+  researchesMobileShowKpis: false,
   tendeSoleTodoDone: {},
   carMobileLayout: 'grid',
-  carMobileShowKpis: true,
+  carMobileShowKpis: false,
   carLogSortKey: 'date',
   carLogSortDir: 'desc',
   vintedMobileLayout: 'grid',
-  vintedMobileShowKpis: true,
+  vintedMobileShowKpis: false,
   vintedSortField: 'date',
   vintedSortDir: 'desc',
   workMobileLayout: 'grid',
-  workMobileShowKpis: true,
+  workMobileShowKpis: false,
   workCollapsedSections: {},
   workPayslipSortKey: 'period',
   workPayslipSortDir: 'desc',
   pasticciMobileLayout: 'list',
-  pasticciMobileShowKpis: true,
+  pasticciMobileShowKpis: false,
   pasticciSortField: 'order',
   pasticciSortDir: 'desc',
   infoMobileLayout: 'grid',
-  infoMobileShowKpis: true,
+  infoMobileShowKpis: false,
   settingsMobileLayout: 'grid',
-  settingsMobileShowKpis: true,
+  settingsMobileShowKpis: false,
   valigiaLayoutMode: 'grid',
   valigiaGroupByCategory: false,
   valigiaShowSeasonBadge: true,
   valigiaShowCategoryBadge: false,
   valigiaReturnMode: false,
   sectionOrders: {},
+  kpisDefaultHiddenV1: true,
 };
 
 const VALID_ACCENT_PALETTES: readonly AppAccentPalette[] = [
@@ -704,6 +710,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
   const spesaVariantDisplayMode: AppSpesaVariantDisplayMode =
     rawSpesaMode === 'grouped' ? 'grouped' : 'separate';
 
+  const forceHideLegacyKpis = obj.kpisDefaultHiddenV1 !== true;
+  const sanitizeKpiVisible = (raw: unknown, fallback: boolean): boolean =>
+    forceHideLegacyKpis ? false : sanitizeBool(raw, fallback);
+
   return {
     theme,
     accentPalette,
@@ -766,7 +776,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.recipesGroupByCategory,
       DEFAULT_APP_SETTINGS.recipesGroupByCategory
     ),
-    recipesMobileShowKpis: sanitizeBool(
+    recipesMobileShowKpis: sanitizeKpiVisible(
       obj.recipesMobileShowKpis,
       DEFAULT_APP_SETTINGS.recipesMobileShowKpis
     ),
@@ -819,6 +829,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.energyMobileLayout,
       DEFAULT_APP_SETTINGS.energyMobileLayout
     ),
+    energyMobileShowKpis: sanitizeKpiVisible(
+      obj.energyMobileShowKpis,
+      DEFAULT_APP_SETTINGS.energyMobileShowKpis
+    ),
     energyMobileShowAutopilot: sanitizeBool(
       obj.energyMobileShowAutopilot,
       DEFAULT_APP_SETTINGS.energyMobileShowAutopilot
@@ -836,7 +850,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.billsMobileLayout,
       DEFAULT_APP_SETTINGS.billsMobileLayout
     ),
-    billsMobileShowKpis: sanitizeBool(
+    billsMobileShowKpis: sanitizeKpiVisible(
       obj.billsMobileShowKpis,
       DEFAULT_APP_SETTINGS.billsMobileShowKpis
     ),
@@ -878,7 +892,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.docsMobileLayout,
       DEFAULT_APP_SETTINGS.docsMobileLayout
     ),
-    docsMobileShowKpis: sanitizeBool(
+    docsMobileShowKpis: sanitizeKpiVisible(
       obj.docsMobileShowKpis,
       DEFAULT_APP_SETTINGS.docsMobileShowKpis
     ),
@@ -901,7 +915,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.researchesMobileLayout,
       DEFAULT_APP_SETTINGS.researchesMobileLayout
     ),
-    researchesMobileShowKpis: sanitizeBool(
+    researchesMobileShowKpis: sanitizeKpiVisible(
       obj.researchesMobileShowKpis,
       DEFAULT_APP_SETTINGS.researchesMobileShowKpis
     ),
@@ -910,7 +924,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.carMobileLayout,
       DEFAULT_APP_SETTINGS.carMobileLayout
     ),
-    carMobileShowKpis: sanitizeBool(
+    carMobileShowKpis: sanitizeKpiVisible(
       obj.carMobileShowKpis,
       DEFAULT_APP_SETTINGS.carMobileShowKpis
     ),
@@ -924,7 +938,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.vintedMobileLayout,
       DEFAULT_APP_SETTINGS.vintedMobileLayout
     ),
-    vintedMobileShowKpis: sanitizeBool(
+    vintedMobileShowKpis: sanitizeKpiVisible(
       obj.vintedMobileShowKpis,
       DEFAULT_APP_SETTINGS.vintedMobileShowKpis
     ),
@@ -938,7 +952,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.workMobileLayout,
       DEFAULT_APP_SETTINGS.workMobileLayout
     ),
-    workMobileShowKpis: sanitizeBool(
+    workMobileShowKpis: sanitizeKpiVisible(
       obj.workMobileShowKpis,
       DEFAULT_APP_SETTINGS.workMobileShowKpis
     ),
@@ -956,7 +970,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.pasticciMobileLayout,
       DEFAULT_APP_SETTINGS.pasticciMobileLayout
     ),
-    pasticciMobileShowKpis: sanitizeBool(
+    pasticciMobileShowKpis: sanitizeKpiVisible(
       obj.pasticciMobileShowKpis,
       DEFAULT_APP_SETTINGS.pasticciMobileShowKpis
     ),
@@ -970,7 +984,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.infoMobileLayout,
       DEFAULT_APP_SETTINGS.infoMobileLayout
     ),
-    infoMobileShowKpis: sanitizeBool(
+    infoMobileShowKpis: sanitizeKpiVisible(
       obj.infoMobileShowKpis,
       DEFAULT_APP_SETTINGS.infoMobileShowKpis
     ),
@@ -978,7 +992,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.settingsMobileLayout,
       DEFAULT_APP_SETTINGS.settingsMobileLayout
     ),
-    settingsMobileShowKpis: sanitizeBool(
+    settingsMobileShowKpis: sanitizeKpiVisible(
       obj.settingsMobileShowKpis,
       DEFAULT_APP_SETTINGS.settingsMobileShowKpis
     ),
@@ -1003,6 +1017,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
       DEFAULT_APP_SETTINGS.valigiaReturnMode
     ),
     sectionOrders: sanitizeSectionOrders(obj.sectionOrders),
+    kpisDefaultHiddenV1: true,
   };
 }
 
@@ -1035,6 +1050,7 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.domoticsMobileLayout === b.domoticsMobileLayout &&
     a.domoticsMobileShowAutopilot === b.domoticsMobileShowAutopilot &&
     a.energyMobileLayout === b.energyMobileLayout &&
+    a.energyMobileShowKpis === b.energyMobileShowKpis &&
     a.energyMobileShowAutopilot === b.energyMobileShowAutopilot &&
     a.energyMobileShowLegend === b.energyMobileShowLegend &&
     areBooleanRecordsEqual(a.energyOpenSections, b.energyOpenSections) &&
@@ -1074,7 +1090,8 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.valigiaShowSeasonBadge === b.valigiaShowSeasonBadge &&
     a.valigiaShowCategoryBadge === b.valigiaShowCategoryBadge &&
     a.valigiaReturnMode === b.valigiaReturnMode &&
-    areSectionOrdersEqual(a.sectionOrders, b.sectionOrders)
+    areSectionOrdersEqual(a.sectionOrders, b.sectionOrders) &&
+    a.kpisDefaultHiddenV1 === b.kpisDefaultHiddenV1
   );
 }
 
@@ -1197,6 +1214,10 @@ function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
     if (target.energyMobileLayout === undefined) {
       const v = readLegacyLayout(LEGACY_ENERGY_MOBILE_LAYOUT_KEY);
       if (v) target.energyMobileLayout = v;
+    }
+    if (target.energyMobileShowKpis === undefined) {
+      const v = readLegacyBool(LEGACY_ENERGY_SHOW_KPI_KEY);
+      if (v !== undefined) target.energyMobileShowKpis = v;
     }
     if (target.energyMobileShowAutopilot === undefined) {
       const v = readLegacyBool(LEGACY_ENERGY_SHOW_AUTOPILOT_KEY);
@@ -1384,6 +1405,10 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
 
     window.localStorage.setItem(LEGACY_ENERGY_MOBILE_LAYOUT_KEY, settings.energyMobileLayout);
     window.localStorage.setItem(
+      LEGACY_ENERGY_SHOW_KPI_KEY,
+      settings.energyMobileShowKpis ? 'true' : 'false'
+    );
+    window.localStorage.setItem(
       LEGACY_ENERGY_SHOW_AUTOPILOT_KEY,
       settings.energyMobileShowAutopilot ? 'true' : 'false'
     );
@@ -1530,6 +1555,12 @@ function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
             : 0,
         pendingCloudSync: Boolean(parsed.pendingCloudSync),
         accountUid: typeof parsed.accountUid === 'string' ? parsed.accountUid : null,
+        lastAccountUid:
+          typeof parsed.lastAccountUid === 'string'
+            ? parsed.lastAccountUid
+            : typeof parsed.accountUid === 'string'
+              ? parsed.accountUid
+              : null,
         schemaVer: typeof parsed.schemaVer === 'number' ? parsed.schemaVer : 1,
       };
     }
@@ -1538,6 +1569,7 @@ function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
       const initialMeta: AppSettingsSyncMeta = {
         updatedAt: Date.now(),
         pendingCloudSync: true,
+        lastAccountUid: null,
         schemaVer: SETTINGS_META_SCHEMA_VERSION,
       };
       window.localStorage.setItem(APP_SETTINGS_META_STORAGE_KEY, JSON.stringify(initialMeta));
@@ -1546,7 +1578,12 @@ function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
   } catch {
     // ignore storage read error
   }
-  return { updatedAt: 0, pendingCloudSync: false, schemaVer: SETTINGS_META_SCHEMA_VERSION };
+  return {
+    updatedAt: 0,
+    pendingCloudSync: false,
+    lastAccountUid: null,
+    schemaVer: SETTINGS_META_SCHEMA_VERSION,
+  };
 }
 
 function persistSettingsSyncMeta(meta: AppSettingsSyncMeta): void {
@@ -1585,25 +1622,47 @@ export function registerCloudSettingsSaver(
 export function setAppSettingsAccountUid(uid: string | null): void {
   const cleanUid = uid?.trim() || null;
   if (!cleanUid) {
-    if (currentSyncMeta.accountUid !== null) {
+    const rememberedUid = currentSyncMeta.lastAccountUid ?? currentSyncMeta.accountUid ?? null;
+    if (currentSyncMeta.accountUid !== null || currentSyncMeta.lastAccountUid !== rememberedUid) {
       currentSyncMeta = {
         ...currentSyncMeta,
         accountUid: null,
+        lastAccountUid: rememberedUid,
       };
       persistSettingsSyncMeta(currentSyncMeta);
     }
     return;
   }
-  const prevUid = currentSyncMeta.accountUid ?? null;
+  const prevUid = currentSyncMeta.lastAccountUid ?? currentSyncMeta.accountUid ?? null;
   if (prevUid && prevUid !== cleanUid) {
-    // Switched to another signed-in account: pull that account's cloud settings cleanly.
+    // Switched to another signed-in account: clear previous account's cached settings
+    // and session-only sorts so the new account loads its own cloud settings cleanly.
     currentSyncMeta = {
       updatedAt: 0,
       pendingCloudSync: false,
       accountUid: cleanUid,
+      lastAccountUid: cleanUid,
       schemaVer: SETTINGS_META_SCHEMA_VERSION,
     };
     persistSettingsSyncMeta(currentSyncMeta);
+    const defaults = createDefaultAppSettingsCopy();
+    currentSettings = defaults;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(APP_SETTINGS_STORAGE_KEY);
+      } catch {
+        // ignore storage remove error
+      }
+    }
+    syncLegacyStorageMirrors(defaults);
+    applyThemeToDocument(
+      defaults.theme,
+      defaults.accentPalette,
+      defaults.darkBgColor,
+      defaults.lightBgColor
+    );
+    setFirestoreWritesDisabled(defaults.firestoreWritesDisabled);
+    listeners.forEach((listener) => listener(defaults));
     return;
   }
   if (!prevUid && !currentSyncMeta.pendingCloudSync) {
@@ -1614,7 +1673,17 @@ export function setAppSettingsAccountUid(uid: string | null): void {
           : 0,
       pendingCloudSync: false,
       accountUid: cleanUid,
+      lastAccountUid: cleanUid,
       schemaVer: SETTINGS_META_SCHEMA_VERSION,
+    };
+    persistSettingsSyncMeta(currentSyncMeta);
+    return;
+  }
+  if (currentSyncMeta.accountUid !== cleanUid || currentSyncMeta.lastAccountUid !== cleanUid) {
+    currentSyncMeta = {
+      ...currentSyncMeta,
+      accountUid: cleanUid,
+      lastAccountUid: cleanUid,
     };
     persistSettingsSyncMeta(currentSyncMeta);
   }

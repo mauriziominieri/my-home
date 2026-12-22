@@ -2420,10 +2420,232 @@ def notify_newly_imported_bills(
         print("Notifica WhatsApp saltata: CALLMEBOT_API_KEY o CALLMEBOT_PHONE non configurati.")
 
 
-def _load_existing_bill_keys(col_ref: Any, id_field: str) -> set[str]:
+def _strip_leading_zeros_if_numeric(value: str) -> str:
+    if value.isdigit():
+        return value.lstrip("0") or "0"
+    return value
+
+
+def _is_synthetic_bill_id(value: str) -> bool:
+    return bool(re.match(r"^(?:tari|luce|imp|h2o|acqua|edison)(?:_|$)", str(value or "").strip(), re.I))
+
+
+def _canonical_elec_supplier_key(raw: str) -> str:
+    s = str(raw or "").lower().strip()
+    if not s:
+        return "generic"
+    for key in ("edison", "octopus", "enel", "engie", "sorgenia", "a2a", "hera", "acea", "illumia"):
+        if key in s:
+            return key
+    if "plenitude" in s or re.search(r"\beni\b", s):
+        return "plenitude"
+    if re.search(r"\bnen\b", s):
+        return "nen"
+    norm = normalize_bill_identity(s)
+    if not norm or norm in ("fornitoreluce", "luce", "energia"):
+        return "generic"
+    return norm
+
+
+def _is_contract_like_elec_bill(data: Dict[str, Any]) -> bool:
+    hay = f"{data.get('invoiceNumber', '')} {data.get('offerName', '')} {data.get('period', '')}".lower()
+    return bool(re.search(r"\bcontratto\b", hay))
+
+
+def _normalize_date_identity(raw: str) -> str:
+    parsed = _parse_any_it_date_to_ymd(str(raw or "").strip())
+    if parsed:
+        y, mo, d = parsed
+        return f"{y:04d}{mo:02d}{d:02d}"
+    return ""
+
+
+def _extract_month_range_parts(raw: str, fallback_year: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    source = str(raw or "").strip()
+    if not source:
+        return None
+
+    m_num_dr = re.search(
+        r"(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:fino\s+al|al|a|[-–—/])\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
+        source,
+        re.IGNORECASE,
+    )
+    if m_num_dr:
+        d1 = _parse_any_it_date_to_ymd(m_num_dr.group(1))
+        d2 = _parse_any_it_date_to_ymd(m_num_dr.group(2))
+        if d1 and d2:
+            y1, m1, _ = d1
+            y2, m2, _ = d2
+            is_multi = (y1 != y2) or (m1 != m2)
+            key = f"{m1:02d}-{m2:02d}-{y2:04d}" if is_multi else f"{m2:02d}-{y2:04d}"
+            return {"start_mm": f"{m1:02d}", "end_mm": f"{m2:02d}", "end_year": f"{y2:04d}", "is_multi": is_multi, "key": key}
+
+    m_iso = re.search(
+        r"\b(20\d{2})[-/](0?[1-9]|1[0-2])\s*(?:[-–—/,]|al?|e)\s*(20\d{2})[-/](0?[1-9]|1[0-2])\b",
+        source,
+        re.IGNORECASE,
+    )
+    if m_iso:
+        y1, m1, y2, m2 = m_iso.group(1), int(m_iso.group(2)), m_iso.group(3), int(m_iso.group(4))
+        is_multi = (y1 != y2) or (m1 != m2)
+        key = f"{m1:02d}-{m2:02d}-{y2}" if is_multi else f"{m2:02d}-{y2}"
+        return {"start_mm": f"{m1:02d}", "end_mm": f"{m2:02d}", "end_year": y2, "is_multi": is_multi, "key": key}
+
+    m_mmyy = re.search(
+        r"\b(0?[1-9]|1[0-2])/(20\d{2})\s*(?:[-–—/,]|al?|e)\s*(0?[1-9]|1[0-2])/(20\d{2})\b",
+        source,
+        re.IGNORECASE,
+    )
+    if m_mmyy:
+        m1, y1, m2, y2 = int(m_mmyy.group(1)), m_mmyy.group(2), int(m_mmyy.group(3)), m_mmyy.group(4)
+        is_multi = (y1 != y2) or (m1 != m2)
+        key = f"{m1:02d}-{m2:02d}-{y2}" if is_multi else f"{m2:02d}-{y2}"
+        return {"start_mm": f"{m1:02d}", "end_mm": f"{m2:02d}", "end_year": y2, "is_multi": is_multi, "key": key}
+
+    clean = source.upper()
+    clean = re.sub(r"['’](\d{2})\b", r" 20\1", clean)
+    clean = re.sub(r"([A-Z])(\d{4})\b", r"\1 \2", clean)
+    month_matches = [
+        IT_MONTHS_SHORT.get(tok, "")
+        for tok in re.findall(
+            r"\b(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE|GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SETT|SET|OTT|NOV|DIC)\b",
+            clean,
+        )
+        if IT_MONTHS_SHORT.get(tok)
+    ]
+    year_matches = re.findall(r"\b(20\d{2})\b", clean)
+    end_year = year_matches[-1] if year_matches else (str(fallback_year) if fallback_year and fallback_year >= 2000 else "")
+    if len(month_matches) >= 2 and end_year:
+        s_mm, e_mm = month_matches[0], month_matches[-1]
+        s_yr = year_matches[0] if len(year_matches) >= 2 else end_year
+        is_multi = (s_yr != end_year) or (s_mm != e_mm)
+        key = f"{s_mm}-{e_mm}-{end_year}" if is_multi else f"{e_mm}-{end_year}"
+        return {"start_mm": s_mm, "end_mm": e_mm, "end_year": end_year, "is_multi": is_multi, "key": key}
+    if len(month_matches) == 1 and end_year:
+        return {"start_mm": month_matches[0], "end_mm": month_matches[0], "end_year": end_year, "is_multi": False, "key": f"{month_matches[0]}-{end_year}"}
+    return None
+
+
+def _normalize_period_identity(raw: str, fallback_year: Optional[int] = None, fallback_sort_key: str = "") -> str:
+    parts = _extract_month_range_parts(raw, fallback_year)
+    if parts:
+        return str(parts["key"])
+    sk = str(fallback_sort_key or "").strip()
+    if re.match(r"^\d{4}-\d{2}$", sk):
+        return sk
+    norm = normalize_bill_identity(raw)
+    if norm:
+        return norm
+    return str(fallback_year) if fallback_year and fallback_year >= 2000 else ""
+
+
+def _build_bill_identity_keys(kind: str, data: Dict[str, Any]) -> set[str]:
     keys: set[str] = set()
     try:
+        year_val = int(data.get("year") or 0) or None
+    except Exception:
+        year_val = None
+    try:
+        total_val = float(data.get("totalPaid") or 0.0)
+    except Exception:
+        total_val = 0.0
+    tot_str = f"{total_val:.2f}"
+    issue_norm = _normalize_date_identity(str(data.get("issueDate", "")))
+    raw_period = str(data.get("period", ""))
+    range_parts = _extract_month_range_parts(raw_period, year_val)
+
+    if kind == "luce":
+        supplier = normalize_bill_identity(str(data.get("supplier", ""))) or "luce"
+        supplier_canon = _canonical_elec_supplier_key(str(data.get("supplier", "")))
+        is_contract = _is_contract_like_elec_bill(data)
+        raw_inv = str(data.get("invoiceNumber", "")).strip()
+        inv = normalize_bill_identity(raw_inv)
+        inv_nz = _strip_leading_zeros_if_numeric(inv)
+        synthetic = (not raw_inv) or _is_synthetic_bill_id(raw_inv)
+        if inv:
+            keys.add(f"luce:invoice:{supplier}:{inv}")
+            keys.add(f"luce:invoice:{supplier_canon}:{inv}")
+            if inv_nz != inv:
+                keys.add(f"luce:invoice:{supplier}:{inv_nz}")
+                keys.add(f"luce:invoice:{supplier_canon}:{inv_nz}")
+            if not synthetic and len(inv) >= 4:
+                keys.add(f"luce:invnum:{inv}")
+                if len(inv_nz) >= 4:
+                    keys.add(f"luce:invnum:{inv_nz}")
+        period_norm = _normalize_period_identity(raw_period, year_val, str(data.get("sortKey", "")))
+        try:
+            kwh_val = float(data.get("kwh") or 0.0)
+        except Exception:
+            kwh_val = 0.0
+        if issue_norm and kwh_val > 0 and total_val > 0:
+            keys.add(f"luce:date_kwh_tot:{issue_norm}:{int(round(kwh_val))}:{tot_str}")
+        if period_norm and kwh_val > 0 and total_val > 0:
+            keys.add(f"luce:period_kwh_tot:{period_norm}:{int(round(kwh_val))}:{tot_str}")
+        if not is_contract:
+            if period_norm and total_val > 0:
+                keys.add(f"luce:period_tot:{period_norm}:{tot_str}")
+            if issue_norm and total_val > 0:
+                keys.add(f"luce:date_tot:{issue_norm}:{tot_str}")
+            if range_parts and range_parts["is_multi"]:
+                keys.add(f"luce:range:{supplier_canon}:{range_parts['key']}")
+                keys.add(f"luce:range_any:{range_parts['key']}")
+    elif kind == "acqua":
+        raw_inv = str(data.get("invoiceNumber", "")).strip()
+        inv = normalize_bill_identity(raw_inv)
+        inv_nz = _strip_leading_zeros_if_numeric(inv)
+        if inv:
+            keys.add(f"acqua:invoice:{inv}")
+            if inv_nz != inv and len(inv_nz) >= 4:
+                keys.add(f"acqua:invoice:{inv_nz}")
+        period_norm = _normalize_period_identity(raw_period, year_val)
+        try:
+            mc_val = float(data.get("cubicMeters") or 0.0)
+        except Exception:
+            mc_val = 0.0
+        if issue_norm and mc_val > 0 and total_val > 0:
+            keys.add(f"acqua:date_mc_tot:{issue_norm}:{mc_val:.2f}:{tot_str}")
+        if period_norm and mc_val > 0 and total_val > 0:
+            keys.add(f"acqua:period_mc_tot:{period_norm}:{mc_val:.2f}:{tot_str}")
+        if period_norm and total_val > 0:
+            keys.add(f"acqua:period_tot:{period_norm}:{tot_str}")
+        if issue_norm and total_val > 0:
+            keys.add(f"acqua:date_tot:{issue_norm}:{tot_str}")
+        if range_parts and range_parts["is_multi"]:
+            keys.add(f"acqua:range:{range_parts['key']}")
+    else:
+        supplier = normalize_bill_identity(str(data.get("supplier", ""))) or "tari"
+        raw_notice = str(data.get("noticeNumber", "")).strip()
+        notice = normalize_bill_identity(raw_notice)
+        notice_nz = _strip_leading_zeros_if_numeric(notice)
+        synthetic = (not raw_notice) or _is_synthetic_bill_id(raw_notice)
+        if notice:
+            keys.add(f"tari:notice:{supplier}:{notice}")
+            if notice_nz != notice:
+                keys.add(f"tari:notice:{supplier}:{notice_nz}")
+            if not synthetic and len(notice) >= 4:
+                keys.add(f"tari:notnum:{notice}")
+                if len(notice_nz) >= 4:
+                    keys.add(f"tari:notnum:{notice_nz}")
+        due_norm = _normalize_date_identity(str(data.get("dueDate", "")))
+        period_norm = _normalize_period_identity(raw_period, year_val)
+        if due_norm and period_norm and total_val > 0:
+            keys.add(f"tari:due_period_tot:{due_norm}:{period_norm}:{tot_str}")
+        if due_norm and issue_norm and total_val > 0:
+            keys.add(f"tari:due_issue_tot:{due_norm}:{issue_norm}:{tot_str}")
+        if due_norm and total_val > 0:
+            keys.add(f"tari:due_tot:{due_norm}:{tot_str}")
+        if period_norm and total_val > 0 and not re.match(r"^\d{4}$", period_norm):
+            keys.add(f"tari:period_tot:{period_norm}:{tot_str}")
+
+    return keys
+
+
+def _load_existing_bill_keys(col_ref: Any, id_field: str, kind: str) -> Tuple[set[str], set[str]]:
+    keys: set[str] = set()
+    doc_ids: set[str] = set()
+    try:
         for doc in col_ref.stream():
+            doc_ids.add(doc.id)
             data = doc.to_dict() or {}
             raw_id = str(data.get(id_field, "")).strip()
             pdf_key = str(data.get("pdfFileKey", "")).strip()
@@ -2431,9 +2653,10 @@ def _load_existing_bill_keys(col_ref: Any, id_field: str) -> set[str]:
                 keys.add(normalize_bill_identity(raw_id))
             if pdf_key:
                 keys.add(pdf_key)
+            keys.update(_build_bill_identity_keys(kind, data))
     except Exception as exc:
         print(f"Avviso controllo bollette esistenti ({id_field}): {exc}")
-    return keys
+    return keys, doc_ids
 
 
 def main() -> None:
@@ -2612,7 +2835,7 @@ def main() -> None:
         # 2. Bollette Luce -> Firestore electricityBills + Vault PDF
         if elec_items:
             elec_col = user_ref.collection("electricityBills")
-            existing_elec = _load_existing_bill_keys(elec_col, "invoiceNumber")
+            existing_elec, existing_elec_ids = _load_existing_bill_keys(elec_col, "invoiceNumber", "luce")
             for b, pdf_bytes, file_name, message_id in elec_items:
                 inv = str(b.get("invoiceNumber", "")).strip()
                 if not inv:
@@ -2622,13 +2845,18 @@ def main() -> None:
                 doc_prefix = "edison" if "edison" in supplier_slug else supplier_slug
                 doc_id = f"{doc_prefix}_{slug}"
                 file_key = f"bill_elec_{slug}"
+                b_keys = _build_bill_identity_keys("luce", b)
 
                 if (
                     normalize_bill_identity(inv) in existing_elec
                     or file_key in existing_elec
+                    or doc_id in existing_elec_ids
+                    or f"manual_elec_{slug}" in existing_elec_ids
+                    or f"edison_{slug}" in existing_elec_ids
+                    or any(k in existing_elec for k in b_keys)
                     or (elec_col.document(doc_id).get().exists and vault_files_col.document(file_key).get().exists)
                 ):
-                    print(f"Bolletta Luce {inv} già presente su Firestore: salto e memorizzo Message-ID.")
+                    print(f"Bolletta Luce {inv} ({b.get('period', '')}) già presente su Firestore: salto e memorizzo Message-ID.")
                     _remember_msg_id(message_id)
                     continue
 
@@ -2658,6 +2886,8 @@ def main() -> None:
                 elec_col.document(doc_id).set(payload)
                 existing_elec.add(normalize_bill_identity(inv))
                 existing_elec.add(file_key)
+                existing_elec.update(b_keys)
+                existing_elec_ids.add(doc_id)
                 _remember_msg_id(message_id)
                 newly_imported_bills.append(
                     {
@@ -2670,7 +2900,7 @@ def main() -> None:
         # 3. Bollette Acqua -> Firestore waterBills + Vault PDF
         if water_items:
             water_col = user_ref.collection("waterBills")
-            existing_water = _load_existing_bill_keys(water_col, "invoiceNumber")
+            existing_water, existing_water_ids = _load_existing_bill_keys(water_col, "invoiceNumber", "acqua")
             for w, pdf_bytes, file_name, message_id in water_items:
                 inv = str(w.get("invoiceNumber", "")).strip()
                 if not inv:
@@ -2678,13 +2908,17 @@ def main() -> None:
                 slug = re.sub(r"[^a-zA-Z0-9_-]", "", inv) or f"W_{int(w.get('totalPaid', 0) * 100)}"
                 doc_id = f"acegas_{slug}"
                 file_key = f"bill_water_{slug}"
+                w_keys = _build_bill_identity_keys("acqua", w)
 
                 if (
                     normalize_bill_identity(inv) in existing_water
                     or file_key in existing_water
+                    or doc_id in existing_water_ids
+                    or f"manual_water_{slug}" in existing_water_ids
+                    or any(k in existing_water for k in w_keys)
                     or (water_col.document(doc_id).get().exists and vault_files_col.document(file_key).get().exists)
                 ):
-                    print(f"Bolletta Acqua {inv} già presente su Firestore: salto e memorizzo Message-ID.")
+                    print(f"Bolletta Acqua {inv} ({w.get('period', '')}) già presente su Firestore: salto e memorizzo Message-ID.")
                     _remember_msg_id(message_id)
                     continue
 
@@ -2708,6 +2942,8 @@ def main() -> None:
                 )
                 existing_water.add(normalize_bill_identity(inv))
                 existing_water.add(file_key)
+                existing_water.update(w_keys)
+                existing_water_ids.add(doc_id)
                 _remember_msg_id(message_id)
                 newly_imported_bills.append(
                     {
@@ -2720,7 +2956,7 @@ def main() -> None:
         # 4. Avvisi TARI -> Firestore tariBills + Vault PDF
         if tari_items:
             tari_col = user_ref.collection("tariBills")
-            existing_tari = _load_existing_bill_keys(tari_col, "noticeNumber")
+            existing_tari, existing_tari_ids = _load_existing_bill_keys(tari_col, "noticeNumber", "tari")
             for t, pdf_bytes, file_name, message_id in tari_items:
                 notice = str(t.get("noticeNumber", "")).strip()
                 if not notice:
@@ -2728,13 +2964,16 @@ def main() -> None:
                 slug = re.sub(r"[^a-zA-Z0-9_-]", "", notice) or f"T_{int(t.get('totalPaid', 0) * 100)}"
                 doc_id = f"tari_{slug}"
                 file_key = f"bill_tari_{slug}"
+                t_keys = _build_bill_identity_keys("tari", t)
 
                 if (
                     normalize_bill_identity(notice) in existing_tari
                     or file_key in existing_tari
+                    or doc_id in existing_tari_ids
+                    or any(k in existing_tari for k in t_keys)
                     or (tari_col.document(doc_id).get().exists and vault_files_col.document(file_key).get().exists)
                 ):
-                    print(f"Avviso TARI {notice} già presente su Firestore: salto e memorizzo Message-ID.")
+                    print(f"Avviso TARI {notice} ({t.get('period', '')}) già presente su Firestore: salto e memorizzo Message-ID.")
                     _remember_msg_id(message_id)
                     continue
 
@@ -2760,6 +2999,8 @@ def main() -> None:
                 )
                 existing_tari.add(normalize_bill_identity(notice))
                 existing_tari.add(file_key)
+                existing_tari.update(t_keys)
+                existing_tari_ids.add(doc_id)
                 _remember_msg_id(message_id)
                 newly_imported_bills.append(
                     {

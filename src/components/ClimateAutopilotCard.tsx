@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Flame,
@@ -13,6 +14,12 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import {
+  isFirestoreQuotaExceededActive,
+  isFirestoreWritesDisabled,
+  subscribeFirestoreQuotaExceeded,
+} from '../firebase';
+import { subscribeAppSettings } from '../utils/appSettings';
 import {
   ClimateAutopilotConfig,
   ClimateMode,
@@ -93,6 +100,21 @@ export function ClimateAutopilotCard({
 }: ClimateAutopilotCardProps) {
   const todayIso = getLocalTodayIso();
   const isActive = Boolean(autopilot?.active);
+  const [isLocalOnlyMode, setIsLocalOnlyMode] = useState<boolean>(
+    () => isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()
+  );
+
+  useEffect(() => {
+    const syncLocalMode = () => {
+      setIsLocalOnlyMode(isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive());
+    };
+    const unsubSettings = subscribeAppSettings(syncLocalMode);
+    const unsubQuota = subscribeFirestoreQuotaExceeded(syncLocalMode);
+    return () => {
+      unsubSettings();
+      unsubQuota();
+    };
+  }, []);
 
   const effectiveTodayConfig = useMemo<ClimateAutopilotConfig | null>(() => {
     if (!autopilot) return null;
@@ -326,9 +348,12 @@ export function ClimateAutopilotCard({
           startDate,
           notes: notes.trim() || undefined,
         });
+        const localNow = isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive();
         setShowEditor(false);
         setFeedback(
-          `Impianto acceso dal ${formatReadingDate(startDate)} con modalità Presenza / Assenza: verrà copiata ogni giorno finché non spegni o modifichi.`
+          localNow
+            ? `Impianto acceso solo in locale dal ${formatReadingDate(startDate)} (Modalità Test / offline: gli altri dispositivi non sono stati aggiornati).`
+            : `Impianto acceso dal ${formatReadingDate(startDate)} con modalità Presenza / Assenza: verrà copiata ogni giorno finché non spegni o modifichi.`
         );
       } catch {
         setErrorMsg(
@@ -358,9 +383,12 @@ export function ClimateAutopilotCard({
         startDate,
         notes: notes.trim() || undefined,
       });
+      const localNow = isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive();
       setShowEditor(false);
       setFeedback(
-        `Impianto acceso dal ${formatReadingDate(startDate)}: questa combinazione verrà copiata automaticamente ogni giorno finché non spegni o modifichi.`
+        localNow
+          ? `Impianto acceso solo in locale dal ${formatReadingDate(startDate)} (Modalità Test / offline: gli altri dispositivi non sono stati aggiornati).`
+          : `Impianto acceso dal ${formatReadingDate(startDate)}: questa combinazione verrà copiata automaticamente ogni giorno finché non spegni o modifichi.`
       );
     } catch {
       setErrorMsg(
@@ -393,7 +421,12 @@ export function ClimateAutopilotCard({
         startDate: todayIso,
         notes: effectiveTodayConfig.notes,
       });
-      setFeedback('Combinazione di oggi sincronizzata anche per tutti i giorni successivi.');
+      const localNow = isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive();
+      setFeedback(
+        localNow
+          ? 'Combinazione di oggi salvata solo in locale (Modalità Test / offline: non inviata agli altri dispositivi).'
+          : 'Combinazione di oggi sincronizzata anche per tutti i giorni successivi.'
+      );
     } catch {
       setErrorMsg(
         'Sincronizzazione non riuscita sul database. Verifica la connessione e riprova.'
@@ -425,8 +458,11 @@ export function ClimateAutopilotCard({
         startDate: todayIso,
         notes: autopilot.notes,
       });
+      const localNow = isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive();
       setFeedback(
-        `Impianto riacceso da oggi (${formatReadingDate(todayIso)}) con la stessa combinazione.`
+        localNow
+          ? `Impianto riacceso solo in locale da oggi (${formatReadingDate(todayIso)}) (Modalità Test / offline: non inviato agli altri dispositivi).`
+          : `Impianto riacceso da oggi (${formatReadingDate(todayIso)}) con la stessa combinazione.`
       );
     } catch {
       setErrorMsg(
@@ -443,11 +479,14 @@ export function ClimateAutopilotCard({
     setErrorMsg(null);
     try {
       await onTurnOffAutopilot(removeToday);
+      const localNow = isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive();
       setShowEditor(false);
       setFeedback(
-        removeToday
-          ? 'Impianto spento e voce automatica di oggi rimossa. Nessuna copia nei prossimi giorni.'
-          : 'Impianto spento: lo storico salvato resta intatto e da domani non verrà più copiata nessuna accensione.'
+        localNow
+          ? 'Impianto spento solo in locale (Modalità Test / offline: gli altri dispositivi non sono stati aggiornati).'
+          : removeToday
+            ? 'Impianto spento e voce automatica di oggi rimossa. Nessuna copia nei prossimi giorni.'
+            : 'Impianto spento: lo storico salvato resta intatto e da domani non verrà più copiata nessuna accensione.'
       );
     } catch {
       setErrorMsg(
@@ -662,6 +701,15 @@ export function ClimateAutopilotCard({
             </div>
           )}
         </div>
+
+        {isLocalOnlyMode && (
+          <div className="bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              Modalità Test o offline attiva: lo stato visualizzato o modificato qui potrebbe essere solo locale e non aggiornare gli altri dispositivi.
+            </span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">

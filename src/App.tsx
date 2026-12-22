@@ -5,6 +5,7 @@ import {
   deleteField,
   doc,
   DocumentData,
+  getDocFromServer,
   query,
   runTransaction,
   serverTimestamp,
@@ -2291,8 +2292,10 @@ export default function App() {
   const [cachedSpesaEditorHint, setCachedSpesaEditorHint] = useState<boolean>(() =>
     readCachedSpesaEditorHint()
   );
-  const [publicClimateAutopilot, setPublicClimateAutopilot] =
+  const [liveCloudAutopilot, setLiveCloudAutopilot] =
     useState<ClimateAutopilotConfig | null>(null);
+  const [liveCloudAutopilotLoaded, setLiveCloudAutopilotLoaded] = useState(false);
+  const [liveCloudAutopilotServerSynced, setLiveCloudAutopilotServerSynced] = useState(false);
   const [publicMappaArticle, setPublicMappaArticle] =
     useState<HomeArticleRecord | null>(null);
   const [publicMappaLoaded, setPublicMappaLoaded] = useState(false);
@@ -2527,9 +2530,6 @@ export default function App() {
       setAppSettingsAccountUid(nextUid);
       setUser(currentUser);
       setSpesaActorName(getSavedSpesaActorName(currentUser?.email || null));
-      if (currentUser) {
-        setPublicClimateAutopilot(null);
-      }
       if (!currentUser) {
         setGmailToken(null);
         setPendingTrashMessages([]);
@@ -2570,6 +2570,10 @@ export default function App() {
   }, [dataOwnerUid]);
 
   const isHouseOwner = Boolean(user && dataOwnerUid);
+  const autopilotOwnerUid = useMemo<string | null>(() => {
+    if (isPrimaryOwner && user) return user.uid;
+    return publicOwnerUid || dataOwnerUid || null;
+  }, [isPrimaryOwner, user, publicOwnerUid, dataOwnerUid]);
   const effectiveMappaArticles = useMemo<HomeArticleRecord[]>(() => {
     if (dataOwnerUid) return homeArticles;
     return publicMappaArticle ? [publicMappaArticle] : [];
@@ -3354,7 +3358,6 @@ export default function App() {
       setClimateLogs([]);
       setVmcDays([]);
       setProductResearches([]);
-      setPublicClimateAutopilot(null);
       setHomeConfig({ ownerId: '', ...DEFAULT_HOME_CONFIG });
       setHomeArticles([]);
       setHomeArticlesLoaded(false);
@@ -4380,43 +4383,6 @@ export default function App() {
       }
     );
 
-    const autopilotPath =
-      `users/${publicOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
-    const unsubAutopilot = onSnapshot(
-      doc(db, autopilotPath),
-      (snap) => {
-        if (!snap.exists()) {
-          setPublicClimateAutopilot(null);
-          return;
-        }
-        const data = snap.data();
-        setPublicClimateAutopilot(
-          articleToClimateAutopilot({
-            id: snap.id,
-            name: String(data.name || ''),
-            brand: String(data.brand || ''),
-            model: String(data.model || ''),
-            category: (data.category as HomeArticleCategory) || 'clima',
-            room: String(data.room || SYSTEM_ROOM_CLIMATE_AUTO),
-            purchaseDate: data.purchaseDate ? String(data.purchaseDate) : undefined,
-            warrantyEnd: data.warrantyEnd ? String(data.warrantyEnd) : undefined,
-            familyWarranty: Boolean(data.familyWarranty),
-            serialNumber: data.serialNumber ? String(data.serialNumber) : undefined,
-            specs: data.specs ? String(data.specs) : undefined,
-            notes: data.notes ? String(data.notes) : undefined,
-          })
-        );
-      },
-      (error) => {
-        if (isResilientFirestoreOutage(error)) {
-          console.warn('Firestore unavailable/quota for public climateAutopilot.');
-          return;
-        }
-        setPublicClimateAutopilot(null);
-        handleFirestoreError(error, OperationType.GET, autopilotPath);
-      }
-    );
-
     const publicMappaPath = `users/${publicOwnerUid}/homeArticles/${MAPPA_DOC_ID}`;
     const unsubPublicMappa = onSnapshot(
       doc(db, publicMappaPath),
@@ -4653,7 +4619,6 @@ export default function App() {
     return () => {
       unsubReadings();
       unsubClimate();
-      unsubAutopilot();
       unsubPublicMappa();
       unsubPublicElectricityBills();
       unsubPublicWaterBills();
@@ -4662,6 +4627,129 @@ export default function App() {
       unsubPublicResearches();
     };
   }, [authReady, dataOwnerUid, publicOwnerUid, isHouseOwner, isAppForeground, isPublicNonSpesaTab]);
+
+  // Dedicated authoritative DB sync for climate_autopilot_state (active/off) across ALL devices:
+  // Maurizio, Roberta, and unauthenticated previews always read the real Firestore document directly,
+  // bypassing homeArticles local cache and stale simulated ops, and refresh from server on resume/focus.
+  const parseAutopilotDocSnapshot = useCallback(
+    (snapId: string, data: DocumentData): ClimateAutopilotConfig | null =>
+      articleToClimateAutopilot({
+        id: snapId,
+        name: String(data.name || ''),
+        brand: String(data.brand || ''),
+        model: String(data.model || ''),
+        category: (data.category as HomeArticleCategory) || 'clima',
+        room: String(data.room || SYSTEM_ROOM_CLIMATE_AUTO),
+        purchaseDate: data.purchaseDate ? String(data.purchaseDate) : undefined,
+        warrantyEnd: data.warrantyEnd ? String(data.warrantyEnd) : undefined,
+        familyWarranty: Boolean(data.familyWarranty),
+        serialNumber: data.serialNumber ? String(data.serialNumber) : undefined,
+        specs: data.specs ? String(data.specs) : undefined,
+        notes: data.notes ? String(data.notes) : undefined,
+      }),
+    []
+  );
+
+  const refreshAutopilotFromServer = useCallback(
+    async (ownerUid: string, cancelledRef?: { current: boolean }) => {
+      if (!ownerUid || isFirestoreQuotaExceededActive()) return;
+      const autopilotPath = `users/${ownerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+      try {
+        const snap = await getDocFromServer(doc(db, autopilotPath));
+        if (cancelledRef?.current) return;
+        if (!snap.exists()) {
+          setLiveCloudAutopilot(null);
+        } else {
+          setLiveCloudAutopilot(parseAutopilotDocSnapshot(snap.id, snap.data()));
+        }
+        setLiveCloudAutopilotLoaded(true);
+        setLiveCloudAutopilotServerSynced(true);
+      } catch (error) {
+        if (cancelledRef?.current) return;
+        if (isResilientFirestoreOutage(error)) {
+          return;
+        }
+        console.warn('Autopilot server refresh warning:', error);
+      }
+    },
+    [parseAutopilotDocSnapshot]
+  );
+
+  useEffect(() => {
+    if (!authReady || !autopilotOwnerUid) {
+      setLiveCloudAutopilot(null);
+      setLiveCloudAutopilotLoaded(false);
+      setLiveCloudAutopilotServerSynced(false);
+      return;
+    }
+    if (!isAppForeground) return;
+
+    const cancelledRef = { current: false };
+    const autopilotPath = `users/${autopilotOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+    const autopilotDocRef = doc(db, autopilotPath);
+
+    const unsubAutopilot = onSnapshot(
+      autopilotDocRef,
+      (snap) => {
+        if (cancelledRef.current) return;
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            setLiveCloudAutopilot(null);
+            setLiveCloudAutopilotLoaded(true);
+            setLiveCloudAutopilotServerSynced(true);
+          }
+          return;
+        }
+        const parsed = parseAutopilotDocSnapshot(snap.id, snap.data());
+        setLiveCloudAutopilot(parsed);
+        setLiveCloudAutopilotLoaded(true);
+        if (!snap.metadata.fromCache) {
+          setLiveCloudAutopilotServerSynced(true);
+        }
+      },
+      (error) => {
+        if (cancelledRef.current) return;
+        if (isResilientFirestoreOutage(error)) {
+          console.warn('Firestore unavailable/quota for climate_autopilot_state.');
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, autopilotPath);
+      }
+    );
+
+    void refreshAutopilotFromServer(autopilotOwnerUid, cancelledRef);
+
+    const handleResumeRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshAutopilotFromServer(autopilotOwnerUid, cancelledRef);
+      }
+    };
+    window.addEventListener('focus', handleResumeRefresh);
+    document.addEventListener('visibilitychange', handleResumeRefresh);
+
+    return () => {
+      cancelledRef.current = true;
+      unsubAutopilot();
+      window.removeEventListener('focus', handleResumeRefresh);
+      document.removeEventListener('visibilitychange', handleResumeRefresh);
+    };
+  }, [
+    authReady,
+    autopilotOwnerUid,
+    isAppForeground,
+    parseAutopilotDocSnapshot,
+    refreshAutopilotFromServer,
+  ]);
+
+  useEffect(() => {
+    if (!authReady || !autopilotOwnerUid || !isAppForeground) return;
+    if (activeNav !== 'consumi' && activeNav !== 'domotica') return;
+    const cancelledRef = { current: false };
+    void refreshAutopilotFromServer(autopilotOwnerUid, cancelledRef);
+    return () => {
+      cancelledRef.current = true;
+    };
+  }, [authReady, autopilotOwnerUid, isAppForeground, activeNav, refreshAutopilotFromServer]);
 
   useEffect(() => {
     if (!homeArticlesServerSynced) return;
@@ -4907,9 +4995,43 @@ export default function App() {
           (max, r) => (r.date && r.date > max ? r.date : max),
           ''
         );
-        const existingElectricityBills = latestElecBillsRef.current;
-        const existingWaterBills = latestWaterBillsRef.current;
-        const existingTariBills = latestTariBillsRef.current;
+        const elecBasePath = `users/${houseOwnerUid}/electricityBills`;
+        const waterBasePath = `users/${houseOwnerUid}/waterBills`;
+        const tariBasePath = `users/${houseOwnerUid}/tariBills`;
+        const getLiveExistingElecBills = (): BillRecord[] => [
+          ...latestElecBillsRef.current,
+          ...mapRawElectricityBills(
+            mergeSimulatedOpsIntoRawDocs(
+              elecBasePath,
+              rawSnapshotsRef.current.electricityBills || [],
+              { registerBase: false }
+            )
+          ),
+        ];
+        const getLiveExistingWaterBills = (): WaterBillRecord[] => [
+          ...latestWaterBillsRef.current,
+          ...mapRawWaterBills(
+            mergeSimulatedOpsIntoRawDocs(
+              waterBasePath,
+              rawSnapshotsRef.current.waterBills || [],
+              { registerBase: false }
+            )
+          ),
+        ];
+        const getLiveExistingTariBills = (): TariBillRecord[] => [
+          ...latestTariBillsRef.current,
+          ...mapRawTariBills(
+            mergeSimulatedOpsIntoRawDocs(
+              tariBasePath,
+              rawSnapshotsRef.current.tariBills || [],
+              { registerBase: false }
+            )
+          ),
+        ];
+
+        const existingElectricityBills = getLiveExistingElecBills();
+        const existingWaterBills = getLiveExistingWaterBills();
+        const existingTariBills = getLiveExistingTariBills();
 
         const scan = await scanGmailInbox(token, {
           minReadingDateExclusive: maxExistingDate || undefined,
@@ -4920,41 +5042,65 @@ export default function App() {
         });
 
         // Defensive second-pass deduplication against latest archive state (in case a bill was added during scan)
+        const liveElecList = getLiveExistingElecBills();
+        const liveWaterList = getLiveExistingWaterBills();
+        const liveTariList = getLiveExistingTariBills();
         const liveElecKeys = buildBillIdentityKeySet(
-          latestElecBillsRef.current.map((data) => ({ kind: 'luce' as const, data }))
+          liveElecList.map((data) => ({ kind: 'luce' as const, data }))
         );
         const liveWaterKeys = buildBillIdentityKeySet(
-          latestWaterBillsRef.current.map((data) => ({ kind: 'acqua' as const, data }))
+          liveWaterList.map((data) => ({ kind: 'acqua' as const, data }))
         );
         const liveTariKeys = buildBillIdentityKeySet(
-          latestTariBillsRef.current.map((data) => ({ kind: 'tari' as const, data }))
+          liveTariList.map((data) => ({ kind: 'tari' as const, data }))
+        );
+        const liveElecPdfKeys = new Set(
+          liveElecList
+            .map((b) => (b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber)).trim())
+            .filter(Boolean)
+        );
+        const liveWaterPdfKeys = new Set(
+          liveWaterList
+            .map((b) => (b.pdfFileKey || getWaterBillFileKey(b.invoiceNumber)).trim())
+            .filter(Boolean)
+        );
+        const liveTariPdfKeys = new Set(
+          liveTariList
+            .map((b) => (b.pdfFileKey || getTariBillFileKey(b.noticeNumber)).trim())
+            .filter(Boolean)
         );
         let extraIgnoredBills = 0;
 
         const newElectricityBills = scan.electricityBills.filter((bill) => {
+          const pdfKey = getElectricityBillFileKey(bill.invoiceNumber);
           const keys = getBillImportIdentityKeys({ kind: 'luce', data: bill });
-          if (keys.some((k) => liveElecKeys.has(k))) {
+          if (liveElecPdfKeys.has(pdfKey) || keys.some((k) => liveElecKeys.has(k))) {
             extraIgnoredBills++;
             return false;
           }
+          liveElecPdfKeys.add(pdfKey);
           keys.forEach((k) => liveElecKeys.add(k));
           return true;
         });
         const newWaterBills = scan.waterBills.filter((bill) => {
+          const pdfKey = getWaterBillFileKey(bill.invoiceNumber);
           const keys = getBillImportIdentityKeys({ kind: 'acqua', data: bill });
-          if (keys.some((k) => liveWaterKeys.has(k))) {
+          if (liveWaterPdfKeys.has(pdfKey) || keys.some((k) => liveWaterKeys.has(k))) {
             extraIgnoredBills++;
             return false;
           }
+          liveWaterPdfKeys.add(pdfKey);
           keys.forEach((k) => liveWaterKeys.add(k));
           return true;
         });
         const newTariBills = scan.tariBills.filter((bill) => {
+          const pdfKey = getTariBillFileKey(bill.noticeNumber);
           const keys = getBillImportIdentityKeys({ kind: 'tari', data: bill });
-          if (keys.some((k) => liveTariKeys.has(k))) {
+          if (liveTariPdfKeys.has(pdfKey) || keys.some((k) => liveTariKeys.has(k))) {
             extraIgnoredBills++;
             return false;
           }
+          liveTariPdfKeys.add(pdfKey);
           keys.forEach((k) => liveTariKeys.add(k));
           return true;
         });
@@ -10687,13 +10833,26 @@ export default function App() {
     return map;
   }, [vmcDays]);
 
-  const climateAutopilot = useMemo<ClimateAutopilotConfig | null>(
-    () =>
-      articleToClimateAutopilot(
-        homeArticles.find((a) => a.id === CLIMATE_AUTOPILOT_DOC_ID)
-      ) ?? (!dataOwnerUid ? publicClimateAutopilot : null),
-    [homeArticles, dataOwnerUid, publicClimateAutopilot]
-  );
+  const climateAutopilot = useMemo<ClimateAutopilotConfig | null>(() => {
+    const isLocalOverrideMode =
+      appSettings.firestoreWritesDisabled || firestoreQuotaExceeded;
+    const fromArticles = articleToClimateAutopilot(
+      homeArticles.find((a) => a.id === CLIMATE_AUTOPILOT_DOC_ID)
+    );
+    if (isLocalOverrideMode) {
+      return fromArticles ?? liveCloudAutopilot;
+    }
+    if (liveCloudAutopilotLoaded) {
+      return liveCloudAutopilot;
+    }
+    return fromArticles ?? liveCloudAutopilot;
+  }, [
+    homeArticles,
+    liveCloudAutopilot,
+    liveCloudAutopilotLoaded,
+    appSettings.firestoreWritesDisabled,
+    firestoreQuotaExceeded,
+  ]);
 
   const effectiveClimateLogs = useMemo(() => {
     const logsOwnerUid = dataOwnerUid ?? publicOwnerUid;
@@ -10829,6 +10988,10 @@ export default function App() {
             .filter((s) => !existingAutoIds.has(s.id));
           return [...filtered, ...additions];
         });
+      } else {
+        setLiveCloudAutopilot(nextCfg);
+        setLiveCloudAutopilotLoaded(true);
+        setLiveCloudAutopilotServerSynced(true);
       }
     } catch (error) {
       lastAutopilotSyncKeyRef.current = null;
@@ -10906,6 +11069,10 @@ export default function App() {
           const datesToClear = new Set([todayIso, getRomeDateAndTime().isoDate]);
           setClimateLogs((prev) => prev.filter((l) => !datesToClear.has(l.date)));
         }
+      } else {
+        setLiveCloudAutopilot(nextCfg);
+        setLiveCloudAutopilotLoaded(true);
+        setLiveCloudAutopilotServerSynced(true);
       }
     } catch (error) {
       if (!isResilientFirestoreOutage(error)) {
@@ -10922,6 +11089,7 @@ export default function App() {
       !dataOwnerUid ||
       !homeArticlesLoaded ||
       !homeArticlesServerSynced ||
+      !liveCloudAutopilotServerSynced ||
       !climateLogsServerSynced ||
       !climateAutopilot ||
       !climateAutopilot.active
@@ -11006,6 +11174,7 @@ export default function App() {
     dataOwnerUid,
     homeArticlesLoaded,
     homeArticlesServerSynced,
+    liveCloudAutopilotServerSynced,
     climateLogsServerSynced,
     climateAutopilot,
     climateLogs,

@@ -312,6 +312,12 @@ export function EnergyDatabaseMobileView({
   const showAutopilotRef = useRef(showAutopilot);
   showAutopilotRef.current = showAutopilot;
 
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().energyMobileShowKpis
+  );
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
+
   const [showMapLegend, setShowMapLegend] = useState<boolean>(
     () => getAppSettings().energyMobileShowLegend
   );
@@ -322,6 +328,9 @@ export function EnergyDatabaseMobileView({
     return subscribeAppSettings((nextSettings) => {
       if (nextSettings.energyMobileLayout !== layoutModeRef.current) {
         setLayoutMode(nextSettings.energyMobileLayout);
+      }
+      if (nextSettings.energyMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(nextSettings.energyMobileShowKpis);
       }
       if (nextSettings.energyMobileShowAutopilot !== showAutopilotRef.current) {
         setShowAutopilot(nextSettings.energyMobileShowAutopilot);
@@ -432,6 +441,15 @@ export function EnergyDatabaseMobileView({
     setLayoutMode(next);
     if (getAppSettings().energyMobileLayout !== next) {
       updateAppSettings({ energyMobileLayout: next });
+    }
+  };
+
+  const toggleShowKpis = () => {
+    triggerHaptic('light');
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    if (getAppSettings().energyMobileShowKpis !== next) {
+      updateAppSettings({ energyMobileShowKpis: next });
     }
   };
 
@@ -1173,11 +1191,13 @@ export function EnergyDatabaseMobileView({
   const canPrevYear = currentYearIdx > 0;
   const canNextYear = currentYearIdx >= 0 && currentYearIdx < availableYears.length - 1;
 
-  const activeSettingsCount =
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (!showAutopilot ? 1 : 0) +
-    (!showMapLegend ? 1 : 0) +
-    (fixedYAxisMax ? 1 : 0);
+  const hasCustomSettings =
+    layoutMode !== 'grid' ||
+    showKpis ||
+    !showAutopilot ||
+    !showMapLegend ||
+    fixedYAxisMax;
+  const activeSettingsCount = 0;
 
   const kpiCards = [
     {
@@ -1378,12 +1398,13 @@ export function EnergyDatabaseMobileView({
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activeSheet === 'settings' && activeSettingsCount > 0 && (
+          {activeSheet === 'settings' && hasCustomSettings && (
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
                 changeLayoutMode('grid');
+                if (showKpis) toggleShowKpis();
                 if (!showAutopilot) toggleShowAutopilot();
                 if (!showMapLegend) toggleShowMapLegend();
                 setFixedYAxisMax(false);
@@ -1559,6 +1580,48 @@ export function EnergyDatabaseMobileView({
                     </button>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showKpis}
+                  onClick={toggleShowKpis}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showKpis
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <LayoutGrid className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Mostra schede riepilogo
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Totale, media, base OFF e miglior combo
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      showKpis
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        showKpis ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
 
                 <button
                   type="button"
@@ -2666,6 +2729,7 @@ export function EnergyDatabaseMobileView({
       />
 
       {/* ==================== 4 KPI CARDS (GRIGLIA / ELENCO) ==================== */}
+      {showKpis && (
       <section className="space-y-2">
         {layoutMode === 'grid' ? (
           <div className="grid grid-cols-2 gap-2.5">
@@ -2747,6 +2811,7 @@ export function EnergyDatabaseMobileView({
           </div>
         )}
       </section>
+      )}
 
       {/* Section switcher & year selector moved into header pill and Impostazioni */}
 

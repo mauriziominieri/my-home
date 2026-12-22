@@ -23,6 +23,7 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { SwipeableSheet } from './SwipeableSheet';
+import { SettingsSortList } from './SettingsSortList';
 
 type MobileHomeLayoutMode = 'grid' | 'list';
 type MobileHomeSortMode = 'alpha_asc' | 'alpha_desc' | 'menu';
@@ -909,10 +910,7 @@ export function HomeBaseMobileView({
   const startSectionLabel = START_SECTION_LABELS[startSection] || 'Pagina Base';
   const isCustomSettingsActive =
     layoutMode !== 'grid' || groupByScope || sortMode !== 'alpha_asc';
-  const activeSettingsCount =
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (groupByScope ? 1 : 0) +
-    (sortMode !== 'alpha_asc' ? 1 : 0);
+  const activeSettingsCount = sortMode !== 'alpha_asc' ? 1 : 0;
 
   const renderGroupHeader = (label: string, count: number) => (
     <div className="flex items-center gap-2 pt-1 pb-0.5 px-0.5">
@@ -1201,50 +1199,36 @@ export function HomeBaseMobileView({
           <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
             Ordina sezioni
           </div>
-          <div className="space-y-1.5">
-            {(
-              [
-                {
-                  id: 'alpha_asc' as const,
-                  label: 'Ordine alfabetico (A → Z)',
-                  icon: ArrowUp,
-                },
-                {
-                  id: 'alpha_desc' as const,
-                  label: 'Ordine alfabetico (Z → A)',
-                  icon: ArrowDown,
-                },
-                {
-                  id: 'menu' as const,
-                  label: 'Ordine menu principale',
-                  icon: List,
-                },
-              ] as const
-            ).map((opt) => {
-              const active = sortMode === opt.id;
-              const OptIcon = opt.icon;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => changeSortMode(opt.id)}
-                  className={`w-full min-h-[48px] px-3.5 rounded-2xl flex items-center justify-between gap-2 text-sm font-semibold text-left transition-colors ${
-                    active
-                      ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-500/40'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/60 dark:border-spesa-border'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <OptIcon className="w-4 h-4 shrink-0 opacity-75" />
-                    <span className="truncate">{opt.label}</span>
-                  </span>
-                  {active && (
-                    <Check className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <SettingsSortList
+            value={sortMode === 'menu' ? 'menu' : 'alpha'}
+            direction={sortMode === 'alpha_desc' ? 'desc' : 'asc'}
+            options={[
+              {
+                key: 'alpha',
+                label: 'Ordine alfabetico',
+                defaultDir: 'asc',
+                ascLabel: 'A → Z',
+                descLabel: 'Z → A',
+              },
+              {
+                key: 'menu',
+                label: 'Ordine menu principale',
+                defaultDir: 'asc',
+                ascLabel: 'Standard',
+                descLabel: 'Standard',
+                supportsDirection: false,
+                staticRightLabel: 'Menu',
+              },
+            ]}
+            accent="sky"
+            onSelect={(key, nextDir) => {
+              if (key === 'menu') {
+                changeSortMode('menu');
+              } else {
+                changeSortMode(nextDir === 'desc' ? 'alpha_desc' : 'alpha_asc');
+              }
+            }}
+          />
         </div>
       </div>
     </SwipeableSheet>

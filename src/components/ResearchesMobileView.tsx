@@ -122,6 +122,7 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 import { isTendeDaSoleProduct, TendeDaSoleTaxCard } from './TendeDaSoleTaxCard';
 
@@ -1426,7 +1427,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     (categoryFilter !== 'all' ? 1 : 0) +
     selectedRooms.length +
     (brandFilter !== 'all' ? 1 : 0) +
-    (storeFilter !== 'all' ? 1 : 0);
+    (storeFilter !== 'all' ? 1 : 0) +
+    (sortField !== 'title' || sortDirection !== 'asc' ? 1 : 0);
 
   const hasAnyActiveFilter = activeFilterCount > 0 || Boolean(searchText.trim());
 
@@ -4781,23 +4783,23 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                   Ordina per
                 </div>
-                <SplitSortControl
+                <SettingsSortList
                   value={sortField}
                   direction={sortDirection}
-                  options={(Object.keys(SORT_LABELS) as ResearchSortField[]).map((k) => ({
-                    key: k,
-                    label: SORT_LABELS[k],
-                    defaultDir: k === 'recent' ? 'desc' : 'asc',
-                  }))}
-                  onChangeKey={(key, defaultDir) => {
+                  options={[
+                    { key: 'title', label: SORT_LABELS.title, defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    { key: 'price', label: SORT_LABELS.price, defaultDir: 'asc', ascLabel: 'Crescente (€)', descLabel: 'Decrescente (€)' },
+                    { key: 'brand', label: SORT_LABELS.brand, defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    { key: 'store', label: SORT_LABELS.store, defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    { key: 'room', label: SORT_LABELS.room, defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    { key: 'status', label: SORT_LABELS.status, defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
+                    { key: 'recent', label: SORT_LABELS.recent, defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                  ]}
+                  accent="emerald"
+                  onSelect={(key, dir) => {
                     setSortField(key);
-                    setSortDirection(defaultDir);
+                    setSortDirection(dir);
                   }}
-                  onToggleDirection={() =>
-                    setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-                  }
-                  ariaLabel="Ordina prodotti per"
-                  className="w-full"
                 />
               </div>
 

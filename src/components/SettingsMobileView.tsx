@@ -1200,25 +1200,6 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
               data-bar-action="true"
               onClick={() => {
                 triggerHaptic('light');
-                setSettingsSheetOpen(true);
-              }}
-              aria-label="Sezione e azioni impostazioni"
-              className="shrink-0 max-w-[116px] min-[390px]:max-w-[136px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100 inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform"
-            >
-              {activeTab === 'test_quota' ? (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              ) : (
-                <Tag className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              )}
-              <span className="truncate">{TAB_LABELS[activeTab]}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
-
-            <button
-              type="button"
-              data-bar-action="true"
-              onClick={() => {
-                triggerHaptic('light');
                 onExportBackup();
                 onSetFeedback({
                   tone: 'ok',

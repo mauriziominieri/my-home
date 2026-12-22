@@ -3920,7 +3920,7 @@ export function GroceryMobileView({
   const activeSettingsFilterCount =
     (selectedCategory !== 'all' ? 1 : 0) +
     (priceFilter !== 'all' ? 1 : 0) +
-    (excludeNonFoodInList ? 1 : 0);
+    (sort.key !== 'name' || sort.dir !== 'asc' ? 1 : 0);
 
   const settingsPortalNode = settingsOpen ? (
     <SwipeableSheet

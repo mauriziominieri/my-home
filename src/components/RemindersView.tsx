@@ -70,6 +70,7 @@ import {
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 import { RemindersDesktopView } from './RemindersDesktopView';
+import { SettingsSortList } from './SettingsSortList';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -486,7 +487,7 @@ const REPEAT_PRESETS: { label: string; years: number; months: number; days: numb
   { label: '4 anni e 6 mesi', years: 4, months: 6, days: 0 },
 ];
 
-type SortMode = 'pct_desc' | 'due_asc' | 'title_asc';
+type SortMode = 'pct_desc' | 'pct_asc' | 'due_asc' | 'due_desc' | 'title_asc' | 'title_desc';
 type ViewMode = 'grid' | 'list';
 const VIEW_MODE_STORAGE_KEY = 'myhome_reminders_view_mode';
 
@@ -838,20 +839,22 @@ export function RemindersView({
     if (preserveCompletedOrder && sortMode === 'due_asc') return list;
     return [...list].sort((a, b) => {
       if (a.reminder.completed !== b.reminder.completed) return a.reminder.completed ? 1 : -1;
-      if (sortMode === 'due_asc') {
+      if (sortMode === 'due_asc' || sortMode === 'due_desc') {
+        const dirMul = sortMode === 'due_asc' ? 1 : -1;
         if (a.lifecycle.remainingDays !== b.lifecycle.remainingDays) {
-          return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
+          return (a.lifecycle.remainingDays - b.lifecycle.remainingDays) * dirMul;
         }
         const aTime = normalizeTimeHHMM(a.reminder.dueTime) || '23:59';
         const bTime = normalizeTimeHHMM(b.reminder.dueTime) || '23:59';
-        if (aTime !== bTime) return aTime.localeCompare(bTime);
+        if (aTime !== bTime) return aTime.localeCompare(bTime) * dirMul;
         return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
       }
-      if (sortMode === 'pct_desc') {
+      if (sortMode === 'pct_desc' || sortMode === 'pct_asc') {
+        const dirMul = sortMode === 'pct_desc' ? -1 : 1;
         const diff =
-          formatReminderProgressPct(b.lifecycle, b.reminder.completed) -
-          formatReminderProgressPct(a.lifecycle, a.reminder.completed);
-        if (diff !== 0) return diff;
+          formatReminderProgressPct(a.lifecycle, a.reminder.completed) -
+          formatReminderProgressPct(b.lifecycle, b.reminder.completed);
+        if (diff !== 0) return diff * dirMul;
         if (a.lifecycle.remainingDays !== b.lifecycle.remainingDays) {
           return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
         }
@@ -860,7 +863,8 @@ export function RemindersView({
         if (aTime !== bTime) return aTime.localeCompare(bTime);
         return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
       }
-      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' });
+      const titleMul = sortMode === 'title_desc' ? -1 : 1;
+      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' }) * titleMul;
     });
   };
 
@@ -3552,34 +3556,53 @@ export function RemindersView({
                   <ArrowUpDown className="w-3.5 h-3.5" />
                   Ordinamento
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { id: 'due_asc', label: 'Scadenza' },
-                      { id: 'pct_desc', label: 'Urgenza (%)' },
-                      { id: 'title_asc', label: 'Nome (A–Z)' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = sortMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          setSortMode(opt.id);
-                        }}
-                        className={`min-h-[42px] px-2 rounded-xl border text-[12.5px] font-semibold text-center whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
-                          active
-                            ? 'bg-sky-50/95 dark:bg-sky-500/18 border-sky-400/85 dark:border-sky-400/50 text-sky-900 dark:text-sky-200'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SettingsSortList
+                  value={
+                    sortMode === 'pct_desc' || sortMode === 'pct_asc'
+                      ? 'pct'
+                      : sortMode === 'title_asc' || sortMode === 'title_desc'
+                        ? 'title'
+                        : 'due'
+                  }
+                  direction={
+                    sortMode === 'due_desc' || sortMode === 'pct_desc' || sortMode === 'title_desc'
+                      ? 'desc'
+                      : 'asc'
+                  }
+                  options={[
+                    {
+                      key: 'due',
+                      label: 'Scadenza',
+                      defaultDir: 'asc',
+                      ascLabel: 'Più vicina',
+                      descLabel: 'Più lontana',
+                    },
+                    {
+                      key: 'pct',
+                      label: 'Urgenza (%)',
+                      defaultDir: 'desc',
+                      ascLabel: 'Crescente',
+                      descLabel: 'Decrescente',
+                    },
+                    {
+                      key: 'title',
+                      label: 'Nome',
+                      defaultDir: 'asc',
+                      ascLabel: 'A → Z',
+                      descLabel: 'Z → A',
+                    },
+                  ]}
+                  accent="sky"
+                  onSelect={(key, dir) => {
+                    if (key === 'pct') {
+                      setSortMode(dir === 'asc' ? 'pct_asc' : 'pct_desc');
+                    } else if (key === 'title') {
+                      setSortMode(dir === 'desc' ? 'title_desc' : 'title_asc');
+                    } else {
+                      setSortMode(dir === 'desc' ? 'due_desc' : 'due_asc');
+                    }
+                  }}
+                />
               </div>
 
               {/* Sezione 3: Filtri rapidi */}

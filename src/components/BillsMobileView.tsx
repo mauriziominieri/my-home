@@ -69,11 +69,14 @@ import {
   WaterBillExplainerCard,
 } from './BillIngestionGuide';
 import { SwipeableSheet } from './SwipeableSheet';
+import { SettingsSortList } from './SettingsSortList';
 import { SortState } from './SortableHeader';
 import {
   AllBillsSortKey,
+  allBillsSortToParts,
   GroupedUtilityId,
   MobileBillActionTarget,
+  partsToAllBillsSort,
   SupplierOfferSummary,
   UnifiedOverviewBillItem,
   UtilityTab,
@@ -1149,9 +1152,21 @@ export function BillsMobileView({
       searchQuery.trim()
   );
 
+  const isActiveTabSortCustom =
+    utilityTab === 'tutte'
+      ? allBillsSort !== 'date_desc'
+      : utilityTab === 'luce'
+        ? elecSort.key !== 'date' || elecSort.dir !== 'desc'
+        : utilityTab === 'acqua'
+          ? waterSort.key !== 'date' || waterSort.dir !== 'desc'
+          : utilityTab === 'tari'
+            ? tariSort.key !== 'date' || tariSort.dir !== 'desc'
+            : gseSort.key !== 'date' || gseSort.dir !== 'desc';
+
   const activeSettingsOrFilterBadgeCount =
     (activeYearForTab !== 'all' ? 1 : 0) +
     (utilityTab === 'luce' && selectedBillSupplier !== 'all' ? 1 : 0) +
+    (isActiveTabSortCustom ? 1 : 0) +
     (searchQuery.trim() ? 1 : 0);
 
   const sectionSwitcherButtonClass = useMemo(() => {
@@ -2403,175 +2418,76 @@ export function BillsMobileView({
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                 Ordina
               </div>
-              {utilityTab === 'tutte' && (
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'date_desc', label: 'Data: più recenti' },
-                      { key: 'date_asc', label: 'Data: meno recenti' },
-                      { key: 'amount_desc', label: 'Importo: più alto' },
-                      { key: 'amount_asc', label: 'Importo: più basso' },
-                      { key: 'name_asc', label: 'Titolo A–Z' },
-                      { key: 'name_desc', label: 'Titolo Z–A' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = allBillsSort === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeAllBillsSort(opt.key);
-                          setActiveSheet(null);
-                        }}
-                        className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {utilityTab === 'tutte' && (() => {
+                const sortParts = allBillsSortToParts(allBillsSort);
+                return (
+                  <SettingsSortList
+                    value={sortParts.key}
+                    direction={sortParts.dir}
+                    options={[
+                      { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                      { key: 'amount', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                      { key: 'name', label: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    ]}
+                    accent="emerald"
+                    onSelect={(key, dir) => onChangeAllBillsSort(partsToAllBillsSort(key, dir))}
+                  />
+                );
+              })()}
 
               {utilityTab === 'luce' && (
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'date', dir: 'desc', label: 'Data: più recenti' },
-                      { key: 'date', dir: 'asc', label: 'Data: meno recenti' },
-                      { key: 'total', dir: 'desc', label: 'Totale: più alto' },
-                      { key: 'kwh', dir: 'desc', label: 'Consumo (kWh): più alto' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = elecSort.key === opt.key && elecSort.dir === opt.dir;
-                    return (
-                      <button
-                        key={`${opt.key}:${opt.dir}`}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeElecSort({ key: opt.key, dir: opt.dir });
-                          setActiveSheet(null);
-                        }}
-                        className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SettingsSortList
+                  value={elecSort.key}
+                  direction={elecSort.dir}
+                  options={[
+                    { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                    { key: 'total', label: 'Totale', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                    { key: 'kwh', label: 'Consumo (kWh)', defaultDir: 'desc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
+                  ]}
+                  accent="emerald"
+                  onSelect={(key, dir) => onChangeElecSort({ key, dir })}
+                />
               )}
 
               {utilityTab === 'acqua' && (
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'date', dir: 'desc', label: 'Data: più recenti' },
-                      { key: 'date', dir: 'asc', label: 'Data: meno recenti' },
-                      { key: 'total', dir: 'desc', label: 'Importo: più alto' },
-                      { key: 'mc', dir: 'desc', label: 'Consumo (m³): più alto' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = waterSort.key === opt.key && waterSort.dir === opt.dir;
-                    return (
-                      <button
-                        key={`${opt.key}:${opt.dir}`}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeWaterSort({ key: opt.key, dir: opt.dir });
-                          setActiveSheet(null);
-                        }}
-                        className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SettingsSortList
+                  value={waterSort.key}
+                  direction={waterSort.dir}
+                  options={[
+                    { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                    { key: 'total', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                    { key: 'mc', label: 'Consumo (m³)', defaultDir: 'desc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
+                  ]}
+                  accent="emerald"
+                  onSelect={(key, dir) => onChangeWaterSort({ key, dir })}
+                />
               )}
 
               {utilityTab === 'tari' && (
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'date', dir: 'desc', label: 'Data: più recenti' },
-                      { key: 'date', dir: 'asc', label: 'Data: meno recenti' },
-                      { key: 'due', dir: 'desc', label: 'Scadenza: più lontana' },
-                      { key: 'total', dir: 'desc', label: 'Importo: più alto' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = tariSort.key === opt.key && tariSort.dir === opt.dir;
-                    return (
-                      <button
-                        key={`${opt.key}:${opt.dir}`}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeTariSort({ key: opt.key, dir: opt.dir });
-                          setActiveSheet(null);
-                        }}
-                        className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SettingsSortList
+                  value={tariSort.key}
+                  direction={tariSort.dir}
+                  options={[
+                    { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                    { key: 'due', label: 'Scadenza', defaultDir: 'desc', ascLabel: 'Più vicina', descLabel: 'Più lontana' },
+                    { key: 'total', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                  ]}
+                  accent="emerald"
+                  onSelect={(key, dir) => onChangeTariSort({ key, dir })}
+                />
               )}
 
               {utilityTab === 'gse' && (
-                <div className="space-y-1.5">
-                  {(
-                    [
-                      { key: 'date', dir: 'desc', label: 'Data: più recenti' },
-                      { key: 'date', dir: 'asc', label: 'Data: meno recenti' },
-                      { key: 'amount', dir: 'desc', label: 'Importo: più alto' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = gseSort.key === opt.key && gseSort.dir === opt.dir;
-                    return (
-                      <button
-                        key={`${opt.key}:${opt.dir}`}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeGseSort({ key: opt.key, dir: opt.dir });
-                          setActiveSheet(null);
-                        }}
-                        className={`w-full min-h-[44px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold ${
-                          active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                            : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SettingsSortList
+                  value={gseSort.key}
+                  direction={gseSort.dir}
+                  options={[
+                    { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                    { key: 'amount', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                  ]}
+                  accent="emerald"
+                  onSelect={(key, dir) => onChangeGseSort({ key, dir })}
+                />
               )}
             </div>
           </>

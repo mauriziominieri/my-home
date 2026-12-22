@@ -307,8 +307,8 @@ export function OverviewMobileView({
   const canPrevYear = currentYearIdx > 0;
   const canNextYear = currentYearIdx >= 0 && currentYearIdx < availableYears.length - 1;
 
-  const activeSettingsCount =
-    (layoutMode !== 'grid' ? 1 : 0) + (!showClimateCard ? 1 : 0);
+  const hasCustomSettings = layoutMode !== 'grid' || !showClimateCard;
+  const activeSettingsCount = 0;
 
   const goTo = (section: NavSection) => {
     triggerHaptic('selection');
@@ -401,7 +401,7 @@ export function OverviewMobileView({
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activeSheet === 'settings' && activeSettingsCount > 0 && (
+          {activeSheet === 'settings' && hasCustomSettings && (
             <button
               type="button"
               onClick={() => {

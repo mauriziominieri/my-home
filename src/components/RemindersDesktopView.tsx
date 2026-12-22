@@ -42,7 +42,13 @@ import { triggerHaptic } from '../utils/haptics';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 
 export type ReminderFilterMode = 'all' | 'recurring' | 'once';
-export type ReminderSortMode = 'pct_desc' | 'due_asc' | 'title_asc';
+export type ReminderSortMode =
+  | 'pct_desc'
+  | 'pct_asc'
+  | 'due_asc'
+  | 'due_desc'
+  | 'title_asc'
+  | 'title_desc';
 export type ReminderViewMode = 'grid' | 'list';
 
 export interface ResolvedReminderEntry {
@@ -1136,8 +1142,11 @@ export function RemindersDesktopView({
               className="h-9 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/70 dark:bg-spesa-canvas text-[12.5px] font-semibold text-slate-700 dark:text-stone-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400/45"
             >
               <option value="due_asc">Scadenza più vicina</option>
-              <option value="pct_desc">Urgenza (%)</option>
+              <option value="due_desc">Scadenza più lontana</option>
+              <option value="pct_desc">Urgenza (decrescente)</option>
+              <option value="pct_asc">Urgenza (crescente)</option>
               <option value="title_asc">Nome (A–Z)</option>
+              <option value="title_desc">Nome (Z–A)</option>
             </select>
           </div>
 

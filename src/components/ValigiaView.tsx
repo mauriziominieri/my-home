@@ -429,7 +429,7 @@ export const ValigiaView: React.FC<ValigiaViewProps> = ({
     (categoryFilter !== 'all' ? 1 : 0) +
     (scopeFilter !== 'all' ? 1 : 0) +
     (statusFilter !== 'all' ? 1 : 0) +
-    (returnMode ? 1 : 0);
+    (sortKey !== DEFAULT_SORT_KEY || sortDir !== DEFAULT_SORT_DIR ? 1 : 0);
 
   const hasCustomFiltersOrPrefs =
     categoryFilter !== 'all' ||

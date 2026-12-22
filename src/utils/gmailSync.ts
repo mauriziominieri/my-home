@@ -223,6 +223,21 @@ export async function scanGmailInbox(
   const seenTariKeys = buildBillIdentityKeySet(
     (options.existingTariBills || []).map((data) => ({ kind: 'tari' as const, data }))
   );
+  const seenElecPdfKeys = new Set(
+    (options.existingElectricityBills || [])
+      .map((b) => (b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber)).trim())
+      .filter(Boolean)
+  );
+  const seenWaterPdfKeys = new Set(
+    (options.existingWaterBills || [])
+      .map((b) => (b.pdfFileKey || getWaterBillFileKey(b.invoiceNumber)).trim())
+      .filter(Boolean)
+  );
+  const seenTariPdfKeys = new Set(
+    (options.existingTariBills || [])
+      .map((b) => (b.pdfFileKey || getTariBillFileKey(b.noticeNumber)).trim())
+      .filter(Boolean)
+  );
   const elecByInvoice = new Map<string, BillRecord>();
   const waterByInvoice = new Map<string, Omit<WaterBillRecord, 'id'>>();
   const tariByNotice = new Map<string, Omit<TariBillRecord, 'id'>>();
@@ -346,21 +361,24 @@ export async function scanGmailInbox(
                 return generic.confidence !== 'manuale' ? generic.bill : null;
               })();
             if (bill) {
+              const pdfKey = getElectricityBillFileKey(bill.invoiceNumber);
               const keys = getBillImportIdentityKeys({
                 kind: 'luce',
                 data: bill,
                 sourceFileFingerprint,
               });
               const legacyMatch = Boolean(
-                options.existingElectricityInvoices?.has(bill.invoiceNumber.trim())
+                options.existingElectricityInvoices?.has(bill.invoiceNumber.trim()) ||
+                  seenElecPdfKeys.has(pdfKey)
               );
               if (legacyMatch || keys.some((k) => seenElecKeys.has(k))) {
                 ignoredBillsCount++;
               } else {
                 keys.forEach((k) => seenElecKeys.add(k));
+                seenElecPdfKeys.add(pdfKey);
                 elecByInvoice.set(bill.invoiceNumber, bill);
-                pdfByKey.set(getElectricityBillFileKey(bill.invoiceNumber), {
-                  key: getElectricityBillFileKey(bill.invoiceNumber),
+                pdfByKey.set(pdfKey, {
+                  key: pdfKey,
                   bytes,
                   fileName: safeFileName,
                   mimeType: 'application/pdf',
@@ -371,21 +389,24 @@ export async function scanGmailInbox(
           } else if (isWaterCandidate) {
             const parsedWater = parseGenericWaterPdfText(pdfText, safeFileName);
             if (parsedWater.confidence !== 'manuale') {
+              const pdfKey = getWaterBillFileKey(parsedWater.bill.invoiceNumber);
               const keys = getBillImportIdentityKeys({
                 kind: 'acqua',
                 data: parsedWater.bill,
                 sourceFileFingerprint,
               });
               const legacyMatch = Boolean(
-                options.existingWaterInvoices?.has(parsedWater.bill.invoiceNumber.trim())
+                options.existingWaterInvoices?.has(parsedWater.bill.invoiceNumber.trim()) ||
+                  seenWaterPdfKeys.has(pdfKey)
               );
               if (legacyMatch || keys.some((k) => seenWaterKeys.has(k))) {
                 ignoredBillsCount++;
               } else {
                 keys.forEach((k) => seenWaterKeys.add(k));
+                seenWaterPdfKeys.add(pdfKey);
                 waterByInvoice.set(parsedWater.bill.invoiceNumber, parsedWater.bill);
-                pdfByKey.set(getWaterBillFileKey(parsedWater.bill.invoiceNumber), {
-                  key: getWaterBillFileKey(parsedWater.bill.invoiceNumber),
+                pdfByKey.set(pdfKey, {
+                  key: pdfKey,
                   bytes,
                   fileName: safeFileName,
                   mimeType: 'application/pdf',
@@ -396,21 +417,24 @@ export async function scanGmailInbox(
           } else if (isTariCandidate) {
             const tari = parseTariPdfText(pdfText, subject, date);
             if (tari) {
+              const pdfKey = getTariBillFileKey(tari.noticeNumber);
               const keys = getBillImportIdentityKeys({
                 kind: 'tari',
                 data: tari,
                 sourceFileFingerprint,
               });
               const legacyMatch = Boolean(
-                options.existingTariNotices?.has(tari.noticeNumber.trim())
+                options.existingTariNotices?.has(tari.noticeNumber.trim()) ||
+                  seenTariPdfKeys.has(pdfKey)
               );
               if (legacyMatch || keys.some((k) => seenTariKeys.has(k))) {
                 ignoredBillsCount++;
               } else {
                 keys.forEach((k) => seenTariKeys.add(k));
+                seenTariPdfKeys.add(pdfKey);
                 tariByNotice.set(tari.noticeNumber, tari);
-                pdfByKey.set(getTariBillFileKey(tari.noticeNumber), {
-                  key: getTariBillFileKey(tari.noticeNumber),
+                pdfByKey.set(pdfKey, {
+                  key: pdfKey,
                   bytes,
                   fileName: safeFileName,
                   mimeType: 'application/pdf',

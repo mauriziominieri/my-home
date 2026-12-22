@@ -55,6 +55,7 @@ import { ClimateAutopilotCard, ClimateAutopilotInput } from './ClimateAutopilotC
 import { RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
 import { NeaSmartGuideNote } from './NeaSmartGuideNote';
 import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type DomoticsMobileTabId = 'autopilot' | 'ariston' | 'neasmart' | 'consumi';
@@ -92,9 +93,30 @@ const ROOM_LABELS: Record<RoomId, string> = {
 };
 
 const LOG_SORT_OPTIONS: readonly SplitSortOption<DomoticsMobileSortKey>[] = [
-  { key: 'date', label: 'Data sessione', shortLabel: 'Data', defaultDir: 'desc' },
-  { key: 'totalKwh', label: 'Consumo (kWh)', shortLabel: 'Consumo', defaultDir: 'desc' },
-  { key: 'targetTemp', label: 'Temperatura (°C)', shortLabel: 'Temp.', defaultDir: 'desc' },
+  {
+    key: 'date',
+    label: 'Data sessione',
+    shortLabel: 'Data',
+    defaultDir: 'desc',
+    ascLabel: 'Meno recenti',
+    descLabel: 'Più recenti',
+  },
+  {
+    key: 'totalKwh',
+    label: 'Consumo (kWh)',
+    shortLabel: 'Consumo',
+    defaultDir: 'desc',
+    ascLabel: 'Crescente',
+    descLabel: 'Decrescente',
+  },
+  {
+    key: 'targetTemp',
+    label: 'Temperatura (°C)',
+    shortLabel: 'Temp.',
+    defaultDir: 'desc',
+    ascLabel: 'Crescente',
+    descLabel: 'Decrescente',
+  },
 ];
 
 const CARD_SURFACE_NEUTRAL =
@@ -699,9 +721,13 @@ export function DomoticsMobileView({
 
   const hasActiveSessionFilters =
     sessionFilter !== 'tutte' || Boolean(searchQuery.trim());
+  const hasCustomDomoticsSettings =
+    layoutMode !== 'grid' ||
+    !showAutopilot ||
+    sessionFilter !== 'tutte' ||
+    sortKey !== 'date' ||
+    sortDir !== 'desc';
   const activeSettingsCount =
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (!showAutopilot ? 1 : 0) +
     (sessionFilter !== 'tutte' ? 1 : 0) +
     (sortKey !== 'date' || sortDir !== 'desc' ? 1 : 0);
 
@@ -1074,7 +1100,7 @@ export function DomoticsMobileView({
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activeSettingsCount > 0 && (
+          {hasCustomDomoticsSettings && (
             <button
               type="button"
               onClick={() => {
@@ -1243,35 +1269,19 @@ export function DomoticsMobileView({
           <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
             Ordina accensioni
           </div>
-          <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
-            {LOG_SORT_OPTIONS.map((opt) => {
-              const active = sortKey === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    if (active) {
-                      onToggleSortDir();
-                    } else {
-                      onChangeSort(opt.key, opt.defaultDir ?? 'desc');
-                    }
-                  }}
-                  className={`w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors ${
-                    active
-                      ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 font-semibold'
-                      : 'text-slate-800 dark:text-stone-200'
-                  }`}
-                >
-                  <span className="text-sm">{opt.label}</span>
-                  <span className="text-xs font-mono text-emerald-700 dark:text-emerald-300 shrink-0">
-                    {active ? (sortDir === 'desc' ? '↓' : '↑') : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <SettingsSortList
+            value={sortKey}
+            direction={sortDir}
+            options={LOG_SORT_OPTIONS.map((opt) => ({
+              key: opt.key,
+              label: opt.label,
+              defaultDir: opt.defaultDir ?? 'desc',
+              ascLabel: opt.ascLabel || 'Crescente',
+              descLabel: opt.descLabel || 'Decrescente',
+            }))}
+            accent="emerald"
+            onSelect={(key, nextDir) => onChangeSort(key, nextDir)}
+          />
         </div>
       </div>
     </SwipeableSheet>

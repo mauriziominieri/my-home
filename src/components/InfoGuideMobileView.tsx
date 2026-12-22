@@ -1228,29 +1228,6 @@ export function InfoGuideMobileView() {
               data-bar-action="true"
               onClick={() => {
                 triggerHaptic('light');
-                setSettingsOpen(true);
-              }}
-              aria-label="Scegli sezione guida"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                activeTab !== 'all'
-                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {activeTab !== 'all' ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">{TAB_LABELS[activeTab]}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
-
-            <button
-              type="button"
-              data-bar-action="true"
-              onClick={() => {
-                triggerHaptic('light');
                 setQuickCopyOpen(true);
               }}
               aria-label="Copia rapida POD ed email"

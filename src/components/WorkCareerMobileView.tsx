@@ -73,6 +73,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type WorkMobileTab = 'riepilogo' | 'grafici' | 'archivio' | 'pensione';
@@ -1141,8 +1142,7 @@ export function WorkCareerMobileView({
 
   const activeSettingsOrFilterBadgeCount =
     (selectedWorkYear !== 'all' ? 1 : 0) +
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (!showKpis ? 1 : 0) +
+    (payslipSort.key !== 'period' || payslipSort.dir !== 'desc' ? 1 : 0) +
     (searchQuery.trim() ? 1 : 0);
 
   const tabs: Array<{ id: WorkMobileTab; label: string }> = [
@@ -1476,30 +1476,6 @@ export function WorkCareerMobileView({
                 </button>
               )}
             </form>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('controls');
-              }}
-              aria-label="Filtri e azioni lavoro"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                selectedWorkYear !== 'all'
-                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {selectedWorkYear !== 'all' ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">
-                {selectedWorkYear !== 'all' ? String(selectedWorkYear) : 'Filtri'}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
 
             {!readOnly && (
               <button
@@ -3379,6 +3355,25 @@ export function WorkCareerMobileView({
                   />
                 </span>
               </button>
+
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Ordina cedolini
+                </div>
+                <SettingsSortList
+                  value={payslipSort.key}
+                  direction={payslipSort.dir}
+                  options={payslipSortOptions.map((opt) => ({
+                    key: opt.key,
+                    label: opt.label,
+                    defaultDir: opt.defaultDir ?? 'desc',
+                    ascLabel: opt.ascLabel || 'Crescente',
+                    descLabel: opt.descLabel || 'Decrescente',
+                  }))}
+                  accent="emerald"
+                  onSelect={(key, dir) => onChangePayslipSort({ key, dir })}
+                />
+              </div>
             </div>
           )}
 

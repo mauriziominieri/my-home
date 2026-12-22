@@ -91,40 +91,152 @@ function normalizeDateIdentity(raw: string | undefined): string {
   return '';
 }
 
-function normalizePeriodIdentity(raw: string | undefined, fallbackYear?: number, fallbackSortKey?: string): string {
+function extractMonthRangeParts(
+  raw: string | undefined,
+  fallbackYear?: number
+): { startMm: string; endMm: string; endYear: string; isMultiMonth: boolean; key: string } | null {
   const source = (raw || '').trim();
-  if (source) {
-    const clean = source
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase();
-    const monthMatches: string[] = [];
-    const monthRe = /\b(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE|GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SET|OTT|NOV|DIC)\b/g;
-    let m: RegExpExecArray | null;
-    while ((m = monthRe.exec(clean)) !== null) {
-      const code = IT_MONTHS_SHORT[m[1]];
-      if (code) monthMatches.push(code);
-    }
-    const yearMatches = clean.match(/\b(20\d{2})\b/g) || [];
-    const endYear =
-      yearMatches.length > 0
-        ? yearMatches[yearMatches.length - 1]
-        : fallbackYear && fallbackYear >= 2000
-          ? String(fallbackYear)
-          : '';
-    if (monthMatches.length >= 2 && endYear) {
-      return `${monthMatches[0]}-${monthMatches[monthMatches.length - 1]}-${endYear}`;
-    }
-    if (monthMatches.length === 1 && endYear) {
-      return `${monthMatches[0]}-${endYear}`;
+  if (!source) return null;
+
+  // 1. Numeric full date range: e.g. "01/10/2026 - 30/11/2026", "01.10.26 – 30.11.26"
+  const numDateRange = source.match(
+    /(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:fino\s+al|al|a|[-–—/])\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+  );
+  if (numDateRange) {
+    const d1 = parseItalianDateParts(numDateRange[1].replace(/\s*([./-])\s*/g, '$1'));
+    const d2 = parseItalianDateParts(numDateRange[2].replace(/\s*([./-])\s*/g, '$1'));
+    if (d1 && d2) {
+      const startMm = String(d1.month).padStart(2, '0');
+      const endMm = String(d2.month).padStart(2, '0');
+      const endYear = String(d2.year);
+      const isMultiMonth = d1.year !== d2.year || d1.month !== d2.month;
+      return {
+        startMm,
+        endMm,
+        endYear,
+        isMultiMonth,
+        key: isMultiMonth ? `${startMm}-${endMm}-${endYear}` : `${endMm}-${endYear}`,
+      };
     }
   }
+
+  // 2. ISO / numeric month range: e.g. "2026-10 / 2026-11" or "10/2026 - 11/2026"
+  const isoMonthRange = source.match(
+    /\b(20\d{2})[-/](0?[1-9]|1[0-2])\s*(?:[-–—/,]|al?|e)\s*(20\d{2})[-/](0?[1-9]|1[0-2])\b/i
+  );
+  if (isoMonthRange) {
+    const startMm = isoMonthRange[2].padStart(2, '0');
+    const endMm = isoMonthRange[4].padStart(2, '0');
+    const endYear = isoMonthRange[3];
+    const isMultiMonth = isoMonthRange[1] !== isoMonthRange[3] || startMm !== endMm;
+    return {
+      startMm,
+      endMm,
+      endYear,
+      isMultiMonth,
+      key: isMultiMonth ? `${startMm}-${endMm}-${endYear}` : `${endMm}-${endYear}`,
+    };
+  }
+  const mmYyyyRange = source.match(
+    /\b(0?[1-9]|1[0-2])\/(20\d{2})\s*(?:[-–—/,]|al?|e)\s*(0?[1-9]|1[0-2])\/(20\d{2})\b/i
+  );
+  if (mmYyyyRange) {
+    const startMm = mmYyyyRange[1].padStart(2, '0');
+    const endMm = mmYyyyRange[3].padStart(2, '0');
+    const endYear = mmYyyyRange[4];
+    const isMultiMonth = mmYyyyRange[2] !== mmYyyyRange[4] || startMm !== endMm;
+    return {
+      startMm,
+      endMm,
+      endYear,
+      isMultiMonth,
+      key: isMultiMonth ? `${startMm}-${endMm}-${endYear}` : `${endMm}-${endYear}`,
+    };
+  }
+
+  // 3. Textual Italian month names (also handles compact "OTT-NOV2026", "Ott/Nov '26", "Ottobre Novembre 2026")
+  const clean = source
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/['’](\d{2})\b/g, ' 20$1')
+    .replace(/([A-Z])(\d{4})\b/g, '$1 $2');
+  const monthMatches: string[] = [];
+  const monthRe =
+    /\b(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE|GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SETT|SET|OTT|NOV|DIC)\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = monthRe.exec(clean)) !== null) {
+    const code = IT_MONTHS_SHORT[m[1] === 'SETT' ? 'SET' : m[1]];
+    if (code) monthMatches.push(code);
+  }
+  const yearMatches = clean.match(/\b(20\d{2})\b/g) || [];
+  const endYear =
+    yearMatches.length > 0
+      ? yearMatches[yearMatches.length - 1]
+      : fallbackYear && fallbackYear >= 2000
+        ? String(fallbackYear)
+        : '';
+
+  if (monthMatches.length >= 2 && endYear) {
+    const startMm = monthMatches[0];
+    const endMm = monthMatches[monthMatches.length - 1];
+    const startYear = yearMatches.length >= 2 ? yearMatches[0] : endYear;
+    const isMultiMonth = startYear !== endYear || startMm !== endMm;
+    return {
+      startMm,
+      endMm,
+      endYear,
+      isMultiMonth,
+      key: isMultiMonth ? `${startMm}-${endMm}-${endYear}` : `${endMm}-${endYear}`,
+    };
+  }
+  if (monthMatches.length === 1 && endYear) {
+    return {
+      startMm: monthMatches[0],
+      endMm: monthMatches[0],
+      endYear,
+      isMultiMonth: false,
+      key: `${monthMatches[0]}-${endYear}`,
+    };
+  }
+  return null;
+}
+
+function normalizePeriodIdentity(raw: string | undefined, fallbackYear?: number, fallbackSortKey?: string): string {
+  const parts = extractMonthRangeParts(raw, fallbackYear);
+  if (parts) return parts.key;
   if (fallbackSortKey && /^\d{4}-\d{2}$/.test(fallbackSortKey.trim())) {
     return fallbackSortKey.trim();
   }
-  const normalized = normalizeBillIdentity(source);
+  const normalized = normalizeBillIdentity((raw || '').trim());
   if (normalized) return normalized;
   return fallbackYear && fallbackYear >= 2000 ? String(fallbackYear) : '';
+}
+
+function canonicalElectricitySupplierKey(raw: string | undefined): string {
+  const s = (raw || '').toLowerCase();
+  if (!s.trim()) return 'generic';
+  if (s.includes('edison')) return 'edison';
+  if (s.includes('octopus')) return 'octopus';
+  if (s.includes('plenitude') || /\beni\b/.test(s)) return 'plenitude';
+  if (s.includes('enel')) return 'enel';
+  if (s.includes('engie')) return 'engie';
+  if (s.includes('sorgenia')) return 'sorgenia';
+  if (/\bnen\b/.test(s)) return 'nen';
+  if (s.includes('a2a')) return 'a2a';
+  if (s.includes('hera')) return 'hera';
+  if (s.includes('acea')) return 'acea';
+  if (s.includes('illumia')) return 'illumia';
+  const norm = normalizeBillIdentity(s);
+  if (!norm || norm === 'fornitoreluce' || norm === 'luce' || norm === 'energia') {
+    return 'generic';
+  }
+  return norm;
+}
+
+function isContractLikeElectricityBill(data: BillRecord): boolean {
+  const hay = `${data.invoiceNumber || ''} ${data.offerName || ''} ${data.period || ''}`.toLowerCase();
+  return /\bcontratto\b/.test(hay);
 }
 
 export function isUnhashedSyntheticBillId(value: string): boolean {
@@ -147,6 +259,8 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
 
   if (kind === 'luce') {
     const supplier = normalizeBillIdentity(data.supplier) || 'luce';
+    const supplierCanon = canonicalElectricitySupplierKey(data.supplier);
+    const isContract = isContractLikeElectricityBill(data);
     const rawInvoice = (data.invoiceNumber || '').trim();
     const invoice = normalizeBillIdentity(rawInvoice);
     const invoiceNoZeros = stripLeadingZerosIfNumeric(invoice);
@@ -154,8 +268,14 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
 
     if (invoice) {
       keys.add(`luce:invoice:${supplier}:${invoice}`);
+      if (supplierCanon !== supplier) {
+        keys.add(`luce:invoice:${supplierCanon}:${invoice}`);
+      }
       if (invoiceNoZeros !== invoice) {
         keys.add(`luce:invoice:${supplier}:${invoiceNoZeros}`);
+        if (supplierCanon !== supplier) {
+          keys.add(`luce:invoice:${supplierCanon}:${invoiceNoZeros}`);
+        }
       }
       if (!synthetic && invoice.length >= 4) {
         keys.add(`luce:invnum:${invoice}`);
@@ -166,6 +286,7 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     }
 
     const issueNorm = normalizeDateIdentity(data.issueDate);
+    const rangeParts = extractMonthRangeParts(data.period, data.year);
     const periodNorm = normalizePeriodIdentity(data.period, data.year, data.sortKey);
     const kwhVal = Number(data.kwh) || 0;
     const totalVal = Number(data.totalPaid) || 0;
@@ -175,6 +296,18 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     }
     if (periodNorm && kwhVal > 0 && totalVal > 0) {
       keys.add(`luce:period_kwh_tot:${periodNorm}:${Math.round(kwhVal)}:${amountIdentity(totalVal)}`);
+    }
+    if (!isContract) {
+      if (periodNorm && totalVal > 0) {
+        keys.add(`luce:period_tot:${periodNorm}:${amountIdentity(totalVal)}`);
+      }
+      if (issueNorm && totalVal > 0) {
+        keys.add(`luce:date_tot:${issueNorm}:${amountIdentity(totalVal)}`);
+      }
+      if (rangeParts?.isMultiMonth) {
+        keys.add(`luce:range:${supplierCanon}:${rangeParts.key}`);
+        keys.add(`luce:range_any:${rangeParts.key}`);
+      }
     }
   } else if (kind === 'acqua') {
     const rawInvoice = (data.invoiceNumber || '').trim();
@@ -189,6 +322,7 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     }
 
     const issueNorm = normalizeDateIdentity(data.issueDate);
+    const rangeParts = extractMonthRangeParts(data.period, data.year);
     const periodNorm = normalizePeriodIdentity(data.period, data.year);
     const mcVal = Number(data.cubicMeters) || 0;
     const totalVal = Number(data.totalPaid) || 0;
@@ -198,6 +332,15 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     }
     if (periodNorm && mcVal > 0 && totalVal > 0) {
       keys.add(`acqua:period_mc_tot:${periodNorm}:${quantityIdentity(mcVal, 2)}:${amountIdentity(totalVal)}`);
+    }
+    if (periodNorm && totalVal > 0) {
+      keys.add(`acqua:period_tot:${periodNorm}:${amountIdentity(totalVal)}`);
+    }
+    if (issueNorm && totalVal > 0) {
+      keys.add(`acqua:date_tot:${issueNorm}:${amountIdentity(totalVal)}`);
+    }
+    if (rangeParts?.isMultiMonth) {
+      keys.add(`acqua:range:${rangeParts.key}`);
     }
   } else {
     const supplier = normalizeBillIdentity(data.supplier) || 'tari';
@@ -229,6 +372,12 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     }
     if (dueNorm && issueNorm && totalVal > 0) {
       keys.add(`tari:due_issue_tot:${dueNorm}:${issueNorm}:${amountIdentity(totalVal)}`);
+    }
+    if (dueNorm && totalVal > 0) {
+      keys.add(`tari:due_tot:${dueNorm}:${amountIdentity(totalVal)}`);
+    }
+    if (periodNorm && totalVal > 0 && !/^\d{4}$/.test(periodNorm)) {
+      keys.add(`tari:period_tot:${periodNorm}:${amountIdentity(totalVal)}`);
     }
   }
 
@@ -1268,11 +1417,11 @@ function extractSortKeyAndYear(
 
   const monthWordPattern = `(?:${IT_MONTH_NAME_PATTERN})`;
   const twoYearMonthRangeRegex = new RegExp(
-    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s+(20\\d{2})\\s*(?:al?|fino\\s+al?|[-–/])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
+    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s+(20\\d{2})\\s*(?:al?|fino\\s+al?|e|[-–—/,])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
     'gi'
   );
   const singleYearMonthRangeRegex = new RegExp(
-    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s*(?:ad?|al|fino\\s+al?|[-–/])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
+    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s*(?:ad?|al|fino\\s+al?|e|[-–—/,])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
     'gi'
   );
   const numericDateRangeRegex =
@@ -1554,7 +1703,7 @@ export function parseGenericElectricityPdfText(
   text: string,
   fileName: string
 ): { bill: BillRecord; confidence: 'alta' | 'media' | 'manuale' } {
-  const edison = parseEdisonPdfText(text);
+  const edison = parseEdisonPdfText(text, fileName);
   if (edison) {
     return { bill: edison, confidence: 'alta' };
   }

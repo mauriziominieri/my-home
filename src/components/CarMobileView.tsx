@@ -67,6 +67,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import {
   getAppSettings,
   subscribeAppSettings,
@@ -315,9 +316,9 @@ const ENTRY_TYPE_META: Record<
 };
 
 const LOG_SORT_OPTIONS: readonly SplitSortOption<LogSortKey>[] = [
-  { key: 'date', label: 'Data intervento', shortLabel: 'Data', defaultDir: 'desc' },
-  { key: 'cost', label: 'Importo (€)', shortLabel: 'Importo', defaultDir: 'desc' },
-  { key: 'km', label: 'Chilometraggio', shortLabel: 'Km', defaultDir: 'desc' },
+  { key: 'date', label: 'Data intervento', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+  { key: 'cost', label: 'Importo (€)', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Crescente (€)', descLabel: 'Decrescente (€)' },
+  { key: 'km', label: 'Chilometraggio', shortLabel: 'Km', defaultDir: 'desc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
 ];
 
 function parseItDate(raw?: string): Date | null {
@@ -1255,8 +1256,7 @@ export function CarMobileView({
 
   const activeSettingsOrFilterBadgeCount =
     (filterType !== 'all' ? 1 : 0) +
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (!showKpis ? 1 : 0) +
+    (logSortKey !== 'date' || logSortDir !== 'desc' ? 1 : 0) +
     (searchQuery.trim() ? 1 : 0);
 
   const tabs: Array<{ id: CarMobileTabId; label: string }> = [
@@ -1640,31 +1640,6 @@ export function CarMobileView({
                 </button>
               )}
             </form>
-
-            <button
-              type="button"
-              data-bar-action="true"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('actions');
-              }}
-              aria-label="Azioni veicolo e filtri"
-              className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                filterType !== 'all'
-                  ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
-                  : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-              }`}
-            >
-              {filterType !== 'all' ? (
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-              )}
-              <span className="truncate">
-                {filterType !== 'all' ? ENTRY_TYPE_META[filterType].shortLabel : 'Azioni'}
-              </span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-            </button>
 
             {!readOnly && (
               activeTab === 'documenti' ? (
@@ -3244,6 +3219,70 @@ export function CarMobileView({
                   />
                 </span>
               </button>
+
+              {/* Filtra interventi per tipo */}
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Filtra interventi per tipo
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setFilterType('all');
+                    }}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold ${
+                      filterType === 'all'
+                        ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                        : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                    }`}
+                  >
+                    Tutti ({logs.length})
+                  </button>
+                  {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setFilterType(filterType === t ? 'all' : t);
+                      }}
+                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold ${
+                        filterType === t
+                          ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950'
+                          : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                      }`}
+                    >
+                      {ENTRY_TYPE_META[t].shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Ordina interventi */}
+              <div className="space-y-1.5">
+                <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+                  Ordina interventi
+                </div>
+                <SettingsSortList
+                  value={logSortKey}
+                  direction={logSortDir}
+                  options={LOG_SORT_OPTIONS.map((opt) => ({
+                    key: opt.key,
+                    label: opt.label,
+                    defaultDir: opt.defaultDir ?? 'desc',
+                    ascLabel: opt.ascLabel || 'Crescente',
+                    descLabel: opt.descLabel || 'Decrescente',
+                  }))}
+                  accent="emerald"
+                  onSelect={(key, dir) => {
+                    setLogSortKey(key);
+                    setLogSortDir(dir);
+                    updateAppSettings({ carLogSortKey: key, carLogSortDir: dir });
+                  }}
+                />
+              </div>
 
               <div className="space-y-1.5">
                 <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">

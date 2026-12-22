@@ -1194,13 +1194,13 @@ export function DocumentsView({
     }
   }
 
-  function handleChangeSortBy(nextSort: DocumentSortBy) {
-    const defaultDir = getDefaultSortDirection(nextSort);
+  function handleChangeSortBy(nextSort: DocumentSortBy, explicitDir?: SortDirection) {
+    const nextDir = explicitDir ?? getDefaultSortDirection(nextSort);
     setSortBy(nextSort);
-    setSortDirection(defaultDir);
+    setSortDirection(nextDir);
     const cur = getAppSettings();
-    if (cur.docsSortBy !== nextSort || cur.docsSortDir !== defaultDir) {
-      updateAppSettings({ docsSortBy: nextSort, docsSortDir: defaultDir });
+    if (cur.docsSortBy !== nextSort || cur.docsSortDir !== nextDir) {
+      updateAppSettings({ docsSortBy: nextSort, docsSortDir: nextDir });
     }
   }
 

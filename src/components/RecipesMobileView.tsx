@@ -60,6 +60,7 @@ import {
   RecipeDishCoverArt,
 } from './RecipeDishCoverArt';
 import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export type RecipeSortField = 'title' | 'time';
@@ -265,7 +266,6 @@ export function RecipesMobileView({
   onToggleGroupByCategory,
 }: RecipesMobileViewProps) {
   const [searchFocused, setSearchFocused] = useState(false);
-  const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readerRecipeId, setReaderRecipeId] = useState<string | null>(null);
   const [actionRecipeId, setActionRecipeId] = useState<string | null>(null);
@@ -331,7 +331,7 @@ export function RecipesMobileView({
 
   // Android back gesture closes open bottom sheets
   const overlayOpen = Boolean(
-    showFilterSheet || settingsOpen || readerRecipe || actionRecipe
+    settingsOpen || readerRecipe || actionRecipe
   );
   const wasOverlayOpenRef = useRef(false);
   const closedByPopstateRef = useRef(false);
@@ -378,8 +378,6 @@ export function RecipesMobileView({
         setActionRecipeId(null);
       } else if (readerRecipe) {
         setReaderRecipeId(null);
-      } else if (showFilterSheet) {
-        setShowFilterSheet(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
       }
@@ -393,7 +391,6 @@ export function RecipesMobileView({
     onCloseIngredientEdit,
     actionRecipe,
     readerRecipe,
-    showFilterSheet,
     settingsOpen,
   ]);
 
@@ -573,7 +570,10 @@ export function RecipesMobileView({
   }
 
   const activeFilterCount =
-    (filterCat !== 'all' ? 1 : 0) + (onlyFavorites ? 1 : 0) + (onlyQuick ? 1 : 0);
+    (filterCat !== 'all' ? 1 : 0) +
+    (onlyFavorites ? 1 : 0) +
+    (onlyQuick ? 1 : 0) +
+    (sortField !== 'title' || sortDirection !== 'asc' ? 1 : 0);
 
   const activeFilterSummaryTokens = useMemo(() => {
     const tokens: string[] = [];
@@ -704,204 +704,6 @@ export function RecipesMobileView({
       onToggleOnlyQuick,
     ]
   );
-
-  // ==================== FILTER & SORT SHEET (z-[80]) ====================
-  const filterSheetNode = showFilterSheet ? (
-    <SwipeableSheet
-      mobileBreakpoint="md"
-      portal
-      onDismiss={() => setShowFilterSheet(false)}
-      backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] animate-sheet-backdrop-in"
-      sheetClassName="w-full max-w-lg max-h-[85dvh] flex flex-col bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
-      ariaLabel="Filtra e ordina ricette"
-    >
-      <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-strong rounded-full mx-auto mt-2.5 shrink-0" />
-      <div className="px-4 py-3 border-b border-slate-100 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
-            Filtra e Ordina Ricette
-          </h3>
-        </div>
-        {hasActiveFilters ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onResetFilters();
-            }}
-            className="min-h-[38px] px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 rounded-xl"
-          >
-            Azzera tutto
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowFilterSheet(false)}
-            aria-label="Chiudi filtri"
-            className="w-9 h-9 -mr-1 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        )}
-      </div>
-
-      <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto space-y-5">
-        <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-            Filtri rapidi
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onToggleOnlyFavorites();
-              }}
-              className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
-                onlyFavorites
-                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
-                  : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Star
-                  className={`w-3.5 h-3.5 ${
-                    onlyFavorites ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
-                  }`}
-                />
-                <span>Preferite</span>
-              </span>
-              <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
-                {favoritesCount}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onToggleOnlyQuick();
-              }}
-              className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold ${
-                onlyQuick
-                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100'
-                  : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Clock
-                  className={`w-3.5 h-3.5 ${
-                    onlyQuick ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
-                  }`}
-                />
-                <span>≤ 30 min</span>
-              </span>
-              <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
-                {quickCount}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-            Categoria
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('selection');
-                onChangeFilterCat('all');
-              }}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                filterCat === 'all'
-                  ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950'
-                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
-              }`}
-            >
-              Tutte
-            </button>
-            {RECIPE_CATEGORIES.map((c) => {
-              const active = filterCat === c;
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    onChangeFilterCat(active ? 'all' : c);
-                  }}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950'
-                      : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
-                  }`}
-                >
-                  {c}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
-            Ordina risultati
-          </div>
-          <div className="space-y-1.5">
-            {sortOptions.map((opt) => {
-              const active = sortField === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    if (active) {
-                      onToggleSortDirection();
-                    } else {
-                      onChangeSortKey(opt.key, opt.defaultDir || 'asc');
-                    }
-                  }}
-                  className={`w-full min-h-[46px] px-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-100 border border-amber-300 dark:border-amber-500/45'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                    {active ? (
-                      <>
-                        <span>
-                          {sortDirection === 'asc'
-                            ? opt.ascLabel || 'Crescente'
-                            : opt.descLabel || 'Decrescente'}
-                        </span>
-                        <Check className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      </>
-                    ) : (
-                      <span className="text-slate-400 dark:text-stone-400">Seleziona</span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowFilterSheet(false)}
-          className="w-full min-h-[46px] rounded-2xl bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950 text-xs font-semibold"
-        >
-          Applica e mostra ({filteredRecipes.length})
-        </button>
-      </div>
-    </SwipeableSheet>
-  ) : null;
 
   // ==================== SETTINGS & LAYOUT SHEET (z-[80]) ====================
   const settingsSheetNode = settingsOpen ? (
@@ -1061,75 +863,130 @@ export function RecipesMobileView({
           </button>
         </div>
 
+        {/* Filtri rapidi */}
+        <div className="space-y-1.5">
+          <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+            Filtri rapidi
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onToggleOnlyFavorites();
+              }}
+              className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold transition-colors ${
+                onlyFavorites
+                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-100'
+                  : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Star
+                  className={`w-3.5 h-3.5 ${
+                    onlyFavorites ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
+                  }`}
+                />
+                <span>Preferite</span>
+              </span>
+              <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
+                {favoritesCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onToggleOnlyQuick();
+              }}
+              className={`min-h-[44px] px-3.5 rounded-2xl border flex items-center justify-between text-xs font-semibold transition-colors ${
+                onlyQuick
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100'
+                  : 'border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Clock
+                  className={`w-3.5 h-3.5 ${
+                    onlyQuick ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                  }`}
+                />
+                <span>≤ 30 min</span>
+              </span>
+              <span className="font-mono text-slate-400 dark:text-stone-400 tabular-nums">
+                {quickCount}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Categoria */}
+        <div className="space-y-1.5">
+          <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
+            Categoria
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onChangeFilterCat('all');
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                filterCat === 'all'
+                  ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950'
+                  : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+              }`}
+            >
+              Tutte
+            </button>
+            {RECIPE_CATEGORIES.map((c) => {
+              const active = filterCat === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onChangeFilterCat(active ? 'all' : c);
+                  }}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-stone-950'
+                      : 'bg-slate-100 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200'
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
             Ordina ricette
           </div>
-          <div className="space-y-1.5">
-            {sortOptions.map((criterion) => {
-              const active = sortField === criterion.key;
-              const effectiveDir: SplitSortDirection = active
-                ? sortDirection
-                : criterion.defaultDir ?? 'asc';
-              const dirLabel =
-                effectiveDir === 'asc'
-                  ? criterion.ascLabel || 'Crescente'
-                  : criterion.descLabel || 'Decrescente';
-
-              return (
-                <div
-                  key={criterion.key}
-                  className={`w-full min-h-[50px] pl-3.5 pr-2 rounded-2xl flex items-center justify-between gap-2 transition-colors ${
-                    active
-                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-100 border border-amber-300/80 dark:border-amber-500/40'
-                      : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/70 dark:border-spesa-border'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      if (!active) {
-                        onChangeSortKey(criterion.key, effectiveDir);
-                      }
-                    }}
-                    className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 text-sm font-semibold text-left"
-                  >
-                    <span>{criterion.label}</span>
-                    {active && (
-                      <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      if (active) {
-                        onToggleSortDirection();
-                      } else {
-                        const nextDir = effectiveDir === 'asc' ? 'desc' : 'asc';
-                        onChangeSortKey(criterion.key, nextDir);
-                      }
-                    }}
-                    aria-label={`Inverti ordine ${criterion.label}`}
-                    className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
-                      active
-                        ? 'bg-white/90 dark:bg-spesa-card/90 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/35'
-                        : 'text-slate-500 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-spesa-card/60'
-                    }`}
-                  >
-                    {effectiveDir === 'asc' ? (
-                      <ArrowUp className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{dirLabel}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <SettingsSortList
+            value={sortField}
+            direction={sortDirection}
+            options={sortOptions.map((criterion) => ({
+              key: criterion.key,
+              label: criterion.label,
+              defaultDir: criterion.defaultDir ?? 'asc',
+              ascLabel: criterion.ascLabel || 'Crescente',
+              descLabel: criterion.descLabel || 'Decrescente',
+            }))}
+            accent="amber"
+            onSelect={(key, nextDir) => {
+              if (key === sortField) {
+                if (nextDir !== sortDirection) onToggleSortDirection();
+              } else {
+                onChangeSortKey(key, nextDir);
+              }
+            }}
+          />
         </div>
 
         {hasActiveFilters && (
@@ -1845,47 +1702,20 @@ export function RecipesMobileView({
             )}
           </form>
 
-          {!searchFocused && (
-            <>
-              <button
-                type="button"
-                data-bar-action="true"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setShowFilterSheet(true);
-                }}
-                aria-label="Filtra e ordina ricette"
-                className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
-                  hasActiveFilters
-                    ? 'bg-amber-500/18 dark:bg-amber-400/20 border-amber-400/60 dark:border-amber-400/40 text-amber-900 dark:text-amber-100'
-                    : 'bg-white/70 dark:bg-spesa-subtle/75 border-slate-200/80 dark:border-white/[0.14] text-slate-800 dark:text-stone-100'
-                }`}
-              >
-                {hasActiveFilters ? (
-                  <Tag className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
-                )}
-                <span className="truncate">{bottomFilterLabel}</span>
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
-              </button>
-
-              {!readOnly && (
-                <button
-                  type="button"
-                  data-bar-action="true"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onOpenNewForm();
-                  }}
-                  aria-label="Aggiungi nuova ricetta"
-                  title="Nuova ricetta"
-                  className="shrink-0 w-9 h-9 rounded-full bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              )}
-            </>
+          {!searchFocused && !readOnly && (
+            <button
+              type="button"
+              data-bar-action="true"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenNewForm();
+              }}
+              aria-label="Aggiungi nuova ricetta"
+              title="Nuova ricetta"
+              className="shrink-0 w-9 h-9 rounded-full bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 text-white inline-flex items-center justify-center shadow-xs active:scale-95 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
           )}
         </div>
       </div>
@@ -2315,7 +2145,6 @@ export function RecipesMobileView({
         );
       })()}
 
-      {filterSheetNode}
       {settingsSheetNode}
       {actionSheetNode}
       {readerSheetNode}
