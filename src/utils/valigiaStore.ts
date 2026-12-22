@@ -191,6 +191,16 @@ export function compareValigiaSeasons(a: ValigiaSeason, b: ValigiaSeason): numbe
   return (SEASON_ORDER_INDEX[a] ?? 9) - (SEASON_ORDER_INDEX[b] ?? 9);
 }
 
+/**
+ * Restituisce la stagione predefinita della valigia in base alla data corrente:
+ * - Aprile–Settembre (mesi 3..8): 'estiva'
+ * - Ottobre–Marzo: 'invernale'
+ */
+export function getDefaultValigiaSeasonByDate(date: Date = new Date()): 'estiva' | 'invernale' {
+  const month = date.getMonth();
+  return month >= 3 && month <= 8 ? 'estiva' : 'invernale';
+}
+
 export function doesItemBelongToSuitcase(
   item: Pick<ValigiaItem, 'season'>,
   suitcase: ValigiaSuitcaseFilter

@@ -2,7 +2,9 @@ import JSZip from 'jszip';
 import { BillRecord, TariBillRecord, WaterBillRecord } from '../types/home';
 import { ParsedReadingInput, parseEDistribuzioneCsv } from './edistribuzioneCsv';
 import {
+  buildBillIdentityKeySet,
   extractPdfTextFromBytes,
+  getBillImportIdentityKeys,
   parseEdisonPdfText,
   parseGenericElectricityPdfText,
   parseGenericWaterPdfText,
@@ -45,16 +47,31 @@ export interface GmailScanOptions {
   existingElectricityInvoices?: Set<string>;
   existingWaterInvoices?: Set<string>;
   existingTariNotices?: Set<string>;
+  existingElectricityBills?: BillRecord[];
+  existingWaterBills?: WaterBillRecord[];
+  existingTariBills?: TariBillRecord[];
 }
 
 export interface GmailScanResult {
   readings: ParsedReadingInput[];
   ignoredReadingsCount: number;
+  ignoredBillsCount: number;
   electricityBills: BillRecord[];
   waterBills: Omit<WaterBillRecord, 'id'>[];
   tariBills: Omit<TariBillRecord, 'id'>[];
   pdfAttachments: GmailPdfAttachment[];
   processedMessages: GmailProcessedMessage[];
+}
+
+async function fingerprintPdfBytes(bytes: Uint8Array): Promise<string | undefined> {
+  if (!globalThis.crypto?.subtle) return undefined;
+  try {
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return undefined;
+  }
 }
 
 interface GmailMessagePart {
@@ -185,6 +202,7 @@ export async function scanGmailInbox(
     return {
       readings: [],
       ignoredReadingsCount: 0,
+      ignoredBillsCount: 0,
       electricityBills: [],
       waterBills: [],
       tariBills: [],
@@ -195,6 +213,16 @@ export async function scanGmailInbox(
 
   const readingsByDate = new Map<string, ParsedReadingInput>();
   let ignoredReadingsCount = 0;
+  let ignoredBillsCount = 0;
+  const seenElecKeys = buildBillIdentityKeySet(
+    (options.existingElectricityBills || []).map((data) => ({ kind: 'luce' as const, data }))
+  );
+  const seenWaterKeys = buildBillIdentityKeySet(
+    (options.existingWaterBills || []).map((data) => ({ kind: 'acqua' as const, data }))
+  );
+  const seenTariKeys = buildBillIdentityKeySet(
+    (options.existingTariBills || []).map((data) => ({ kind: 'tari' as const, data }))
+  );
   const elecByInvoice = new Map<string, BillRecord>();
   const waterByInvoice = new Map<string, Omit<WaterBillRecord, 'id'>>();
   const tariByNotice = new Map<string, Omit<TariBillRecord, 'id'>>();
@@ -280,7 +308,8 @@ export async function scanGmailInbox(
           if (!isValidPdfBytes(bytes)) {
             continue;
           }
-          const pdfText = await extractPdfTextFromBytes(bytes.slice(), 6);
+          const sourceFileFingerprint = await fingerprintPdfBytes(bytes);
+          const pdfText = await extractPdfTextFromBytes(bytes.slice(), 10);
           const hay = `${from}\n${subject}\n${lowerName}\n${pdfText.slice(0, 3500)}`.toLowerCase();
           const safeFileName = att.filename || 'bolletta.pdf';
 
@@ -316,42 +345,78 @@ export async function scanGmailInbox(
                 const generic = parseGenericElectricityPdfText(pdfText, safeFileName);
                 return generic.confidence !== 'manuale' ? generic.bill : null;
               })();
-            if (bill && !options.existingElectricityInvoices?.has(bill.invoiceNumber.trim())) {
-              elecByInvoice.set(bill.invoiceNumber, bill);
-              pdfByKey.set(getElectricityBillFileKey(bill.invoiceNumber), {
-                key: getElectricityBillFileKey(bill.invoiceNumber),
-                bytes,
-                fileName: safeFileName,
-                mimeType: 'application/pdf',
+            if (bill) {
+              const keys = getBillImportIdentityKeys({
+                kind: 'luce',
+                data: bill,
+                sourceFileFingerprint,
               });
-              msgElecCount++;
+              const legacyMatch = Boolean(
+                options.existingElectricityInvoices?.has(bill.invoiceNumber.trim())
+              );
+              if (legacyMatch || keys.some((k) => seenElecKeys.has(k))) {
+                ignoredBillsCount++;
+              } else {
+                keys.forEach((k) => seenElecKeys.add(k));
+                elecByInvoice.set(bill.invoiceNumber, bill);
+                pdfByKey.set(getElectricityBillFileKey(bill.invoiceNumber), {
+                  key: getElectricityBillFileKey(bill.invoiceNumber),
+                  bytes,
+                  fileName: safeFileName,
+                  mimeType: 'application/pdf',
+                });
+                msgElecCount++;
+              }
             }
           } else if (isWaterCandidate) {
             const parsedWater = parseGenericWaterPdfText(pdfText, safeFileName);
-            if (
-              parsedWater.confidence !== 'manuale' &&
-              !options.existingWaterInvoices?.has(parsedWater.bill.invoiceNumber.trim())
-            ) {
-              waterByInvoice.set(parsedWater.bill.invoiceNumber, parsedWater.bill);
-              pdfByKey.set(getWaterBillFileKey(parsedWater.bill.invoiceNumber), {
-                key: getWaterBillFileKey(parsedWater.bill.invoiceNumber),
-                bytes,
-                fileName: safeFileName,
-                mimeType: 'application/pdf',
+            if (parsedWater.confidence !== 'manuale') {
+              const keys = getBillImportIdentityKeys({
+                kind: 'acqua',
+                data: parsedWater.bill,
+                sourceFileFingerprint,
               });
-              msgWaterCount++;
+              const legacyMatch = Boolean(
+                options.existingWaterInvoices?.has(parsedWater.bill.invoiceNumber.trim())
+              );
+              if (legacyMatch || keys.some((k) => seenWaterKeys.has(k))) {
+                ignoredBillsCount++;
+              } else {
+                keys.forEach((k) => seenWaterKeys.add(k));
+                waterByInvoice.set(parsedWater.bill.invoiceNumber, parsedWater.bill);
+                pdfByKey.set(getWaterBillFileKey(parsedWater.bill.invoiceNumber), {
+                  key: getWaterBillFileKey(parsedWater.bill.invoiceNumber),
+                  bytes,
+                  fileName: safeFileName,
+                  mimeType: 'application/pdf',
+                });
+                msgWaterCount++;
+              }
             }
           } else if (isTariCandidate) {
             const tari = parseTariPdfText(pdfText, subject, date);
-            if (tari && !options.existingTariNotices?.has(tari.noticeNumber.trim())) {
-              tariByNotice.set(tari.noticeNumber, tari);
-              pdfByKey.set(getTariBillFileKey(tari.noticeNumber), {
-                key: getTariBillFileKey(tari.noticeNumber),
-                bytes,
-                fileName: safeFileName,
-                mimeType: 'application/pdf',
+            if (tari) {
+              const keys = getBillImportIdentityKeys({
+                kind: 'tari',
+                data: tari,
+                sourceFileFingerprint,
               });
-              msgTariCount++;
+              const legacyMatch = Boolean(
+                options.existingTariNotices?.has(tari.noticeNumber.trim())
+              );
+              if (legacyMatch || keys.some((k) => seenTariKeys.has(k))) {
+                ignoredBillsCount++;
+              } else {
+                keys.forEach((k) => seenTariKeys.add(k));
+                tariByNotice.set(tari.noticeNumber, tari);
+                pdfByKey.set(getTariBillFileKey(tari.noticeNumber), {
+                  key: getTariBillFileKey(tari.noticeNumber),
+                  bytes,
+                  fileName: safeFileName,
+                  mimeType: 'application/pdf',
+                });
+                msgTariCount++;
+              }
             }
           }
         }
@@ -381,6 +446,7 @@ export async function scanGmailInbox(
   return {
     readings: Array.from(readingsByDate.values()),
     ignoredReadingsCount,
+    ignoredBillsCount,
     electricityBills: Array.from(elecByInvoice.values()),
     waterBills: Array.from(waterByInvoice.values()),
     tariBills: Array.from(tariByNotice.values()),

@@ -167,7 +167,7 @@ interface GroceryMobileViewProps {
   onEnsureInShoppingList: (item: GroceryProduct) => void;
   onAddQuickItem: (rawName: string) => boolean;
   onRemoveQuickItem: (quickId: string) => void;
-  onOpenNewFormWithPrefill: (prefillName: string, quickId?: string) => void;
+  onOpenNewFormWithPrefill: (prefillName: string, quickId?: string, cartId?: string) => void;
   onOpenEditForm: (
     item: GroceryProduct,
     options?: {
@@ -6242,7 +6242,7 @@ export function GroceryMobileView({
                               Object.keys(initOpts).length > 0 ? initOpts : undefined
                             );
                           } else {
-                            onOpenNewFormWithPrefill(cartItem.name);
+                            onOpenNewFormWithPrefill(cartItem.name, undefined, cartItem.id);
                           }
                         };
 

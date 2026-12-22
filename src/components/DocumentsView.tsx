@@ -132,6 +132,7 @@ import {
 } from '../utils/vaultCrypto';
 import {
   BillImportIdentityCandidate,
+  DuplicateBillError,
   extractPdfTextAndMetadataFromBytes,
   extractPdfTextFromBytes,
   fingerprintBillFile,
@@ -2970,7 +2971,15 @@ export function DocumentsView({
       if (!onAddElectricityBill || baseData.totalPaid <= 0) {
         return { saved: false, label: 'Documenti', detail: 'Importo luce non leggibile: salvata nei documenti.' };
       }
-      await onAddElectricityBill(baseData, file);
+      try {
+        await onAddElectricityBill(baseData, file);
+      } catch (err) {
+        if (err instanceof DuplicateBillError) {
+          keys.forEach((k) => seenBillKeys.add(k));
+          return { saved: false, duplicate: true, label: 'Bollette Luce & Documenti', detail: `Fattura #${baseData.invoiceNumber} già presente.` };
+        }
+        throw err;
+      }
       keys.forEach((k) => seenBillKeys.add(k));
       return {
         saved: true,
@@ -3012,7 +3021,15 @@ export function DocumentsView({
       if (!onAddWaterBill || baseData.totalPaid <= 0) {
         return { saved: false, label: 'Documenti', detail: 'Importo acqua non leggibile: salvata nei documenti.' };
       }
-      await onAddWaterBill(baseData, file);
+      try {
+        await onAddWaterBill(baseData, file);
+      } catch (err) {
+        if (err instanceof DuplicateBillError) {
+          keys.forEach((k) => seenBillKeys.add(k));
+          return { saved: false, duplicate: true, label: 'Bollette Acqua & Documenti', detail: `Fattura #${baseData.invoiceNumber} già presente.` };
+        }
+        throw err;
+      }
       keys.forEach((k) => seenBillKeys.add(k));
       return {
         saved: true,
@@ -3059,7 +3076,15 @@ export function DocumentsView({
     if (!onAddTariBill || baseData.totalPaid <= 0) {
       return { saved: false, label: 'Documenti', detail: 'Importo TARI non leggibile: salvato nei documenti.' };
     }
-    await onAddTariBill(baseData, file);
+    try {
+      await onAddTariBill(baseData, file);
+    } catch (err) {
+      if (err instanceof DuplicateBillError) {
+        keys.forEach((k) => seenBillKeys.add(k));
+        return { saved: false, duplicate: true, label: 'Bollette TARI & Documenti', detail: `Avviso #${baseData.noticeNumber} già presente.` };
+      }
+      throw err;
+    }
     keys.forEach((k) => seenBillKeys.add(k));
     return {
       saved: true,

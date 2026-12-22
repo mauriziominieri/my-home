@@ -190,6 +190,7 @@ export function ClimateAutopilotCard({
   const [saving, setSaving] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isPresenceMode = isPresenceScheduleDate(startDate);
 
@@ -244,6 +245,7 @@ export function ClimateAutopilotCard({
     setNotes(base?.notes || '');
     setShowEditor(true);
     setFeedback(null);
+    setErrorMsg(null);
   }
 
   function stepTemp(delta: number) {
@@ -308,6 +310,7 @@ export function ClimateAutopilotCard({
 
       setSaving(true);
       setFeedback(null);
+      setErrorMsg(null);
       try {
         await onActivateAutopilot({
           mode,
@@ -327,6 +330,10 @@ export function ClimateAutopilotCard({
         setFeedback(
           `Impianto acceso dal ${formatReadingDate(startDate)} con modalità Presenza / Assenza: verrà copiata ogni giorno finché non spegni o modifichi.`
         );
+      } catch {
+        setErrorMsg(
+          'Salvataggio non riuscito sul database. Verifica la connessione e riprova.'
+        );
       } finally {
         setSaving(false);
       }
@@ -338,6 +345,7 @@ export function ClimateAutopilotCard({
 
     setSaving(true);
     setFeedback(null);
+    setErrorMsg(null);
     try {
       await onActivateAutopilot({
         mode,
@@ -354,6 +362,10 @@ export function ClimateAutopilotCard({
       setFeedback(
         `Impianto acceso dal ${formatReadingDate(startDate)}: questa combinazione verrà copiata automaticamente ogni giorno finché non spegni o modifichi.`
       );
+    } catch {
+      setErrorMsg(
+        'Salvataggio non riuscito sul database. Verifica la connessione e riprova.'
+      );
     } finally {
       setSaving(false);
     }
@@ -365,6 +377,7 @@ export function ClimateAutopilotCard({
     const isPA = isPresenceScheduleSession(effectiveTodayConfig);
     setSaving(true);
     setFeedback(null);
+    setErrorMsg(null);
     try {
       await onActivateAutopilot({
         mode: effectiveTodayConfig.mode,
@@ -381,6 +394,10 @@ export function ClimateAutopilotCard({
         notes: effectiveTodayConfig.notes,
       });
       setFeedback('Combinazione di oggi sincronizzata anche per tutti i giorni successivi.');
+    } catch {
+      setErrorMsg(
+        'Sincronizzazione non riuscita sul database. Verifica la connessione e riprova.'
+      );
     } finally {
       setSaving(false);
     }
@@ -392,6 +409,7 @@ export function ClimateAutopilotCard({
     const isPA = isPresenceScheduleSession(autopilot);
     setSaving(true);
     setFeedback(null);
+    setErrorMsg(null);
     try {
       await onActivateAutopilot({
         mode: autopilot.mode,
@@ -410,6 +428,10 @@ export function ClimateAutopilotCard({
       setFeedback(
         `Impianto riacceso da oggi (${formatReadingDate(todayIso)}) con la stessa combinazione.`
       );
+    } catch {
+      setErrorMsg(
+        'Riaccensione non riuscita sul database. Verifica la connessione e riprova.'
+      );
     } finally {
       setSaving(false);
     }
@@ -418,6 +440,7 @@ export function ClimateAutopilotCard({
   async function handleTurnOff(removeToday: boolean) {
     setTurningOff(true);
     setFeedback(null);
+    setErrorMsg(null);
     try {
       await onTurnOffAutopilot(removeToday);
       setShowEditor(false);
@@ -425,6 +448,10 @@ export function ClimateAutopilotCard({
         removeToday
           ? 'Impianto spento e voce automatica di oggi rimossa. Nessuna copia nei prossimi giorni.'
           : 'Impianto spento: lo storico salvato resta intatto e da domani non verrà più copiata nessuna accensione.'
+      );
+    } catch {
+      setErrorMsg(
+        'Spegnimento non riuscito sul database. Verifica la connessione e riprova.'
       );
     } finally {
       setTurningOff(false);
@@ -635,6 +662,13 @@ export function ClimateAutopilotCard({
             </div>
           )}
         </div>
+
+        {errorMsg && (
+          <div className="bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
+            <PowerOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {feedback && (
           <div className="bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-xl px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
@@ -1035,6 +1069,13 @@ export function ClimateAutopilotCard({
                   className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
                 />
               </div>
+              {/* Error banner inside modal if save fails */}
+              {errorMsg && (
+                <div className="bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 rounded-xl px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
+                  <PowerOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
             </div>
 
             {/* Sticky Bottom Footer */}

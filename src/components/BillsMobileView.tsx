@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Download,
   Droplets,
   ExternalLink,
@@ -64,20 +65,15 @@ import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboard
 import { ReorderableDragState } from '../hooks/useReorderableSections';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import {
-  BillContextualBanner,
   BillIngestionScope,
   WaterBillExplainerCard,
 } from './BillIngestionGuide';
 import { SwipeableSheet } from './SwipeableSheet';
 import { SortState } from './SortableHeader';
-import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import {
-  AllBillsSortField,
   AllBillsSortKey,
-  allBillsSortToParts,
   GroupedUtilityId,
   MobileBillActionTarget,
-  partsToAllBillsSort,
   SupplierOfferSummary,
   UnifiedOverviewBillItem,
   UtilityTab,
@@ -527,7 +523,7 @@ export function BillsMobileView({
   buildGseSharePayload,
 }: BillsMobileViewProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [activeSheet, setActiveSheet] = useState<'filter' | 'add' | null>(null);
+  const [activeSheet, setActiveSheet] = useState<'filter' | 'add' | 'section' | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [layoutMode, setLayoutMode] = useState<MobileBillsLayoutMode>(
@@ -535,6 +531,12 @@ export function BillsMobileView({
   );
   const layoutModeRef = useRef(layoutMode);
   layoutModeRef.current = layoutMode;
+
+  const [showKpis, setShowKpis] = useState<boolean>(
+    () => getAppSettings().billsMobileShowKpis
+  );
+  const showKpisRef = useRef(showKpis);
+  showKpisRef.current = showKpis;
 
   const [showGuides, setShowGuides] = useState<boolean>(
     () => getAppSettings().billsMobileShowGuides
@@ -546,6 +548,9 @@ export function BillsMobileView({
     return subscribeAppSettings((nextSettings) => {
       if (nextSettings.billsMobileLayout !== layoutModeRef.current) {
         setLayoutMode(nextSettings.billsMobileLayout);
+      }
+      if (nextSettings.billsMobileShowKpis !== showKpisRef.current) {
+        setShowKpis(nextSettings.billsMobileShowKpis);
       }
       if (nextSettings.billsMobileShowGuides !== showGuidesRef.current) {
         setShowGuides(nextSettings.billsMobileShowGuides);
@@ -578,6 +583,15 @@ export function BillsMobileView({
     setLayoutMode(next);
     if (getAppSettings().billsMobileLayout !== next) {
       updateAppSettings({ billsMobileLayout: next });
+    }
+  }
+
+  function toggleShowKpis() {
+    triggerHaptic('selection');
+    const next = !showKpisRef.current;
+    setShowKpis(next);
+    if (getAppSettings().billsMobileShowKpis !== next) {
+      updateAppSettings({ billsMobileShowKpis: next });
     }
   }
 
@@ -919,33 +933,157 @@ export function BillsMobileView({
     closeDrawer();
   }
 
-  const renderKindIconTile = (kind: 'luce' | 'acqua' | 'tari' | 'gse') => {
+  const renderKindIconTile = (
+    kind: 'luce' | 'acqua' | 'tari' | 'gse',
+    warn = false
+  ) => {
     switch (kind) {
       case 'luce':
         return (
-          <div className="w-10 h-10 rounded-xl bg-sky-500/12 dark:bg-sky-400/15 border border-sky-200/70 dark:border-sky-400/20 flex items-center justify-center shrink-0">
-            <Zap className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500/18 to-sky-400/10 dark:from-sky-400/25 dark:to-sky-500/12 border border-sky-300/70 dark:border-sky-400/35 flex items-center justify-center shrink-0">
+            <Zap className="w-[18px] h-[18px] text-sky-700 dark:text-sky-300" />
           </div>
         );
       case 'acqua':
         return (
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/12 dark:bg-cyan-400/15 border border-cyan-200/70 dark:border-cyan-400/20 flex items-center justify-center shrink-0">
-            <Droplets className="w-4.5 h-4.5 text-cyan-600 dark:text-cyan-400" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/18 to-cyan-400/10 dark:from-cyan-400/25 dark:to-cyan-500/12 border border-cyan-300/70 dark:border-cyan-400/35 flex items-center justify-center shrink-0">
+            <Droplets className="w-[18px] h-[18px] text-cyan-700 dark:text-cyan-300" />
           </div>
         );
       case 'tari':
         return (
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/12 dark:bg-indigo-400/15 border border-indigo-200/70 dark:border-indigo-400/20 flex items-center justify-center shrink-0">
-            <Receipt className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
+          <div
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              warn
+                ? 'bg-gradient-to-br from-rose-500/20 to-rose-400/10 dark:from-rose-400/25 dark:to-rose-500/12 border-rose-300/80 dark:border-rose-400/40'
+                : 'bg-gradient-to-br from-indigo-500/18 to-sky-400/10 dark:from-indigo-400/25 dark:to-sky-500/12 border-indigo-300/70 dark:border-indigo-400/35'
+            }`}
+          >
+            <Receipt
+              className={`w-[18px] h-[18px] ${
+                warn
+                  ? 'text-rose-700 dark:text-rose-300'
+                  : 'text-indigo-700 dark:text-indigo-300'
+              }`}
+            />
           </div>
         );
       case 'gse':
         return (
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/12 dark:bg-emerald-400/15 border border-emerald-200/70 dark:border-emerald-400/20 flex items-center justify-center shrink-0">
-            <Sun className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/18 to-emerald-400/10 dark:from-emerald-400/25 dark:to-emerald-500/12 border border-emerald-300/70 dark:border-emerald-400/35 flex items-center justify-center shrink-0">
+            <Sun className="w-[18px] h-[18px] text-emerald-700 dark:text-emerald-300" />
           </div>
         );
     }
+  };
+
+  const getSectionHeaderTone = (
+    kind: 'luce' | 'acqua' | 'tari' | 'gse' | 'all',
+    hasWarn = false
+  ) => {
+    if (kind === 'luce') {
+      return {
+        border: 'border-sky-200/75 dark:border-sky-500/20',
+        text: 'text-sky-700 dark:text-sky-300',
+        icon: 'text-sky-700/80 dark:text-sky-300/80',
+      };
+    }
+    if (kind === 'acqua') {
+      return {
+        border: 'border-cyan-200/75 dark:border-cyan-500/20',
+        text: 'text-cyan-700 dark:text-cyan-300',
+        icon: 'text-cyan-700/80 dark:text-cyan-300/80',
+      };
+    }
+    if (kind === 'tari') {
+      return hasWarn
+        ? {
+            border: 'border-rose-200/80 dark:border-rose-500/25',
+            text: 'text-rose-700 dark:text-rose-300',
+            icon: 'text-rose-700/80 dark:text-rose-300/80',
+          }
+        : {
+            border: 'border-indigo-200/75 dark:border-indigo-500/20',
+            text: 'text-indigo-700 dark:text-indigo-300',
+            icon: 'text-indigo-700/80 dark:text-indigo-300/80',
+          };
+    }
+    if (kind === 'gse') {
+      return {
+        border: 'border-emerald-200/75 dark:border-emerald-500/20',
+        text: 'text-emerald-700 dark:text-emerald-300',
+        icon: 'text-emerald-700/80 dark:text-emerald-300/80',
+      };
+    }
+    return {
+      border: 'border-slate-200/90 dark:border-spesa-border',
+      text: 'text-slate-600 dark:text-stone-300',
+      icon: 'text-slate-500 dark:text-stone-400',
+    };
+  };
+
+  const renderSectionHeader = (params: {
+    kind: 'luce' | 'acqua' | 'tari' | 'gse' | 'all';
+    label: string;
+    count: number;
+    totalText?: string;
+    hasWarn?: boolean;
+    collapsible?: boolean;
+    collapsed?: boolean;
+    showGrip?: boolean;
+    onClick?: () => void;
+    holdProps?: Record<string, unknown>;
+  }) => {
+    const tone = getSectionHeaderTone(params.kind, params.hasWarn);
+    const content = (
+      <>
+        <span className="flex items-center gap-1.5 min-w-0">
+          {params.showGrip && (
+            <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 shrink-0" />
+          )}
+          <span
+            className={`text-[12.5px] font-bold uppercase tracking-wide tabular-nums truncate ${tone.text}`}
+          >
+            {params.label} ({params.count})
+          </span>
+        </span>
+        <span className="flex items-center gap-2 shrink-0">
+          {params.totalText && (
+            <span className="font-mono text-[11.5px] font-medium text-slate-500 dark:text-stone-400 tabular-nums">
+              {params.totalText}
+            </span>
+          )}
+          {params.collapsible &&
+            (params.collapsed ? (
+              <ChevronDown className={`w-4 h-4 shrink-0 ${tone.icon}`} />
+            ) : (
+              <ChevronUp className={`w-4 h-4 shrink-0 ${tone.icon}`} />
+            ))}
+        </span>
+      </>
+    );
+
+    if (params.collapsible || params.onClick) {
+      return (
+        <button
+          type="button"
+          {...(params.holdProps || {})}
+          aria-expanded={params.collapsible ? !params.collapsed : undefined}
+          onClick={params.onClick}
+          className={`w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b ${tone.border} hover:opacity-80 transition-opacity active:opacity-65 cursor-pointer select-none [-webkit-touch-callout:none]`}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        className={`w-full py-2 px-0.5 flex items-center justify-between gap-2 border-b ${tone.border}`}
+      >
+        {content}
+      </div>
+    );
   };
 
   const activeYearForTab = useMemo(() => {
@@ -1014,9 +1152,24 @@ export function BillsMobileView({
   const activeSettingsOrFilterBadgeCount =
     (activeYearForTab !== 'all' ? 1 : 0) +
     (utilityTab === 'luce' && selectedBillSupplier !== 'all' ? 1 : 0) +
-    (searchQuery.trim() ? 1 : 0) +
-    (layoutMode !== 'grid' ? 1 : 0) +
-    (!showGuides ? 1 : 0);
+    (searchQuery.trim() ? 1 : 0);
+
+  const sectionSwitcherButtonClass = useMemo(() => {
+    switch (utilityTab) {
+      case 'luce':
+        return 'border-sky-300/85 dark:border-sky-500/40 bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200';
+      case 'acqua':
+        return 'border-cyan-300/85 dark:border-cyan-500/40 bg-cyan-50/90 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-200';
+      case 'tari':
+        return globalTariUnpaidCount > 0
+          ? 'border-rose-300/85 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200'
+          : 'border-indigo-300/85 dark:border-indigo-500/40 bg-indigo-50/90 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-200';
+      case 'gse':
+      case 'tutte':
+      default:
+        return 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200';
+    }
+  }, [utilityTab, globalTariUnpaidCount]);
 
   const resetActiveTabFilters = () => {
     onChangeSearchQuery('');
@@ -1277,6 +1430,39 @@ export function BillsMobileView({
     tariBill?: TariBillRecord;
   }) => {
     const itemKey = `mbill_${params.keyId}`;
+    const isUnpaidTari = Boolean(params.tariBill && !params.tariBill.paid);
+    const isPaidTari = Boolean(params.tariBill && params.tariBill.paid);
+
+    const cardSurfaceClass = isUnpaidTari
+      ? 'border-rose-300/90 dark:border-rose-500/45 bg-gradient-to-b from-rose-50/75 via-white to-white dark:from-rose-950/40 dark:via-spesa-card/95 dark:to-spesa-card/95'
+      : params.kind === 'gse'
+        ? 'border-emerald-300/65 dark:border-emerald-500/30 bg-gradient-to-b from-emerald-50/55 via-white to-white dark:from-emerald-950/25 dark:via-spesa-card/95 dark:to-spesa-card/95'
+        : 'border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95';
+
+    const cornerLabel = isUnpaidTari
+      ? 'Da pagare'
+      : isPaidTari
+        ? 'Pagato'
+        : params.kind === 'luce'
+          ? 'Luce'
+          : params.kind === 'acqua'
+            ? 'Acqua'
+            : params.kind === 'tari'
+              ? 'TARI'
+              : 'GSE';
+
+    const cornerClass = isUnpaidTari
+      ? 'bg-gradient-to-br from-rose-500 to-rose-600 text-white border-rose-600/35'
+      : isPaidTari
+        ? 'bg-emerald-600/90 dark:bg-emerald-500/85 text-white dark:text-stone-950 border-emerald-600/30'
+        : params.kind === 'luce'
+          ? 'bg-sky-50/90 dark:bg-sky-500/18 text-sky-800 dark:text-sky-200 border-sky-200/90 dark:border-sky-400/30'
+          : params.kind === 'acqua'
+            ? 'bg-cyan-50/90 dark:bg-cyan-500/18 text-cyan-800 dark:text-cyan-200 border-cyan-200/90 dark:border-cyan-400/30'
+            : params.kind === 'tari'
+              ? 'bg-indigo-50/90 dark:bg-indigo-500/18 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-400/30'
+              : 'bg-emerald-50/90 dark:bg-emerald-500/18 text-emerald-800 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-400/30';
+
     return (
       <article
         key={params.keyId}
@@ -1290,106 +1476,117 @@ export function BillsMobileView({
             onTriggerRowTap(params.actionTarget);
           }
         }}
-        className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 active:bg-slate-50 dark:active:bg-spesa-subtle/60 transition-colors cursor-pointer ${getHapticCardClass(
+        className={`relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.99] cursor-pointer ${cardSurfaceClass} ${getHapticCardClass(
           itemKey
         )}`}
       >
         {renderHoldProgressBar(itemKey)}
 
-        {renderKindIconTile(params.kind)}
+        {/* Signature Promemoria corner ribbon tag */}
+        <span
+          className={`pointer-events-none absolute top-0 left-0 z-10 px-2.5 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none ${cornerClass}`}
+        >
+          {cornerLabel}
+        </span>
 
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100 leading-snug break-words">
-            {params.title}
-          </div>
-          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-1 text-slate-500 dark:text-stone-400 tabular-nums">
-            <span>{params.subtitle}</span>
+        <div className="px-3.5 pt-7 pb-3.5 flex items-center gap-3">
+          {renderKindIconTile(params.kind, isUnpaidTari)}
 
-            {params.tariBill && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  data-no-longpress="true"
-                  disabled={readOnly || !onToggleTariPaid}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!onToggleTariPaid || readOnly) return;
-                    triggerHaptic('selection');
-                    void onToggleTariPaid(params.tariBill!);
-                  }}
-                  className={`inline-flex items-center gap-1 font-semibold transition-colors ${
-                    params.tariBill.paid
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3 h-3 shrink-0" />
-                  <span>{params.tariBill.paid ? 'Pagato' : 'Da pagare'}</span>
-                </button>
-              </>
-            )}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-snug break-words">
+              {params.title}
+            </div>
+            <div className="text-[12px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-stone-400 font-medium tabular-nums">
+              <span>{params.subtitle}</span>
 
-            {params.kind === 'gse' ? (
-              <>
-                <span aria-hidden="true">·</span>
-                {params.hasPdf ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
-                    <FileCheck2 className="w-3 h-3 shrink-0" />
-                    <span>Contabile</span>
-                  </span>
-                ) : (
-                  <span>Senza allegato</span>
-                )}
-              </>
-            ) : (
-              !readOnly &&
-              vaultMetaLoaded &&
-              !params.hasPdf && (
+              {params.tariBill && (
                 <>
                   <span aria-hidden="true">·</span>
                   <button
                     type="button"
                     data-no-longpress="true"
+                    disabled={readOnly || !onToggleTariPaid}
                     onClick={(e) => {
                       e.stopPropagation();
-                      triggerHaptic('light');
-                      onAttachPdf(params.fileKey);
+                      if (!onToggleTariPaid || readOnly) return;
+                      triggerHaptic('selection');
+                      void onToggleTariPaid(params.tariBill!);
                     }}
-                    className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0"
+                    className={`inline-flex items-center gap-1 font-semibold transition-colors ${
+                      params.tariBill.paid
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
                   >
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                    <span>Allega PDF</span>
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>{params.tariBill.paid ? 'Segna non pagato' : 'Segna pagato'}</span>
                   </button>
                 </>
-              )
-            )}
-          </div>
-        </div>
+              )}
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          <span
-            className={`font-mono text-[14px] font-bold tabular-nums ${
-              params.kind === 'gse'
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-slate-900 dark:text-stone-100'
-            }`}
-          >
-            {params.amountText}
-          </span>
-          <button
-            type="button"
-            data-no-longpress="true"
-            aria-label={`Azioni per ${params.title}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerHaptic('light');
-              onOpenActionSheet(params.actionTarget);
-            }}
-            className="min-w-[40px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-stone-500 dark:hover:text-stone-200 rounded-xl"
-          >
-            <MoreHorizontal className="w-5 h-5" />
-          </button>
+              {params.kind === 'gse' ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  {params.hasPdf ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
+                      <FileCheck2 className="w-3 h-3 shrink-0" />
+                      <span>Contabile</span>
+                    </span>
+                  ) : (
+                    <span>Senza allegato</span>
+                  )}
+                </>
+              ) : (
+                !readOnly &&
+                vaultMetaLoaded &&
+                !params.hasPdf && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      data-no-longpress="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerHaptic('light');
+                        onAttachPdf(params.fileKey);
+                      }}
+                      className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0"
+                    >
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>Allega PDF</span>
+                    </button>
+                  </>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-1 shrink-0 -mr-1">
+            <span
+              className={`font-mono text-[15px] font-bold tabular-nums leading-tight ${
+                params.kind === 'gse'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : isUnpaidTari
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : 'text-slate-900 dark:text-stone-100'
+              }`}
+            >
+              {params.amountText}
+            </span>
+            <button
+              type="button"
+              data-no-longpress="true"
+              aria-label={`Azioni per ${params.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                onOpenActionSheet(params.actionTarget);
+              }}
+              className="w-8 h-8 rounded-lg border border-slate-200/80 dark:border-spesa-border bg-slate-50/90 dark:bg-spesa-subtle/70 text-slate-500 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.94] transition-all"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </article>
     );
@@ -1409,7 +1606,9 @@ export function BillsMobileView({
       ariaLabel={
         activeSheet === 'add'
           ? 'Nuova bolletta o accredito'
-          : 'Filtra e impostazioni Bollette'
+          : activeSheet === 'section'
+            ? 'Scegli sezione utenza'
+            : 'Impostazioni Bollette'
       }
     >
       <div className="pt-3 pb-1 flex justify-center shrink-0">
@@ -1420,22 +1619,26 @@ export function BillsMobileView({
         <div className="flex items-center gap-2 min-w-0">
           {activeSheet === 'add' ? (
             <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          ) : activeSheet === 'section' ? (
+            <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           ) : (
             <Settings className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           )}
           <span className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
-            {activeSheet === 'add' ? 'Aggiungi o sincronizza' : 'Impostazioni e Filtri'}
+            {activeSheet === 'add'
+              ? 'Aggiungi o sincronizza'
+              : activeSheet === 'section'
+                ? 'Scegli utenza'
+                : 'Impostazioni Bollette'}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activeSheet === 'filter' && activeSettingsOrFilterBadgeCount > 0 && (
+          {activeSheet === 'filter' && hasActiveFilters && (
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
                 resetActiveTabFilters();
-                if (layoutMode !== 'grid') changeLayoutMode('grid');
-                if (!showGuides) toggleShowGuides();
               }}
               className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15"
             >
@@ -1452,8 +1655,110 @@ export function BillsMobileView({
         </div>
       </div>
 
-      <div className="p-4 overflow-y-auto overscroll-contain space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        {activeSheet === 'add' ? (
+      <div className="p-4 overflow-y-auto overscroll-contain space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {activeSheet === 'section' ? (
+          <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+            {(
+              [
+                {
+                  id: 'tutte' as const,
+                  label: 'Tutte le bollette',
+                  sub: `Netto ${overviewTotals.net.toFixed(0)} €`,
+                  count: totalArchiveCount,
+                  Icon: Layers,
+                  iconTone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  id: 'luce' as const,
+                  label: 'Luce',
+                  sub: `${billsTotals.total.toFixed(0)} € · ${billsTotals.kwh} kWh`,
+                  count: billsCount,
+                  Icon: Zap,
+                  iconTone: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+                },
+                {
+                  id: 'acqua' as const,
+                  label: 'Acqua',
+                  sub: `${waterTotals.total.toFixed(0)} € · ${waterTotals.mc.toFixed(1).replace('.', ',')} m³`,
+                  count: waterBillsCount,
+                  Icon: Droplets,
+                  iconTone: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400',
+                },
+                {
+                  id: 'tari' as const,
+                  label: 'TARI',
+                  sub:
+                    globalTariUnpaidCount > 0
+                      ? `${globalTariUnpaidCount} da pagare`
+                      : `${tariTotals.total.toFixed(0)} € · In regola`,
+                  subWarn: globalTariUnpaidCount > 0,
+                  count: tariBillsCount,
+                  Icon: Receipt,
+                  iconTone:
+                    globalTariUnpaidCount > 0
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                      : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
+                },
+                {
+                  id: 'gse' as const,
+                  label: 'GSE',
+                  sub: `+${gseTotals.total.toFixed(0)} € accrediti`,
+                  count: gsePaymentsCount,
+                  Icon: Sun,
+                  iconTone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+                },
+              ]
+            ).map((opt) => {
+              const active = utilityTab === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onSelectUtilityTab(opt.id);
+                    setActiveSheet(null);
+                  }}
+                  className={`w-full min-h-[58px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                    active
+                      ? 'bg-emerald-50/75 dark:bg-emerald-500/10'
+                      : 'active:bg-slate-100 dark:active:bg-spesa-subtle'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${opt.iconTone}`}
+                    >
+                      <opt.Icon className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100 truncate">
+                        {opt.label}
+                      </div>
+                      <div
+                        className={`text-xs tabular-nums truncate ${
+                          'subWarn' in opt && opt.subWarn
+                            ? 'font-semibold text-rose-600 dark:text-rose-400'
+                            : 'text-slate-500 dark:text-stone-400'
+                        }`}
+                      >
+                        {opt.sub}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-stone-400">
+                      {opt.count}
+                    </span>
+                    {active && (
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : activeSheet === 'add' ? (
           <div className="space-y-2">
             {!readOnly && canAddBill && (
               <button
@@ -1555,64 +1860,304 @@ export function BillsMobileView({
           </div>
         ) : (
           <>
-            {/* Visualizzazione Settings Group */}
+            {/* Sezione 1: Riepilogo compatto */}
             <div className="space-y-1.5">
-              <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
-                Visualizzazione
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Riepilogo
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border px-3.5 py-3 space-y-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-xs font-medium text-slate-500 dark:text-stone-400">
+                    Spesa netta casa
+                  </span>
+                  <span className="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-stone-50">
+                    {overviewTotals.net.toFixed(2).replace('.', ',')} €
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
+                  <span>{totalArchiveCount} movimenti</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Uscite {overviewTotals.expenses.toFixed(0)} €</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                    GSE +{overviewTotals.credits.toFixed(0)} €
+                  </span>
+                  {globalTariUnpaidCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          onSelectUtilityTab('tari');
+                          setActiveSheet(null);
+                        }}
+                        className="font-semibold text-rose-600 dark:text-rose-400"
+                      >
+                        {globalTariUnpaidCount} TARI da pagare
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Sezione 2: Azioni e guide (spostate dall'alto) */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Azioni e guide
               </div>
               <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
-                <div className="px-3.5 py-3 space-y-2.5">
+                {!readOnly && onConnectGmail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setActiveSheet(null);
+                      onConnectGmail();
+                    }}
+                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                        <Mail className="w-[18px] h-[18px]" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                          {isGmailConnected
+                            ? 'Sincronizza Gmail ora'
+                            : 'Collega Gmail e sincronizza'}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400">
+                          Scansiona la INBOX per nuove bollette
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActiveSheet(null);
+                    onOpenIngestionGuide(utilityTab);
+                  }}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-slate-200/70 dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 flex items-center justify-center shrink-0">
-                      {layoutMode === 'grid' ? (
-                        <LayoutGrid className="w-[18px] h-[18px]" />
-                      ) : (
-                        <List className="w-[18px] h-[18px]" />
-                      )}
+                    <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <HelpCircle className="w-[18px] h-[18px]" />
                     </span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        Formato indicatori KPI
+                        Come arrivano le bollette
                       </div>
                       <div className="text-xs text-slate-500 dark:text-stone-400">
-                        Griglia o elenco compatto
+                        Gmail, mittenti e importazione manuale
                       </div>
                     </div>
                   </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                </button>
 
-                  <div
-                    className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
-                    role="group"
-                    aria-label="Formato indicatori KPI"
+                {!readOnly && waterBillsCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={repairingWaterPeriods}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      void onRepairWaterPeriods();
+                    }}
+                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors disabled:opacity-50"
                   >
-                    <button
-                      type="button"
-                      onClick={() => changeLayoutMode('grid')}
-                      aria-pressed={layoutMode === 'grid'}
-                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                        layoutMode === 'grid'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-stone-300'
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                        {repairingWaterPeriods ? (
+                          <Loader2 className="w-[18px] h-[18px] animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-[18px] h-[18px]" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                          Analizza periodi Acqua
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400">
+                          Riallinea dai PDF archiviati
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                  </button>
+                )}
+
+                {!readOnly && tariBillsCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={repairingTariNotices}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      void onRepairTariNotices();
+                    }}
+                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors disabled:opacity-50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                        {repairingTariNotices ? (
+                          <Loader2 className="w-[18px] h-[18px] animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-[18px] h-[18px]" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                          Analizza avvisi TARI
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-stone-400">
+                          Riallinea dai PDF archiviati
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Sezione 3: Visualizzazione (salvata per tutti i dispositivi) */}
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500">
+                Visualizzazione
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showKpis}
+                  onClick={toggleShowKpis}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        showKpis
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
                       }`}
                     >
-                      <LayoutGrid className="w-4 h-4 shrink-0" />
-                      <span>Griglia</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => changeLayoutMode('list')}
-                      aria-pressed={layoutMode === 'list'}
-                      className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
-                        layoutMode === 'list'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-stone-300'
-                      }`}
-                    >
-                      <List className="w-4 h-4 shrink-0" />
-                      <span>Elenco</span>
-                    </button>
+                      <LayoutGrid className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Mostra riepilogo e KPI in alto
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Riquadri spesa, consumi e GSE sopra la lista
+                      </div>
+                    </div>
                   </div>
-                </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      showKpis
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        showKpis ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {showKpis && (
+                  <div className="px-3.5 py-3 space-y-2.5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-stone-400">
+                      Formato riquadri KPI
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl"
+                      role="group"
+                      aria-label="Formato riquadri KPI"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => changeLayoutMode('grid')}
+                        aria-pressed={layoutMode === 'grid'}
+                        className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                          layoutMode === 'grid'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-stone-300'
+                        }`}
+                      >
+                        <LayoutGrid className="w-4 h-4 shrink-0" />
+                        <span>Griglia</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => changeLayoutMode('list')}
+                        aria-pressed={layoutMode === 'list'}
+                        className={`min-h-[40px] px-3 rounded-lg inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                          layoutMode === 'list'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-stone-300'
+                        }`}
+                      >
+                        <List className="w-4 h-4 shrink-0" />
+                        <span>Elenco</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={groupAllBills}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onToggleGroupAllBills();
+                  }}
+                  className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-slate-100 dark:active:bg-spesa-subtle transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        groupAllBills
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-slate-200/70 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300'
+                      }`}
+                    >
+                      <Layers className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
+                        Raggruppa per utenza
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-stone-400">
+                        Divide Luce, Acqua, TARI e GSE in sezioni
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
+                      groupAllBills
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-spesa-control'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        groupAllBills ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
 
                 <button
                   type="button"
@@ -1633,10 +2178,10 @@ export function BillsMobileView({
                     </span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 dark:text-stone-100">
-                        Schede guida e spiegazioni
+                        Schede guida in fondo
                       </div>
                       <div className="text-xs text-slate-500 dark:text-stone-400">
-                        Banner Gmail e guide contatore/tariffe
+                        Spiegazioni su Luce, Acqua e impianto FV
                       </div>
                     </div>
                   </div>
@@ -1658,55 +2203,10 @@ export function BillsMobileView({
               </div>
             </div>
 
-            {/* Utility Switcher inside Sheet */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
-                Sezione utenza
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'tutte', label: 'Tutte', count: totalArchiveCount, Icon: Layers },
-                    { id: 'luce', label: 'Luce', count: billsCount, Icon: Zap },
-                    { id: 'acqua', label: 'Acqua', count: waterBillsCount, Icon: Droplets },
-                    { id: 'tari', label: 'TARI', count: tariBillsCount, Icon: Receipt },
-                    { id: 'gse', label: 'GSE', count: gsePaymentsCount, Icon: Sun },
-                  ] as const
-                ).map((item) => {
-                  const active = utilityTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        onSelectUtilityTab(item.id);
-                      }}
-                      className={`min-h-[44px] px-3 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
-                        item.id === 'tutte' ? 'col-span-2' : ''
-                      } ${
-                        active
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-100 border border-emerald-400/70 dark:border-emerald-400/45'
-                          : 'bg-slate-50 dark:bg-spesa-canvas/65 text-slate-800 dark:text-stone-200 border border-slate-200/80 dark:border-spesa-border'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 truncate">
-                        <item.Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </span>
-                      <span className="font-mono text-xs tabular-nums opacity-75">
-                        {item.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Year Filter Chips */}
+            {/* Sezione 4: Filtri (sessione corrente) */}
             {availableYearsForTab.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                   Anno · {activeTabLabel}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1745,10 +2245,9 @@ export function BillsMobileView({
               </div>
             )}
 
-            {/* Supplier Filter (only in Luce) */}
             {utilityTab === 'luce' && billSuppliers.length > 1 && (
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                   Fornitore Luce
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1787,9 +2286,9 @@ export function BillsMobileView({
               </div>
             )}
 
-            {/* Sort Options for Current Tab */}
+            {/* Sezione 5: Ordina (sessione corrente) */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1">
                 Ordina
               </div>
               {utilityTab === 'tutte' && (
@@ -1825,23 +2324,6 @@ export function BillsMobileView({
                       </button>
                     );
                   })}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onToggleGroupAllBills();
-                    }}
-                    className="w-full min-h-[46px] px-3.5 rounded-2xl bg-slate-100 dark:bg-spesa-subtle border border-slate-200/70 dark:border-spesa-border flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-100 mt-1"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>Raggruppa per utenza</span>
-                    </span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                      {groupAllBills ? 'Attivo' : 'Spento'}
-                    </span>
-                  </button>
                 </div>
               )}
 
@@ -1980,22 +2462,6 @@ export function BillsMobileView({
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet(null);
-                onOpenIngestionGuide(utilityTab);
-              }}
-              className="w-full min-h-[46px] px-3.5 rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50 dark:bg-spesa-canvas/65 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-stone-200"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                <span>Come arrivano le bollette (Gmail &amp; manuale)</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-stone-500" />
-            </button>
           </>
         )}
       </div>
@@ -2367,9 +2833,9 @@ export function BillsMobileView({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setActiveSheet('filter');
+                setActiveSheet('section');
               }}
-              aria-label="Filtra e ordina bollette"
+              aria-label="Cambia sezione utenza"
               className={`shrink-0 max-w-[116px] min-[390px]:max-w-[132px] min-h-[38px] px-2.5 min-[390px]:px-3 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold active:scale-[0.97] transition-transform ${
                 hasActiveFilters
                   ? 'bg-emerald-500/18 dark:bg-emerald-400/20 border-emerald-400/60 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-100'
@@ -2407,70 +2873,56 @@ export function BillsMobileView({
 
   return (
     <div className="md:hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))] space-y-4 select-none [-webkit-touch-callout:none]">
-      {/* ==================== NATIVE MOBILE HEADER ==================== */}
-      <header className="space-y-1 pt-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
-            Bollette
-          </h1>
+      {/* ==================== CLEAN NATIVE MOBILE HEADER (1 row like Spesa) ==================== */}
+      <header className="flex items-center justify-between gap-2 min-h-[44px]">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-none truncate">
+          Bollette
+        </h1>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenIngestionGuide(utilityTab);
-              }}
-              aria-label="Come arrivano le bollette da Gmail"
-              title="Come arrivano le bollette"
-              className="min-w-[44px] h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 text-xs font-semibold active:scale-[0.97] transition-transform"
-            >
-              <Mail className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>Gmail?</span>
-            </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('section');
+            }}
+            aria-label={`Sezione selezionata: ${activeTabLabel}. Tocca per cambiare`}
+            className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${sectionSwitcherButtonClass}`}
+          >
+            {utilityTab === 'luce' ? (
+              <Zap className="w-4 h-4 shrink-0" />
+            ) : utilityTab === 'acqua' ? (
+              <Droplets className="w-4 h-4 shrink-0" />
+            ) : utilityTab === 'tari' ? (
+              <Receipt className="w-4 h-4 shrink-0" />
+            ) : utilityTab === 'gse' ? (
+              <Sun className="w-4 h-4 shrink-0" />
+            ) : (
+              <Layers className="w-4 h-4 shrink-0" />
+            )}
+            <span className="uppercase tracking-wide">{activeTabLabel}</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('filter');
-              }}
-              aria-label="Impostazioni e filtri Bollette"
-              className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 active:scale-[0.97] transition-transform"
-            >
-              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
-              {activeSettingsOrFilterBadgeCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
-                  aria-hidden="true"
-                >
-                  {activeSettingsOrFilterBadgeCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Crisp 1-Line Summary */}
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-0.5 text-xs text-slate-500 dark:text-stone-400 tabular-nums">
-          <span>{totalArchiveCount} movimenti</span>
-          <span aria-hidden="true">·</span>
-          <span>Netto {overviewTotals.net.toFixed(0)} €</span>
-          {globalTariUnpaidCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onSelectUtilityTab('tari');
-                }}
-                className="font-semibold text-rose-600 dark:text-rose-400"
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveSheet('filter');
+            }}
+            aria-label="Impostazioni Bollette"
+            className="relative w-11 h-11 inline-flex items-center justify-center rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200 shrink-0 active:scale-[0.97] transition-transform"
+          >
+            <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+            {activeSettingsOrFilterBadgeCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+                aria-hidden="true"
               >
-                {globalTariUnpaidCount} TARI da pagare
-              </button>
-            </>
-          )}
+                {activeSettingsOrFilterBadgeCount}
+              </span>
+            )}
+          </button>
         </div>
       </header>
 
@@ -2505,8 +2957,48 @@ export function BillsMobileView({
         </div>
       )}
 
-      {/* ==================== HERO BENTO KPI STRIP (GRIGLIA / ELENCO) ==================== */}
-      {heroKpiCards.length > 0 && (
+      {/* Compact escape chip ONLY when session filters are active */}
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          <div className="min-w-0 inline-flex items-stretch rounded-xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActiveSheet('filter');
+              }}
+              className="min-w-0 min-h-[32px] px-2.5 text-[11.5px] font-semibold inline-flex items-center gap-1.5"
+            >
+              <Tag className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {[
+                  activeYearForTab !== 'all' ? `Anno ${activeYearForTab}` : '',
+                  utilityTab === 'luce' && selectedBillSupplier !== 'all'
+                    ? selectedBillSupplier
+                    : '',
+                  searchQuery.trim() ? `"${searchQuery.trim()}"` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                resetActiveTabFilters();
+              }}
+              aria-label="Azzera filtri"
+              className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== OPTIONAL HERO BENTO KPI STRIP (toggled in Impostazioni) ==================== */}
+      {showKpis && heroKpiCards.length > 0 && (
         <section className="space-y-2">
           {layoutMode === 'grid' ? (
             <div className="grid grid-cols-2 gap-2.5">
@@ -2624,247 +3116,14 @@ export function BillsMobileView({
         </section>
       )}
 
-      {/* ==================== WARM SEGMENTED UTILITY TAB STRIP ==================== */}
-      <div className="-mx-3 px-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/95 dark:bg-spesa-subtle/70 border border-slate-200/80 dark:border-spesa-border-strong min-w-max">
-          {(
-            [
-              { id: 'tutte', label: `Tutte · ${totalArchiveCount}` },
-              { id: 'luce', label: `Luce · ${billsCount}` },
-              { id: 'acqua', label: `Acqua · ${waterBillsCount}` },
-              {
-                id: 'tari',
-                label: `TARI · ${tariBillsCount}`,
-                dot: globalTariUnpaidCount > 0,
-              },
-              { id: 'gse', label: `GSE · ${gsePaymentsCount}` },
-            ] as const
-          ).map((tab) => {
-            const active = utilityTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  onSelectUtilityTab(tab.id);
-                }}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-50 font-bold shadow-xs'
-                    : 'text-slate-600 dark:text-stone-300 font-medium'
-                }`}
-              >
-                <span>{tab.label}</span>
-                {'dot' in tab && tab.dot && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"
-                    aria-label={`${globalTariUnpaidCount} da pagare`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ==================== ACTIVE FILTERS / CONTEXT & SPLIT SORT BAR ==================== */}
-      {(hasActiveFilters || totalArchiveCount > 0) && (
-        <div className="flex items-center justify-between gap-2">
-          {hasActiveFilters ? (
-            <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 dark:border-emerald-500/45 text-emerald-900 dark:text-emerald-100 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setActiveSheet('filter');
-                }}
-                className="min-w-0 min-h-[38px] px-3 text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {[
-                    activeYearForTab !== 'all' ? `Anno ${activeYearForTab}` : '',
-                    utilityTab === 'luce' && selectedBillSupplier !== 'all'
-                      ? selectedBillSupplier
-                      : '',
-                    searchQuery.trim() ? `"${searchQuery.trim()}"` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  resetActiveTabFilters();
-                }}
-                aria-label="Azzera filtri"
-                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-emerald-300/70 dark:border-emerald-500/30"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <span className="text-[13px] font-medium text-slate-500 dark:text-stone-400 truncate tabular-nums">
-              {utilityTab === 'tutte'
-                ? `${unifiedOverviewBills.length} movimenti`
-                : utilityTab === 'luce'
-                  ? `${sortedElecBills.length} bollette Luce`
-                  : utilityTab === 'acqua'
-                    ? `${sortedWaterBills.length} bollette Acqua`
-                    : utilityTab === 'tari'
-                      ? `${sortedTariBills.length} avvisi TARI`
-                      : `${sortedGsePayments.length} bonifici GSE`}
-            </span>
-          )}
-
-          {utilityTab === 'tutte' &&
-            (() => {
-              const parts = allBillsSortToParts(allBillsSort);
-              return (
-                <SplitSortControl
-                  value={parts.key}
-                  direction={parts.dir}
-                  options={
-                    [
-                      { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                      { key: 'amount', label: 'Importo', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                      { key: 'name', label: 'Titolo', shortLabel: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
-                    ] satisfies SplitSortOption<AllBillsSortField>[]
-                  }
-                  onOpenOptions={() => setActiveSheet('filter')}
-                  onChangeKey={(key, defaultDir) =>
-                    onChangeAllBillsSort(partsToAllBillsSort(key, defaultDir))
-                  }
-                  onToggleDirection={() =>
-                    onChangeAllBillsSort(
-                      partsToAllBillsSort(parts.key, parts.dir === 'asc' ? 'desc' : 'asc')
-                    )
-                  }
-                  ariaLabel="Ordina movimenti"
-                  size="sm"
-                />
-              );
-            })()}
-
-          {utilityTab === 'luce' && (
-            <SplitSortControl
-              value={elecSort.key}
-              direction={elecSort.dir}
-              options={
-                [
-                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                  { key: 'total', label: 'Totale €', shortLabel: 'Totale', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                  { key: 'kwh', label: 'Consumo kWh', shortLabel: 'kWh', defaultDir: 'desc', ascLabel: 'Consumo minore', descLabel: 'Consumo maggiore' },
-                ] satisfies SplitSortOption<ElecSortKey>[]
-              }
-              onOpenOptions={() => setActiveSheet('filter')}
-              onChangeKey={(key, defaultDir) => onChangeElecSort({ key, dir: defaultDir })}
-              onToggleDirection={() =>
-                onChangeElecSort({
-                  key: elecSort.key,
-                  dir: elecSort.dir === 'asc' ? 'desc' : 'asc',
-                })
-              }
-              ariaLabel="Ordina bollette luce"
-              size="sm"
-            />
-          )}
-
-          {utilityTab === 'acqua' && (
-            <SplitSortControl
-              value={waterSort.key}
-              direction={waterSort.dir}
-              options={
-                [
-                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                  { key: 'total', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                  { key: 'mc', label: 'Consumo m³', shortLabel: 'm³', defaultDir: 'desc', ascLabel: 'Consumo minore', descLabel: 'Consumo maggiore' },
-                ] satisfies SplitSortOption<WaterSortKey>[]
-              }
-              onOpenOptions={() => setActiveSheet('filter')}
-              onChangeKey={(key, defaultDir) => onChangeWaterSort({ key, dir: defaultDir })}
-              onToggleDirection={() =>
-                onChangeWaterSort({
-                  key: waterSort.key,
-                  dir: waterSort.dir === 'asc' ? 'desc' : 'asc',
-                })
-              }
-              ariaLabel="Ordina bollette acqua"
-              size="sm"
-            />
-          )}
-
-          {utilityTab === 'tari' && (
-            <SplitSortControl
-              value={tariSort.key}
-              direction={tariSort.dir}
-              options={
-                [
-                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                  { key: 'due', label: 'Scadenza', shortLabel: 'Scadenza', defaultDir: 'desc', ascLabel: 'Più vicina', descLabel: 'Più lontana' },
-                  { key: 'total', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                ] satisfies SplitSortOption<TariSortKey>[]
-              }
-              onOpenOptions={() => setActiveSheet('filter')}
-              onChangeKey={(key, defaultDir) => onChangeTariSort({ key, dir: defaultDir })}
-              onToggleDirection={() =>
-                onChangeTariSort({
-                  key: tariSort.key,
-                  dir: tariSort.dir === 'asc' ? 'desc' : 'asc',
-                })
-              }
-              ariaLabel="Ordina avvisi TARI"
-              size="sm"
-            />
-          )}
-
-          {utilityTab === 'gse' && (
-            <SplitSortControl
-              value={gseSort.key}
-              direction={gseSort.dir}
-              options={
-                [
-                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
-                  { key: 'amount', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
-                ] satisfies SplitSortOption<GseSortKey>[]
-              }
-              onOpenOptions={() => setActiveSheet('filter')}
-              onChangeKey={(key, defaultDir) => onChangeGseSort({ key, dir: defaultDir })}
-              onToggleDirection={() =>
-                onChangeGseSort({
-                  key: gseSort.key,
-                  dir: gseSort.dir === 'asc' ? 'desc' : 'asc',
-                })
-              }
-              ariaLabel="Ordina bonifici GSE"
-              size="sm"
-            />
-          )}
-        </div>
-      )}
-
-      {/* ==================== CONTEXTUAL "COME ARRIVANO" INFO STRIP ==================== */}
-      {showGuides && (
-        <BillContextualBanner
-          scope={utilityTab}
-          compact
-          warmSurface
-          onOpenGuide={(scope) => {
-            triggerHaptic('light');
-            onOpenIngestionGuide(scope);
-          }}
-        />
-      )}
+      {/* Section tabs, sort bar, and guide banner moved into Impostazioni / Header switcher */}
 
       {/* ==================== TAB CONTENT ==================== */}
       {utilityTab === 'tutte' && (
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           {unifiedOverviewBills.length === 0 ? (
-            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-10 text-center space-y-2`}>
-              <p className="text-sm font-medium text-slate-600 dark:text-stone-300">
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center space-y-2">
+              <p className="text-[13.5px] text-slate-500 dark:text-stone-400">
                 Nessuna bolletta o bonifico trovato.
               </p>
               {hasActiveFilters && (
@@ -2897,6 +3156,11 @@ export function BillsMobileView({
                 isGroupedBucket &&
                 !searchQuery.trim() &&
                 Boolean(collapsedUtilitySections[bucket.kind as GroupedUtilityId]);
+              const tariHasUnpaid =
+                bucket.kind === 'tari' &&
+                bucket.items.some(
+                  (item) => item.actionTarget.kind === 'tari' && !item.actionTarget.bill.paid
+                );
               return (
                 <section
                   key={bucket.kind}
@@ -2905,85 +3169,47 @@ export function BillsMobileView({
                       ? getGroupedSectionRef(bucket.kind)
                       : undefined
                   }
-                  className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl overflow-hidden transition-[transform,opacity] duration-200 ${
+                  className={`space-y-2.5 pt-1 transition-[transform,opacity] duration-200 ${
                     isBucketDragged ? 'opacity-40 scale-[0.985]' : ''
                   }`}
                 >
-                  <div
-                    {...(isGroupedBucket
+                  {renderSectionHeader({
+                    kind: bucket.kind,
+                    label: bucket.label,
+                    count: bucket.items.length,
+                    totalText:
+                      bucket.kind !== 'all'
+                        ? `${bucket.kind === 'gse' ? '+' : ''}${bucketTotal
+                            .toFixed(2)
+                            .replace('.', ',')} €`
+                        : undefined,
+                    hasWarn: tariHasUnpaid,
+                    collapsible: isGroupedBucket,
+                    collapsed: isBucketCollapsed,
+                    showGrip: isGroupedBucket && Boolean(groupedDragState),
+                    holdProps: isGroupedBucket
                       ? getGroupedHeaderHoldProps(bucket.kind, visibleGroupedKinds)
-                      : {})}
-                    onClick={
-                      isGroupedBucket
-                        ? () => {
-                            if (groupedSuppressClickRef.current) {
-                              groupedSuppressClickRef.current = false;
-                              return;
-                            }
-                            triggerHaptic('light');
-                            onToggleUtilitySection(bucket.kind as GroupedUtilityId);
+                      : undefined,
+                    onClick: isGroupedBucket
+                      ? () => {
+                          if (groupedSuppressClickRef.current) {
+                            groupedSuppressClickRef.current = false;
+                            return;
                           }
-                        : undefined
-                    }
-                    className={`px-3.5 py-3 bg-slate-50/85 dark:bg-spesa-canvas/65 flex items-center justify-between gap-2 ${
-                      !isBucketCollapsed ? 'border-b border-slate-100 dark:border-spesa-border' : ''
-                    } ${
-                      isGroupedBucket ? 'cursor-pointer select-none [-webkit-touch-callout:none]' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      {isGroupedBucket && Boolean(groupedDragState) && (
-                        <GripVertical className="w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0" />
-                      )}
-                      {bucket.kind === 'luce' && (
-                        <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                      )}
-                      {bucket.kind === 'acqua' && (
-                        <Droplets className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
-                      )}
-                      {bucket.kind === 'tari' && (
-                        <Receipt className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      )}
-                      {bucket.kind === 'gse' && (
-                        <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      )}
-                      <h3 className="text-[13.5px] font-bold text-slate-900 dark:text-stone-100 truncate">
-                        {bucket.label}{' '}
-                        <span className="font-mono font-normal text-slate-500 dark:text-stone-400 tabular-nums">
-                          ({bucket.items.length})
-                        </span>
-                      </h3>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {bucket.kind !== 'all' && (
-                        <span className="font-mono text-xs font-bold tabular-nums text-slate-800 dark:text-stone-200">
-                          {bucket.kind === 'gse' ? '+' : ''}
-                          {bucketTotal.toFixed(2).replace('.', ',')} €
-                        </span>
-                      )}
-                      {isGroupedBucket && (
-                        <span className="w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-stone-500">
-                          <ChevronDown
-                            className={`w-4 h-4 transition-transform ${
-                              isBucketCollapsed ? '-rotate-90' : ''
-                            }`}
-                          />
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                          triggerHaptic('light');
+                          onToggleUtilitySection(bucket.kind as GroupedUtilityId);
+                        }
+                      : undefined,
+                  })}
 
                   {!isBucketCollapsed && (
-                    <div className="divide-y divide-slate-100 dark:divide-spesa-border/80">
+                    <div className="grid grid-cols-1 gap-3">
                       {bucket.items.map((item) =>
                         renderMobileBillCardRow({
                           keyId: item.id,
                           kind: item.kind,
                           title: item.mobileTitle,
-                          subtitle: !groupAllBills
-                            ? `${item.kindLabel} · ${item.mobileMeta}`
-                            : item.mobileMeta,
+                          subtitle: item.mobileMeta,
                           amountText: `${item.kind === 'gse' ? '+' : ''}${item.amount
                             .toFixed(2)
                             .replace('.', ',')} €`,
@@ -3005,65 +3231,76 @@ export function BillsMobileView({
 
       {utilityTab === 'luce' && (
         <div className="space-y-4">
-          {sortedElecBills.length > 0 ? (
-            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
-              {sortedElecBills.map((b) => {
-                const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
-                const hasPdf = Boolean(vaultMeta[fileKey]);
-                const rawP = normalizeCleanPeriodLabel(
-                  b.period,
-                  b.issueDate,
-                  b.year,
-                  vaultMeta[fileKey]?.fileName
-                );
-                const display = formatElectricityBillDisplay(
-                  b,
-                  false,
-                  vaultMeta[fileKey]?.fileName,
-                  billPeriodDuplicates.elec.get(rawP) || 1
-                );
-                const mobileTitle = formatElectricityBillDisplay(
-                  b,
-                  false,
-                  vaultMeta[fileKey]?.fileName,
-                  1
-                ).cleanPeriod;
-                const canDelete = Boolean(
-                  canDeleteElectricityBill &&
-                    propElectricityBills?.some(
-                      (persisted) => persisted.invoiceNumber === b.invoiceNumber
-                    )
-                );
-                const sharePayload = buildElectricityBillSharePayload(b);
-                const actionTarget: MobileBillActionTarget = {
-                  kind: 'luce',
-                  title: display.title,
-                  subtitle: `${b.supplier} · ${b.kwh} kWh · #${b.invoiceNumber} · ${b.issueDate}`,
-                  amountLabel: `${b.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  fileKey,
-                  hasPdf,
-                  canDelete,
-                  canAttachPdf: !hasPdf,
-                  sharePayload,
-                  bill: b,
-                };
-                return renderMobileBillCardRow({
-                  keyId: `elec-${b.invoiceNumber}`,
-                  kind: 'luce',
-                  title: mobileTitle,
-                  subtitle: `${b.supplier} · ${b.kwh} kWh · ${b.issueDate}`,
-                  amountText: `${b.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  hasPdf,
-                  fileKey,
-                  actionTarget,
-                });
-              })}
-            </div>
-          ) : (
-            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
-              Nessuna bolletta luce presente per i filtri selezionati.
-            </div>
-          )}
+          <section className="space-y-2.5 pt-1">
+            {renderSectionHeader({
+              kind: 'luce',
+              label: 'Luce',
+              count: sortedElecBills.length,
+              totalText:
+                sortedElecBills.length > 0
+                  ? `${billsTotals.total.toFixed(2).replace('.', ',')} €`
+                  : undefined,
+            })}
+            {sortedElecBills.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3">
+                {sortedElecBills.map((b) => {
+                  const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
+                  const hasPdf = Boolean(vaultMeta[fileKey]);
+                  const rawP = normalizeCleanPeriodLabel(
+                    b.period,
+                    b.issueDate,
+                    b.year,
+                    vaultMeta[fileKey]?.fileName
+                  );
+                  const display = formatElectricityBillDisplay(
+                    b,
+                    false,
+                    vaultMeta[fileKey]?.fileName,
+                    billPeriodDuplicates.elec.get(rawP) || 1
+                  );
+                  const mobileTitle = formatElectricityBillDisplay(
+                    b,
+                    false,
+                    vaultMeta[fileKey]?.fileName,
+                    1
+                  ).cleanPeriod;
+                  const canDelete = Boolean(
+                    canDeleteElectricityBill &&
+                      propElectricityBills?.some(
+                        (persisted) => persisted.invoiceNumber === b.invoiceNumber
+                      )
+                  );
+                  const sharePayload = buildElectricityBillSharePayload(b);
+                  const actionTarget: MobileBillActionTarget = {
+                    kind: 'luce',
+                    title: display.title,
+                    subtitle: `${b.supplier} · ${b.kwh} kWh · #${b.invoiceNumber} · ${b.issueDate}`,
+                    amountLabel: `${b.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    fileKey,
+                    hasPdf,
+                    canDelete,
+                    canAttachPdf: !hasPdf,
+                    sharePayload,
+                    bill: b,
+                  };
+                  return renderMobileBillCardRow({
+                    keyId: `elec-${b.invoiceNumber}`,
+                    kind: 'luce',
+                    title: mobileTitle,
+                    subtitle: `${b.supplier} · ${b.kwh} kWh · ${b.issueDate}`,
+                    amountText: `${b.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    hasPdf,
+                    fileKey,
+                    actionTarget,
+                  });
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessuna bolletta luce presente per i filtri selezionati.
+              </div>
+            )}
+          </section>
 
           {/* Contratto Octopus Mobile Card */}
           {hasOctopusSection && (
@@ -3294,81 +3531,76 @@ export function BillsMobileView({
 
       {utilityTab === 'acqua' && (
         <div className="space-y-4">
-          {!readOnly && waterBillsCount > 0 && (
-            <button
-              type="button"
-              disabled={repairingWaterPeriods}
-              onClick={() => void onRepairWaterPeriods()}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-cyan-800 dark:text-cyan-200 bg-cyan-50 dark:bg-cyan-500/15 border border-cyan-200 dark:border-cyan-500/30 rounded-2xl disabled:opacity-50"
-            >
-              {repairingWaterPeriods ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4" />
-              )}
-              <span>Analizza periodi dai PDF archiviati</span>
-            </button>
-          )}
-
-          {sortedWaterBills.length > 0 ? (
-            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
-              {sortedWaterBills.map((w) => {
-                const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
-                const hasPdf = Boolean(vaultMeta[fileKey]);
-                const rawP = normalizeCleanPeriodLabel(
-                  w.period,
-                  w.issueDate,
-                  w.year,
-                  vaultMeta[fileKey]?.fileName
-                );
-                const display = formatWaterBillDisplay(
-                  w,
-                  vaultMeta[fileKey]?.fileName,
-                  billPeriodDuplicates.water.get(rawP) || 1
-                );
-                const mobileTitle = formatWaterBillDisplay(
-                  w,
-                  vaultMeta[fileKey]?.fileName,
-                  1
-                ).cleanPeriod;
-                const sharePayload = buildWaterBillSharePayload(w);
-                const sheetSubtitle = [
-                  `#${w.invoiceNumber}`,
-                  w.issueDate,
-                  w.fixedCostEur > 0
-                    ? `Quota fissa incl. ${w.fixedCostEur.toFixed(2).replace('.', ',')} €`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
-                const actionTarget: MobileBillActionTarget = {
-                  kind: 'acqua',
-                  title: display.title,
-                  subtitle: sheetSubtitle,
-                  amountLabel: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  fileKey,
-                  hasPdf,
-                  canDelete: canDeleteWaterBill,
-                  sharePayload,
-                  bill: w,
-                };
-                return renderMobileBillCardRow({
-                  keyId: `water-${w.id || w.invoiceNumber}`,
-                  kind: 'acqua',
-                  title: mobileTitle,
-                  subtitle: `${w.cubicMeters.toFixed(1).replace('.', ',')} m³ · ${w.issueDate}`,
-                  amountText: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  hasPdf,
-                  fileKey,
-                  actionTarget,
-                });
-              })}
-            </div>
-          ) : (
-            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
-              Nessuna bolletta acqua trovata per i filtri selezionati.
-            </div>
-          )}
+          <section className="space-y-2.5 pt-1">
+            {renderSectionHeader({
+              kind: 'acqua',
+              label: 'Acqua',
+              count: sortedWaterBills.length,
+              totalText:
+                sortedWaterBills.length > 0
+                  ? `${waterTotals.total.toFixed(2).replace('.', ',')} €`
+                  : undefined,
+            })}
+            {sortedWaterBills.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3">
+                {sortedWaterBills.map((w) => {
+                  const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
+                  const hasPdf = Boolean(vaultMeta[fileKey]);
+                  const rawP = normalizeCleanPeriodLabel(
+                    w.period,
+                    w.issueDate,
+                    w.year,
+                    vaultMeta[fileKey]?.fileName
+                  );
+                  const display = formatWaterBillDisplay(
+                    w,
+                    vaultMeta[fileKey]?.fileName,
+                    billPeriodDuplicates.water.get(rawP) || 1
+                  );
+                  const mobileTitle = formatWaterBillDisplay(
+                    w,
+                    vaultMeta[fileKey]?.fileName,
+                    1
+                  ).cleanPeriod;
+                  const sharePayload = buildWaterBillSharePayload(w);
+                  const sheetSubtitle = [
+                    `#${w.invoiceNumber}`,
+                    w.issueDate,
+                    w.fixedCostEur > 0
+                      ? `Quota fissa incl. ${w.fixedCostEur.toFixed(2).replace('.', ',')} €`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const actionTarget: MobileBillActionTarget = {
+                    kind: 'acqua',
+                    title: display.title,
+                    subtitle: sheetSubtitle,
+                    amountLabel: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    fileKey,
+                    hasPdf,
+                    canDelete: canDeleteWaterBill,
+                    sharePayload,
+                    bill: w,
+                  };
+                  return renderMobileBillCardRow({
+                    keyId: `water-${w.id || w.invoiceNumber}`,
+                    kind: 'acqua',
+                    title: mobileTitle,
+                    subtitle: `${w.cubicMeters.toFixed(1).replace('.', ',')} m³ · ${w.issueDate}`,
+                    amountText: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    hasPdf,
+                    fileKey,
+                    actionTarget,
+                  });
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessuna bolletta acqua trovata per i filtri selezionati.
+              </div>
+            )}
+          </section>
 
           {showGuides && <WaterBillExplainerCard defaultOpen compact warmSurface />}
 
@@ -3391,113 +3623,120 @@ export function BillsMobileView({
 
       {utilityTab === 'tari' && (
         <div className="space-y-4">
-          {!readOnly && tariBillsCount > 0 && (
-            <button
-              type="button"
-              disabled={repairingTariNotices}
-              onClick={() => void onRepairTariNotices()}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl disabled:opacity-50"
-            >
-              {repairingTariNotices ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4" />
-              )}
-              <span>Analizza avvisi dai PDF archiviati</span>
-            </button>
-          )}
-
-          {sortedTariBills.length > 0 ? (
-            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
-              {sortedTariBills.map((t) => {
-                const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
-                const hasPdf = Boolean(vaultMeta[fileKey]);
-                const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
-                const display = formatTariBillDisplay(
-                  t,
-                  billPeriodDuplicates.tari.get(rawP) || 1
-                );
-                const sharePayload = buildTariBillSharePayload(t);
-                const actionTarget: MobileBillActionTarget = {
-                  kind: 'tari',
-                  title: display.title,
-                  subtitle: `Avviso #${t.noticeNumber} · Scad. ${t.dueDate}`,
-                  amountLabel: `${t.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  fileKey,
-                  hasPdf,
-                  canDelete: canDeleteTariBill,
-                  sharePayload,
-                  bill: t,
-                };
-                return renderMobileBillCardRow({
-                  keyId: `tari-${t.id || t.noticeNumber}`,
-                  kind: 'tari',
-                  title: rawP,
-                  subtitle: `Scad. ${t.dueDate}`,
-                  amountText: `${t.totalPaid.toFixed(2).replace('.', ',')} €`,
-                  hasPdf,
-                  fileKey,
-                  actionTarget,
-                  tariBill: t,
-                });
-              })}
-            </div>
-          ) : (
-            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
-              Nessun avviso TARI trovato.
-            </div>
-          )}
+          <section className="space-y-2.5 pt-1">
+            {renderSectionHeader({
+              kind: 'tari',
+              label: 'TARI',
+              count: sortedTariBills.length,
+              hasWarn: tariTotals.unpaidCount > 0,
+              totalText:
+                sortedTariBills.length > 0
+                  ? `${tariTotals.total.toFixed(2).replace('.', ',')} €`
+                  : undefined,
+            })}
+            {sortedTariBills.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3">
+                {sortedTariBills.map((t) => {
+                  const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
+                  const hasPdf = Boolean(vaultMeta[fileKey]);
+                  const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
+                  const display = formatTariBillDisplay(
+                    t,
+                    billPeriodDuplicates.tari.get(rawP) || 1
+                  );
+                  const sharePayload = buildTariBillSharePayload(t);
+                  const actionTarget: MobileBillActionTarget = {
+                    kind: 'tari',
+                    title: display.title,
+                    subtitle: `Avviso #${t.noticeNumber} · Scad. ${t.dueDate}`,
+                    amountLabel: `${t.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    fileKey,
+                    hasPdf,
+                    canDelete: canDeleteTariBill,
+                    sharePayload,
+                    bill: t,
+                  };
+                  return renderMobileBillCardRow({
+                    keyId: `tari-${t.id || t.noticeNumber}`,
+                    kind: 'tari',
+                    title: rawP,
+                    subtitle: `Scad. ${t.dueDate}`,
+                    amountText: `${t.totalPaid.toFixed(2).replace('.', ',')} €`,
+                    hasPdf,
+                    fileKey,
+                    actionTarget,
+                    tariBill: t,
+                  });
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun avviso TARI trovato.
+              </div>
+            )}
+          </section>
         </div>
       )}
 
       {utilityTab === 'gse' && (
         <div className="space-y-4">
-          {sortedGsePayments.length > 0 ? (
-            <div className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl divide-y divide-slate-100 dark:divide-spesa-border/80 overflow-hidden`}>
-              {sortedGsePayments.map((p) => {
-                const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
-                const mk = p.paymentDate.slice(3) || String(p.year);
-                const display = formatGsePaymentDisplay(
-                  p,
-                  billPeriodDuplicates.gse.get(mk) || 1
-                );
-                const gsePeriodBody = formatCleanGsePeriod(p, false)
-                  .replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '')
-                  .trim();
-                const gseTypeShort = formatGsePaymentTypeLabel(p.paymentType).replace(' GSE', '');
-                const mobileTitle = gsePeriodBody
-                  ? `${gseTypeShort} ${gsePeriodBody}`
-                  : formatGsePaymentTypeLabel(p.paymentType);
-                const sharePayload = buildGseSharePayload(p, display.title);
-                const subtitle = `${p.paymentDate}${p.reference ? ` · #${p.reference}` : ''}`;
-                const actionTarget: MobileBillActionTarget = {
-                  kind: 'gse',
-                  title: display.title,
-                  subtitle,
-                  amountLabel: `+${p.amountEur.toFixed(2).replace('.', ',')} €`,
-                  fileKey: p.attachmentFileKey || '',
-                  hasPdf: hasAtt,
-                  canDelete: canDeleteGsePayment,
-                  sharePayload,
-                  payment: p,
-                };
-                return renderMobileBillCardRow({
-                  keyId: `gse-${p.id}`,
-                  kind: 'gse',
-                  title: mobileTitle,
-                  subtitle: p.paymentDate,
-                  amountText: `+${p.amountEur.toFixed(2).replace('.', ',')} €`,
-                  hasPdf: hasAtt,
-                  fileKey: p.attachmentFileKey || '',
-                  actionTarget,
-                });
-              })}
-            </div>
-          ) : (
-            <div className={`rounded-2xl border ${CARD_SURFACE_NEUTRAL} px-4 py-8 text-center text-sm text-slate-500 dark:text-stone-400`}>
-              Nessun bonifico GSE registrato.
-            </div>
-          )}
+          <section className="space-y-2.5 pt-1">
+            {renderSectionHeader({
+              kind: 'gse',
+              label: 'GSE',
+              count: sortedGsePayments.length,
+              totalText:
+                sortedGsePayments.length > 0
+                  ? `+${gseTotals.total.toFixed(2).replace('.', ',')} €`
+                  : undefined,
+            })}
+            {sortedGsePayments.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3">
+                {sortedGsePayments.map((p) => {
+                  const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
+                  const mk = p.paymentDate.slice(3) || String(p.year);
+                  const display = formatGsePaymentDisplay(
+                    p,
+                    billPeriodDuplicates.gse.get(mk) || 1
+                  );
+                  const gsePeriodBody = formatCleanGsePeriod(p, false)
+                    .replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '')
+                    .trim();
+                  const gseTypeShort = formatGsePaymentTypeLabel(p.paymentType).replace(' GSE', '');
+                  const mobileTitle = gsePeriodBody
+                    ? `${gseTypeShort} ${gsePeriodBody}`
+                    : formatGsePaymentTypeLabel(p.paymentType);
+                  const sharePayload = buildGseSharePayload(p, display.title);
+                  const subtitle = `${p.paymentDate}${p.reference ? ` · #${p.reference}` : ''}`;
+                  const actionTarget: MobileBillActionTarget = {
+                    kind: 'gse',
+                    title: display.title,
+                    subtitle,
+                    amountLabel: `+${p.amountEur.toFixed(2).replace('.', ',')} €`,
+                    fileKey: p.attachmentFileKey || '',
+                    hasPdf: hasAtt,
+                    canDelete: canDeleteGsePayment,
+                    sharePayload,
+                    payment: p,
+                  };
+                  return renderMobileBillCardRow({
+                    keyId: `gse-${p.id}`,
+                    kind: 'gse',
+                    title: mobileTitle,
+                    subtitle: p.paymentDate,
+                    amountText: `+${p.amountEur.toFixed(2).replace('.', ',')} €`,
+                    hasPdf: hasAtt,
+                    fileKey: p.attachmentFileKey || '',
+                    actionTarget,
+                  });
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/60 dark:bg-spesa-card/45 py-8 px-5 text-center text-[13.5px] text-slate-500 dark:text-stone-400">
+                Nessun bonifico GSE registrato.
+              </div>
+            )}
+          </section>
 
           {showGuides && (
             <details className={`border ${CARD_SURFACE_NEUTRAL} rounded-2xl px-4 py-3 text-xs`}>

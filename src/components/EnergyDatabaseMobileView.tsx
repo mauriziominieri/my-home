@@ -52,7 +52,12 @@ import {
 } from '../types/home';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ClimateAutopilotCard, ClimateAutopilotInput } from './ClimateAutopilotCard';
-import { ClimateRoomTempsEditor, RoomTempGroupsSummary } from './ClimateRoomTempsEditor';
+import {
+  ClimateDayTimeline24h,
+  ClimateRoomTempsEditor,
+  ClimateRoomTempsTable,
+  RoomTempGroupsSummary,
+} from './ClimateRoomTempsEditor';
 import { SwipeableSheet } from './SwipeableSheet';
 import { getLocalTodayIso } from '../utils/climateAutopilot';
 import {
@@ -351,6 +356,7 @@ export function EnergyDatabaseMobileView({
     sourceDate: string;
   } | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [clipboardIsError, setClipboardIsError] = useState(false);
 
   const [inlineMode, setInlineMode] = useState<ClimateMode>('riscaldamento');
   const [inlineTimeSlots, setInlineTimeSlots] = useState<ClimateTimeSlot[]>([
@@ -1044,11 +1050,12 @@ export function EnergyDatabaseMobileView({
     }
   }
 
-  function showClipboardFeedback(msg: string) {
+  function showClipboardFeedback(msg: string, isError = false) {
+    setClipboardIsError(isError);
     setClipboardNotice(msg);
     window.setTimeout(() => {
       setClipboardNotice((curr) => (curr === msg ? null : curr));
-    }, 2800);
+    }, 3200);
   }
 
   function copySessionFromLog(log: ClimateSession) {
@@ -1136,17 +1143,30 @@ export function EnergyDatabaseMobileView({
         notes: copiedSession.notes,
       };
     }
-    if (existingLogs.length > 0) {
-      await onUpdateClimateLog(existingLogs[0].id, payload);
-    } else {
-      await onAddClimateLog(payload);
+    try {
+      if (existingLogs.length > 0) {
+        for (const extra of existingLogs.slice(1)) {
+          await onDeleteClimateLog(extra.id);
+        }
+        await onUpdateClimateLog(existingLogs[0].id, payload);
+      } else {
+        await onAddClimateLog(payload);
+      }
+      triggerHaptic('success');
+      setShowInlineForm(false);
+      setEditingLogId(null);
+      showClipboardFeedback(
+        existingLogs.length > 0
+          ? `Combinazione del ${formatReadingDate(copiedSession.sourceDate)} incollata e sostituita su ${formatReadingDate(targetIso)}.`
+          : `Combinazione del ${formatReadingDate(copiedSession.sourceDate)} incollata su ${formatReadingDate(targetIso)}.`
+      );
+    } catch {
+      triggerHaptic('warning');
+      showClipboardFeedback(
+        'Impossibile salvare la combinazione incollata. Verifica la connessione e riprova.',
+        true
+      );
     }
-    triggerHaptic('success');
-    setShowInlineForm(false);
-    setEditingLogId(null);
-    showClipboardFeedback(
-      `Combinazione del ${formatReadingDate(copiedSession.sourceDate)} incollata su ${formatReadingDate(targetIso)}.`
-    );
   }
 
   const currentYearIdx = availableYears.indexOf(selectedYear);
@@ -1668,41 +1688,41 @@ export function EnergyDatabaseMobileView({
         </button>
       </div>
 
-      <div className="overflow-y-auto overscroll-contain py-3 space-y-3.5 text-xs">
-        {/* Reading Breakdown F1 / F2 / F3 */}
+      <div className="overflow-y-auto overscroll-contain py-3 space-y-4 text-xs">
+        {/* Reading Breakdown F1 / F2 / F3 — flat hairline-divided row */}
         {activeDayReading && (
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border px-2.5 py-2 space-y-0.5">
+          <div className="grid grid-cols-3 divide-x divide-slate-200/75 dark:divide-spesa-border pb-3 border-b border-slate-100 dark:border-spesa-border">
+            <div className="pr-2 space-y-0.5">
               <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-stone-400">
-                <span className="w-2 h-2 rounded-xs bg-rose-500 shrink-0" />
+                <span className="w-2 h-2 rounded-[2px] bg-rose-500 shrink-0" />
                 <span>F1 Punta</span>
               </div>
-              <div className="font-mono text-xs font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+              <div className="font-mono text-[13px] font-bold text-slate-900 dark:text-stone-100 tabular-nums">
                 {activeDayReading.f1Kwh.toFixed(2)} kWh
               </div>
             </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border px-2.5 py-2 space-y-0.5">
+            <div className="px-2.5 space-y-0.5">
               <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-stone-400">
-                <span className="w-2 h-2 rounded-xs bg-amber-400 shrink-0" />
+                <span className="w-2 h-2 rounded-[2px] bg-amber-400 shrink-0" />
                 <span>F2 Interm.</span>
               </div>
-              <div className="font-mono text-xs font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+              <div className="font-mono text-[13px] font-bold text-slate-900 dark:text-stone-100 tabular-nums">
                 {activeDayReading.f2Kwh.toFixed(2)} kWh
               </div>
             </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border px-2.5 py-2 space-y-0.5">
+            <div className="pl-2.5 space-y-0.5">
               <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-stone-400">
-                <span className="w-2 h-2 rounded-xs bg-sky-400 shrink-0" />
+                <span className="w-2 h-2 rounded-[2px] bg-sky-400 shrink-0" />
                 <span>F3 Fuori p.</span>
               </div>
-              <div className="font-mono text-xs font-bold text-slate-900 dark:text-stone-100 tabular-nums">
+              <div className="font-mono text-[13px] font-bold text-slate-900 dark:text-stone-100 tabular-nums">
                 {activeDayReading.f3Kwh.toFixed(2)} kWh
               </div>
             </div>
           </div>
         )}
 
-        {/* VMC Max Status & Toggle */}
+        {/* VMC Max Status & Native Switch Row */}
         {(() => {
           const activeVmc = isVmcMaxForDate(
             selectedDayIso,
@@ -1713,41 +1733,58 @@ export function EnergyDatabaseMobileView({
           return !readOnly && onToggleVmcDays ? (
             <button
               type="button"
+              role="switch"
+              aria-checked={activeVmc}
               disabled={togglingVmc}
               onClick={() => void handleToggleVmcForDates([selectedDayIso], !activeVmc)}
-              className={`w-full min-h-[48px] px-3.5 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors disabled:opacity-50 ${
-                activeVmc
-                  ? 'bg-fuchsia-500/12 dark:bg-fuchsia-500/20 border-fuchsia-400/60 dark:border-fuchsia-400/45 text-fuchsia-900 dark:text-fuchsia-100'
-                  : 'bg-slate-50 dark:bg-spesa-canvas/65 border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200'
-              }`}
+              className="w-full min-h-[48px] py-1.5 flex items-center justify-between gap-3 text-left border-b border-slate-100 dark:border-spesa-border disabled:opacity-50"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Wind
-                  className={`w-4 h-4 shrink-0 ${
-                    activeVmc ? 'text-fuchsia-600 dark:text-fuchsia-300' : 'text-slate-400'
+                  className={`w-4 h-4 shrink-0 transition-colors ${
+                    activeVmc
+                      ? 'text-fuchsia-600 dark:text-fuchsia-300'
+                      : 'text-slate-400 dark:text-stone-500'
                   }`}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold">Ventilazione Meccanica (VMC)</div>
-                  <div className="text-[11px] opacity-80">
-                    {activeVmc ? 'Al massimo in questa giornata' : 'Velocità normale'}
+                  <div className="text-[13px] font-semibold text-slate-900 dark:text-stone-100">
+                    VMC al massimo
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-stone-400">
+                    {activeVmc ? 'Attiva per questa giornata' : 'Velocità normale'}
                   </div>
                 </div>
               </div>
-              <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white/80 dark:bg-spesa-subtle">
-                {activeVmc ? 'Disattiva' : 'Imposta Max'}
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${
+                  activeVmc ? 'bg-fuchsia-600 dark:bg-fuchsia-500' : 'bg-slate-200 dark:bg-spesa-control'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                    activeVmc ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
               </span>
             </button>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-700 dark:text-fuchsia-200 font-semibold">
+            <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-spesa-border text-[12.5px] text-fuchsia-700 dark:text-fuchsia-300 font-semibold">
               <Wind className="w-4 h-4 shrink-0" />
-              <span>VMC impostata al massimo</span>
+              <span>VMC al massimo</span>
             </div>
           );
         })()}
 
         {clipboardNotice && (
-          <div className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-500/15 border border-emerald-500/35 rounded-xl px-3 py-2">
+          <div
+            className={`text-xs font-medium rounded-xl px-3 py-2 border ${
+              clipboardIsError
+                ? 'text-rose-800 dark:text-rose-200 bg-rose-500/15 border-rose-500/35'
+                : 'text-emerald-800 dark:text-emerald-200 bg-emerald-500/15 border-emerald-500/35'
+            }`}
+          >
             {clipboardNotice}
           </div>
         )}
@@ -1762,32 +1799,27 @@ export function EnergyDatabaseMobileView({
           const dayPhase = phaseByDate.get(selectedDayIso);
 
           const inlineFormElement = (
-            <form
-              onSubmit={handleSaveInlineClimate}
-              className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/80 border border-slate-200 dark:border-spesa-border-strong p-3.5 space-y-3.5"
-            >
-              <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
-                {editingLogId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
+            <form onSubmit={handleSaveInlineClimate} className="space-y-4">
+              <div className="space-y-0.5">
+                <div className="text-sm font-bold text-slate-900 dark:text-stone-100">
+                  {editingLogId ? 'Modifica accensione' : 'Nuova accensione'}
+                </div>
+                {isInlinePresenceMode && (
+                  <p className="text-[11.5px] text-slate-500 dark:text-stone-400">
+                    Presenza nelle fasce selezionate, Assenza in tutte le altre ore.
+                  </p>
+                )}
               </div>
 
-              {isInlinePresenceMode && (
-                <div className="rounded-xl bg-emerald-500/12 border border-emerald-500/30 px-3 py-2 text-[11px] text-emerald-900 dark:text-emerald-100 space-y-0.5">
-                  <div className="font-bold">Logica Presenza / Assenza (dal 14/12/2026)</div>
-                  <div className="opacity-90">
-                    In fascia oraria vale Presenza; nelle altre ore Assenza continua.
-                  </div>
-                </div>
-              )}
-
               {/* Mode Segmented */}
-              <div className="grid grid-cols-2 gap-1 p-1 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-xl">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-spesa-canvas rounded-xl">
                 <button
                   type="button"
                   onClick={() => handleSelectInlineMode('riscaldamento')}
-                  className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors ${
+                  className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     inlineMode === 'riscaldamento'
-                      ? 'bg-amber-500 text-stone-950 shadow-xs'
-                      : 'text-slate-600 dark:text-stone-300'
+                      ? 'bg-white dark:bg-spesa-card text-amber-700 dark:text-amber-300 shadow-xs'
+                      : 'text-slate-600 dark:text-stone-400'
                   }`}
                 >
                   <Flame className="w-3.5 h-3.5 shrink-0" />
@@ -1796,10 +1828,10 @@ export function EnergyDatabaseMobileView({
                 <button
                   type="button"
                   onClick={() => handleSelectInlineMode('raffrescamento')}
-                  className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors ${
+                  className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     inlineMode === 'raffrescamento'
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-stone-300'
+                      ? 'bg-white dark:bg-spesa-card text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-600 dark:text-stone-400'
                   }`}
                 >
                   <Snowflake className="w-3.5 h-3.5 shrink-0" />
@@ -1810,7 +1842,7 @@ export function EnergyDatabaseMobileView({
               {/* Legacy Single Temperature Stepper + Select */}
               {!isInlinePresenceMode && (
                 <div className="space-y-1.5">
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-stone-400">
+                  <label className="block text-xs font-semibold text-slate-900 dark:text-stone-100">
                     Temperatura target
                   </label>
                   <div className="flex items-center gap-2">
@@ -1818,14 +1850,14 @@ export function EnergyDatabaseMobileView({
                       type="button"
                       onClick={() => stepInlineTemp(-0.5)}
                       aria-label="Riduci temperatura di 0.5 gradi"
-                      className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
+                      className="w-11 h-11 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-spesa-subtle text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
                     <select
                       value={inlineTargetTemp}
                       onChange={(e) => setInlineTargetTemp(e.target.value)}
-                      className="flex-1 h-11 bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-xl px-3 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
+                      className="flex-1 h-11 bg-slate-100 dark:bg-spesa-subtle rounded-xl px-3 text-base font-mono font-bold text-center text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                     >
                       <option value="0">? °C (N/D)</option>
                       {Array.from({ length: 31 }, (_, i) => {
@@ -1841,7 +1873,7 @@ export function EnergyDatabaseMobileView({
                       type="button"
                       onClick={() => stepInlineTemp(0.5)}
                       aria-label="Aumenta temperatura di 0.5 gradi"
-                      className="w-11 h-11 flex items-center justify-center rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
+                      className="w-11 h-11 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-spesa-subtle text-slate-800 dark:text-stone-100 active:scale-95 shrink-0"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -1849,129 +1881,107 @@ export function EnergyDatabaseMobileView({
                 </div>
               )}
 
-              {/* VMC Max switch */}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={inlineVmcMax}
-                onClick={() => setInlineVmcMax((v) => !v)}
-                className={`w-full min-h-[48px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
-                  inlineVmcMax
-                    ? 'bg-fuchsia-500/15 border-fuchsia-400/60 text-fuchsia-900 dark:text-fuchsia-100'
-                    : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border text-slate-700 dark:text-stone-300'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                  <Wind className="w-4 h-4 shrink-0" />
-                  <span>{inlineVmcMax ? 'VMC al massimo: SÌ' : 'VMC normale'}</span>
-                </span>
-                <span
-                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${
-                    inlineVmcMax ? 'bg-fuchsia-600' : 'bg-slate-300 dark:bg-spesa-control'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
-                      inlineVmcMax ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
-              </button>
-
-              {/* Time slots */}
-              <div className="space-y-2 bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border rounded-xl p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-stone-400">
-                    {isInlinePresenceMode ? (
-                      <>
-                        <strong className="text-slate-800 dark:text-stone-200">
-                          Fascia Oraria Presenza
-                        </strong>
-                        {absenceOnlyInline
-                          ? ' · Assenza 24h'
-                          : allDayInline
-                            ? ' · Presenza 24h'
-                            : ` · Pres. ${formatDurationCompact(presenceHoursInline)} / Ass. ${formatDurationCompact(absenceHoursInline)}`}
-                      </>
-                    ) : (
-                      'Fasce Orarie'
-                    )}
+              {/* Time slots — clean 3-way segmented control + live 24h bar */}
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                    {isInlinePresenceMode ? 'Orari Presenza / Assenza' : 'Fasce orarie'}
                   </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isInlinePresenceMode && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (absenceOnlyInline) {
-                            setInlineTimeSlots(DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s })));
-                          } else {
-                            setInlineTimeSlots([{ startTime: 'ASSENZA', endTime: '24H' }]);
-                          }
-                        }}
-                        className={`min-h-[38px] px-2.5 py-1 text-[11px] rounded-lg border font-semibold transition-colors ${
-                          absenceOnlyInline
-                            ? 'bg-slate-800 dark:bg-stone-200 border-slate-800 dark:border-stone-200 text-white dark:text-stone-950'
-                            : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
-                        }`}
-                      >
-                        {absenceOnlyInline ? '✓ Solo Assenza 24h' : 'Solo Assenza 24h'}
-                      </button>
-                    )}
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
+                    {absenceOnlyInline
+                      ? 'Ass. 24h'
+                      : allDayInline
+                        ? isInlinePresenceMode
+                          ? 'Pres. 24h'
+                          : '24h'
+                        : isInlinePresenceMode
+                          ? `Pres. ${formatDurationCompact(presenceHoursInline)} · Ass. ${formatDurationCompact(absenceHoursInline)}`
+                          : formatDurationCompact(presenceHoursInline)}
+                  </span>
+                </div>
+
+                {isInlinePresenceMode ? (
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-spesa-canvas rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (allDayInline || absenceOnlyInline) {
+                          setInlineTimeSlots(DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s })));
+                        }
+                      }}
+                      className={`min-h-[40px] px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        !allDayInline && !absenceOnlyInline
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
+                          : 'text-slate-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Fasce
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }])}
+                      className={`min-h-[40px] px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        allDayInline
+                          ? inlineMode === 'raffrescamento'
+                            ? 'bg-white dark:bg-spesa-card text-sky-700 dark:text-sky-300 shadow-xs'
+                            : 'bg-white dark:bg-spesa-card text-amber-700 dark:text-amber-300 shadow-xs'
+                          : 'text-slate-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Pres. 24h
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInlineTimeSlots([{ startTime: 'ASSENZA', endTime: '24H' }])}
+                      className={`min-h-[40px] px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        absenceOnlyInline
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
+                          : 'text-slate-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Ass. 24h
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-spesa-canvas rounded-xl">
                     <button
                       type="button"
                       onClick={() => {
                         if (allDayInline) {
-                          setInlineTimeSlots(
-                            isInlinePresenceMode
-                              ? DEFAULT_PRESENCE_SLOTS.map((s) => ({ ...s }))
-                              : [{ startTime: '09:00', endTime: '20:00' }]
-                          );
-                        } else {
-                          setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
+                          setInlineTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
                         }
                       }}
-                      className={`min-h-[38px] px-2.5 py-1 text-[11px] rounded-lg border font-semibold transition-colors ${
-                        allDayInline
-                          ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300'
-                          : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
+                      className={`min-h-[40px] px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        !allDayInline
+                          ? 'bg-white dark:bg-spesa-card text-slate-900 dark:text-stone-100 shadow-xs'
+                          : 'text-slate-600 dark:text-stone-400'
                       }`}
                     >
-                      {allDayInline
-                        ? isInlinePresenceMode
-                          ? '✓ Presenza 24h'
-                          : '✓ 24h'
-                        : isInlinePresenceMode
-                          ? 'Presenza 24h'
-                          : 'Tutto il giorno (24h)'}
+                      Fasce orarie
                     </button>
-                    {!allDayInline && !absenceOnlyInline && inlineTimeSlots.length < 6 && (
-                      <button
-                        type="button"
-                        onClick={addInlineExtraSlot}
-                        className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-lg border bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 font-semibold"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Fascia
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }])}
+                      className={`min-h-[40px] px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        allDayInline
+                          ? 'bg-white dark:bg-spesa-card text-sky-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Tutto il giorno
+                    </button>
                   </div>
-                </div>
+                )}
 
-                {absenceOnlyInline && isInlinePresenceMode ? (
-                  <div className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-spesa-subtle border border-slate-300 dark:border-spesa-border-strong rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200">
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Modalità Assenza attiva 24h su 24</span>
-                  </div>
-                ) : allDayInline ? (
-                  <div className="flex items-center justify-center gap-2 bg-sky-500/10 border border-sky-500/30 rounded-lg px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {isInlinePresenceMode
-                        ? 'Modalità Presenza attiva 24h su 24'
-                        : 'Acceso tutto il giorno (24h)'}
-                    </span>
-                  </div>
-                ) : (
+                <ClimateDayTimeline24h
+                  mode={inlineMode}
+                  slots={inlineTimeSlots}
+                  presenceLabel={isInlinePresenceMode ? 'Presenza' : 'Acceso'}
+                  absenceLabel={isInlinePresenceMode ? 'Assenza' : 'Spento'}
+                  showBreakdown={false}
+                />
+
+                {!absenceOnlyInline && !allDayInline && (
                   <div className="space-y-2">
                     {inlineTimeSlots.map((slot, idx) => (
                       <div key={idx} className="flex items-center gap-2">
@@ -1980,31 +1990,75 @@ export function EnergyDatabaseMobileView({
                           value={slot.startTime}
                           onChange={(e) => updateInlineSlot(idx, { startTime: e.target.value })}
                           required
-                          className="flex-1 min-w-0 h-11 bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl px-2.5 text-base font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
+                          className="flex-1 min-w-0 h-11 bg-slate-100/90 dark:bg-spesa-subtle rounded-xl px-3 text-base font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                         />
-                        <span className="text-slate-400">→</span>
+                        <span className="text-slate-400 dark:text-stone-500 font-mono">→</span>
                         <input
                           type="time"
                           value={slot.endTime}
                           onChange={(e) => updateInlineSlot(idx, { endTime: e.target.value })}
                           required
-                          className="flex-1 min-w-0 h-11 bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl px-2.5 text-base font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark]"
+                          className="flex-1 min-w-0 h-11 bg-slate-100/90 dark:bg-spesa-subtle rounded-xl px-3 text-base font-mono text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                         />
                         {inlineTimeSlots.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeInlineSlot(idx)}
                             aria-label={`Rimuovi fascia ${idx + 1}`}
-                            className="w-10 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 shrink-0"
+                            className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 active:bg-rose-500/10 shrink-0 transition-colors"
                           >
-                            <X className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
                     ))}
+                    {inlineTimeSlots.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={addInlineExtraSlot}
+                        className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100/75 hover:bg-slate-100 dark:bg-spesa-subtle/70 dark:hover:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi fascia oraria</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* VMC Max switch */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={inlineVmcMax}
+                onClick={() => setInlineVmcMax((v) => !v)}
+                className="w-full min-h-[48px] py-1.5 flex items-center justify-between gap-3 text-left border-y border-slate-100 dark:border-spesa-border"
+              >
+                <span className="inline-flex items-center gap-2.5 text-[13px] font-semibold text-slate-900 dark:text-stone-100">
+                  <Wind
+                    className={`w-4 h-4 shrink-0 ${
+                      inlineVmcMax
+                        ? 'text-fuchsia-600 dark:text-fuchsia-300'
+                        : 'text-slate-400 dark:text-stone-500'
+                    }`}
+                  />
+                  <span>VMC al massimo</span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    inlineVmcMax
+                      ? 'bg-fuchsia-600 dark:bg-fuchsia-500'
+                      : 'bg-slate-200 dark:bg-spesa-control'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                      inlineVmcMax ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
 
               {/* Rooms & Temperatures */}
               {isInlinePresenceMode ? (
@@ -2019,10 +2073,10 @@ export function EnergyDatabaseMobileView({
                   compact
                 />
               ) : (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-stone-400">
-                      Stanze ({inlineRooms.length}/6)
+                    <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 tabular-nums">
+                      Stanze ({inlineRooms.length}/{HOME_ROOMS.length})
                     </span>
                     <button
                       type="button"
@@ -2033,29 +2087,52 @@ export function EnergyDatabaseMobileView({
                             : HOME_ROOMS.map((r) => r.id)
                         )
                       }
-                      className="min-h-[36px] px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+                      className={`min-h-[38px] text-xs font-semibold ${
+                        inlineMode === 'riscaldamento'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-sky-700 dark:text-sky-300'
+                      }`}
                     >
                       {inlineRooms.length === HOME_ROOMS.length ? 'Nessuna' : 'Tutte'}
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="rounded-2xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border overflow-hidden divide-y divide-slate-100 dark:divide-spesa-border">
                     {HOME_ROOMS.map((room) => {
                       const active = inlineRooms.includes(room.id);
                       return (
                         <button
                           key={room.id}
                           type="button"
+                          role="switch"
+                          aria-checked={active}
                           onClick={() => toggleInlineRoom(room.id)}
-                          className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
-                            active
-                              ? inlineMode === 'riscaldamento'
-                                ? 'bg-amber-500/15 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
-                                : 'bg-sky-500/15 border-sky-400 text-sky-900 dark:text-sky-200 font-semibold'
-                              : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border text-slate-600 dark:text-stone-300'
-                          }`}
+                          className="w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-3 text-left transition-colors active:bg-slate-50 dark:active:bg-spesa-subtle/60"
                         >
-                          <span className="truncate">{room.label}</span>
-                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          <span
+                            className={`text-[13.5px] truncate ${
+                              active
+                                ? 'font-semibold text-slate-900 dark:text-stone-100'
+                                : 'font-medium text-slate-400 dark:text-stone-500'
+                            }`}
+                          >
+                            {room.label}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${
+                              active
+                                ? inlineMode === 'riscaldamento'
+                                  ? 'bg-amber-500 dark:bg-amber-400'
+                                  : 'bg-sky-500 dark:bg-sky-400'
+                                : 'bg-slate-200 dark:bg-spesa-control'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                                active ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          </span>
                         </button>
                       );
                     })}
@@ -2064,8 +2141,8 @@ export function EnergyDatabaseMobileView({
               )}
 
               {/* Notes */}
-              <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-stone-400">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-900 dark:text-stone-100">
                   Note (opzionale)
                 </label>
                 <input
@@ -2073,30 +2150,30 @@ export function EnergyDatabaseMobileView({
                   value={inlineNotes}
                   onChange={(e) => setInlineNotes(e.target.value)}
                   placeholder="Es. prima accensione, ospiti..."
-                  className="w-full h-11 bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-xl px-3 text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                  className="w-full h-11 bg-slate-100/90 dark:bg-spesa-subtle rounded-xl px-3.5 text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setShowInlineForm(false);
                     setEditingLogId(null);
                   }}
-                  className="min-h-[46px] rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-xs font-semibold text-slate-700 dark:text-stone-200"
+                  className="min-h-[46px] rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 active:scale-[0.98] transition-transform"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
                   disabled={inlineSaving || inlineRooms.length === 0}
-                  className="min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-xs font-bold text-white disabled:opacity-50"
+                  className="min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-xs font-bold text-white disabled:opacity-50 active:scale-[0.98] transition-transform"
                 >
                   {inlineSaving
                     ? 'Salvataggio...'
                     : editingLogId
-                      ? 'Aggiorna'
+                      ? 'Salva modifiche'
                       : 'Salva accensione'}
                 </button>
               </div>
@@ -2104,107 +2181,128 @@ export function EnergyDatabaseMobileView({
           );
 
           return (
-            <div className="space-y-2.5">
+            <div className="space-y-4">
+              {!readOnly && copiedSession && !showInlineForm && dayLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void pasteSessionToDay(selectedDayIso)}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-semibold transition-colors active:scale-[0.98]"
+                >
+                  <ClipboardPaste className="w-4 h-4 shrink-0" />
+                  <span>
+                    Incolla combinazione del {formatReadingDate(copiedSession.sourceDate)}
+                  </span>
+                </button>
+              )}
               {dayLogs.length > 0 ? (
-                dayLogs.map((log) => {
+                dayLogs.map((log, logIdx) => {
                   const slots = getSessionTimeSlots(log);
                   const isPA = isPresenceScheduleSession(log);
-                  const isAbsOnly = isAbsenceOnlySlots(slots);
-                  const durationStr = formatDurationCompact(getTotalSlotsDurationHours(slots));
-                  const absDurationStr = formatDurationCompact(getAbsenceDurationHours(slots));
                   const rowVmcMax = isVmcMaxForDate(selectedDayIso, vmcDaysMap, [log]);
+                  const phaseLabel =
+                    dayPhase === 'prima_accensione'
+                      ? '1° Prima accensione'
+                      : dayPhase === 'assestamento'
+                        ? '2° Assestamento'
+                        : dayPhase
+                          ? 'A regime'
+                          : null;
                   return showInlineForm && editingLogId === log.id ? (
                     <div key={log.id}>{inlineFormElement}</div>
                   ) : (
                     <div
                       key={log.id}
-                      className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-3.5 space-y-2.5"
+                      className={`space-y-4 ${
+                        logIdx > 0 ? 'pt-4 border-t border-slate-200/80 dark:border-spesa-border' : ''
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          {log.mode === 'riscaldamento' ? (
-                            <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
+                      {/* Title & quiet unboxed metadata */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <div
+                            className={`flex items-center gap-1.5 text-[15px] font-bold ${
+                              log.mode === 'riscaldamento'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-sky-700 dark:text-sky-300'
+                            }`}
+                          >
+                            {log.mode === 'riscaldamento' ? (
                               <Flame className="w-4 h-4 shrink-0" />
-                              Riscaldamento
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-bold text-sky-700 dark:text-sky-300">
+                            ) : (
                               <Snowflake className="w-4 h-4 shrink-0" />
-                              Raffrescamento
+                            )}
+                            <span>
+                              {log.mode === 'riscaldamento' ? 'Riscaldamento' : 'Raffrescamento'}
                             </span>
-                          )}
-                          {isPA ? (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
-                              Presenza / Assenza
-                            </span>
-                          ) : (
-                            <span className="font-mono font-bold text-slate-900 dark:text-stone-100">
-                              {formatTargetTemp(log.targetTemp)}
-                            </span>
-                          )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-stone-400">
+                            <span>{isPA ? 'Presenza / Assenza' : 'Fascia unica'}</span>
+                            {rowVmcMax && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-fuchsia-700 dark:text-fuchsia-300 font-medium">
+                                  VMC Max
+                                </span>
+                              </>
+                            )}
+                            {phaseLabel && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  {phaseLabel}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        {dayPhase && (
-                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                            {dayPhase === 'prima_accensione'
-                              ? '1° Prima acc.'
-                              : dayPhase === 'assestamento'
-                                ? '2° Assest.'
-                                : 'A regime'}
-                          </span>
+                        {!isPA && (
+                          <div className="text-xl font-mono font-bold tabular-nums text-slate-900 dark:text-stone-100 shrink-0">
+                            {formatTargetTemp(log.targetTemp)}
+                          </div>
                         )}
                       </div>
 
-                      <div className="text-xs text-slate-700 dark:text-stone-300 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono">
-                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>
-                            {isAbsOnly
-                              ? 'Solo Assenza (24h)'
-                              : isAllDaySlots(slots)
-                                ? isPA
-                                  ? 'Presenza 24h'
-                                  : 'Tutto il giorno (24h)'
-                                : `${isPA ? 'Presenza ' : ''}${formatSlotsSummary(slots)}${
-                                    durationStr
-                                      ? isPA
-                                        ? ` (${durationStr} pres. / ${absDurationStr} ass.)`
-                                        : ` (${durationStr})`
-                                      : ''
-                                  }`}
-                          </span>
-                          {rowVmcMax && (
-                            <span className="text-fuchsia-700 dark:text-fuchsia-300 font-sans font-semibold">
-                              · VMC Max
-                            </span>
-                          )}
-                        </div>
-                        {isPA ? (
-                          <RoomTempGroupsSummary
-                            mode={log.mode}
-                            rooms={log.rooms}
-                            presenceRoomTemps={log.presenceRoomTemps}
-                            absenceRoomTemps={log.absenceRoomTemps}
-                            fallbackTemp={log.targetTemp}
-                            compact
-                          />
-                        ) : (
-                          <div className="text-slate-600 dark:text-stone-400">
+                      {/* 24h Visual Schedule Timeline */}
+                      <ClimateDayTimeline24h
+                        mode={log.mode}
+                        slots={slots}
+                        presenceLabel={isPA ? 'Presenza' : 'Acceso'}
+                        absenceLabel={isPA ? 'Assenza' : 'Spento'}
+                        showBreakdown
+                      />
+
+                      {/* Clean Room Temperatures Table or Unboxed List */}
+                      {isPA ? (
+                        <ClimateRoomTempsTable
+                          mode={log.mode}
+                          rooms={log.rooms}
+                          presenceRoomTemps={log.presenceRoomTemps}
+                          absenceRoomTemps={log.absenceRoomTemps}
+                          fallbackTemp={log.targetTemp}
+                        />
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-medium text-slate-400 dark:text-stone-500">
+                            Stanze attive ({log.rooms.length})
+                          </div>
+                          <div className="text-[13px] font-medium text-slate-800 dark:text-stone-200 leading-snug">
                             {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
                           </div>
-                        )}
-                        {log.notes && (
-                          <div className="italic text-slate-500 dark:text-stone-400">
-                            {log.notes}
-                          </div>
-                        )}
-                      </div>
+                        </div>
+                      )}
+
+                      {log.notes && (
+                        <div className="text-xs italic text-slate-500 dark:text-stone-400 pt-0.5">
+                          {log.notes}
+                        </div>
+                      )}
 
                       {!readOnly && (
-                        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-spesa-border">
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-spesa-border">
                           <button
                             type="button"
                             onClick={() => copySessionFromLog(log)}
-                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border text-xs font-semibold text-slate-700 dark:text-stone-200"
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-xs font-semibold text-slate-700 dark:text-stone-200 active:scale-[0.98] transition-transform"
                           >
                             <Copy className="w-3.5 h-3.5" />
                             <span>Copia</span>
@@ -2212,7 +2310,7 @@ export function EnergyDatabaseMobileView({
                           <button
                             type="button"
                             onClick={() => openEditInlineForm(log)}
-                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border text-xs font-semibold text-sky-700 dark:text-sky-300"
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-500/12 dark:bg-sky-500/18 text-xs font-semibold text-sky-700 dark:text-sky-300 active:scale-[0.98] transition-transform"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Modifica</span>
@@ -2220,7 +2318,7 @@ export function EnergyDatabaseMobileView({
                           <button
                             type="button"
                             onClick={() => setPendingDeleteLog(log)}
-                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border text-xs font-semibold text-rose-600 dark:text-rose-400"
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-500/10 dark:bg-rose-500/15 text-xs font-semibold text-rose-600 dark:text-rose-400 active:scale-[0.98] transition-transform"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Elimina</span>
@@ -2232,9 +2330,9 @@ export function EnergyDatabaseMobileView({
                 })
               ) : (
                 !showInlineForm && (
-                  <div className="rounded-2xl bg-slate-50 dark:bg-spesa-canvas/65 border border-slate-200/80 dark:border-spesa-border p-4 space-y-3 text-center">
-                    <div className="text-xs text-slate-600 dark:text-stone-300">
-                      Nessuna accensione NeaSmart registrata (impianto climatizzazione spento).
+                  <div className="py-4 space-y-3 text-center">
+                    <div className="text-xs text-slate-500 dark:text-stone-400">
+                      Impianto climatizzazione spento in questa giornata.
                     </div>
                     {!readOnly && (
                       <div className="flex flex-col gap-2">
@@ -2242,7 +2340,7 @@ export function EnergyDatabaseMobileView({
                           <button
                             type="button"
                             onClick={() => void pasteSessionToDay(selectedDayIso)}
-                            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600/15 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
+                            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-xs font-semibold active:scale-[0.98] transition-transform"
                           >
                             <ClipboardPaste className="w-4 h-4 shrink-0" />
                             <span>
@@ -2253,10 +2351,10 @@ export function EnergyDatabaseMobileView({
                         <button
                           type="button"
                           onClick={() => openNewInlineForm(selectedDayIso)}
-                          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-bold shadow-xs"
+                          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 text-white text-xs font-bold active:scale-[0.98] transition-transform"
                         >
                           <Plus className="w-4 h-4 shrink-0" />
-                          <span>Registra accensione NeaSmart</span>
+                          <span>Registra accensione</span>
                         </button>
                       </div>
                     )}

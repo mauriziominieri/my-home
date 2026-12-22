@@ -5294,9 +5294,7 @@ export function BillsView({
       {importModalKind && (
         <BillImportModal
           defaultKind={importModalKind === 'auto' ? undefined : importModalKind}
-          existingElectricityBills={allElectricityRecords.filter(
-            (bill) => !isOctopusContractRecord(bill)
-          )}
+          existingElectricityBills={allElectricityRecords}
           existingWaterBills={propWaterBills}
           existingTariBills={propTariBills}
           onClose={() => setImportModalKind(null)}

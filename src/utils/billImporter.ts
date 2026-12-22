@@ -43,6 +43,13 @@ export type ImportedBillDraft =
       data: Omit<TariBillRecord, 'id'>;
     };
 
+export class DuplicateBillError extends Error {
+  constructor(message = 'Bolletta già presente in archivio: importazione ignorata.') {
+    super(message);
+    this.name = 'DuplicateBillError';
+  }
+}
+
 export type BillImportIdentityCandidate =
   | { kind: 'luce'; data: BillRecord; sourceFileFingerprint?: string }
   | { kind: 'acqua'; data: Omit<WaterBillRecord, 'id'>; sourceFileFingerprint?: string }
@@ -56,8 +63,68 @@ function normalizeBillIdentity(value: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function stripLeadingZerosIfNumeric(value: string): string {
+  if (/^\d+$/.test(value)) {
+    return value.replace(/^0+(?=\d)/, '');
+  }
+  return value;
+}
+
 function amountIdentity(value: number): string {
   return (Number.isFinite(value) ? value : 0).toFixed(2);
+}
+
+function quantityIdentity(value: number, decimals = 2): string {
+  return (Number.isFinite(value) ? value : 0).toFixed(decimals);
+}
+
+function normalizeDateIdentity(raw: string | undefined): string {
+  if (!raw) return '';
+  const parsed = parseItalianDateParts(raw.trim());
+  if (parsed) {
+    return `${parsed.year}${String(parsed.month).padStart(2, '0')}${String(parsed.day).padStart(2, '0')}`;
+  }
+  const iso = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) {
+    return `${iso[1]}${iso[2]}${iso[3]}`;
+  }
+  return '';
+}
+
+function normalizePeriodIdentity(raw: string | undefined, fallbackYear?: number, fallbackSortKey?: string): string {
+  const source = (raw || '').trim();
+  if (source) {
+    const clean = source
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+    const monthMatches: string[] = [];
+    const monthRe = /\b(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE|GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SET|OTT|NOV|DIC)\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = monthRe.exec(clean)) !== null) {
+      const code = IT_MONTHS_SHORT[m[1]];
+      if (code) monthMatches.push(code);
+    }
+    const yearMatches = clean.match(/\b(20\d{2})\b/g) || [];
+    const endYear =
+      yearMatches.length > 0
+        ? yearMatches[yearMatches.length - 1]
+        : fallbackYear && fallbackYear >= 2000
+          ? String(fallbackYear)
+          : '';
+    if (monthMatches.length >= 2 && endYear) {
+      return `${monthMatches[0]}-${monthMatches[monthMatches.length - 1]}-${endYear}`;
+    }
+    if (monthMatches.length === 1 && endYear) {
+      return `${monthMatches[0]}-${endYear}`;
+    }
+  }
+  if (fallbackSortKey && /^\d{4}-\d{2}$/.test(fallbackSortKey.trim())) {
+    return fallbackSortKey.trim();
+  }
+  const normalized = normalizeBillIdentity(source);
+  if (normalized) return normalized;
+  return fallbackYear && fallbackYear >= 2000 ? String(fallbackYear) : '';
 }
 
 export function isUnhashedSyntheticBillId(value: string): boolean {
@@ -68,57 +135,113 @@ export function isUnhashedSyntheticBillId(value: string): boolean {
   );
 }
 
+export function isSyntheticBillId(value: string): boolean {
+  const trimmed = value.trim();
+  return /^(?:tari|luce|imp|h2o|acqua|edison)(?:_|$)/i.test(trimmed);
+}
+
 export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate): string[] {
-  const keys: string[] = [];
+  const keys = new Set<string>();
   const { kind, data, sourceFileFingerprint } = candidate;
-  if (sourceFileFingerprint) keys.push(`file:${sourceFileFingerprint}`);
+  if (sourceFileFingerprint) keys.add(`file:${sourceFileFingerprint}`);
 
   if (kind === 'luce') {
     const supplier = normalizeBillIdentity(data.supplier) || 'luce';
     const rawInvoice = (data.invoiceNumber || '').trim();
     const invoice = normalizeBillIdentity(rawInvoice);
-    if (invoice) keys.push(`luce:invoice:${supplier}:${invoice}`);
-    if (!invoice || isUnhashedSyntheticBillId(rawInvoice)) {
-      const period = normalizeBillIdentity(data.sortKey || data.period);
-      const issue = normalizeBillIdentity(data.issueDate || '');
-      if (period && issue && data.kwh > 0 && data.totalPaid > 0) {
-        keys.push(
-          `luce:bill:${supplier}:${period}:${issue}:${data.kwh}:${amountIdentity(data.totalPaid)}`
-        );
+    const invoiceNoZeros = stripLeadingZerosIfNumeric(invoice);
+    const synthetic = !rawInvoice || isSyntheticBillId(rawInvoice);
+
+    if (invoice) {
+      keys.add(`luce:invoice:${supplier}:${invoice}`);
+      if (invoiceNoZeros !== invoice) {
+        keys.add(`luce:invoice:${supplier}:${invoiceNoZeros}`);
       }
+      if (!synthetic && invoice.length >= 4) {
+        keys.add(`luce:invnum:${invoice}`);
+        if (invoiceNoZeros.length >= 4) {
+          keys.add(`luce:invnum:${invoiceNoZeros}`);
+        }
+      }
+    }
+
+    const issueNorm = normalizeDateIdentity(data.issueDate);
+    const periodNorm = normalizePeriodIdentity(data.period, data.year, data.sortKey);
+    const kwhVal = Number(data.kwh) || 0;
+    const totalVal = Number(data.totalPaid) || 0;
+
+    if (issueNorm && kwhVal > 0 && totalVal > 0) {
+      keys.add(`luce:date_kwh_tot:${issueNorm}:${Math.round(kwhVal)}:${amountIdentity(totalVal)}`);
+    }
+    if (periodNorm && kwhVal > 0 && totalVal > 0) {
+      keys.add(`luce:period_kwh_tot:${periodNorm}:${Math.round(kwhVal)}:${amountIdentity(totalVal)}`);
     }
   } else if (kind === 'acqua') {
     const rawInvoice = (data.invoiceNumber || '').trim();
     const invoice = normalizeBillIdentity(rawInvoice);
-    if (invoice) keys.push(`acqua:invoice:${invoice}`);
-    if (!invoice || isUnhashedSyntheticBillId(rawInvoice)) {
-      const period = normalizeBillIdentity(data.period || String(data.year));
-      const issue = normalizeBillIdentity(data.issueDate || '');
-      if (period && issue && data.cubicMeters > 0 && data.totalPaid > 0) {
-        keys.push(
-          `acqua:bill:${period}:${issue}:${data.cubicMeters}:${amountIdentity(data.totalPaid)}`
-        );
+    const invoiceNoZeros = stripLeadingZerosIfNumeric(invoice);
+
+    if (invoice) {
+      keys.add(`acqua:invoice:${invoice}`);
+      if (invoiceNoZeros !== invoice && invoiceNoZeros.length >= 4) {
+        keys.add(`acqua:invoice:${invoiceNoZeros}`);
       }
+    }
+
+    const issueNorm = normalizeDateIdentity(data.issueDate);
+    const periodNorm = normalizePeriodIdentity(data.period, data.year);
+    const mcVal = Number(data.cubicMeters) || 0;
+    const totalVal = Number(data.totalPaid) || 0;
+
+    if (issueNorm && mcVal > 0 && totalVal > 0) {
+      keys.add(`acqua:date_mc_tot:${issueNorm}:${quantityIdentity(mcVal, 2)}:${amountIdentity(totalVal)}`);
+    }
+    if (periodNorm && mcVal > 0 && totalVal > 0) {
+      keys.add(`acqua:period_mc_tot:${periodNorm}:${quantityIdentity(mcVal, 2)}:${amountIdentity(totalVal)}`);
     }
   } else {
     const supplier = normalizeBillIdentity(data.supplier) || 'tari';
     const rawNotice = (data.noticeNumber || '').trim();
     const notice = normalizeBillIdentity(rawNotice);
-    if (notice) keys.push(`tari:notice:${supplier}:${notice}`);
+    const noticeNoZeros = stripLeadingZerosIfNumeric(notice);
+    const synthetic = !rawNotice || isSyntheticBillId(rawNotice);
 
-    // Only use a fuzzy composite fallback key when there is no explicit or hashed notice number
-    if (!notice || isUnhashedSyntheticBillId(rawNotice)) {
-      const period = normalizeBillIdentity(data.period || String(data.year));
-      const due = normalizeBillIdentity(data.dueDate || '');
-      const issue = normalizeBillIdentity(data.issueDate || '');
-      if (period && due && data.totalPaid > 0) {
-        keys.push(
-          `tari:bill:${supplier}:${data.year}:${period}:${due}:${issue}:${amountIdentity(data.totalPaid)}`
-        );
+    if (notice) {
+      keys.add(`tari:notice:${supplier}:${notice}`);
+      if (noticeNoZeros !== notice) {
+        keys.add(`tari:notice:${supplier}:${noticeNoZeros}`);
       }
+      if (!synthetic && notice.length >= 4) {
+        keys.add(`tari:notnum:${notice}`);
+        if (noticeNoZeros.length >= 4) {
+          keys.add(`tari:notnum:${noticeNoZeros}`);
+        }
+      }
+    }
+
+    const dueNorm = normalizeDateIdentity(data.dueDate);
+    const issueNorm = normalizeDateIdentity(data.issueDate);
+    const periodNorm = normalizePeriodIdentity(data.period, data.year);
+    const totalVal = Number(data.totalPaid) || 0;
+
+    if (dueNorm && periodNorm && totalVal > 0) {
+      keys.add(`tari:due_period_tot:${dueNorm}:${periodNorm}:${amountIdentity(totalVal)}`);
+    }
+    if (dueNorm && issueNorm && totalVal > 0) {
+      keys.add(`tari:due_issue_tot:${dueNorm}:${issueNorm}:${amountIdentity(totalVal)}`);
     }
   }
 
+  return Array.from(keys);
+}
+
+export function buildBillIdentityKeySet(candidates: BillImportIdentityCandidate[]): Set<string> {
+  const keys = new Set<string>();
+  for (const candidate of candidates) {
+    for (const key of getBillImportIdentityKeys(candidate)) {
+      keys.add(key);
+    }
+  }
   return keys;
 }
 
@@ -1455,13 +1578,11 @@ export function parseGenericElectricityPdfText(
   const issueDate = extractPreferredIssueDate(text, fileName);
   const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName, 'luce');
 
-  if (!invoiceNumber) {
-    const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
-    const prefix = (baseName || `LUCE_${year}`).slice(0, 20);
-    invoiceNumber = `LUCE_${prefix}_${hashNormalizedBillText(text)}`.slice(0, 40);
-  }
-
   const totalPaid = extractBillMonetaryAmount(text);
+
+  if (!invoiceNumber) {
+    invoiceNumber = `LUCE_${sortKey.replace('-', '')}_${Math.round(totalPaid * 100)}_${hashNormalizedBillText(text)}`.slice(0, 40);
+  }
 
   // Canone TV
   const tvMatch = text.match(

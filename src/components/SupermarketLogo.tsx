@@ -41,9 +41,9 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
     badgeClass:
       'bg-red-50 dark:bg-red-500/20 text-red-700 dark:text-red-200 border-red-200 dark:border-red-500/35',
     cornerHighlightedClass:
-      'bg-red-500/15 dark:bg-red-400/20 text-red-800 dark:text-red-200 border-red-400/35 dark:border-red-400/30',
+      'bg-red-500/28 dark:bg-red-500/35 text-red-900 dark:text-red-100 border-red-500/50 dark:border-red-400/50',
     cornerMutedClass:
-      'bg-red-50/75 dark:bg-spesa-subtle/75 text-red-700/90 dark:text-red-200/85 border-red-200/80 dark:border-spesa-border-strong/80',
+      'bg-red-100/90 dark:bg-red-950/70 text-red-800 dark:text-red-200 border-red-300/90 dark:border-red-500/45',
   },
   {
     // 3: Teal (others)

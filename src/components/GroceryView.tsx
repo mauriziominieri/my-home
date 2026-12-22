@@ -1059,12 +1059,6 @@ export function GroceryView({
   }, [excludeNonFoodInList]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem('myhome_grocery_sort_v1', JSON.stringify(sort));
-    } catch {
-      // ignore storage errors
-    }
     const appS = getAppSettings();
     if (appS.spesaSortKey !== sort.key || appS.spesaSortDir !== sort.dir) {
       updateAppSettings({
@@ -1129,6 +1123,7 @@ export function GroceryView({
     origVariantQuantities: Record<string, number>;
   } | null>(null);
   const [promotingQuickId, setPromotingQuickId] = useState<string | null>(null);
+  const [promotingCartId, setPromotingCartId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     product: GroceryProduct;
@@ -2380,6 +2375,7 @@ export function GroceryView({
     setEditingId(null);
     setEditBaseline(null);
     setPromotingQuickId(null);
+    setPromotingCartId(null);
     setName('');
     setCategory('Dispensa');
     setCategoryManuallyPicked(false);
@@ -3030,7 +3026,7 @@ export function GroceryView({
     setShowForm(true);
   }
 
-  function openNewFormWithPrefill(prefillName: string, quickId?: string) {
+  function openNewFormWithPrefill(prefillName: string, quickId?: string, cartId?: string) {
     clearFormCloseTimer();
     setFormIsClosing(false);
     resetForm();
@@ -3039,16 +3035,24 @@ export function GroceryView({
     const quickSource = quickId
       ? localListRef.current.quickItems.find((q) => q.id === quickId)
       : undefined;
+    const cartSource = cartId
+      ? sanitizeCartGroceryItems(localListRef.current.cartItems).find((c) => c.id === cartId)
+      : undefined;
     if (quickId) setPromotingQuickId(quickId);
+    if (cartSource) {
+      setPromotingCartId(cartSource.id);
+      setInShoppingList(false);
+    }
     const cleaned = formatGroceryProductName(prefillName);
     if (cleaned) {
       handleNameChange(cleaned);
     }
-    if (quickSource?.nonFood) {
+    const metaSource = quickSource ?? cartSource?.quickItem ?? cartSource;
+    if (metaSource?.nonFood) {
       setNonFood(true);
       setLoose(false);
       setVisibleNonFoodSupermarkets([]);
-      const qPlace = quickSource.buyPlace ? formatCustomPlaceName(quickSource.buyPlace) : '';
+      const qPlace = metaSource.buyPlace ? formatCustomPlaceName(metaSource.buyPlace) : '';
       if (qPlace && qPlace.toLowerCase() !== 'dove capita') {
         setCustomStoreRows([
           {
@@ -3063,9 +3067,24 @@ export function GroceryView({
         ]);
       }
       setUnit('al pezzo');
-    } else if (quickSource && typeof quickSource.loose === 'boolean') {
-      setLoose(quickSource.loose);
+    } else if (metaSource && typeof metaSource.loose === 'boolean') {
+      setLoose(metaSource.loose);
       setLooseManuallyPicked(true);
+    } else if (cartSource?.buyPlace) {
+      const cPlace = formatCustomPlaceName(cartSource.buyPlace);
+      if (cPlace && cPlace.toLowerCase() !== 'dove capita') {
+        setCustomStoreRows([
+          {
+            place: cPlace,
+            measurePrice: '',
+            piecePrice: '',
+            packGrams: '',
+            packOrigin: 'none',
+            autoMeasure: false,
+            autoPiece: false,
+          },
+        ]);
+      }
     }
     if (quickId) {
       const quickQty = localListRef.current.quantities?.[quickId];
@@ -4057,6 +4076,7 @@ export function GroceryView({
 
     setEditingId(item.id);
     setPromotingQuickId(null);
+    setPromotingCartId(null);
     setName(item.name);
     setCategory(normalizedCat);
     setCategoryManuallyPicked(true);
@@ -5215,25 +5235,99 @@ export function GroceryView({
       } else {
         const newId = await onAddProduct(nextCatalogPayload);
         if (typeof newId === 'string' && newId) {
-          if (effectiveInShoppingList) {
+          const normNewName = normalizeQuickNameKey(nextCatalogPayload.name);
+          const findLinkedCartIndex = (items: CartGroceryItem[]) => {
+            if (promotingCartId) {
+              const byId = items.findIndex((c) => c.id === promotingCartId);
+              if (byId >= 0) return byId;
+            }
+            return items.findIndex(
+              (c) => c.kind === 'quick' && normalizeQuickNameKey(c.name) === normNewName
+            );
+          };
+          const currentCleanCart = sanitizeCartGroceryItems(localListRef.current.cartItems);
+          const hasLinkedCartInitially = findLinkedCartIndex(currentCleanCart) >= 0;
+          const shouldAddToList = effectiveInShoppingList && !hasLinkedCartInitially;
+          if (shouldAddToList) {
             sessionAddedIdsRef.current.add(newId);
             recordLocalEvent('added', [nextCatalogPayload.name]);
           }
           updateLocalList((prev) => {
-            const updatedMeta = applyListQtyForId(
-              newId,
-              prev.quantities,
-              prev.pieceCounts,
-              prev.weighedPrices,
-              promotingQuickId
-            );
-            const updatedVarMeta = applyVariantSelectionsForId(
-              newId,
-              prev.variantSelections,
-              prev.variantQuantities
-            );
+            const cleanCart = sanitizeCartGroceryItems(prev.cartItems);
+            const linkedCartIdx = findLinkedCartIndex(cleanCart);
+            const hasLinkedCart = linkedCartIdx >= 0;
+            const addNewToList = effectiveInShoppingList && !hasLinkedCart;
+            let nextCartItems: CartGroceryItem[] | undefined;
+            if (hasLinkedCart) {
+              const matched = cleanCart[linkedCartIdx];
+              const {
+                quickItem: _droppedQuick,
+                variantId: _droppedVarId,
+                variantLabel: _droppedVarLabel,
+                nonFood: _droppedNonFood,
+                loose: _droppedLoose,
+                unit: _droppedUnit,
+                buyPlace: _droppedBuyPlace,
+                ...cartRest
+              } = matched;
+              const nextCartId = `c_${newId}`;
+              const upgradedCartItem: CartGroceryItem = {
+                ...cartRest,
+                id: nextCartId,
+                kind: 'catalog',
+                productId: newId,
+                name: nextCatalogPayload.name,
+                category: nextCatalogPayload.category,
+                ...(nextCatalogPayload.unit ? { unit: nextCatalogPayload.unit } : {}),
+                ...(nextCatalogPayload.nonFood ? { nonFood: true } : {}),
+                ...(!nextCatalogPayload.nonFood && nextCatalogPayload.loose !== undefined
+                  ? { loose: nextCatalogPayload.loose }
+                  : {}),
+                ...(nextCatalogPayload.buyPlace ? { buyPlace: nextCatalogPayload.buyPlace } : {}),
+              };
+              nextCartItems = cleanCart
+                .map((item, idx) => (idx === linkedCartIdx ? upgradedCartItem : item))
+                .filter((item, idx) => idx === linkedCartIdx || item.id !== nextCartId);
+            }
+            const updatedMeta = addNewToList
+              ? applyListQtyForId(
+                  newId,
+                  prev.quantities,
+                  prev.pieceCounts,
+                  prev.weighedPrices,
+                  promotingQuickId
+                )
+              : (() => {
+                  const nextQuantities = { ...(prev.quantities || {}) };
+                  const nextPieceCounts = { ...(prev.pieceCounts || {}) };
+                  const nextWeighed = { ...(prev.weighedPrices || {}) };
+                  if (promotingQuickId) {
+                    delete nextQuantities[promotingQuickId];
+                    delete nextPieceCounts[promotingQuickId];
+                    delete nextWeighed[promotingQuickId];
+                  }
+                  return {
+                    quantities: nextQuantities,
+                    pieceCounts: nextPieceCounts,
+                    weighedPrices: nextWeighed,
+                  };
+                })();
+            const updatedVarMeta = addNewToList
+              ? applyVariantSelectionsForId(
+                  newId,
+                  prev.variantSelections,
+                  prev.variantQuantities
+                )
+              : {
+                  variantSelections: prev.variantSelections,
+                  variantQuantities: prev.variantQuantities,
+                };
             return {
-              ids: effectiveInShoppingList ? [...prev.ids, newId] : prev.ids,
+              ids: addNewToList
+                ? prev.ids.includes(newId)
+                  ? prev.ids
+                  : [...prev.ids, newId]
+                : prev.ids,
               quickItems: promotingQuickId
                 ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
                 : prev.quickItems,
@@ -5242,9 +5336,13 @@ export function GroceryView({
               quantities: updatedMeta.quantities,
               pieceCounts: updatedMeta.pieceCounts,
               weighedPrices: updatedMeta.weighedPrices,
-              ...(effectiveInShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
+              ...(nextCartItems !== undefined ? { cartItems: nextCartItems } : {}),
+              ...(addNewToList ? incrementTouchedStats(prev, [newId]) : {}),
             };
           });
+          if (hasLinkedCartInitially) {
+            notifyQuick(`${nextCatalogPayload.name} salvato nel catalogo (resta nel carrello)`);
+          }
         } else if (promotingQuickId) {
           updateLocalList((prev) => {
             const nextWeighed = { ...(prev.weighedPrices || {}) };
@@ -8900,7 +8998,7 @@ export function GroceryView({
                                 initialVariantId: cartItem.variantId,
                               });
                             } else {
-                              openNewFormWithPrefill(cartItem.name);
+                              openNewFormWithPrefill(cartItem.name, undefined, cartItem.id);
                             }
                           })}
                           className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-spesa-card/85 border border-slate-200/80 dark:border-spesa-border-strong/80 text-xs transition-all duration-200 select-none [-webkit-touch-callout:none] ${
@@ -11684,10 +11782,19 @@ export function GroceryView({
               ref={formBodyRef}
               className="flex-1 min-h-0 px-3 pt-1.5 sm:px-4 sm:pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
             >
-              {!editingId && promotingQuickId && (
+              {!editingId && (promotingCartId || promotingQuickId) && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
-                  <strong>Lista temporanea:</strong> premi{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> per salvarlo nel catalogo permanente.
+                  {promotingCartId ? (
+                    <>
+                      <strong>Nel carrello:</strong> premi{' '}
+                      <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> per salvarlo nel catalogo senza duplicarlo in lista.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Lista temporanea:</strong> premi{' '}
+                      <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> per salvarlo nel catalogo permanente.
+                    </>
+                  )}
                 </div>
               )}
 

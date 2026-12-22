@@ -15,8 +15,10 @@ import {
 import { BillRecord, TariBillRecord, WaterBillRecord } from '../types/home';
 import {
   BillImportIdentityCandidate,
+  DuplicateBillError,
   ImportedBillDraft,
   RejectedBillFile,
+  buildBillIdentityKeySet,
   getBillImportIdentityKeys,
   parseBillText,
   parseImportedBillFilesDetailed,
@@ -46,6 +48,7 @@ export function BillImportModal({
   onSaveTariBill,
 }: BillImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const savedIdentityKeysRef = useRef<Set<string>>(new Set());
   const [parsing, setParsing] = useState(false);
   const [savingAll, setSavingAll] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
@@ -57,6 +60,18 @@ export function BillImportModal({
   const [forceTypeOnUpload, setForceTypeOnUpload] = useState<'auto' | 'luce' | 'acqua' | 'tari'>(
     defaultKind || 'auto'
   );
+
+  function getArchiveIdentityKeys(): Set<string> {
+    const keys = buildBillIdentityKeySet([
+      ...existingElectricityBills.map((data) => ({ kind: 'luce' as const, data })),
+      ...existingWaterBills.map((data) => ({ kind: 'acqua' as const, data })),
+      ...existingTariBills.map((data) => ({ kind: 'tari' as const, data })),
+    ]);
+    for (const key of savedIdentityKeysRef.current) {
+      keys.add(key);
+    }
+    return keys;
+  }
 
   function isPdfFile(file: File): boolean {
     return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
@@ -123,15 +138,10 @@ export function BillImportModal({
           );
         }
       } else {
-        const existingCandidates: BillImportIdentityCandidate[] = [
-          ...existingElectricityBills.map((data) => ({ kind: 'luce' as const, data })),
-          ...existingWaterBills.map((data) => ({ kind: 'acqua' as const, data })),
-          ...existingTariBills.map((data) => ({ kind: 'tari' as const, data })),
-          ...drafts,
-        ];
-        const seenKeys = new Set(
-          existingCandidates.flatMap((candidate) => getBillImportIdentityKeys(candidate))
-        );
+        const seenKeys = getArchiveIdentityKeys();
+        for (const key of buildBillIdentityKeySet(drafts)) {
+          seenKeys.add(key);
+        }
         const uniqueParsed: ImportedBillDraft[] = [];
         let duplicates = 0;
         for (const draft of parsed) {
@@ -143,11 +153,8 @@ export function BillImportModal({
           keys.forEach((key) => seenKeys.add(key));
           uniqueParsed.push(draft);
         }
-        setDuplicateCount(duplicates);
+        if (duplicates > 0) setDuplicateCount(duplicates);
         if (uniqueParsed.length === 0) {
-          setErrorMsg(
-            'Le bollette selezionate risultano già presenti nei file selezionati o nell’archivio: non sono state importate di nuovo.'
-          );
           return;
         }
 
@@ -159,8 +166,12 @@ export function BillImportModal({
             continue;
           }
           try {
-            await saveDraft(draft);
-            autoSaved++;
+            const didSave = await saveDraft(draft);
+            if (didSave) {
+              autoSaved++;
+            } else {
+              duplicates++;
+            }
           } catch (err) {
             reviewDrafts.push(draft);
             setErrorMsg(
@@ -170,6 +181,7 @@ export function BillImportModal({
             );
           }
         }
+        if (duplicates > 0) setDuplicateCount(duplicates);
         if (reviewDrafts.length > 0) {
           setDrafts((prev) => [...prev, ...reviewDrafts]);
         }
@@ -249,27 +261,46 @@ export function BillImportModal({
     );
   }
 
-  async function saveDraft(draft: ImportedBillDraft) {
+  async function saveDraft(draft: ImportedBillDraft): Promise<boolean> {
     if (!draft.sourceFile || !isPdfFile(draft.sourceFile)) {
       throw new Error('Per registrare una bolletta è necessario allegare il PDF originale.');
     }
-    if (draft.kind === 'luce' && onSaveElectricityBill) {
-      await onSaveElectricityBill(draft.data, draft.sourceFile);
-    } else if (draft.kind === 'acqua' && onSaveWaterBill) {
-      await onSaveWaterBill(draft.data, draft.sourceFile);
-    } else if (draft.kind === 'tari' && onSaveTariBill) {
-      await onSaveTariBill(draft.data, draft.sourceFile);
-    } else {
-      throw new Error('Salvataggio non disponibile per questo tipo di bolletta (effettua prima il login).');
+    const keys = getBillImportIdentityKeys(draft);
+    const knownKeys = getArchiveIdentityKeys();
+    if (keys.some((key) => knownKeys.has(key))) {
+      return false;
+    }
+    try {
+      if (draft.kind === 'luce' && onSaveElectricityBill) {
+        await onSaveElectricityBill(draft.data, draft.sourceFile);
+      } else if (draft.kind === 'acqua' && onSaveWaterBill) {
+        await onSaveWaterBill(draft.data, draft.sourceFile);
+      } else if (draft.kind === 'tari' && onSaveTariBill) {
+        await onSaveTariBill(draft.data, draft.sourceFile);
+      } else {
+        throw new Error('Salvataggio non disponibile per questo tipo di bolletta (effettua prima il login).');
+      }
+      keys.forEach((key) => savedIdentityKeysRef.current.add(key));
+      return true;
+    } catch (err) {
+      if (err instanceof DuplicateBillError) {
+        keys.forEach((key) => savedIdentityKeysRef.current.add(key));
+        return false;
+      }
+      throw err;
     }
   }
 
   async function handleSaveSingle(draft: ImportedBillDraft) {
     setErrorMsg(null);
     try {
-      await saveDraft(draft);
+      const didSave = await saveDraft(draft);
       setDrafts((prev) => prev.filter((d) => d.id !== draft.id));
-      setSavedCount((c) => c + 1);
+      if (didSave) {
+        setSavedCount((c) => c + 1);
+      } else {
+        setDuplicateCount((c) => c + 1);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Errore nel salvataggio su Firebase.');
     }
@@ -280,20 +311,26 @@ export function BillImportModal({
     setSavingAll(true);
     setErrorMsg(null);
     let ok = 0;
+    let skipped = 0;
     try {
       const remaining: ImportedBillDraft[] = [];
       for (const d of drafts) {
         try {
-          await saveDraft(d);
-          ok++;
+          const didSave = await saveDraft(d);
+          if (didSave) {
+            ok++;
+          } else {
+            skipped++;
+          }
         } catch (err) {
           remaining.push(d);
           setErrorMsg(err instanceof Error ? err.message : 'Errore nel salvataggio di una bolletta.');
         }
       }
       setDrafts(remaining);
-      setSavedCount((c) => c + ok);
-      if (remaining.length === 0) {
+      if (ok > 0) setSavedCount((c) => c + ok);
+      if (skipped > 0) setDuplicateCount((c) => c + skipped);
+      if (remaining.length === 0 && skipped === 0) {
         onClose();
       }
     } finally {
@@ -434,7 +471,9 @@ export function BillImportModal({
 
           {duplicateCount > 0 && (
             <div className="px-3.5 py-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/35 text-xs text-indigo-800 dark:text-indigo-200">
-              Ignorati {duplicateCount} {duplicateCount === 1 ? 'doppione' : 'doppioni'}: non sono stati salvati due volte.
+              {duplicateCount === 1
+                ? '1 bolletta già presente in archivio è stata ignorata.'
+                : `${duplicateCount} bollette già presenti in archivio sono state ignorate.`}
             </div>
           )}
 

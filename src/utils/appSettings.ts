@@ -112,6 +112,7 @@ export interface AppSettings {
   energyOpenSections: Record<AppEnergySectionKey, boolean>;
   billsViewMode: AppLayoutMode;
   billsMobileLayout: AppLayoutMode;
+  billsMobileShowKpis: boolean;
   billsMobileShowGuides: boolean;
   billsGroupAll: boolean;
   billsAllSort: AppBillsAllSortKey;
@@ -154,7 +155,83 @@ export interface AppSettings {
   infoMobileShowKpis: boolean;
   settingsMobileLayout: AppLayoutMode;
   settingsMobileShowKpis: boolean;
+  valigiaLayoutMode: AppLayoutMode;
+  valigiaGroupByCategory: boolean;
+  valigiaShowSeasonBadge: boolean;
+  valigiaShowCategoryBadge: boolean;
+  valigiaReturnMode: boolean;
   sectionOrders: Record<string, string[]>;
+}
+
+const SESSION_ONLY_SETTING_KEYS = [
+  'spesaSortKey',
+  'spesaSortDir',
+  'remindersSortKey',
+  'remindersSortDir',
+  'recipesSortKey',
+  'recipesSortDir',
+  'homeMobileSort',
+  'domoticsSortKey',
+  'domoticsSortDir',
+  'billsAllSort',
+  'docsSortBy',
+  'docsSortDir',
+  'docsBillSortBy',
+  'researchesSortField',
+  'researchesSortDir',
+  'carLogSortKey',
+  'carLogSortDir',
+  'vintedSortField',
+  'vintedSortDir',
+  'workPayslipSortKey',
+  'workPayslipSortDir',
+  'pasticciSortField',
+  'pasticciSortDir',
+] as const;
+
+type SessionOnlySettingKey = (typeof SESSION_ONLY_SETTING_KEYS)[number];
+
+function stripSessionOnlySettings<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...obj };
+  for (const key of SESSION_ONLY_SETTING_KEYS) {
+    delete out[key];
+  }
+  return out;
+}
+
+function pickSessionOnlySettings(settings: AppSettings): Pick<AppSettings, SessionOnlySettingKey> {
+  return {
+    spesaSortKey: settings.spesaSortKey,
+    spesaSortDir: settings.spesaSortDir,
+    remindersSortKey: settings.remindersSortKey,
+    remindersSortDir: settings.remindersSortDir,
+    recipesSortKey: settings.recipesSortKey,
+    recipesSortDir: settings.recipesSortDir,
+    homeMobileSort: settings.homeMobileSort,
+    domoticsSortKey: settings.domoticsSortKey,
+    domoticsSortDir: settings.domoticsSortDir,
+    billsAllSort: settings.billsAllSort,
+    docsSortBy: settings.docsSortBy,
+    docsSortDir: settings.docsSortDir,
+    docsBillSortBy: settings.docsBillSortBy,
+    researchesSortField: settings.researchesSortField,
+    researchesSortDir: settings.researchesSortDir,
+    carLogSortKey: settings.carLogSortKey,
+    carLogSortDir: settings.carLogSortDir,
+    vintedSortField: settings.vintedSortField,
+    vintedSortDir: settings.vintedSortDir,
+    workPayslipSortKey: settings.workPayslipSortKey,
+    workPayslipSortDir: settings.workPayslipSortDir,
+    pasticciSortField: settings.pasticciSortField,
+    pasticciSortDir: settings.pasticciSortDir,
+  };
+}
+
+function areSessionOnlySettingsEqual(a: AppSettings, b: AppSettings): boolean {
+  for (const key of SESSION_ONLY_SETTING_KEYS) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
 }
 
 export const APP_SETTINGS_STORAGE_KEY = 'myhome_app_settings_v2';
@@ -289,7 +366,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   energyOpenSections: { ...DEFAULT_ENERGY_OPEN_SECTIONS },
   billsViewMode: 'list',
   billsMobileLayout: 'grid',
-  billsMobileShowGuides: true,
+  billsMobileShowKpis: false,
+  billsMobileShowGuides: false,
   billsGroupAll: true,
   billsAllSort: 'date_desc',
   billsCollapsedSections: { ...DEFAULT_BILLS_COLLAPSED_SECTIONS },
@@ -331,6 +409,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   infoMobileShowKpis: true,
   settingsMobileLayout: 'grid',
   settingsMobileShowKpis: true,
+  valigiaLayoutMode: 'grid',
+  valigiaGroupByCategory: false,
+  valigiaShowSeasonBadge: true,
+  valigiaShowCategoryBadge: false,
+  valigiaReturnMode: false,
   sectionOrders: {},
 };
 
@@ -753,6 +836,10 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.billsMobileLayout,
       DEFAULT_APP_SETTINGS.billsMobileLayout
     ),
+    billsMobileShowKpis: sanitizeBool(
+      obj.billsMobileShowKpis,
+      DEFAULT_APP_SETTINGS.billsMobileShowKpis
+    ),
     billsMobileShowGuides: sanitizeBool(
       obj.billsMobileShowGuides,
       DEFAULT_APP_SETTINGS.billsMobileShowGuides
@@ -895,6 +982,26 @@ function sanitizeSettings(raw: unknown): AppSettings {
       obj.settingsMobileShowKpis,
       DEFAULT_APP_SETTINGS.settingsMobileShowKpis
     ),
+    valigiaLayoutMode: sanitizeLayoutMode(
+      obj.valigiaLayoutMode,
+      DEFAULT_APP_SETTINGS.valigiaLayoutMode
+    ),
+    valigiaGroupByCategory: sanitizeBool(
+      obj.valigiaGroupByCategory,
+      DEFAULT_APP_SETTINGS.valigiaGroupByCategory
+    ),
+    valigiaShowSeasonBadge: sanitizeBool(
+      obj.valigiaShowSeasonBadge,
+      DEFAULT_APP_SETTINGS.valigiaShowSeasonBadge
+    ),
+    valigiaShowCategoryBadge: sanitizeBool(
+      obj.valigiaShowCategoryBadge,
+      DEFAULT_APP_SETTINGS.valigiaShowCategoryBadge
+    ),
+    valigiaReturnMode: sanitizeBool(
+      obj.valigiaReturnMode,
+      DEFAULT_APP_SETTINGS.valigiaReturnMode
+    ),
     sectionOrders: sanitizeSectionOrders(obj.sectionOrders),
   };
 }
@@ -916,80 +1023,63 @@ function areCloudSyncedSettingsEqual(a: AppSettings, b: AppSettings): boolean {
     a.spesaMobileGroupByCategory === b.spesaMobileGroupByCategory &&
     a.spesaHideCartAndVouchers === b.spesaHideCartAndVouchers &&
     a.spesaExcludeNonFoodInList === b.spesaExcludeNonFoodInList &&
-    a.spesaSortKey === b.spesaSortKey &&
-    a.spesaSortDir === b.spesaSortDir &&
     a.remindersLayoutMode === b.remindersLayoutMode &&
     a.remindersGroupByUrgency === b.remindersGroupByUrgency &&
-    a.remindersSortKey === b.remindersSortKey &&
-    a.remindersSortDir === b.remindersSortDir &&
     a.recipesMobileLayout === b.recipesMobileLayout &&
     a.recipesGroupByCategory === b.recipesGroupByCategory &&
     a.recipesMobileShowKpis === b.recipesMobileShowKpis &&
-    a.recipesSortKey === b.recipesSortKey &&
-    a.recipesSortDir === b.recipesSortDir &&
     a.homeMobileLayout === b.homeMobileLayout &&
     a.homeMobileGrouped === b.homeMobileGrouped &&
-    a.homeMobileSort === b.homeMobileSort &&
     a.overviewMobileLayout === b.overviewMobileLayout &&
     a.overviewMobileShowClimate === b.overviewMobileShowClimate &&
     a.domoticsMobileLayout === b.domoticsMobileLayout &&
     a.domoticsMobileShowAutopilot === b.domoticsMobileShowAutopilot &&
-    a.domoticsSortKey === b.domoticsSortKey &&
-    a.domoticsSortDir === b.domoticsSortDir &&
     a.energyMobileLayout === b.energyMobileLayout &&
     a.energyMobileShowAutopilot === b.energyMobileShowAutopilot &&
     a.energyMobileShowLegend === b.energyMobileShowLegend &&
     areBooleanRecordsEqual(a.energyOpenSections, b.energyOpenSections) &&
     a.billsViewMode === b.billsViewMode &&
     a.billsMobileLayout === b.billsMobileLayout &&
+    a.billsMobileShowKpis === b.billsMobileShowKpis &&
     a.billsMobileShowGuides === b.billsMobileShowGuides &&
     a.billsGroupAll === b.billsGroupAll &&
-    a.billsAllSort === b.billsAllSort &&
     areBooleanRecordsEqual(a.billsCollapsedSections, b.billsCollapsedSections) &&
     a.docsViewMode === b.docsViewMode &&
     a.docsGroupByProduct === b.docsGroupByProduct &&
-    a.docsSortBy === b.docsSortBy &&
-    a.docsSortDir === b.docsSortDir &&
     a.docsGroupBillsByType === b.docsGroupBillsByType &&
-    a.docsBillSortBy === b.docsBillSortBy &&
     areBooleanRecordsEqual(a.docsCollapsedSections, b.docsCollapsedSections) &&
     a.docsMobileLayout === b.docsMobileLayout &&
     a.docsMobileShowKpis === b.docsMobileShowKpis &&
     a.researchesViewMode === b.researchesViewMode &&
     a.researchesGroupByRoom === b.researchesGroupByRoom &&
-    a.researchesSortField === b.researchesSortField &&
-    a.researchesSortDir === b.researchesSortDir &&
     areBooleanRecordsEqual(a.researchesCollapsedRooms, b.researchesCollapsedRooms) &&
     a.researchesMobileLayout === b.researchesMobileLayout &&
     a.researchesMobileShowKpis === b.researchesMobileShowKpis &&
     areBooleanRecordsEqual(a.tendeSoleTodoDone, b.tendeSoleTodoDone) &&
     a.carMobileLayout === b.carMobileLayout &&
     a.carMobileShowKpis === b.carMobileShowKpis &&
-    a.carLogSortKey === b.carLogSortKey &&
-    a.carLogSortDir === b.carLogSortDir &&
     a.vintedMobileLayout === b.vintedMobileLayout &&
     a.vintedMobileShowKpis === b.vintedMobileShowKpis &&
-    a.vintedSortField === b.vintedSortField &&
-    a.vintedSortDir === b.vintedSortDir &&
     a.workMobileLayout === b.workMobileLayout &&
     a.workMobileShowKpis === b.workMobileShowKpis &&
     areBooleanRecordsEqual(a.workCollapsedSections, b.workCollapsedSections) &&
-    a.workPayslipSortKey === b.workPayslipSortKey &&
-    a.workPayslipSortDir === b.workPayslipSortDir &&
     a.pasticciMobileLayout === b.pasticciMobileLayout &&
     a.pasticciMobileShowKpis === b.pasticciMobileShowKpis &&
-    a.pasticciSortField === b.pasticciSortField &&
-    a.pasticciSortDir === b.pasticciSortDir &&
     a.infoMobileLayout === b.infoMobileLayout &&
     a.infoMobileShowKpis === b.infoMobileShowKpis &&
     a.settingsMobileLayout === b.settingsMobileLayout &&
     a.settingsMobileShowKpis === b.settingsMobileShowKpis &&
+    a.valigiaLayoutMode === b.valigiaLayoutMode &&
+    a.valigiaGroupByCategory === b.valigiaGroupByCategory &&
+    a.valigiaShowSeasonBadge === b.valigiaShowSeasonBadge &&
+    a.valigiaShowCategoryBadge === b.valigiaShowCategoryBadge &&
+    a.valigiaReturnMode === b.valigiaReturnMode &&
     areSectionOrdersEqual(a.sectionOrders, b.sectionOrders)
   );
 }
 
 function areSettingsEqual(a: AppSettings, b: AppSettings): boolean {
-  return areCloudSyncedSettingsEqual(a, b);
+  return areCloudSyncedSettingsEqual(a, b) && areSessionOnlySettingsEqual(a, b);
 }
 
 function loadLegacyStartSection(): DefaultStartSection {
@@ -1054,17 +1144,6 @@ function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
       const v = readLegacyBool(LEGACY_MOBILE_GROUPED_KEY);
       if (v !== undefined) target.spesaMobileGroupByCategory = v;
     }
-    if (target.spesaSortKey === undefined) {
-      const parsedSort = readLegacyJsonObject(LEGACY_GROCERY_SORT_KEY) as
-        | { key?: string; dir?: string }
-        | undefined;
-      if (parsedSort?.key && VALID_SPESA_SORT_KEYS.includes(parsedSort.key as AppSpesaSortKey)) {
-        target.spesaSortKey = parsedSort.key;
-      }
-      if (parsedSort?.dir === 'asc' || parsedSort?.dir === 'desc') {
-        target.spesaSortDir = parsedSort.dir;
-      }
-    }
     if (target.remindersLayoutMode === undefined) {
       const v =
         readLegacyLayout(LEGACY_REMINDERS_MOBILE_LAYOUT_KEY) ??
@@ -1074,20 +1153,6 @@ function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
     if (target.remindersGroupByUrgency === undefined) {
       const v = readLegacyBool(LEGACY_REMINDERS_MOBILE_GROUPED_KEY);
       if (v !== undefined) target.remindersGroupByUrgency = v;
-    }
-    if (target.remindersSortKey === undefined) {
-      const parsedRemSort = readLegacyJsonObject(LEGACY_REMINDERS_SORT_KEY) as
-        | { key?: string; dir?: string }
-        | undefined;
-      if (
-        parsedRemSort?.key &&
-        VALID_REMINDERS_SORT_KEYS.includes(parsedRemSort.key as AppRemindersSortKey)
-      ) {
-        target.remindersSortKey = parsedRemSort.key;
-      }
-      if (parsedRemSort?.dir === 'asc' || parsedRemSort?.dir === 'desc') {
-        target.remindersSortDir = parsedRemSort.dir;
-      }
     }
     if (target.recipesMobileLayout === undefined) {
       const v = readLegacyLayout(LEGACY_RECIPES_MOBILE_LAYOUT_KEY);
@@ -1109,12 +1174,6 @@ function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
     if (target.homeMobileGrouped === undefined) {
       const v = readLegacyBool(LEGACY_HOME_MOBILE_GROUPED_KEY);
       if (v !== undefined) target.homeMobileGrouped = v;
-    }
-    if (target.homeMobileSort === undefined) {
-      const raw = window.localStorage.getItem(LEGACY_HOME_MOBILE_SORT_KEY);
-      if (raw && VALID_HOME_MOBILE_SORT_MODES.includes(raw as AppHomeMobileSortMode)) {
-        target.homeMobileSort = raw;
-      }
     }
 
     if (target.overviewMobileLayout === undefined) {
@@ -1173,26 +1232,9 @@ function hydrateLegacyPageSettings(target: Record<string, unknown>): void {
       const v = readLegacyBool(LEGACY_DOCS_GROUP_BY_PRODUCT_KEY);
       if (v !== undefined) target.docsGroupByProduct = v;
     }
-    if (target.docsSortBy === undefined) {
-      const raw = window.localStorage.getItem(LEGACY_DOCS_SORT_BY_KEY);
-      const mapped = raw === 'size_desc' ? 'date_desc' : raw;
-      if (mapped && VALID_DOCS_SORT_BY.includes(mapped as AppDocsSortBy)) {
-        target.docsSortBy = mapped;
-      }
-    }
-    if (target.docsSortDir === undefined) {
-      const raw = window.localStorage.getItem(LEGACY_DOCS_SORT_DIR_KEY);
-      if (raw === 'asc' || raw === 'desc') target.docsSortDir = raw;
-    }
     if (target.docsGroupBillsByType === undefined) {
       const v = readLegacyBool(LEGACY_DOCS_GROUP_BILLS_BY_TYPE_KEY);
       if (v !== undefined) target.docsGroupBillsByType = v;
-    }
-    if (target.docsBillSortBy === undefined) {
-      const raw = window.localStorage.getItem(LEGACY_DOCS_BILL_SORT_BY_KEY);
-      if (raw && VALID_BILLS_ALL_SORTS.includes(raw as AppBillsAllSortKey)) {
-        target.docsBillSortBy = raw;
-      }
     }
     if (target.docsCollapsedSections === undefined) {
       const v = readLegacyJsonObject(LEGACY_DOCS_COLLAPSED_SECTIONS_KEY);
@@ -1303,20 +1345,14 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
       LEGACY_MOBILE_GROUPED_KEY,
       settings.spesaMobileGroupByCategory ? 'true' : 'false'
     );
-    window.localStorage.setItem(
-      LEGACY_GROCERY_SORT_KEY,
-      JSON.stringify({ key: settings.spesaSortKey, dir: settings.spesaSortDir })
-    );
+    window.localStorage.removeItem(LEGACY_GROCERY_SORT_KEY);
     window.localStorage.setItem(LEGACY_REMINDERS_VIEW_MODE_KEY, settings.remindersLayoutMode);
     window.localStorage.setItem(LEGACY_REMINDERS_MOBILE_LAYOUT_KEY, settings.remindersLayoutMode);
     window.localStorage.setItem(
       LEGACY_REMINDERS_MOBILE_GROUPED_KEY,
       settings.remindersGroupByUrgency ? 'true' : 'false'
     );
-    window.localStorage.setItem(
-      LEGACY_REMINDERS_SORT_KEY,
-      JSON.stringify({ key: settings.remindersSortKey, dir: settings.remindersSortDir })
-    );
+    window.localStorage.removeItem(LEGACY_REMINDERS_SORT_KEY);
     window.localStorage.setItem(LEGACY_RECIPES_MOBILE_LAYOUT_KEY, settings.recipesMobileLayout);
     window.localStorage.setItem(
       LEGACY_RECIPES_GROUPED_KEY,
@@ -1332,7 +1368,7 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
       LEGACY_HOME_MOBILE_GROUPED_KEY,
       settings.homeMobileGrouped ? 'true' : 'false'
     );
-    window.localStorage.setItem(LEGACY_HOME_MOBILE_SORT_KEY, settings.homeMobileSort);
+    window.localStorage.removeItem(LEGACY_HOME_MOBILE_SORT_KEY);
 
     window.localStorage.setItem(LEGACY_OVERVIEW_MOBILE_LAYOUT_KEY, settings.overviewMobileLayout);
     window.localStorage.setItem(
@@ -1372,13 +1408,13 @@ function syncLegacyStorageMirrors(settings: AppSettings): void {
       LEGACY_DOCS_GROUP_BY_PRODUCT_KEY,
       settings.docsGroupByProduct ? 'true' : 'false'
     );
-    window.localStorage.setItem(LEGACY_DOCS_SORT_BY_KEY, settings.docsSortBy);
-    window.localStorage.setItem(LEGACY_DOCS_SORT_DIR_KEY, settings.docsSortDir);
+    window.localStorage.removeItem(LEGACY_DOCS_SORT_BY_KEY);
+    window.localStorage.removeItem(LEGACY_DOCS_SORT_DIR_KEY);
     window.localStorage.setItem(
       LEGACY_DOCS_GROUP_BILLS_BY_TYPE_KEY,
       settings.docsGroupBillsByType ? 'true' : 'false'
     );
-    window.localStorage.setItem(LEGACY_DOCS_BILL_SORT_BY_KEY, settings.docsBillSortBy);
+    window.localStorage.removeItem(LEGACY_DOCS_BILL_SORT_BY_KEY);
     window.localStorage.setItem(
       LEGACY_DOCS_COLLAPSED_SECTIONS_KEY,
       JSON.stringify(settings.docsCollapsedSections)
@@ -1471,11 +1507,11 @@ export function loadAppSettings(): AppSettings {
     const hydrated: Record<string, unknown> =
       parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
     hydrateLegacyPageSettings(hydrated);
-    return sanitizeSettings(hydrated);
+    return sanitizeSettings(stripSessionOnlySettings(hydrated));
   } catch {
     const hydrated: Record<string, unknown> = {};
     hydrateLegacyPageSettings(hydrated);
-    return sanitizeSettings(hydrated);
+    return sanitizeSettings(stripSessionOnlySettings(hydrated));
   }
 }
 
@@ -1692,7 +1728,10 @@ export function applyThemeToDocument(
 function persistLocalAndApplySideEffects(next: AppSettings): void {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(
+        APP_SETTINGS_STORAGE_KEY,
+        JSON.stringify(stripSessionOnlySettings(next as unknown as Record<string, unknown>))
+      );
     } catch {
       // ignore localStorage quota errors
     }
@@ -1808,7 +1847,10 @@ export function applySyncedAppSettingsFromCloud(
       typeof rawNotes === 'string' && rawNotes.trim()
         ? { ...parsed, backendApiUrl: rawNotes.trim() }
         : parsed;
-    const next = sanitizeSettings(mergedRaw);
+    const next = sanitizeSettings({
+      ...stripSessionOnlySettings(mergedRaw),
+      ...pickSessionOnlySettings(currentSettings),
+    });
     const nextVersion = cloudVersion > 0 ? cloudVersion : Date.now();
     currentSyncMeta = {
       ...currentSyncMeta,
@@ -1840,10 +1882,11 @@ export function buildAppSettingsFirestorePayload(
     lightBgColor,
     ...rest
   } = clean;
+  const persistedRest = stripSessionOnlySettings(rest as Record<string, unknown>);
   const versionStamp = currentSyncMeta.updatedAt || Date.now();
 
   const fullPayloadObj: Record<string, unknown> = {
-    ...rest,
+    ...persistedRest,
     ...(darkBgColor !== DEFAULT_DARK_BG_COLOR ? { darkBgColor } : {}),
     ...(lightBgColor !== DEFAULT_LIGHT_BG_COLOR ? { lightBgColor } : {}),
     v: versionStamp,

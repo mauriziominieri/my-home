@@ -707,6 +707,9 @@ export function EnergyDatabaseView({
         };
       }
       if (existingLogs.length > 0) {
+        for (const extra of existingLogs.slice(1)) {
+          await onDeleteClimateLog(extra.id);
+        }
         await onUpdateClimateLog(existingLogs[0].id, payload);
       } else {
         await onAddClimateLog(payload);
@@ -3459,6 +3462,17 @@ export function EnergyDatabaseView({
                             </div>
                             {!readOnly && (
                             <div className="flex items-center gap-1.5 shrink-0">
+                              {copiedSession && (
+                                <button
+                                  type="button"
+                                  onClick={() => void pasteSessionToDay(selectedDayIso)}
+                                  title="Incolla combinazione copiata sostituendo quella di oggi (Ctrl+V)"
+                                  className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-2 md:py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 rounded-lg md:rounded transition-colors"
+                                >
+                                  <ClipboardPaste className="w-3 h-3" />
+                                  Incolla ({formatReadingDate(copiedSession.sourceDate)})
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => copySessionFromLog(log)}

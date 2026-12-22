@@ -6,6 +6,7 @@ import {
   doc,
   DocumentData,
   query,
+  runTransaction,
   serverTimestamp,
   Timestamp,
   where,
@@ -940,10 +941,14 @@ import {
   resolveCedolinoHolderConfigs,
 } from './utils/recurringDocuments';
 import {
+  buildBillIdentityKeySet,
   derivePlantParamsFromBills,
+  DuplicateBillError,
   extractPdfTextAndMetadataFromBytes,
   extractPdfTextFromBytes,
   extractPodCodeFromText,
+  fingerprintBillFile,
+  getBillImportIdentityKeys,
 } from './utils/billImporter';
 import {
   addDaysIso,
@@ -958,6 +963,7 @@ import {
   SYSTEM_ROOM_CLIMATE_AUTO,
 } from './utils/climateAutopilot';
 import {
+  DEFAULT_PRESENCE_ROOMS,
   formatTimeSlotString,
   getDayEffectiveSlots,
   getSessionRoomTempMaps,
@@ -2354,6 +2360,7 @@ export default function App() {
   );
   const [homeArticlesLoaded, setHomeArticlesLoaded] = useState(false);
   const [homeArticlesServerSynced, setHomeArticlesServerSynced] = useState(false);
+  const [climateLogsServerSynced, setClimateLogsServerSynced] = useState(false);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [firestoreFallbackNotice, setFirestoreFallbackNotice] = useState<string | null>(null);
   const [fallbackBannerDismissed, setFallbackBannerDismissed] = useState<boolean>(() =>
@@ -3351,6 +3358,7 @@ export default function App() {
       setHomeArticles([]);
       setHomeArticlesLoaded(false);
       setHomeArticlesServerSynced(false);
+      setClimateLogsServerSynced(false);
       syncVaultE2eeContextFromArticles(null, []);
       carPolicySeededRef.current = false;
       vintedCsvSeededRef.current = false;
@@ -3377,6 +3385,8 @@ export default function App() {
       productResearches: null,
     };
 
+    setHomeArticlesServerSynced(false);
+    setClimateLogsServerSynced(false);
     setReadingsLoading(true);
     const readingsPath = `users/${dataOwnerUid}/energyReadings`;
     const readingsQuery = query(
@@ -3493,6 +3503,9 @@ export default function App() {
         const baseList = mapRawClimateLogs(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(climatePath, rawDocs);
         setClimateLogs(mapRawClimateLogs(mergedDocs, dataOwnerUid));
+        if (!snap.metadata.fromCache) {
+          setClimateLogsServerSynced(true);
+        }
         try {
           localStorage.setItem(`myhome_climate_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
@@ -4346,25 +4359,8 @@ export default function App() {
     const unsubClimate = onSnapshot(
       climateQuery,
       (snap) => {
-        const list: ClimateSession[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            ownerId: String(data.ownerId || publicOwnerUid),
-            date: String(data.date || ''),
-            mode: (data.mode as ClimateMode) || 'riscaldamento',
-            startTime: String(data.startTime || '09:00'),
-            endTime: String(data.endTime || '20:00'),
-            timeSlots: Array.isArray(data.timeSlots)
-              ? data.timeSlots.map((s) => String(s))
-              : undefined,
-            vmcMax: typeof data.vmcMax === 'boolean' ? data.vmcMax : undefined,
-            targetTemp: typeof data.targetTemp === 'number' ? data.targetTemp : 21,
-            rooms: Array.isArray(data.rooms) ? (data.rooms as RoomId[]) : [],
-            notes: data.notes ? String(data.notes) : undefined,
-          };
-        });
-        setClimateLogs(list);
+        const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+        setClimateLogs(mapRawClimateLogs(rawDocs, publicOwnerUid));
       },
       (error) => {
         if (isResilientFirestoreOutage(error)) {
@@ -4875,6 +4871,7 @@ export default function App() {
   const latestElecBillsRef = useRef<BillRecord[]>(electricityBills);
   const latestWaterBillsRef = useRef<WaterBillRecord[]>(waterBills);
   const latestTariBillsRef = useRef<TariBillRecord[]>(tariBills);
+  const inFlightBillKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     latestReadingsRef.current = firestoreReadings;
@@ -4909,61 +4906,104 @@ export default function App() {
           (max, r) => (r.date && r.date > max ? r.date : max),
           ''
         );
-        const existingElectricityInvoices = new Set(
-          latestElecBillsRef.current
-            .filter((b) => Boolean(b.pdfFileKey) && Boolean(b.invoiceNumber))
-            .map((b) => b.invoiceNumber.trim())
-        );
-        const existingWaterInvoices = new Set(
-          latestWaterBillsRef.current
-            .filter((b) => Boolean(b.pdfFileKey) && Boolean(b.invoiceNumber))
-            .map((b) => b.invoiceNumber.trim())
-        );
-        const existingTariNotices = new Set(
-          latestTariBillsRef.current
-            .filter((b) => Boolean(b.pdfFileKey) && Boolean(b.noticeNumber))
-            .map((b) => b.noticeNumber.trim())
-        );
+        const existingElectricityBills = latestElecBillsRef.current;
+        const existingWaterBills = latestWaterBillsRef.current;
+        const existingTariBills = latestTariBillsRef.current;
 
         const scan = await scanGmailInbox(token, {
           minReadingDateExclusive: maxExistingDate || undefined,
           existingReadingDates,
-          existingElectricityInvoices,
-          existingWaterInvoices,
-          existingTariNotices,
+          existingElectricityBills,
+          existingWaterBills,
+          existingTariBills,
         });
+
+        // Defensive second-pass deduplication against latest archive state (in case a bill was added during scan)
+        const liveElecKeys = buildBillIdentityKeySet(
+          latestElecBillsRef.current.map((data) => ({ kind: 'luce' as const, data }))
+        );
+        const liveWaterKeys = buildBillIdentityKeySet(
+          latestWaterBillsRef.current.map((data) => ({ kind: 'acqua' as const, data }))
+        );
+        const liveTariKeys = buildBillIdentityKeySet(
+          latestTariBillsRef.current.map((data) => ({ kind: 'tari' as const, data }))
+        );
+        let extraIgnoredBills = 0;
+
+        const newElectricityBills = scan.electricityBills.filter((bill) => {
+          const keys = getBillImportIdentityKeys({ kind: 'luce', data: bill });
+          if (keys.some((k) => liveElecKeys.has(k))) {
+            extraIgnoredBills++;
+            return false;
+          }
+          keys.forEach((k) => liveElecKeys.add(k));
+          return true;
+        });
+        const newWaterBills = scan.waterBills.filter((bill) => {
+          const keys = getBillImportIdentityKeys({ kind: 'acqua', data: bill });
+          if (keys.some((k) => liveWaterKeys.has(k))) {
+            extraIgnoredBills++;
+            return false;
+          }
+          keys.forEach((k) => liveWaterKeys.add(k));
+          return true;
+        });
+        const newTariBills = scan.tariBills.filter((bill) => {
+          const keys = getBillImportIdentityKeys({ kind: 'tari', data: bill });
+          if (keys.some((k) => liveTariKeys.has(k))) {
+            extraIgnoredBills++;
+            return false;
+          }
+          keys.forEach((k) => liveTariKeys.add(k));
+          return true;
+        });
+        const totalIgnoredBills = scan.ignoredBillsCount + extraIgnoredBills;
+
+        const billPdfKeys = [
+          ...newElectricityBills.map((bill) => getElectricityBillFileKey(bill.invoiceNumber)),
+          ...newWaterBills.map((bill) => getWaterBillFileKey(bill.invoiceNumber)),
+          ...newTariBills.map((bill) => getTariBillFileKey(bill.noticeNumber)),
+        ];
+        const neededPdfKeys = new Set(billPdfKeys);
+        const pdfAttachmentsToSave = scan.pdfAttachments.filter((att) => neededPdfKeys.has(att.key));
 
         if (
           scan.readings.length === 0 &&
-          scan.electricityBills.length === 0 &&
-          scan.waterBills.length === 0 &&
-          scan.tariBills.length === 0 &&
-          scan.pdfAttachments.length === 0
+          newElectricityBills.length === 0 &&
+          newWaterBills.length === 0 &&
+          newTariBills.length === 0 &&
+          pdfAttachmentsToSave.length === 0
         ) {
+          const ignoredParts: string[] = [];
+          if (scan.ignoredReadingsCount > 0 && maxExistingDate) {
+            ignoredParts.push(`ignorate ${scan.ignoredReadingsCount} giornate già presenti su Firestore`);
+          }
+          if (totalIgnoredBills > 0) {
+            ignoredParts.push(
+              totalIgnoredBills === 1
+                ? 'ignorata 1 bolletta già presente in archivio'
+                : `ignorate ${totalIgnoredBills} bollette già presenti in archivio`
+            );
+          }
           setGmailNotice({
             tone: 'info',
             text:
-              scan.ignoredReadingsCount > 0 && maxExistingDate
-                ? `INBOX Gmail controllata: nessun nuovo consumo dopo il ${maxExistingDate} (ignorate ${scan.ignoredReadingsCount} giornate già presenti su Firestore, 0 scritture DB).`
+              ignoredParts.length > 0
+                ? `INBOX Gmail controllata: nessun nuovo dato (${ignoredParts.join(', ')}, 0 scritture DB).`
                 : 'INBOX Gmail controllata: nessuna nuova email di consumi o bollette da importare.',
           });
           return;
         }
 
-        const availablePdfKeys = new Set(scan.pdfAttachments.map((attachment) => attachment.key));
-        const billPdfKeys = [
-          ...scan.electricityBills.map((bill) => getElectricityBillFileKey(bill.invoiceNumber)),
-          ...scan.waterBills.map((bill) => getWaterBillFileKey(bill.invoiceNumber)),
-          ...scan.tariBills.map((bill) => getTariBillFileKey(bill.noticeNumber)),
-        ];
+        const availablePdfKeys = new Set(pdfAttachmentsToSave.map((attachment) => attachment.key));
         if (billPdfKeys.some((key) => !availablePdfKeys.has(key))) {
           throw new Error('Una o più bollette non hanno il PDF originale: non sono state importate.');
         }
 
         // Archive original PDF binaries on Firestore (chunked, 0 AI credits) + local cache
-        if (scan.pdfAttachments.length > 0) {
+        if (pdfAttachmentsToSave.length > 0) {
           try {
-            for (const pdfAtt of scan.pdfAttachments) {
+            for (const pdfAtt of pdfAttachmentsToSave) {
               const pdfBlob = new Blob([new Uint8Array(pdfAtt.bytes)], {
                 type: pdfAtt.mimeType || 'application/pdf',
               });
@@ -4984,7 +5024,7 @@ export default function App() {
             }
           } catch (error) {
             await deleteVaultFiles(
-              scan.pdfAttachments.map((attachment) => attachment.key),
+              pdfAttachmentsToSave.map((attachment) => attachment.key),
               houseOwnerUid
             );
             throw error;
@@ -5023,10 +5063,10 @@ export default function App() {
         }
 
         // 2. Save electricity bills to Firestore
-        if (scan.electricityBills.length > 0) {
+        if (newElectricityBills.length > 0) {
           const elecPath = `users/${houseOwnerUid}/electricityBills`;
           const batch = writeBatch(db);
-          for (const b of scan.electricityBills) {
+          for (const b of newElectricityBills) {
             const cleanInv = b.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `edison_${cleanInv || Date.now()}`;
             const payload: Record<string, unknown> = {
@@ -5054,10 +5094,10 @@ export default function App() {
         }
 
         // 3. Save water bills to Firestore
-        if (scan.waterBills.length > 0) {
+        if (newWaterBills.length > 0) {
           const waterPath = `users/${houseOwnerUid}/waterBills`;
           const batch = writeBatch(db);
-          for (const w of scan.waterBills) {
+          for (const w of newWaterBills) {
             const cleanInv = w.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `acegas_${cleanInv || Date.now()}`;
             const payload: Record<string, unknown> = {
@@ -5079,10 +5119,10 @@ export default function App() {
         }
 
         // 4. Save TARI bills to Firestore
-        if (scan.tariBills.length > 0) {
+        if (newTariBills.length > 0) {
           const tariPath = `users/${houseOwnerUid}/tariBills`;
           const batch = writeBatch(db);
-          for (const t of scan.tariBills) {
+          for (const t of newTariBills) {
             const cleanNotice = t.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `tari_${cleanNotice || Date.now()}`;
             const payload: Record<string, unknown> = {
@@ -5107,21 +5147,29 @@ export default function App() {
 
         const savedParts: string[] = [];
         if (scan.readings.length > 0) savedParts.push(`${scan.readings.length} giorni consumi`);
-        if (scan.electricityBills.length > 0) {
-          savedParts.push(`${scan.electricityBills.length} bollette luce`);
+        if (newElectricityBills.length > 0) {
+          savedParts.push(`${newElectricityBills.length} bollette luce`);
         }
-        if (scan.waterBills.length > 0) {
-          savedParts.push(`${scan.waterBills.length} bollette acqua`);
+        if (newWaterBills.length > 0) {
+          savedParts.push(`${newWaterBills.length} bollette acqua`);
         }
-        if (scan.tariBills.length > 0) savedParts.push(`${scan.tariBills.length} avvisi TARI`);
-        if (scan.pdfAttachments.length > 0) {
-          savedParts.push(`${scan.pdfAttachments.length} PDF archiviati`);
+        if (newTariBills.length > 0) savedParts.push(`${newTariBills.length} avvisi TARI`);
+        if (pdfAttachmentsToSave.length > 0) {
+          savedParts.push(`${pdfAttachmentsToSave.length} PDF archiviati`);
         }
 
-        const skippedNote =
-          scan.ignoredReadingsCount > 0 && maxExistingDate
-            ? ` (ignorati ${scan.ignoredReadingsCount} giorni già salvati fino al ${maxExistingDate})`
-            : '';
+        const skippedParts: string[] = [];
+        if (scan.ignoredReadingsCount > 0 && maxExistingDate) {
+          skippedParts.push(`ignorati ${scan.ignoredReadingsCount} giorni già salvati fino al ${maxExistingDate}`);
+        }
+        if (totalIgnoredBills > 0) {
+          skippedParts.push(
+            totalIgnoredBills === 1
+              ? 'ignorata 1 bolletta già presente'
+              : `ignorate ${totalIgnoredBills} bollette già presenti`
+          );
+        }
+        const skippedNote = skippedParts.length > 0 ? ` (${skippedParts.join(', ')})` : '';
 
         if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
           if (scan.readings.length > 0) {
@@ -5146,10 +5194,10 @@ export default function App() {
               return Array.from(map.values());
             });
           }
-          if (scan.electricityBills.length > 0) {
+          if (newElectricityBills.length > 0) {
             setElectricityBills((prev) => {
               const map = new Map(prev.map((b) => [b.invoiceNumber, b]));
-              for (const b of scan.electricityBills) {
+              for (const b of newElectricityBills) {
                 map.set(b.invoiceNumber, {
                   ...b,
                   pdfFileKey: getElectricityBillFileKey(b.invoiceNumber),
@@ -5158,10 +5206,10 @@ export default function App() {
               return Array.from(map.values());
             });
           }
-          if (scan.waterBills.length > 0) {
+          if (newWaterBills.length > 0) {
             setWaterBills((prev) => {
               const map = new Map(prev.map((w) => [w.id, w]));
-              for (const w of scan.waterBills) {
+              for (const w of newWaterBills) {
                 const wId = `acegas_${w.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '') || Date.now()}`;
                 map.set(wId, {
                   ...w,
@@ -5172,10 +5220,10 @@ export default function App() {
               return Array.from(map.values());
             });
           }
-          if (scan.tariBills.length > 0) {
+          if (newTariBills.length > 0) {
             setTariBills((prev) => {
               const map = new Map(prev.map((t) => [t.id, t]));
-              for (const t of scan.tariBills) {
+              for (const t of newTariBills) {
                 const tId = `tari_${t.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '') || Date.now()}`;
                 map.set(tId, {
                   ...t,
@@ -5309,11 +5357,44 @@ export default function App() {
     setPendingTrashMessages([]);
   }
 
+  function buildAutopilotCombinationSignature(cfg: ClimateAutopilotConfig): string {
+    const slotsKey = getAutopilotSlots(cfg).map(formatTimeSlotString).join(',');
+    const sortedRooms = [...cfg.rooms].sort().join(',');
+    const isPA = isPresenceScheduleSession(cfg);
+    const paSig = isPA
+      ? `|PA:${roomTempMapsSignature(
+          cfg.rooms,
+          cfg.presenceRoomTemps,
+          cfg.absenceRoomTemps,
+          cfg.targetTemp
+        )}`
+      : '';
+    const notesKey = (cfg.notes || '').trim();
+    return `${cfg.startDate}:${cfg.mode}:${isPA ? 'pa' : 'std'}:${slotsKey}:${
+      cfg.vmcMax ? 1 : 0
+    }:${cfg.targetTemp}:${sortedRooms}:${notesKey}${paSig}`;
+  }
+
+  function buildAutopilotSyncKey(
+    uid: string,
+    dateIso: string,
+    cfg: ClimateAutopilotConfig,
+    missingCount: number
+  ): string {
+    return `${uid}:${dateIso}:${missingCount}:${buildAutopilotCombinationSignature(cfg)}`;
+  }
+
   function buildCoupledAutopilotUpdate(
     uid: string,
     nextTodaySessions: ClimateSession[],
     overrideVmcToday?: boolean
   ) {
+    // Never silently re-activate a turned-off autopilot from log edits, pastes, or VMC toggles.
+    // Explicit activation must go through handleActivateClimateAutopilot.
+    if (!climateAutopilot?.active) {
+      return null;
+    }
+
     let nextCfg: ClimateAutopilotConfig | null = null;
     if (nextTodaySessions.length > 0) {
       const primary = nextTodaySessions[0];
@@ -5324,7 +5405,7 @@ export default function App() {
       const effectiveRooms =
         mergedRooms.length > 0
           ? mergedRooms
-          : climateAutopilot?.rooms?.length
+          : climateAutopilot.rooms.length
             ? climateAutopilot.rooms
             : (['salone', 'roberta', 'matrimoniale', 'maurizio'] as RoomId[]);
       const resolvedVmc =
@@ -5333,9 +5414,7 @@ export default function App() {
           : Boolean(vmcDaysMap.get(todayIso) || nextTodaySessions.some((s) => s.vmcMax));
       const cleanNote = primary.notes?.replace(/^Auto\s*·\s*/i, '').trim();
       const startDate =
-        climateAutopilot?.active && climateAutopilot.startDate <= todayIso
-          ? climateAutopilot.startDate
-          : todayIso;
+        climateAutopilot.startDate <= todayIso ? climateAutopilot.startDate : todayIso;
       const isPA = isPresenceScheduleSession(primary);
       const paMaps = isPA
         ? getSessionRoomTempMaps({ ...primary, rooms: effectiveRooms })
@@ -5357,17 +5436,15 @@ export default function App() {
         notes:
           cleanNote && cleanNote !== 'Combinazione automatica giornaliera'
             ? cleanNote
-            : climateAutopilot?.notes,
+            : climateAutopilot.notes,
       };
-    } else if (climateAutopilot?.active) {
+    } else {
       nextCfg = {
         ...climateAutopilot,
         active: false,
         lastAppliedDate: addDaysIso(todayIso, -1),
       };
     }
-
-    if (!nextCfg) return null;
 
     const artPayload = climateAutopilotToArticlePayload(nextCfg);
     const statePayload: Record<string, unknown> = {
@@ -5386,23 +5463,12 @@ export default function App() {
     if (artPayload.specs) statePayload.specs = artPayload.specs.slice(0, 240);
     if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
 
-    const slotsKey = getAutopilotSlots(nextCfg).map(formatTimeSlotString).join(',');
-    const paSig = isPresenceScheduleSession(nextCfg)
-      ? `|PA:${roomTempMapsSignature(
-          nextCfg.rooms,
-          nextCfg.presenceRoomTemps,
-          nextCfg.absenceRoomTemps,
-          nextCfg.targetTemp
-        )}`
-      : '';
     return {
       cfg: nextCfg,
       artPayload,
       statePayload,
       statePath: `users/${uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`,
-      syncKey: `${uid}:${todayIso}:${nextCfg.startDate}:0:${nextCfg.mode}:${slotsKey}:${
-        nextCfg.vmcMax ? 1 : 0
-      }:${nextCfg.targetTemp}${paSig}`,
+      syncKey: nextCfg.active ? buildAutopilotSyncKey(uid, todayIso, nextCfg, 0) : null,
     };
   }
 
@@ -5540,24 +5606,52 @@ export default function App() {
       presenceRoomTemps: isPA && paMaps ? paMaps.presenceRoomTemps : undefined,
       absenceRoomTemps: isPA && paMaps ? paMaps.absenceRoomTemps : undefined,
     };
-    const payload: Record<string, unknown> = {
-      ownerId: dataOwnerUid,
-      date: session.date,
-      mode: session.mode,
-      scheduleKind: isPA ? 'presenza_assenza' : deleteField(),
-      startTime: session.startTime,
-      endTime: session.endTime,
-      timeSlots:
-        Array.isArray(session.timeSlots) && session.timeSlots.length > 1
-          ? session.timeSlots.slice(0, 6)
-          : deleteField(),
-      vmcMax: Boolean(session.vmcMax),
-      targetTemp: session.targetTemp,
-      presenceRoomTemps: isPA && paMaps ? paMaps.presenceRoomTemps : deleteField(),
-      absenceRoomTemps: isPA && paMaps ? paMaps.absenceRoomTemps : deleteField(),
-      rooms: session.rooms,
-      notes: session.notes && session.notes.trim() ? session.notes.trim().slice(0, 240) : deleteField(),
-    };
+    const payload: Record<string, unknown> = prevLog
+      ? {
+          ownerId: dataOwnerUid,
+          date: session.date,
+          mode: session.mode,
+          scheduleKind: isPA ? 'presenza_assenza' : deleteField(),
+          startTime: session.startTime,
+          endTime: session.endTime,
+          timeSlots:
+            Array.isArray(session.timeSlots) && session.timeSlots.length > 1
+              ? session.timeSlots.slice(0, 6)
+              : deleteField(),
+          vmcMax: Boolean(session.vmcMax),
+          targetTemp: session.targetTemp,
+          presenceRoomTemps: isPA && paMaps ? paMaps.presenceRoomTemps : deleteField(),
+          absenceRoomTemps: isPA && paMaps ? paMaps.absenceRoomTemps : deleteField(),
+          rooms: session.rooms,
+          notes:
+            session.notes && session.notes.trim()
+              ? session.notes.trim().slice(0, 240)
+              : deleteField(),
+        }
+      : {
+          ownerId: dataOwnerUid,
+          date: session.date,
+          mode: session.mode,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          vmcMax: Boolean(session.vmcMax),
+          targetTemp: session.targetTemp,
+          rooms: session.rooms,
+          createdAt: serverTimestamp(),
+          ...(isPA && paMaps
+            ? {
+                scheduleKind: 'presenza_assenza',
+                presenceRoomTemps: paMaps.presenceRoomTemps,
+                absenceRoomTemps: paMaps.absenceRoomTemps,
+              }
+            : {}),
+          ...(Array.isArray(session.timeSlots) && session.timeSlots.length > 1
+            ? { timeSlots: session.timeSlots.slice(0, 6) }
+            : {}),
+          ...(session.notes && session.notes.trim()
+            ? { notes: session.notes.trim().slice(0, 240) }
+            : {}),
+        };
     const climateDetails: string[] = [];
     const climateFields: string[] = [];
     if (prevLog) {
@@ -5619,7 +5713,11 @@ export default function App() {
 
       if (shouldWriteVmc || coupled) {
         const batch = writeBatch(db);
-        batch.set(doc(db, path), payload, { merge: true });
+        if (prevLog) {
+          batch.set(doc(db, path), payload, { merge: true });
+        } else {
+          batch.set(doc(db, path), payload);
+        }
         if (shouldWriteVmc) {
           batch.set(doc(db, vmcDocPath), {
             ownerId: dataOwnerUid,
@@ -5633,13 +5731,17 @@ export default function App() {
           batch.set(doc(db, coupled.statePath), coupled.statePayload);
         }
         await batch.commit();
-      } else {
+      } else if (prevLog) {
         await setDoc(doc(db, path), payload, { merge: true });
+      } else {
+        await setDoc(doc(db, path), payload);
       }
 
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setClimateLogs((prev) =>
-          prev.map((log) => (log.id === id ? { ...log, ...normalizedSession } : log))
+          prev.some((log) => log.id === id)
+            ? prev.map((log) => (log.id === id ? { ...log, ...normalizedSession } : log))
+            : [...prev, { id, ownerId: dataOwnerUid, ...normalizedSession }]
         );
         if (shouldWriteVmc) {
           setVmcDays((prev) => {
@@ -6620,53 +6722,78 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/electricityBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const baseDocId = `manual_elec_${cleanInv || Date.now()}`;
-    const basePdfFileKey = getElectricityBillFileKey(bill.invoiceNumber);
-    const hasDocCollision = latestElecBillsRef.current.some(
-      (b) =>
-        b.pdfFileKey === basePdfFileKey ||
-        `manual_elec_${b.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` === baseDocId
+    const docId = `manual_elec_${cleanInv || Date.now()}`;
+    const pdfFileKey = getElectricityBillFileKey(bill.invoiceNumber);
+    const sourceFileFingerprint = await fingerprintBillFile(pdfFile);
+    const incomingKeys = getBillImportIdentityKeys({
+      kind: 'luce',
+      data: bill,
+      sourceFileFingerprint,
+    });
+    const mergedRawDocs = mergeSimulatedOpsIntoRawDocs(
+      basePath,
+      rawSnapshotsRef.current.electricityBills || [],
+      { registerBase: false }
     );
-    const uniqueSuffix = hasDocCollision
-      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
-      : '';
-    const docId = `${baseDocId}${uniqueSuffix}`;
-    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
-    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
-    const payload: Record<string, unknown> = {
-      ownerId: dataOwnerUid,
-      invoiceNumber: bill.invoiceNumber.slice(0, 40),
-      pdfFileKey,
-      issueDate: bill.issueDate.slice(0, 20),
-      sortKey: bill.sortKey.slice(0, 16),
-      year: Number(bill.year),
-      period: bill.period.slice(0, 80),
-      supplier: bill.supplier.slice(0, 80),
-      offerName: bill.offerName.slice(0, 100),
-      kwh: Number(bill.kwh),
-      punText: bill.punText.slice(0, 60),
-      variableCostPerKwh: Number(bill.variableCostPerKwh),
-      canoneTv: Number(bill.canoneTv),
-      electricityOnly: Number(bill.electricityOnly),
-      totalPaid: Number(bill.totalPaid),
-      createdAt: serverTimestamp(),
-    };
-    if (bill.note && bill.note.trim()) {
-      payload.note = bill.note.trim().slice(0, 240);
+    const existingList = [
+      ...latestElecBillsRef.current,
+      ...mapRawElectricityBills(mergedRawDocs),
+    ];
+    const existingKeys = buildBillIdentityKeySet(
+      existingList.map((data) => ({ kind: 'luce' as const, data }))
+    );
+    const hasDocCollision =
+      mergedRawDocs.some(
+        (d) => d.id === docId || (cleanInv && d.id === `edison_${cleanInv}`)
+      ) || existingList.some((b) => b.pdfFileKey === pdfFileKey);
+
+    if (
+      hasDocCollision ||
+      incomingKeys.some((k) => existingKeys.has(k) || inFlightBillKeysRef.current.has(k))
+    ) {
+      throw new DuplicateBillError('Questa bolletta luce è già presente in archivio: importazione ignorata.');
     }
+
+    incomingKeys.forEach((k) => inFlightBillKeysRef.current.add(k));
     try {
-      await setDoc(doc(db, basePath, docId), payload);
-      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        setElectricityBills((prev) =>
-          prev.some((b) => (b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber)) === pdfFileKey)
-            ? prev
-            : [...prev, { ...bill, pdfFileKey }]
-        );
+      await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
+      const payload: Record<string, unknown> = {
+        ownerId: dataOwnerUid,
+        invoiceNumber: bill.invoiceNumber.slice(0, 40),
+        pdfFileKey,
+        issueDate: bill.issueDate.slice(0, 20),
+        sortKey: bill.sortKey.slice(0, 16),
+        year: Number(bill.year),
+        period: bill.period.slice(0, 80),
+        supplier: bill.supplier.slice(0, 80),
+        offerName: bill.offerName.slice(0, 100),
+        kwh: Number(bill.kwh),
+        punText: bill.punText.slice(0, 60),
+        variableCostPerKwh: Number(bill.variableCostPerKwh),
+        canoneTv: Number(bill.canoneTv),
+        electricityOnly: Number(bill.electricityOnly),
+        totalPaid: Number(bill.totalPaid),
+        createdAt: serverTimestamp(),
+      };
+      if (bill.note && bill.note.trim()) {
+        payload.note = bill.note.trim().slice(0, 240);
       }
-    } catch (error) {
-      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
-      handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
-      throw error;
+      try {
+        await setDoc(doc(db, basePath, docId), payload);
+        if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+          setElectricityBills((prev) =>
+            prev.some((b) => (b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber)) === pdfFileKey)
+              ? prev
+              : [...prev, { ...bill, pdfFileKey }]
+          );
+        }
+      } catch (error) {
+        await deleteVaultFiles([pdfFileKey], dataOwnerUid);
+        handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
+        throw error;
+      }
+    } finally {
+      incomingKeys.forEach((k) => inFlightBillKeysRef.current.delete(k));
     }
   }
 
@@ -7016,41 +7143,74 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/waterBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const baseDocId = `manual_water_${cleanInv || Date.now()}`;
-    const basePdfFileKey = getWaterBillFileKey(bill.invoiceNumber);
-    const hasDocCollision = latestWaterBillsRef.current.some(
-      (w) => w.id === baseDocId || w.pdfFileKey === basePdfFileKey
+    const docId = `manual_water_${cleanInv || Date.now()}`;
+    const pdfFileKey = getWaterBillFileKey(bill.invoiceNumber);
+    const sourceFileFingerprint = await fingerprintBillFile(pdfFile);
+    const incomingKeys = getBillImportIdentityKeys({
+      kind: 'acqua',
+      data: bill,
+      sourceFileFingerprint,
+    });
+    const mergedRawDocs = mergeSimulatedOpsIntoRawDocs(
+      basePath,
+      rawSnapshotsRef.current.waterBills || [],
+      { registerBase: false }
     );
-    const uniqueSuffix = hasDocCollision
-      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
-      : '';
-    const docId = `${baseDocId}${uniqueSuffix}`;
-    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
-    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
-    const payload: Record<string, unknown> = {
-      ownerId: dataOwnerUid,
-      invoiceNumber: bill.invoiceNumber.slice(0, 40),
-      pdfFileKey,
-      issueDate: bill.issueDate.slice(0, 20),
-      year: Number(bill.year),
-      period: bill.period.slice(0, 80),
-      cubicMeters: Number(bill.cubicMeters),
-      fixedCostEur: Number(bill.fixedCostEur),
-      totalPaid: Number(bill.totalPaid),
-      createdAt: serverTimestamp(),
-    };
-    if (bill.note && bill.note.trim()) {
-      payload.note = bill.note.trim().slice(0, 240);
+    const existingList = [
+      ...latestWaterBillsRef.current,
+      ...mapRawWaterBills(mergedRawDocs),
+    ];
+    const existingKeys = buildBillIdentityKeySet(
+      existingList.map((data) => ({ kind: 'acqua' as const, data }))
+    );
+    const hasDocCollision = existingList.some(
+      (w) =>
+        w.id === docId ||
+        (cleanInv && w.id === `acegas_${cleanInv}`) ||
+        w.pdfFileKey === pdfFileKey
+    );
+
+    if (
+      hasDocCollision ||
+      incomingKeys.some((k) => existingKeys.has(k) || inFlightBillKeysRef.current.has(k))
+    ) {
+      throw new DuplicateBillError('Questa bolletta acqua è già presente in archivio: importazione ignorata.');
     }
+
+    incomingKeys.forEach((k) => inFlightBillKeysRef.current.add(k));
     try {
-      await setDoc(doc(db, basePath, docId), payload);
-      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        setWaterBills((prev) => [...prev, { ...bill, id: docId, pdfFileKey }]);
+      await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
+      const payload: Record<string, unknown> = {
+        ownerId: dataOwnerUid,
+        invoiceNumber: bill.invoiceNumber.slice(0, 40),
+        pdfFileKey,
+        issueDate: bill.issueDate.slice(0, 20),
+        year: Number(bill.year),
+        period: bill.period.slice(0, 80),
+        cubicMeters: Number(bill.cubicMeters),
+        fixedCostEur: Number(bill.fixedCostEur),
+        totalPaid: Number(bill.totalPaid),
+        createdAt: serverTimestamp(),
+      };
+      if (bill.note && bill.note.trim()) {
+        payload.note = bill.note.trim().slice(0, 240);
       }
-    } catch (error) {
-      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
-      handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
-      throw error;
+      try {
+        await setDoc(doc(db, basePath, docId), payload);
+        if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+          setWaterBills((prev) =>
+            prev.some((w) => w.id === docId || w.pdfFileKey === pdfFileKey)
+              ? prev
+              : [...prev, { ...bill, id: docId, pdfFileKey }]
+          );
+        }
+      } catch (error) {
+        await deleteVaultFiles([pdfFileKey], dataOwnerUid);
+        handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
+        throw error;
+      }
+    } finally {
+      incomingKeys.forEach((k) => inFlightBillKeysRef.current.delete(k));
     }
   }
 
@@ -7202,43 +7362,73 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/tariBills`;
     const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const baseDocId = `tari_${cleanNotice || Date.now()}`;
-    const basePdfFileKey = getTariBillFileKey(bill.noticeNumber);
-    const hasDocCollision = latestTariBillsRef.current.some(
-      (t) => t.id === baseDocId || t.pdfFileKey === basePdfFileKey
+    const docId = `tari_${cleanNotice || Date.now()}`;
+    const pdfFileKey = getTariBillFileKey(bill.noticeNumber);
+    const sourceFileFingerprint = await fingerprintBillFile(pdfFile);
+    const incomingKeys = getBillImportIdentityKeys({
+      kind: 'tari',
+      data: bill,
+      sourceFileFingerprint,
+    });
+    const mergedRawDocs = mergeSimulatedOpsIntoRawDocs(
+      basePath,
+      rawSnapshotsRef.current.tariBills || [],
+      { registerBase: false }
     );
-    const uniqueSuffix = hasDocCollision
-      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
-      : '';
-    const docId = `${baseDocId}${uniqueSuffix}`;
-    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
-    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
-    const payload: Record<string, unknown> = {
-      ownerId: dataOwnerUid,
-      noticeNumber: bill.noticeNumber.slice(0, 50),
-      pdfFileKey,
-      issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
-      dueDate: (bill.dueDate || bill.issueDate || '—').slice(0, 20),
-      year: Number(bill.year),
-      period: bill.period.slice(0, 80),
-      supplier: bill.supplier.slice(0, 80),
-      totalPaid: Number(bill.totalPaid),
-      paid: Boolean(bill.paid),
-      source: bill.source === 'gmail-pdf' ? 'gmail-pdf' : 'manuale',
-      createdAt: serverTimestamp(),
-    };
-    if (bill.note && bill.note.trim()) {
-      payload.note = bill.note.trim().slice(0, 240);
+    const existingList = [
+      ...latestTariBillsRef.current,
+      ...mapRawTariBills(mergedRawDocs),
+    ];
+    const existingKeys = buildBillIdentityKeySet(
+      existingList.map((data) => ({ kind: 'tari' as const, data }))
+    );
+    const hasDocCollision = existingList.some(
+      (t) => t.id === docId || t.pdfFileKey === pdfFileKey
+    );
+
+    if (
+      hasDocCollision ||
+      incomingKeys.some((k) => existingKeys.has(k) || inFlightBillKeysRef.current.has(k))
+    ) {
+      throw new DuplicateBillError('Questo avviso TARI è già presente in archivio: importazione ignorata.');
     }
+
+    incomingKeys.forEach((k) => inFlightBillKeysRef.current.add(k));
     try {
-      await setDoc(doc(db, basePath, docId), payload);
-      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        setTariBills((prev) => [...prev, { ...bill, id: docId, pdfFileKey }]);
+      await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
+      const payload: Record<string, unknown> = {
+        ownerId: dataOwnerUid,
+        noticeNumber: bill.noticeNumber.slice(0, 50),
+        pdfFileKey,
+        issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
+        dueDate: (bill.dueDate || bill.issueDate || '—').slice(0, 20),
+        year: Number(bill.year),
+        period: bill.period.slice(0, 80),
+        supplier: bill.supplier.slice(0, 80),
+        totalPaid: Number(bill.totalPaid),
+        paid: Boolean(bill.paid),
+        source: bill.source === 'gmail-pdf' ? 'gmail-pdf' : 'manuale',
+        createdAt: serverTimestamp(),
+      };
+      if (bill.note && bill.note.trim()) {
+        payload.note = bill.note.trim().slice(0, 240);
       }
-    } catch (error) {
-      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
-      handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
-      throw error;
+      try {
+        await setDoc(doc(db, basePath, docId), payload);
+        if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+          setTariBills((prev) =>
+            prev.some((t) => t.id === docId || t.pdfFileKey === pdfFileKey)
+              ? prev
+              : [...prev, { ...bill, id: docId, pdfFileKey }]
+          );
+        }
+      } catch (error) {
+        await deleteVaultFiles([pdfFileKey], dataOwnerUid);
+        handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
+        throw error;
+      }
+    } finally {
+      incomingKeys.forEach((k) => inFlightBillKeysRef.current.delete(k));
     }
   }
 
@@ -10619,17 +10809,9 @@ export default function App() {
     const statePath = `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
     batch.set(doc(db, statePath), statePayload);
 
-    const slotsKey = getAutopilotSlots(nextCfg).map(formatTimeSlotString).join(',');
-    const paSig = isPA
-      ? `|PA:${roomTempMapsSignature(
-          nextCfg.rooms,
-          nextCfg.presenceRoomTemps,
-          nextCfg.absenceRoomTemps,
-          nextCfg.targetTemp
-        )}`
-      : '';
+    const nextSyncKey = buildAutopilotSyncKey(dataOwnerUid, todayIso, nextCfg, 0);
     try {
-      lastAutopilotSyncKeyRef.current = `${dataOwnerUid}:${todayIso}:${nextCfg.startDate}:${nextCfg.mode}:${slotsKey}:${nextCfg.vmcMax ? 1 : 0}:${nextCfg.targetTemp}${paSig}`;
+      lastAutopilotSyncKeyRef.current = nextSyncKey;
       await batch.commit();
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) => {
@@ -10648,17 +10830,34 @@ export default function App() {
         });
       }
     } catch (error) {
+      lastAutopilotSyncKeyRef.current = null;
       if (!isResilientFirestoreOutage(error)) {
         handleFirestoreError(error, OperationType.WRITE, statePath);
       }
+      throw error;
     }
   }
 
   async function handleTurnOffClimateAutopilot(removeTodayAutoSession: boolean) {
-    if (!user || !dataOwnerUid || !climateAutopilot) return;
-    const nextCfg: ClimateAutopilotConfig = {
-      ...climateAutopilot,
+    if (!user || !dataOwnerUid) return;
+    const baseCfg: ClimateAutopilotConfig = climateAutopilot ?? {
       active: false,
+      mode: 'riscaldamento',
+      startTime: '09:00',
+      endTime: '20:00',
+      timeSlots: [{ startTime: '09:00', endTime: '20:00' }],
+      vmcMax: false,
+      targetTemp: 20,
+      rooms: [...DEFAULT_PRESENCE_ROOMS],
+      startDate: todayIso,
+      lastAppliedDate: addDaysIso(todayIso, -1),
+    };
+    const nextCfg: ClimateAutopilotConfig = {
+      ...baseCfg,
+      active: false,
+      lastAppliedDate: removeTodayAutoSession
+        ? addDaysIso(todayIso, -1)
+        : baseCfg.lastAppliedDate,
     };
     const batch = writeBatch(db);
     const artPayload = climateAutopilotToArticlePayload(nextCfg);
@@ -10690,7 +10889,9 @@ export default function App() {
     }
 
     try {
+      lastAutopilotSyncKeyRef.current = null;
       await batch.commit();
+      lastAutopilotSyncKeyRef.current = null;
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) => {
           const rest = prev.filter((a) => a.id !== CLIMATE_AUTOPILOT_DOC_ID);
@@ -10704,12 +10905,23 @@ export default function App() {
       if (!isResilientFirestoreOutage(error)) {
         handleFirestoreError(error, OperationType.WRITE, statePath);
       }
+      throw error;
     }
   }
 
   // Automatic daily propagation of the active climate combination across subsequent days
   useEffect(() => {
-    if (!user || !dataOwnerUid || !climateAutopilot || !climateAutopilot.active) return;
+    if (
+      !user ||
+      !dataOwnerUid ||
+      !homeArticlesLoaded ||
+      !homeArticlesServerSynced ||
+      !climateLogsServerSynced ||
+      !climateAutopilot ||
+      !climateAutopilot.active
+    ) {
+      return;
+    }
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) return;
     if (climateAutopilot.startDate > todayIso) return;
     if (autopilotSyncInFlightRef.current) return;
@@ -10721,83 +10933,78 @@ export default function App() {
 
     if (missingDates.length === 0 && !needsStateAdvance) return;
 
-    const slotsKey = getAutopilotSlots(climateAutopilot).map(formatTimeSlotString).join(',');
-    const paSig = isPresenceScheduleSession(climateAutopilot)
-      ? `|PA:${roomTempMapsSignature(
-          climateAutopilot.rooms,
-          climateAutopilot.presenceRoomTemps,
-          climateAutopilot.absenceRoomTemps,
-          climateAutopilot.targetTemp
-        )}`
-      : '';
-    const syncKey = `${dataOwnerUid}:${todayIso}:${climateAutopilot.startDate}:${missingDates.length}:${climateAutopilot.mode}:${slotsKey}:${climateAutopilot.vmcMax ? 1 : 0}:${climateAutopilot.targetTemp}${paSig}`;
+    const expectedSignature = buildAutopilotCombinationSignature(climateAutopilot);
+    const syncKey = buildAutopilotSyncKey(dataOwnerUid, todayIso, climateAutopilot, missingDates.length);
     if (lastAutopilotSyncKeyRef.current === syncKey) return;
     lastAutopilotSyncKeyRef.current = syncKey;
     autopilotSyncInFlightRef.current = true;
 
-    const updatedCfg: ClimateAutopilotConfig = {
-      ...climateAutopilot,
-      lastAppliedDate: todayIso,
-    };
-
-    const batch = writeBatch(db);
+    const stateRef = doc(db, `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`);
     const logsPath = `users/${dataOwnerUid}/climateLogs`;
-    for (const dateIso of missingDates) {
-      const session = buildAutopilotSessionForDate(dateIso, updatedCfg, dataOwnerUid);
-      const sessionIsPA = isPresenceScheduleSession(session);
-      const logPayload: Record<string, unknown> = {
-        ownerId: dataOwnerUid,
-        date: session.date,
-        mode: session.mode,
-        startTime: session.startTime,
-        endTime: session.endTime,
-        vmcMax: Boolean(session.vmcMax),
-        targetTemp: session.targetTemp,
-        rooms: session.rooms,
-        createdAt: serverTimestamp(),
-      };
-      if (sessionIsPA && session.presenceRoomTemps && session.absenceRoomTemps) {
-        logPayload.scheduleKind = 'presenza_assenza';
-        logPayload.presenceRoomTemps = session.presenceRoomTemps;
-        logPayload.absenceRoomTemps = session.absenceRoomTemps;
-      }
-      if (Array.isArray(session.timeSlots) && session.timeSlots.length > 1) {
-        logPayload.timeSlots = session.timeSlots.slice(0, 6);
-      }
-      if (session.notes) {
-        logPayload.notes = session.notes.slice(0, 240);
-      }
-      batch.set(doc(db, logsPath, session.id), logPayload);
-    }
 
-    const artPayload = climateAutopilotToArticlePayload(updatedCfg);
-    const statePayload: Record<string, unknown> = {
-      ownerId: dataOwnerUid,
-      name: artPayload.name.slice(0, 80),
-      brand: artPayload.brand.slice(0, 60),
-      model: artPayload.model.slice(0, 80),
-      category: artPayload.category,
-      room: artPayload.room.slice(0, 60),
-      familyWarranty: true,
-      createdAt: serverTimestamp(),
-    };
-    if (artPayload.purchaseDate) statePayload.purchaseDate = artPayload.purchaseDate.slice(0, 20);
-    if (artPayload.warrantyEnd) statePayload.warrantyEnd = artPayload.warrantyEnd.slice(0, 20);
-    if (artPayload.serialNumber) statePayload.serialNumber = artPayload.serialNumber.slice(0, 80);
-    if (artPayload.specs) statePayload.specs = artPayload.specs.slice(0, 240);
-    if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
+    runTransaction(db, async (transaction) => {
+      const serverSnap = await transaction.get(stateRef);
+      if (!serverSnap.exists()) return;
+      const serverArticle = mapRawHomeArticles([
+        { id: serverSnap.id, data: serverSnap.data() },
+      ])[0];
+      const serverCfg = articleToClimateAutopilot(serverArticle);
+      // Never resurrect a turned-off system or overwrite a combination changed on another device
+      if (!serverCfg || !serverCfg.active) return;
+      if (buildAutopilotCombinationSignature(serverCfg) !== expectedSignature) return;
 
-    batch.set(doc(db, `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`), statePayload);
+      for (const dateIso of missingDates) {
+        const session = buildAutopilotSessionForDate(dateIso, serverCfg, dataOwnerUid);
+        const sessionIsPA = isPresenceScheduleSession(session);
+        const logPayload: Record<string, unknown> = {
+          ownerId: dataOwnerUid,
+          date: session.date,
+          mode: session.mode,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          vmcMax: Boolean(session.vmcMax),
+          targetTemp: session.targetTemp,
+          rooms: session.rooms,
+          createdAt: serverTimestamp(),
+        };
+        if (sessionIsPA && session.presenceRoomTemps && session.absenceRoomTemps) {
+          logPayload.scheduleKind = 'presenza_assenza';
+          logPayload.presenceRoomTemps = session.presenceRoomTemps;
+          logPayload.absenceRoomTemps = session.absenceRoomTemps;
+        }
+        if (Array.isArray(session.timeSlots) && session.timeSlots.length > 1) {
+          logPayload.timeSlots = session.timeSlots.slice(0, 6);
+        }
+        if (session.notes) {
+          logPayload.notes = session.notes.slice(0, 240);
+        }
+        transaction.set(doc(db, logsPath, session.id), logPayload);
+      }
 
-    batch
-      .commit()
+      if (serverCfg.lastAppliedDate < todayIso) {
+        // Update only lastAppliedDate so we can never flip familyWarranty or combination fields
+        transaction.update(stateRef, { warrantyEnd: todayIso });
+      }
+    })
       .catch((err) => {
+        if (lastAutopilotSyncKeyRef.current === syncKey) {
+          lastAutopilotSyncKeyRef.current = null;
+        }
         console.warn('Autopilot daily propagation warning:', err);
       })
       .finally(() => {
         autopilotSyncInFlightRef.current = false;
       });
-  }, [user, dataOwnerUid, climateAutopilot, climateLogs, todayIso]);
+  }, [
+    user,
+    dataOwnerUid,
+    homeArticlesLoaded,
+    homeArticlesServerSynced,
+    climateLogsServerSynced,
+    climateAutopilot,
+    climateLogs,
+    todayIso,
+  ]);
 
   async function handleUpdateArticle(
     id: string,
