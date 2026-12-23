@@ -545,6 +545,9 @@ export interface SmartImportSummaryItem {
   destination: string;
   detail: string;
   status: 'ok' | 'duplicate' | 'error';
+  /** Opzionale: sezione reale di destinazione e testo ricerca per il pulsante "Vedi". */
+  originFilter?: OriginFilter;
+  searchHint?: string;
 }
 
 export const CATEGORY_ICON_STYLE: Record<
@@ -2635,19 +2638,41 @@ export function DocumentsView({
           );
         } else {
           await onUpdateDocument(editingDoc.id, payload, docActionOptions);
+          const updatedOrigin = resolveDocumentOrigin({ id: editingDoc.id, ...payload });
           setStatusNotice(
             isFirestoreQuotaExceededActive() && !cloudInfo
               ? `Quota Firestore esaurita: "${payload.title}" aggiornato in locale (invio automatico al ripristino).`
-              : `Documento "${payload.title}" aggiornato.${cloudInfo}${syncSuffix}`
+              : `Documento "${payload.title}" aggiornato in ${updatedOrigin.label}.${cloudInfo}${syncSuffix}`
           );
+          setSmartImportResults([
+            {
+              fileName: payload.fileName || payload.title,
+              destination: `${updatedOrigin.label} · ${payload.category}`,
+              detail: `${payload.title}${cloudInfo ? ' · Cloud ok' : ''}`,
+              status: 'ok',
+              originFilter: updatedOrigin.key,
+              searchHint: payload.title,
+            },
+          ]);
         }
       } else {
         await onAddDocument(payload, docActionOptions);
+        const savedOrigin = resolveDocumentOrigin({ id: 'tmp', ...payload });
         setStatusNotice(
           isFirestoreQuotaExceededActive() && !cloudInfo
             ? `Quota Firestore esaurita: "${payload.title}" salvato in locale (invio automatico al ripristino).`
-            : `Documento "${payload.title}" salvato nell'archivio.${cloudInfo}${syncSuffix}`
+            : `Documento "${payload.title}" salvato in ${savedOrigin.label}.${cloudInfo}${syncSuffix}`
         );
+        setSmartImportResults([
+          {
+            fileName: payload.fileName || payload.title,
+            destination: `${savedOrigin.label} · ${payload.category}`,
+            detail: `${payload.title}${cloudInfo ? ' · Cloud ok' : ''}`,
+            status: 'ok',
+            originFilter: savedOrigin.key,
+            searchHint: payload.title,
+          },
+        ]);
       }
 
       await reloadVaultMeta();
@@ -3201,6 +3226,8 @@ export function DocumentsView({
     expiryDate?: string;
     isCarSync: boolean;
     carSummary: string[];
+    originKey: OriginKey;
+    originLabel: string;
   }> {
     const fileStem = file.name.replace(/\.[^.]+$/, '');
     let cleanTitle = (classification.title || fileStem || 'Documento casa').slice(0, 80);
@@ -3443,6 +3470,8 @@ export function DocumentsView({
 
     const isCarSync = Boolean(parsedCarDataForSync) || isCarLinkedDocument(docPayload, carPlate);
 
+    const resolvedSavedOrigin = resolveDocumentOrigin({ id: 'tmp', ...docPayload });
+
     if (onUploadLinkedDocument) {
       await onUploadLinkedDocument(docPayload, fileToStore, syncOptions);
       return {
@@ -3452,6 +3481,8 @@ export function DocumentsView({
         expiryDate: effectiveExpiryDate,
         isCarSync,
         carSummary,
+        originKey: resolvedSavedOrigin.key,
+        originLabel: resolvedSavedOrigin.label,
       };
     }
 
@@ -3485,6 +3516,8 @@ export function DocumentsView({
       expiryDate: effectiveExpiryDate,
       isCarSync,
       carSummary,
+      originKey: resolvedSavedOrigin.key,
+      originLabel: resolvedSavedOrigin.label,
     };
   }
 
@@ -3571,6 +3604,7 @@ export function DocumentsView({
                     destination: resBill.label,
                     detail: resBill.detail,
                     status: 'duplicate',
+                    originFilter: 'bollette',
                   });
                   continue;
                 }
@@ -3580,6 +3614,7 @@ export function DocumentsView({
                     destination: resBill.label,
                     detail: `${resBill.detail} · riconoscimento locale`,
                     status: 'ok',
+                    originFilter: 'bollette',
                   });
                   continue;
                 }
@@ -3643,7 +3678,7 @@ export function DocumentsView({
                       imageBase64: imageBase64 || undefined,
                       products: productsPayload,
                     }),
-                  })
+                  }).catch(() => null)
                 : null;
 
             classification = response?.ok
@@ -3684,6 +3719,7 @@ export function DocumentsView({
                 destination: resBill.label,
                 detail: resBill.detail,
                 status: 'duplicate',
+                originFilter: 'bollette',
               });
               continue;
             }
@@ -3693,10 +3729,11 @@ export function DocumentsView({
                 destination: resBill.label,
                 detail: resBill.detail,
                 status: 'ok',
+                originFilter: 'bollette',
               });
               continue;
             }
-            await saveClassifiedAsDocument(
+            const fallbackSavedBillDoc = await saveClassifiedAsDocument(
               file,
               {
                 ...classification,
@@ -3713,9 +3750,11 @@ export function DocumentsView({
             );
             summary.push({
               fileName: file.name,
-              destination: 'Documenti · Utenze & Connettività',
+              destination: `${fallbackSavedBillDoc.originLabel} · Utenze & Connettività`,
               detail: resBill.detail,
               status: 'ok',
+              originFilter: fallbackSavedBillDoc.originKey,
+              searchHint: fallbackSavedBillDoc.docTitle,
             });
             continue;
           }
@@ -3764,6 +3803,8 @@ export function DocumentsView({
               destination: `Prodotti → ${matchedProduct.title}`,
               detail: `${savedInfo.docTitle} (${formatAttachmentTypeLabel(attachType) || 'Allegato prodotto'})`,
               status: 'ok',
+              originFilter: 'ricerche',
+              searchHint: savedInfo.docTitle,
             });
           } else {
             const carFieldsSuffix =
@@ -3801,9 +3842,11 @@ export function DocumentsView({
               destination:
                 parseRecurringDocumentRef(classification.referenceCode) === 'cedolino'
                   ? `Periodici · Cedolini${smartCedolinoHolderLabel ? ` · ${smartCedolinoHolderLabel}` : ''} · Vault E2EE`
-                  : careerDestLabel || `Documenti · ${savedInfo.category}${importSyncTag}`,
+                  : careerDestLabel || `${savedInfo.originLabel} · ${savedInfo.category}${importSyncTag}`,
               detail: `${savedInfo.docTitle} (${savedInfo.provider})${carFieldsSuffix}`,
               status: 'ok',
+              originFilter: savedInfo.originKey,
+              searchHint: savedInfo.docTitle,
             });
           }
         } catch (fileErr) {
@@ -3950,6 +3993,7 @@ export function DocumentsView({
                     destination: resBill.label,
                     detail: resBill.detail,
                     status: resBill.duplicate ? 'duplicate' : 'ok',
+                    originFilter: 'bollette',
                   },
                 ]);
                 if (resBill.saved) {
@@ -4006,7 +4050,7 @@ export function DocumentsView({
                     cloudUrl: cleanUrl,
                     products: productsPayload,
                   }),
-                })
+                }).catch(() => null)
               : null;
           classification = clsResp?.ok
             ? ((await clsResp.json()) as ClassifyApiResponse)
@@ -4048,6 +4092,7 @@ export function DocumentsView({
                 destination: resBill.label,
                 detail: resBill.detail,
                 status: resBill.duplicate ? 'duplicate' : 'ok',
+                originFilter: 'bollette',
               },
             ]);
             if (resBill.saved) {
@@ -4092,11 +4137,13 @@ export function DocumentsView({
             fileName: downloadedFile.name,
             destination: matchedProduct
               ? `Prodotti → ${matchedProduct.title}`
-              : `Documenti · ${savedLinkInfo.category}${savedLinkInfo.isCarSync ? ' · Auto + Promemoria' : savedLinkInfo.expiryDate ? ' · Promemoria' : ''}`,
+              : `${savedLinkInfo.originLabel} · ${savedLinkInfo.category}${savedLinkInfo.isCarSync ? ' · Auto + Promemoria' : savedLinkInfo.expiryDate ? ' · Promemoria' : ''}`,
             detail: matchedProduct
               ? `${savedLinkInfo.docTitle} (${formatAttachmentTypeLabel(attachType) || 'Allegato prodotto'})`
               : `${savedLinkInfo.docTitle} (${savedLinkInfo.provider})${linkCarSuffix}`,
             status: 'ok',
+            originFilter: matchedProduct ? 'ricerche' : savedLinkInfo.originKey,
+            searchHint: savedLinkInfo.docTitle,
           },
         ]);
         return;
@@ -4183,7 +4230,7 @@ export function DocumentsView({
                   cloudUrl: cleanUrl,
                   products: productsPayload,
                 }),
-              })
+              }).catch(() => null)
             : null;
         classification = clsResp?.ok
           ? ((await clsResp.json()) as ClassifyApiResponse)
@@ -4274,16 +4321,29 @@ export function DocumentsView({
 
       setImportLinkUrl('');
       setLinkImportOpen(false);
+      const resolvedLinkOnlyOrigin = resolveDocumentOrigin({
+        id: 'tmp',
+        title: finalTitle,
+        category: finalCategory,
+        provider: finalProvider,
+        referenceCode: matchedProduct
+          ? buildResearchDocumentRef(matchedProduct.id, attachType || 'manuale')
+          : classification.referenceCode?.trim().slice(0, 80) || undefined,
+        cloudUrl: cleanUrl,
+        pinned: autoPinnedLink,
+      });
       setSmartImportResults([
         {
           fileName: finalTitle,
           destination: matchedProduct
             ? `Prodotti → ${matchedProduct.title}`
-            : `Documenti · ${finalCategory}`,
+            : `${resolvedLinkOnlyOrigin.label} · ${finalCategory}`,
           detail: matchedProduct
             ? `Link collegato (${formatAttachmentTypeLabel(attachType) || 'Allegato prodotto'})`
             : `Link diretto (${finalProvider})`,
           status: 'ok',
+          originFilter: matchedProduct ? 'ricerche' : resolvedLinkOnlyOrigin.key,
+          searchHint: finalTitle,
         },
       ]);
     } catch (err) {
@@ -5554,6 +5614,58 @@ export function DocumentsView({
     return 'bg-amber-500/10 dark:bg-amber-400/10';
   }
 
+  function handleRevealImportedItem(item: SmartImportSummaryItem) {
+    if (item.status === 'error') return;
+    setExpiryOnlyFilter(false);
+    setProductFilter('all');
+    setHouseCategoryFilter('all');
+    setProductCategoryFilter('all');
+    setYearFilter('all');
+    setBillKindFilter('all');
+    setLavoroHolderFilter('all');
+    setLavoroKindFilter('all');
+
+    const targetOrigin = item.originFilter || 'all';
+    if (targetOrigin === 'periodici') {
+      setDomainSectionCollapsed('periodici', false);
+      setActiveTab('all');
+      setOriginFilter('periodici');
+    } else if (targetOrigin === 'documenti') {
+      setDomainSectionCollapsed('casa', false);
+      setActiveTab('all');
+      setOriginFilter('documenti');
+    } else if (targetOrigin === 'lavoro') {
+      setDomainSectionCollapsed('lavoro', false);
+      setActiveTab('all');
+      setOriginFilter('lavoro');
+    } else if (targetOrigin === 'identita') {
+      setDomainSectionCollapsed('identita', false);
+      setActiveTab('all');
+      setOriginFilter('identita');
+    } else if (targetOrigin === 'macchina') {
+      setDomainSectionCollapsed('auto', false);
+      setActiveTab('all');
+      setOriginFilter('macchina');
+    } else if (targetOrigin === 'ricerche') {
+      setDomainSectionCollapsed('prodotti', false);
+      setActiveTab('ricerche');
+      setOriginFilter('ricerche');
+    } else if (targetOrigin === 'bollette') {
+      setDomainSectionCollapsed('bollette', false);
+      setActiveTab('bollette');
+      setOriginFilter('bollette');
+    } else {
+      setActiveTab('all');
+      setOriginFilter('all');
+    }
+    if (item.searchHint) {
+      setSearchQuery(item.searchHint);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
   const totalItemsCount = allUnifiedDocumentRows.length + totalShareableBillsCount;
 
   return (
@@ -5564,7 +5676,6 @@ export function DocumentsView({
           ref={smartImportInputRef}
           type="file"
           multiple
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.csv,.json"
           onChange={(e) => void handleSmartImportFiles(e.target.files)}
           className="hidden"
         />
@@ -5766,6 +5877,7 @@ export function DocumentsView({
           void handleDownloadItem(buildDocumentSharePayload(doc), doc.id)
         }
         onDismissSmartImportResults={() => setSmartImportResults([])}
+        onRevealImportedItem={handleRevealImportedItem}
         onDismissStatusNotice={() => setStatusNotice(null)}
         onChangeImportLinkUrl={setImportLinkUrl}
         onChangeImportLinkProductChoice={setImportLinkProductChoice}
@@ -6158,50 +6270,80 @@ export function DocumentsView({
           </div>
         )}
 
-        {smartImportResults.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-4 space-y-2.5 shadow-xs dark:shadow-none">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>
-                  Esito importazione ({smartImportResults.length}{' '}
-                  {smartImportResults.length === 1 ? 'file' : 'file'})
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Chiudi riepilogo importazione"
-                onClick={() => setSmartImportResults([])}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {smartImportResults.map((item, idx) => (
-                <div
-                  key={`${item.fileName}_${idx}`}
-                  className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
-                >
-                  <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {item.fileName}
-                  </span>
-                  <span
-                    className={`truncate ${
-                      item.status === 'ok'
-                        ? 'text-emerald-700 dark:text-emerald-300'
-                        : item.status === 'duplicate'
-                          ? 'text-amber-700 dark:text-amber-300'
-                          : 'text-rose-700 dark:text-rose-300'
-                    }`}
-                  >
-                    {item.destination} · {item.detail}
+        {smartImportResults.length > 0 && (() => {
+          const hasError = smartImportResults.some((item) => item.status === 'error');
+          const hasDuplicate = smartImportResults.some((item) => item.status === 'duplicate');
+          const borderClass = hasError
+            ? 'border-rose-200 dark:border-rose-500/35'
+            : hasDuplicate
+              ? 'border-amber-200 dark:border-amber-500/35'
+              : 'border-emerald-200 dark:border-emerald-500/35';
+          return (
+            <div className={`bg-white dark:bg-slate-900 border ${borderClass} rounded-2xl p-4 space-y-2.5 shadow-xs dark:shadow-none`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  {hasError ? (
+                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  ) : hasDuplicate ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                  <span>
+                    Esito importazione ({smartImportResults.length}{' '}
+                    {smartImportResults.length === 1 ? 'file' : 'file'})
                   </span>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  aria-label="Chiudi riepilogo importazione"
+                  onClick={() => setSmartImportResults([])}
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {smartImportResults.map((item, idx) => (
+                  <div
+                    key={`${item.fileName}_${idx}`}
+                    className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+                        {item.fileName}
+                      </div>
+                      <div
+                        className={`flex flex-wrap items-center gap-1.5 leading-snug ${
+                          item.status === 'ok'
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : item.status === 'duplicate'
+                              ? 'text-amber-700 dark:text-amber-300'
+                              : 'text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                          {item.destination}
+                        </span>
+                        <span>{item.detail}</span>
+                      </div>
+                    </div>
+                    {item.status !== 'error' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRevealImportedItem(item)}
+                        className="min-h-[32px] px-3 rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Vedi</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {statusNotice && (() => {
           const isErrorNotice =
@@ -9676,7 +9818,6 @@ export function DocumentsView({
                     <input
                       ref={formFileInputRef}
                       type="file"
-                      accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.csv,.json"
                       onChange={(e) => {
                         setRemoveCurrentAttachment(false);
                         void handleFormFileSelected(e.target.files?.[0] || null);

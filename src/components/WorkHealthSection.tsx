@@ -171,6 +171,29 @@ const LENSES_FORM_FIELDS = [
   },
 ];
 
+const LENSES_STEP6_DOCUMENTS = [
+  {
+    label: 'Documento di spesa',
+    formats: 'PDF, JPEG, JPG, PNG',
+    detail: 'Fattura o scontrino parlante con Codice Fiscale, P.IVA/Ragione Sociale dell’ottico e indicazione dispositivo medico CE.',
+  },
+  {
+    label: 'Prescrizione medica',
+    formats: 'PDF, JPEG, JPG, PNG',
+    detail: 'Ricetta dell’oculista (o certificazione ottico-optometrista prevista dal piano) con difetto visivo e gradazione.',
+  },
+];
+
+const LENSES_FLOW_STEPS = [
+  { num: 1, title: 'Accessibilità nucleo', hint: 'Clicca Avanti' },
+  { num: 2, title: 'Accessibilità al rimborso', hint: 'Clicca Avanti' },
+  { num: 3, title: 'Numerosità richieste', hint: 'Clicca Avanti' },
+  { num: 4, title: 'Scelta prestazione', hint: 'Lenti a contatto / occhiali' },
+  { num: 5, title: 'Documento di spesa', hint: 'Dati fattura' },
+  { num: 6, title: 'Documenti', hint: 'Upload file' },
+  { num: 7, title: 'Riepilogo', hint: 'Conferma e invia' },
+];
+
 const QUICK_GUIDE_ITEMS = [
   {
     title: 'Assistenza diretta (Voucher)',
@@ -726,6 +749,64 @@ export function WorkHealthSection({
         )}
       </div>
 
+      {/* Contact Lens Prescription Card (always visible for Maurizio) */}
+      {holder === 'maurizio' && (
+        <div className="rounded-2xl border border-sky-200/85 dark:border-sky-500/30 bg-gradient-to-r from-sky-50/85 via-white to-teal-50/60 dark:from-sky-950/35 dark:via-slate-900 dark:to-teal-950/25 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-600/12 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/20 flex items-center justify-center shrink-0">
+              <Eye className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                Gradazione lenti a contatto · Miopia
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Promemoria rapido per l’applicazione e i rimborsi
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="px-2.5 py-1.5 rounded-xl bg-white/95 dark:bg-slate-800/90 border border-sky-200/85 dark:border-sky-500/30 text-center min-w-[84px]">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                OS · Sinistro
+              </div>
+              <div className="text-sm font-bold font-mono tabular-nums text-sky-800 dark:text-sky-200">
+                -3.50
+              </div>
+            </div>
+            <div className="px-2.5 py-1.5 rounded-xl bg-white/95 dark:bg-slate-800/90 border border-teal-200/85 dark:border-teal-500/30 text-center min-w-[84px]">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                OD · Destro
+              </div>
+              <div className="text-sm font-bold font-mono tabular-nums text-teal-800 dark:text-teal-200">
+                -3.75
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                handleCopy('lensRx', 'Miopia: OS (sinistro) -3.50, OD (destro) -3.75')
+              }
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:border-sky-400 transition-colors"
+              title="Copia gradazione miopia"
+            >
+              {copiedToken === 'lensRx' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Copiata</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Copia</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-1">
@@ -1120,41 +1201,135 @@ export function WorkHealthSection({
                           category: 'occhiali',
                           claimType: 'rimborso',
                           status: 'bozza',
-                          notes:
-                            'Progetti Speciali → Lenti (step 5: Documento di spesa, modalità Privato). Allegare scontrino parlante/fattura con CF + certificazione gradazione.',
-                        })
-                      }
-                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Registra lenti</span>
-                    </button>
-                  )}
+                        notes:
+                          holder === 'maurizio'
+                            ? 'Miopia (OS -3.50 / OD -3.75) · Progetti Speciali → Lenti · Passi 1–3: Avanti · Passo 4: Lenti a contatto (o Lenti occhiali) · Passo 5: Documento di spesa (Privato) · Passo 6: Documenti (Documento di spesa + Prescrizione medica in PDF/JPEG/JPG/PNG) · Passo 7: Riepilogo.'
+                            : 'Progetti Speciali → Lenti · Passi 1–3: Avanti · Passo 4: Lenti a contatto (o Lenti occhiali) · Passo 5: Documento di spesa (Privato) · Passo 6: Documenti (Documento di spesa + Prescrizione medica in PDF/JPEG/JPG/PNG) · Passo 7: Riepilogo.',
+                      })
+                    }
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Registra lenti</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+              {/* Percorso completo a 7 passi */}
+              <div className="space-y-2">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  Percorso completo (7 passi)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                  {LENSES_FLOW_STEPS.map((step) => {
+                    const isDetailStep = step.num === 5 || step.num === 6;
+                    const isChoiceStep = step.num === 4;
+                    const isSummaryStep = step.num === 7;
+                    return (
+                      <div
+                        key={step.num}
+                        className={`rounded-lg border px-2 py-1.5 space-y-0.5 ${
+                          step.num === 6
+                            ? 'bg-indigo-50/75 dark:bg-indigo-950/35 border-indigo-200/90 dark:border-indigo-500/35'
+                            : isDetailStep
+                              ? 'bg-teal-50/75 dark:bg-teal-950/35 border-teal-200/90 dark:border-teal-500/35'
+                              : isChoiceStep
+                                ? 'bg-sky-50/75 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-500/35'
+                                : isSummaryStep
+                                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-500/35'
+                                  : 'bg-slate-50/90 dark:bg-slate-900/55 border-slate-200/80 dark:border-slate-700/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 text-[9.5px] font-bold inline-flex items-center justify-center shrink-0">
+                            {step.num}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
+                            {step.title}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-600 dark:text-slate-300 leading-tight pl-5">
+                          {step.hint}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/75 dark:border-slate-700/60 px-2.5 py-2 text-[11px] leading-snug text-slate-700 dark:text-slate-200">
+                    <strong>Passi 1–3:</strong> in <em>Accessibilità nucleo</em>,{' '}
+                    <em>Accessibilità al rimborso</em> e <em>Numerosità delle richieste</em> basta
+                    cliccare sempre <strong>Avanti</strong>.
+                  </div>
+                  <div className="rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-500/30 px-2.5 py-2 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
+                    <strong>Passo 4 · Scelta prestazione:</strong> seleziona{' '}
+                    <strong>Lenti a contatto</strong> oppure <strong>Lenti occhiali</strong> in base
+                    all’acquisto.
+                  </div>
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {LENSES_FORM_FIELDS.map((f) => (
-                  <div
-                    key={f.label}
-                    className="rounded-lg bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/75 dark:border-slate-700/60 p-2 space-y-0.5"
-                  >
-                    <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                      {f.label}
+              <div className="space-y-1.5 pt-1 border-t border-slate-200/65 dark:border-slate-700/60">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                  Passo 5 · Documento di spesa
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {LENSES_FORM_FIELDS.map((f) => (
+                    <div
+                      key={f.label}
+                      className="rounded-lg bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/75 dark:border-slate-700/60 p-2 space-y-0.5"
+                    >
+                      <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                        {f.label}
+                      </div>
+                      <p className="text-[10.5px] leading-snug text-slate-600 dark:text-slate-300">
+                        {f.detail}
+                      </p>
                     </div>
-                    <p className="text-[10.5px] leading-snug text-slate-600 dark:text-slate-300">
-                      {f.detail}
-                    </p>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-slate-200/65 dark:border-slate-700/60">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                  Passo 6 · Documenti richiesti (upload)
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {LENSES_STEP6_DOCUMENTS.map((docItem) => (
+                    <div
+                      key={docItem.label}
+                      className="rounded-lg bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-500/30 p-2.5 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-bold text-slate-900 dark:text-slate-100">
+                          {docItem.label}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-900/70 border border-indigo-200/80 dark:border-indigo-500/30 font-mono text-[9.5px] font-semibold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                          {docItem.formats}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] leading-snug text-slate-600 dark:text-slate-300">
+                        {docItem.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-500/30 px-2.5 py-2 text-[11px] leading-snug text-emerald-900 dark:text-emerald-200">
+                <strong>Passo 7 · Riepilogo:</strong> controlla beneficiario, prestazione, importi e
+                allegati caricati, poi conferma e invia la richiesta di rimborso.
               </div>
 
               <div className="rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-500/30 px-2.5 py-2 text-[11px] leading-snug text-amber-900 dark:text-amber-200">
-                <strong>Scontrino:</strong> serve uno <strong>scontrino parlante</strong> con il tuo
-                Codice Fiscale, P.IVA/Ragione Sociale dell’ottico e descrizione delle lenti graduate
-                (dispositivo medico CE); uno scontrino generico non basta e va richiesta la fattura.
-                Al passo 6 (Documenti) di norma va allegata anche la{' '}
-                <strong>prescrizione / certificazione della gradazione</strong>.
+                <strong>Attenzione ai documenti:</strong> serve uno{' '}
+                <strong>scontrino parlante</strong> (o fattura) con il tuo Codice Fiscale,
+                P.IVA/Ragione Sociale dell’ottico e indicazione dispositivo medico CE. Per la{' '}
+                <strong>Prescrizione medica</strong> il <em>giudizio di idoneità alla mansione</em>{' '}
+                del medico del lavoro <strong>non è sufficiente</strong> (mancano difetto visivo e
+                gradazione): serve la prescrizione dell’oculista o la certificazione
+                ottico-optometrista con i diottri.
               </div>
             </div>
 

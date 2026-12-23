@@ -1587,6 +1587,9 @@ async function startServer() {
       req.path.startsWith('/firestore/telemetry/') ||
       req.path === '/vault' ||
       req.path.startsWith('/vault/') ||
+      req.path === '/documents/classify' ||
+      req.path === '/download-ticket' ||
+      req.path === '/whatsapp/callmebot' ||
       req.path.startsWith('/spesa/') ||
       req.path.startsWith('/recipes/');
     if (isAuthenticatedApiRoute) {
