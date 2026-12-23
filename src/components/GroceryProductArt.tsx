@@ -308,16 +308,27 @@ export type GroceryArtKey =
   | 'belt'
   | 'shoes'
   | 'slippers'
+  | 'mentadent'
   | 'toothpaste'
   | 'deodorant'
   | 'perfume'
   | 'wax_strips'
+  | 'lycia_pads'
+  | 'malizia_bath_foam'
+  | 'face_soap'
+  | 'heliocare_spray'
+  | 'viakal'
   | 'hygiene'
   | 'medicine'
   | 'pet_food'
   | 'sponge'
   | 'trash_bag'
+  | 'dishwasher_salt'
   | 'detergent_pod'
+  | 'ace_detergent'
+  | 'spuma_sciampagna'
+  | 'coccolino_softener'
+  | 'rio_casamia'
   | 'cleaning'
   | 'whole_grain'
   | 'pantry';
@@ -448,6 +459,10 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'shoes',
   },
   {
+    pattern: /\bmentadent\b/,
+    key: 'mentadent',
+  },
+  {
     pattern: /\b(dentifricio|spazzolin\w*|collutorio|filo\s+interdentale)\b/,
     key: 'toothpaste',
   },
@@ -458,6 +473,14 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(tergicristall\w*|spazzole\s+auto|liquido\s+(?:tergicristalli|radiatore|freni)|antigelo|adblue|tappetini\s+auto|profumatore\s+auto|deodorante\s+auto|catene\s+da\s+neve|coprivolante|parasole\s+auto|cavi\s+batteria\s+auto|casco|camera\s+d\s*aria|catena\s+bici)\b/,
     key: 'car_part',
+  },
+  {
+    pattern: /\bheliocare\b/,
+    key: 'heliocare_spray',
+  },
+  {
+    pattern: /\bviakal\b/,
+    key: 'viakal',
   },
   {
     pattern: /\b(spray|bombolett[ae]?|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena))\b/,
@@ -536,8 +559,28 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'sponge',
   },
   {
+    pattern: /\b(sale\s+(?:per\s+|da\s+)?lavastovigl\w*|lavastovigl\w*\s+sale|dexal\s+sale)\b/,
+    key: 'dishwasher_salt',
+  },
+  {
     pattern: /\b(pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|finish|fairy)\b/,
     key: 'detergent_pod',
+  },
+  {
+    pattern: /^(?!.*\b(?:succo|succhi|bevanda|nettare|spremuta|drink|bibita|brik|tetra)\b).*\bace\b/,
+    key: 'ace_detergent',
+  },
+  {
+    pattern: /\b(spuma(?:\s+di)?\s+sciampagna|sciampagna)\b/,
+    key: 'spuma_sciampagna',
+  },
+  {
+    pattern: /\bcoccolin[oi]\b/,
+    key: 'coccolino_softener',
+  },
+  {
+    pattern: /\b(rio\s*casa\s*mia|casa\s*mia\s+rio)\b/,
+    key: 'rio_casamia',
   },
   {
     pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|anticalcare|disinfettante|lysoform|viakal|svelto|pril|dixan|dash|pasta\s+lavamani|acqua\s+(?:distillata|demineralizzata))\b/,
@@ -658,6 +701,18 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io])\b/,
     key: 'bag',
+  },
+  {
+    pattern: /^(?!.*\b(?:deodorant\w*|salviett\w*|struccant\w*|crema|cerett\w*|strisc\w*|detergent\w*|doccia|bagnoschiuma|acqua\s+micellare|dischett\w*)\b).*\blycia\b/,
+    key: 'lycia_pads',
+  },
+  {
+    pattern: /^(?!.*\b(?:deodorant\w*|profum\w*|spray|shampoo|balsamo|crema|salviett\w*|sapone\s+mani|detergent\w*\s+intimo)\b).*\bmalizia\b/,
+    key: 'malizia_bath_foam',
+  },
+  {
+    pattern: /\b(saponett\w*|sapone\s+viso|olive\s+spa)\b/,
+    key: 'face_soap',
   },
   {
     pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|spazzola\s+(?:per\s+)?capelli|pettin[ei]|crema\s+(?:corpo|viso|mani|solare|idratante)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|ossigenata|di\s+rose))\b/,
@@ -1102,6 +1157,20 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
 
 const GROCERY_ART_KEY_CACHE = new Map<string, GroceryArtKey>();
 
+const SPECIFIC_CLEANING_OR_HYGIENE_KEYS = new Set<GroceryArtKey>([
+  'detergent_pod',
+  'ace_detergent',
+  'spuma_sciampagna',
+  'coccolino_softener',
+  'rio_casamia',
+  'viakal',
+  'lycia_pads',
+  'malizia_bath_foam',
+  'face_soap',
+  'mentadent',
+  'heliocare_spray',
+]);
+
 function computeGroceryArtKey(
   name: string,
   category?: string,
@@ -1114,12 +1183,26 @@ function computeGroceryArtKey(
   if (/\bsaltimbocc\w*\b/.test(normName) && category === 'Carne & Pesce') {
     return 'cutlet';
   }
+
   for (const rule of KEYWORD_TO_ART) {
     if (rule.pattern.test(normName)) {
       // If name alone only matched generic "whole_grain" or generic "yogurt" (e.g. "Yogurt" with
       // variant "Greco", "Alla frutta", "Sfizioso"), inspect notes to resolve the specific icon first.
       if ((rule.key === 'whole_grain' || rule.key === 'yogurt') && notes) {
         break;
+      }
+      // If name alone matched generic "cleaning" or "hygiene" (e.g. "Ammorbidente"), check notes/brand
+      // only against specific cleaning/hygiene brand icons to avoid false overrides like "profumo limone".
+      if ((rule.key === 'cleaning' || rule.key === 'hygiene') && notes) {
+        const normWithBrandNotes = normalizeGroceryText(`${name} ${notes}`);
+        for (const specificRule of KEYWORD_TO_ART) {
+          if (
+            SPECIFIC_CLEANING_OR_HYGIENE_KEYS.has(specificRule.key) &&
+            specificRule.pattern.test(normWithBrandNotes)
+          ) {
+            return specificRule.key;
+          }
+        }
       }
       return rule.key;
     }
@@ -5740,6 +5823,116 @@ function renderArtVector(
         </>
       );
 
+    case 'face_soap':
+      return (
+        <>
+          {/* Back Aloe Vera Soap carton box (slightly left & up) */}
+          {/* Top face */}
+          <path
+            d="M4.2 10.6 L23.6 9.8 L25.6 11.4 L6.0 12.2 Z"
+            fill="#f4f4ee"
+            stroke="#cbd5e1"
+            strokeWidth="0.45"
+            strokeLinejoin="round"
+          />
+          <path d="M4.2 10.6 L11.4 10.3 L12.8 11.9 L6.0 12.2 Z" fill="#8fb339" opacity="0.88" />
+          {/* Left green spine */}
+          <path
+            d="M4.2 10.6 L6.0 12.2 L6.0 27.6 L4.2 26.2 Z"
+            fill="#6c911f"
+            stroke="#4d6b13"
+            strokeWidth="0.45"
+            strokeLinejoin="round"
+          />
+          {/* Front white/olive carton face */}
+          <path
+            d="M6.0 12.2 L25.6 11.4 L25.6 26.8 L6.0 27.6 Z"
+            fill="#f5f5ef"
+            stroke="#cbd5e1"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          {/* Olive-green left vertical stripe */}
+          <path d="M6.0 12.2 L12.8 11.9 L12.8 27.3 L6.0 27.6 Z" fill="#7aa322" />
+          {/* Tiny white "ALOE SOAP" lines on green panel */}
+          <line x1="7.0" y1="15.8" x2="11.6" y2="15.6" stroke="#ffffff" strokeWidth="0.7" strokeLinecap="round" opacity="0.92" />
+          <line x1="7.0" y1="17.8" x2="11.8" y2="17.6" stroke="#ffffff" strokeWidth="1.25" strokeLinecap="round" />
+          <line x1="7.0" y1="20.0" x2="10.8" y2="19.8" stroke="#ecfccb" strokeWidth="0.5" strokeLinecap="round" opacity="0.9" />
+          <line x1="7.0" y1="21.4" x2="11.4" y2="21.2" stroke="#ecfccb" strokeWidth="0.45" strokeLinecap="round" opacity="0.82" />
+          {/* Tiny die-cut oval window showing soap edge */}
+          <path d="M12.8 17.6 A3.0 4.0 0 0 1 12.8 24.4 Z" fill="#9bc040" />
+          {/* Tiny aloe vera leaf blades on right white half */}
+          <path d="M15.4 22.8 L19.4 17.4 L21.0 22.4 Z" fill="#65a30d" opacity="0.82" />
+          <path d="M18.0 23.0 L22.4 19.0 L23.4 22.8 Z" fill="#84cc16" opacity="0.75" />
+          {/* Small dark green ORIGINAL seal top right */}
+          <circle cx="22.8" cy="14.2" r="1.55" fill="#7aa322" opacity="0.85" />
+          <rect x="21.1" y="13.7" width="3.4" height="1.0" rx="0.2" fill="#1f2937" />
+          {/* Dark olive bottom border stripe on box */}
+          <path d="M6.0 25.8 L25.6 25.0 L25.6 26.8 L6.0 27.6 Z" fill="#4d6b13" />
+
+          {/* Foreground plump oval olive-green Olive Spa soap bar */}
+          <ellipse cx="23.8" cy="29.8" rx="9.2" ry="1.8" fill="#64748b" opacity="0.18" />
+          <ellipse
+            cx="23.8"
+            cy="24.2"
+            rx="11.5"
+            ry="7.6"
+            fill="#95b838"
+            stroke="#6e8f1f"
+            strokeWidth="0.7"
+          />
+          {/* Smooth convex 3D satin olive top sheen */}
+          <ellipse cx="23.4" cy="23.2" rx="9.8" ry="6.1" fill="#a8c94c" opacity="0.82" />
+          <path
+            d="M16.2 20.6 C19.0 17.6 26.6 17.0 30.8 19.8"
+            fill="none"
+            stroke="#dce99c"
+            strokeWidth="1.25"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+          {/* Soft lower bevel shadow */}
+          <path
+            d="M15.4 28.0 C19.2 31.2 28.2 31.2 32.2 28.0"
+            fill="none"
+            stroke="#739422"
+            strokeWidth="1.05"
+            strokeLinecap="round"
+            opacity="0.45"
+          />
+
+          {/* Embossed subtle darker olive "Olive Spa" cursive wordmark + little leaf on O */}
+          <path d="M18.6 20.8 C18.2 19.8 19.0 19.1 19.8 19.5 C19.6 20.2 19.0 20.7 18.6 20.8 Z" fill="#789923" />
+          <text
+            x="23.8"
+            y="25.8"
+            textAnchor="middle"
+            fill="#6c8c1d"
+            fontSize="4.6"
+            fontStyle="italic"
+            fontWeight="600"
+            fontFamily="Georgia, 'Times New Roman', serif"
+            letterSpacing="-0.25"
+          >
+            Olive Spa
+          </text>
+          <text
+            x="23.65"
+            y="25.65"
+            textAnchor="middle"
+            fill="#b6d65c"
+            fontSize="4.6"
+            fontStyle="italic"
+            fontWeight="600"
+            fontFamily="Georgia, 'Times New Roman', serif"
+            letterSpacing="-0.25"
+            opacity="0.35"
+          >
+            Olive Spa
+          </text>
+        </>
+      );
+
     case 'hygiene':
       return (
         <>
@@ -5771,6 +5964,1279 @@ function renderArtVector(
           <rect x="16" y="11" width="8" height="2.8" rx="1.4" fill="#0ea5e9" />
           <path d="M15.5 13.5 L24.5 13.5 C28.5 18 30.5 23.5 29.5 30 C29 32.8 26.5 34.2 20 34.2 C13.5 34.2 11 32.8 10.5 30 C9.5 23.5 11.5 18 15.5 13.5 Z" fill="#334155" />
           <path d="M14.5 19 C13.8 22.5 13.8 26 14.8 29" stroke="#64748b" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'ace_detergent':
+      return (
+        <>
+          {/* Frosted translucent ribbed cap */}
+          <path
+            d="M16.6 3.5 C16.7 2.9 17.6 2.6 20.0 2.6 C22.4 2.6 23.3 2.9 23.4 3.5 L24.0 6.8 L16.0 6.8 Z"
+            fill="#dbeafe"
+            stroke="#93c5fd"
+            strokeWidth="0.7"
+            strokeLinejoin="round"
+          />
+          <line x1="16.8" y1="4.4" x2="23.2" y2="4.4" stroke="#bfdbfe" strokeWidth="0.6" />
+          <line x1="16.5" y1="5.7" x2="23.5" y2="5.7" stroke="#93c5fd" strokeWidth="0.55" opacity="0.75" />
+
+          {/* Bright blue curved bottle body with transparent handle cutout */}
+          <path
+            fillRule="evenodd"
+            d="M16.0 6.8 L24.0 6.8 C26.6 9.6 30.3 14.2 31.0 20.4 C31.6 26.6 30.0 32.8 27.4 35.8 C26.5 36.8 24.5 37.3 20.0 37.3 C15.4 37.3 13.5 36.8 12.6 35.8 C9.8 32.6 8.4 26.4 9.6 19.6 C10.6 13.8 13.6 9.6 16.0 6.8 Z M24.1 13.0 C25.7 12.4 27.8 14.2 28.2 17.1 C28.6 19.9 27.6 22.0 26.0 21.8 C24.5 21.6 23.2 19.3 23.0 16.6 C22.8 14.7 23.3 13.3 24.1 13.0 Z"
+            fill="#1e88e5"
+            stroke="#0d5bb5"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+
+          {/* Sculpted handle recess shadow & glossy left shoulder sheen */}
+          <path
+            d="M22.8 10.6 C21.2 12.4 20.8 16.2 21.8 19.6 C22.6 22.2 25.0 23.2 27.4 22.4"
+            fill="none"
+            stroke="#1565c0"
+            strokeWidth="0.95"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+          <path
+            d="M15.4 9.0 C12.9 12.2 11.2 16.6 10.7 21.8"
+            fill="none"
+            stroke="#60a5fa"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+          <path
+            d="M29.4 17.2 C30.4 22.2 29.8 28.4 27.8 33.4"
+            fill="none"
+            stroke="#1565c0"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            opacity="0.45"
+          />
+
+          {/* Front glossy aqua/sky label background */}
+          <path
+            d="M10.7 22.4 C14.6 19.8 22.2 19.4 27.8 22.4 C28.2 26.4 27.8 29.8 26.8 32.0 C22.2 34.4 15.6 34.4 11.8 31.8 C10.6 29.0 10.2 25.8 10.7 22.4 Z"
+            fill="#38bdf8"
+            opacity="0.72"
+          />
+          <path
+            d="M11.6 29.8 C16.0 28.2 22.4 27.2 27.0 27.8 L26.4 31.6 C21.8 33.6 16.0 33.8 12.2 31.6 Z"
+            fill="#bae6fd"
+            opacity="0.78"
+          />
+
+          {/* Yellow upper-left wedge ("Efficace anche a freddo") */}
+          <path
+            d="M11.6 19.2 C12.2 15.2 13.8 12.7 15.8 12.4 C16.6 13.4 17.2 15.4 17.6 17.4 L11.4 19.8 Z"
+            fill="#facc15"
+          />
+          <path
+            d="M13.0 15.5 L15.6 14.9 M12.7 16.9 L15.9 16.2"
+            stroke="#713f12"
+            strokeWidth="0.55"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+
+          {/* Green diagonal band (recycled plastic) */}
+          <path
+            d="M11.0 20.6 C13.2 18.8 16.0 17.8 18.6 17.4 L19.1 19.0 C16.2 19.6 13.3 20.6 10.8 22.4 Z"
+            fill="#15803d"
+          />
+          <line x1="11.9" y1="20.6" x2="17.8" y2="18.6" stroke="#dcfce7" strokeWidth="0.55" strokeLinecap="round" opacity="0.85" />
+
+          {/* Right-side yellow tab + tiny red award seal */}
+          <path
+            d="M23.5 22.6 C25.2 22.4 26.8 22.9 27.6 24.4 L27.3 28.4 C25.8 28.6 24.4 28.1 23.6 27.3 Z"
+            fill="#facc15"
+          />
+          <rect x="24.4" y="25.2" width="2.2" height="2.4" rx="0.35" fill="#dc2626" />
+          <line x1="24.7" y1="26.3" x2="26.3" y2="26.0" stroke="#ffffff" strokeWidth="0.4" />
+
+          {/* Iconic red-outlined blue heart/wings ACE emblem */}
+          <path
+            d="M12.2 23.8 C11.7 21.4 13.8 19.7 16.3 20.8 C17.1 21.1 17.6 21.6 18.0 22.1 C18.8 21.1 20.2 20.3 21.8 20.5 C23.4 20.7 23.9 22.3 23.1 24.4 L22.1 27.2 C19.8 28.6 15.6 28.9 13.0 27.4 Z"
+            fill="#0256c2"
+            stroke="#dc2626"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <text
+            x="17.9"
+            y="25.4"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="5.4"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.25"
+            transform="rotate(-8 17.9 25.4)"
+          >
+            ACE
+          </text>
+          {/* "DETERSIVO" compact bar below ACE */}
+          <path d="M12.9 26.8 L22.7 25.3 L22.9 27.0 L13.1 28.5 Z" fill="#0d47a1" stroke="#dc2626" strokeWidth="0.45" strokeLinejoin="round" />
+          <line x1="13.9" y1="27.5" x2="21.9" y2="26.2" stroke="#ffffff" strokeWidth="0.7" strokeLinecap="round" opacity="0.92" />
+
+          {/* Small red-ring germ seal + white "IGIENIZZANTE" highlight */}
+          <circle cx="14.2" cy="30.6" r="1.35" fill="#ffffff" stroke="#dc2626" strokeWidth="0.45" />
+          <line x1="13.5" y1="30.6" x2="14.9" y2="30.6" stroke="#dc2626" strokeWidth="0.45" />
+          <line x1="16.4" y1="30.3" x2="23.2" y2="29.1" stroke="#dc2626" strokeWidth="0.85" strokeLinecap="round" opacity="0.85" />
+          <line x1="16.4" y1="30.2" x2="23.2" y2="29.0" stroke="#ffffff" strokeWidth="0.3" strokeLinecap="round" opacity="0.4" />
+
+          {/* Curved deep royal-blue "Classico" bottom banner + tiny Italian flag */}
+          <path
+            d="M13.8 33.4 C17.0 31.6 21.4 31.0 25.4 31.6 C24.6 34.0 21.8 35.4 18.6 35.3 C16.4 35.2 14.6 34.5 13.8 33.4 Z"
+            fill="#1d4ed8"
+          />
+          <line x1="16.6" y1="33.1" x2="22.4" y2="32.4" stroke="#ffffff" strokeWidth="0.85" strokeLinecap="round" opacity="0.95" />
+          <rect x="18.2" y="34.1" width="1.15" height="0.55" fill="#16a34a" />
+          <rect x="19.35" y="34.1" width="1.15" height="0.55" fill="#ffffff" />
+          <rect x="20.5" y="34.1" width="1.15" height="0.55" fill="#dc2626" />
+
+          {/* Ribbed bottom base rim */}
+          <path
+            d="M14.2 36.1 C17.6 36.9 22.4 36.9 25.8 36.1"
+            fill="none"
+            stroke="#0d47a1"
+            strokeWidth="0.9"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+          <path
+            d="M15.8 35.9 L15.8 36.8 M17.9 36.2 L17.9 37.0 M20.0 36.2 L20.0 37.1 M22.1 36.2 L22.1 37.0 M24.2 35.9 L24.2 36.8"
+            stroke="#0d47a1"
+            strokeWidth="0.55"
+            strokeLinecap="round"
+            opacity="0.45"
+          />
+        </>
+      );
+
+    case 'spuma_sciampagna':
+      return (
+        <>
+          {/* Stepped metallic gold cap */}
+          <path
+            d="M17.3 3.2 C17.3 2.6 18.2 2.3 20.0 2.3 C21.8 2.3 22.7 2.6 22.7 3.2 L23.0 5.3 L17.0 5.3 Z"
+            fill="#d49b27"
+            stroke="#9a6b12"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M16.6 5.2 L23.4 5.2 L23.7 7.1 L16.3 7.1 Z"
+            fill="#e2b03c"
+            stroke="#9a6b12"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          <line x1="17.8" y1="3.4" x2="21.4" y2="3.4" stroke="#fef08a" strokeWidth="0.65" strokeLinecap="round" opacity="0.8" />
+          <line x1="17.1" y1="6.1" x2="22.9" y2="6.1" stroke="#b47b14" strokeWidth="0.55" opacity="0.7" />
+
+          {/* Creamy-white contoured jug body with transparent narrow handle cutout */}
+          <path
+            fillRule="evenodd"
+            d="M16.2 7.1 L23.8 7.1 C26.6 9.8 30.0 13.8 30.7 19.8 C31.4 25.8 31.2 31.8 29.7 35.6 C29.1 36.8 25.6 37.5 20.0 37.5 C14.4 37.5 11.2 36.8 10.5 35.6 C9.0 31.6 8.8 24.8 9.6 19.2 C10.4 13.6 13.4 9.8 16.2 7.1 Z M25.6 15.6 C26.7 15.4 27.6 16.8 27.7 19.4 C27.8 22.0 27.0 23.6 25.9 23.5 C24.8 23.4 24.2 21.8 24.2 19.4 C24.2 17.0 24.6 15.7 25.6 15.6 Z"
+            fill="#f7f6f0"
+            stroke="#b8b5a8"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+
+          {/* Subtle shoulder molding ribs & side shading */}
+          <path
+            d="M19.8 7.4 C17.6 10.2 15.6 13.2 12.2 16.2"
+            fill="none"
+            stroke="#d6d3c7"
+            strokeWidth="0.7"
+            strokeLinecap="round"
+          />
+          <path
+            d="M22.2 7.6 C21.0 11.0 18.8 13.8 14.8 16.2"
+            fill="none"
+            stroke="#d6d3c7"
+            strokeWidth="0.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M22.2 11.6 C25.0 12.2 27.4 13.4 29.0 15.2"
+            fill="none"
+            stroke="#d6d3c7"
+            strokeWidth="0.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14.4 9.4 C11.8 12.8 10.3 17.2 10.1 22.6"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="1.0"
+            strokeLinecap="round"
+            opacity="0.9"
+          />
+
+          {/* Blue satin wave main label */}
+          <path
+            d="M10.8 20.6 C14.6 18.4 19.8 18.0 23.4 19.4 L23.4 25.0 C23.6 28.0 25.6 30.8 27.6 32.8 C23.4 35.0 16.4 35.2 12.2 33.8 C10.6 30.2 10.2 25.0 10.8 20.6 Z"
+            fill="#3b82f6"
+          />
+          <path
+            d="M11.0 24.4 C15.2 23.2 20.4 24.0 23.6 26.8 C25.0 28.2 26.2 30.4 27.2 32.6 C22.8 34.4 16.4 34.6 12.4 33.4 C11.0 30.6 10.7 27.4 11.0 24.4 Z"
+            fill="#60a5fa"
+            opacity="0.82"
+          />
+          <path
+            d="M12.2 25.2 C16.0 24.4 19.6 25.8 22.2 28.2"
+            fill="none"
+            stroke="#dbeafe"
+            strokeWidth="1.25"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+
+          {/* Red top arch ("3 LITRI") */}
+          <path
+            d="M11.8 19.2 C13.2 15.8 16.4 14.0 20.4 14.2 C21.8 14.3 22.6 15.4 22.9 17.6 L11.4 20.2 Z"
+            fill="#c8102e"
+          />
+          <text
+            x="17.2"
+            y="17.6"
+            textAnchor="middle"
+            fill="#fde047"
+            fontSize="4.1"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.2"
+          >
+            3L
+          </text>
+
+          {/* Yellow curved "MAXI CONVENIENZA" banner */}
+          <path
+            d="M11.1 19.6 C14.6 18.0 19.0 17.4 23.0 17.7 L23.1 19.3 C19.0 19.0 14.6 19.6 10.9 21.3 Z"
+            fill="#facc15"
+          />
+          <line x1="12.2" y1="20.1" x2="21.9" y2="18.6" stroke="#991b1b" strokeWidth="0.55" strokeLinecap="round" opacity="0.7" />
+
+          {/* Cream oval medallion with brown border ("Spuma di Sciampagna") */}
+          <ellipse
+            cx="17.3"
+            cy="23.2"
+            rx="6.1"
+            ry="3.1"
+            fill="#fcfbf4"
+            stroke="#7c4a12"
+            strokeWidth="0.8"
+          />
+          {/* Stylized brown double-S crest & text ticks */}
+          <path
+            d="M13.6 22.0 C12.5 21.9 12.6 22.9 13.5 23.1 C14.3 23.3 14.2 24.3 13.1 24.2"
+            fill="none"
+            stroke="#7c4a12"
+            strokeWidth="0.7"
+            strokeLinecap="round"
+          />
+          <path d="M15.1 22.5 L20.4 22.5 M15.1 23.6 L21.0 23.6" stroke="#6b3e0d" strokeWidth="0.85" strokeLinecap="round" />
+          <line x1="15.0" y1="24.9" x2="19.6" y2="24.9" stroke="#1e293b" strokeWidth="0.55" strokeLinecap="round" opacity="0.75" />
+
+          {/* Deep navy "Morbida Tradizione" band */}
+          <path
+            d="M13.1 27.1 L21.2 26.2 L21.5 28.0 L13.4 28.9 Z"
+            fill="#1e3a8a"
+            stroke="#ffffff"
+            strokeWidth="0.5"
+            strokeLinejoin="round"
+          />
+          <line x1="14.2" y1="27.8" x2="20.2" y2="27.1" stroke="#ffffff" strokeWidth="0.75" strokeLinecap="round" opacity="0.95" />
+
+          {/* Cream frame ("Profumo di Marsiglia") on lower left */}
+          <rect
+            x="11.8"
+            y="29.9"
+            width="6.5"
+            height="3.0"
+            rx="0.9"
+            fill="#fcfbf4"
+            stroke="#a88b61"
+            strokeWidth="0.5"
+          />
+          <line x1="12.9" y1="31.0" x2="17.2" y2="31.0" stroke="#1e3a8a" strokeWidth="0.55" strokeLinecap="round" />
+          <line x1="13.3" y1="32.0" x2="16.8" y2="32.0" stroke="#1e3a8a" strokeWidth="0.5" strokeLinecap="round" opacity="0.8" />
+
+          {/* Stacked Marsiglia soap bars tied with brown twine (bottom right) */}
+          <path d="M19.8 32.0 L24.6 31.2 L26.0 32.7 L21.2 33.6 Z" fill="#dfd0b6" stroke="#a69274" strokeWidth="0.35" strokeLinejoin="round" />
+          <path d="M19.4 30.8 L23.9 29.9 L25.3 31.2 L20.8 32.2 Z" fill="#f3ead9" stroke="#b5a284" strokeWidth="0.35" strokeLinejoin="round" />
+          <path d="M21.4 30.4 L23.4 32.5 M20.2 31.8 L24.7 30.8" stroke="#6d3f1d" strokeWidth="0.55" strokeLinecap="round" />
+
+          {/* Tiny Italian flag at bottom-left */}
+          <rect x="13.0" y="33.4" width="0.9" height="0.55" fill="#16a34a" />
+          <rect x="13.9" y="33.4" width="0.9" height="0.55" fill="#ffffff" />
+          <rect x="14.8" y="33.4" width="0.9" height="0.55" fill="#dc2626" />
+
+          {/* Soft base rim shadow */}
+          <path
+            d="M12.2 36.2 C16.2 37.0 23.8 37.0 28.0 36.2"
+            fill="none"
+            stroke="#c7c4b8"
+            strokeWidth="0.9"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+        </>
+      );
+
+    case 'lycia_pads':
+      return (
+        <>
+          {/* Soft top face of the plastic pack */}
+          <path
+            d="M9.6 5.6 L30.4 5.6 C32.0 5.6 33.4 7.0 33.6 9.4 L6.4 9.4 C6.6 7.0 8.0 5.6 9.6 5.6 Z"
+            fill="#c22592"
+            stroke="#831260"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+          {/* Top-edge mini label badges & dashed opening perforation */}
+          <rect x="13.2" y="6.3" width="4.4" height="1.4" rx="0.3" fill="#f3d1ec" opacity="0.9" />
+          <rect x="20.4" y="6.3" width="3.0" height="1.4" rx="0.2" fill="#dc2626" />
+          <rect x="23.4" y="6.3" width="3.0" height="1.4" rx="0.2" fill="#38bdf8" />
+          <line
+            x1="6.9"
+            y1="8.7"
+            x2="33.1"
+            y2="8.7"
+            stroke="#ffffff"
+            strokeWidth="0.5"
+            strokeDasharray="1.2 1.0"
+            opacity="0.7"
+          />
+
+          {/* Main magenta/fuchsia pouch body */}
+          <path
+            d="M6.4 9.3 L33.6 9.3 L33.6 33.0 C33.6 34.5 32.5 35.4 31.0 35.4 L9.0 35.4 C7.5 35.4 6.4 34.5 6.4 33.0 Z"
+            fill="#b0007a"
+            stroke="#7d0057"
+            strokeWidth="0.75"
+            strokeLinejoin="round"
+          />
+
+          {/* Iconic pale lavender/lilac curved side wings (hourglass motif) */}
+          <path
+            d="M6.8 9.7 L10.2 9.7 C14.6 15.8 14.9 25.0 10.8 34.9 L6.8 34.9 Z"
+            fill="#dca1d6"
+          />
+          <path
+            d="M7.0 11.4 L8.4 11.4 C11.4 17.0 11.6 25.0 8.5 34.2 L7.0 34.2 Z"
+            fill="#edd0eb"
+            opacity="0.65"
+          />
+          <path
+            d="M33.2 9.7 L29.8 9.7 C25.4 15.8 25.1 25.0 29.2 34.9 L33.2 34.9 Z"
+            fill="#dca1d6"
+          />
+          <path
+            d="M33.0 11.4 L31.6 11.4 C28.6 17.0 28.4 25.0 31.5 34.2 L33.0 34.2 Z"
+            fill="#edd0eb"
+            opacity="0.65"
+          />
+
+          {/* Deeper magenta bottom edge depth */}
+          <path
+            d="M6.8 32.6 L33.2 32.6 L33.2 33.2 C33.2 34.3 32.3 35.0 31.0 35.0 L9.0 35.0 C7.7 35.0 6.8 34.3 6.8 33.2 Z"
+            fill="#83005c"
+            opacity="0.38"
+          />
+
+          {/* Subtle top-left glossy wrap highlight */}
+          <path
+            d="M9.6 10.6 C10.8 13.0 11.6 16.0 11.9 19.2"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="0.9"
+            strokeLinecap="round"
+            opacity="0.35"
+          />
+
+          {/* Classic white serif LYCIA wordmark */}
+          <text
+            x="20"
+            y="16.4"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="6.4"
+            fontWeight="700"
+            fontFamily="Georgia, 'Times New Roman', serif"
+            letterSpacing="0.2"
+          >
+            LYCIA
+          </text>
+          <text
+            x="20"
+            y="20.0"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="3.5"
+            fontWeight="600"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="0.1"
+          >
+            Comfort
+          </text>
+          <text
+            x="20"
+            y="24.0"
+            textAnchor="middle"
+            fill="#fdf2f8"
+            fontSize="3.2"
+            fontWeight="500"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            giorno
+          </text>
+
+          {/* Bottom-left circular delicate-filter badge */}
+          <circle cx="12.2" cy="30.2" r="2.75" fill="#f8fafc" stroke="#86198f" strokeWidth="0.45" />
+          <path d="M11.2 32.1 C11.4 30.2 12.2 29.0 13.1 29.2 C13.5 29.3 13.8 30.3 13.6 32.0" fill="none" stroke="#1e3a8a" strokeWidth="0.45" />
+          <path d="M12.3 31.3 L12.3 28.6 M11.7 29.3 L12.3 28.5 L12.9 29.3" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeLinecap="round" strokeLinejoin="round" />
+
+          {/* "14" circle + 4 absorbency droplets (3 filled, 1 outline) */}
+          <circle cx="18.2" cy="29.0" r="1.85" fill="none" stroke="#ffffff" strokeWidth="0.5" />
+          <text
+            x="18.2"
+            y="29.95"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="2.35"
+            fontWeight="700"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            14
+          </text>
+          <line x1="20.5" y1="28.3" x2="27.2" y2="28.3" stroke="#ffffff" strokeWidth="0.4" opacity="0.8" />
+          <circle cx="21.2" cy="30.0" r="0.55" fill="#ffffff" />
+          <circle cx="22.7" cy="30.0" r="0.55" fill="#ffffff" />
+          <circle cx="24.2" cy="30.0" r="0.55" fill="#ffffff" />
+          <circle cx="25.7" cy="30.0" r="0.5" fill="none" stroke="#ffffff" strokeWidth="0.45" />
+
+          {/* Tiny curved white winged pad illustration on lower right */}
+          <path d="M26.2 32.6 L28.4 31.8 L28.9 33.4 L26.9 33.9 Z" fill="#e2e8f0" stroke="#64748b" strokeWidth="0.3" strokeLinejoin="round" />
+          <path
+            d="M23.8 32.5 C25.6 32.1 27.6 30.8 29.2 30.1 C29.8 30.6 29.6 31.6 28.2 32.6 C26.8 33.5 25.0 33.8 23.6 33.1 Z"
+            fill="#ffffff"
+            stroke="#475569"
+            strokeWidth="0.35"
+            strokeLinejoin="round"
+          />
+          <path d="M25.0 32.6 C26.4 32.2 27.7 31.5 28.6 30.8" fill="none" stroke="#0ea5e9" strokeWidth="0.4" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
+    case 'malizia_bath_foam':
+      return (
+        <>
+          {/* Two-tone flip-top cap: golden dome + glossy dark collar */}
+          <path
+            d="M16.2 3.3 C16.2 2.5 17.6 2.1 20.0 2.1 C22.4 2.1 23.8 2.5 23.8 3.3 L23.8 4.4 L16.2 4.4 Z"
+            fill="#eab829"
+            stroke="#9a6b0d"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          <rect x="16.1" y="4.1" width="7.8" height="2.7" rx="0.35" fill="#1e1714" stroke="#0c0a09" strokeWidth="0.45" />
+          {/* Tiny gold thumb notch on left of cap + glossy reflection */}
+          <path d="M16.1 4.4 L17.6 4.4 L17.4 5.4 L16.1 5.1 Z" fill="#facc15" opacity="0.92" />
+          <line x1="17.8" y1="3.1" x2="22.1" y2="3.1" stroke="#fef08a" strokeWidth="0.6" strokeLinecap="round" opacity="0.75" />
+          <rect x="20.4" y="4.3" width="1.1" height="2.2" fill="#57534e" opacity="0.5" />
+
+          {/* Main golden-amber Malizia bottle silhouette */}
+          <path
+            d="M16.1 6.7 L23.9 6.7 L24.2 10.6 C24.4 12.1 26.8 12.9 27.6 15.6 C28.5 18.8 28.4 28.2 27.4 33.4 C27.0 35.4 26.2 36.8 24.4 37.0 L15.6 37.0 C13.8 36.8 13.0 35.4 12.6 33.4 C11.6 28.2 11.5 18.8 12.4 15.6 C13.2 12.9 15.6 12.1 15.8 10.6 Z"
+            fill="#d49615"
+            stroke="#8a5a0a"
+            strokeWidth="0.75"
+            strokeLinejoin="round"
+          />
+
+          {/* Soft golden vertical sheen on left shoulder & center neck */}
+          <path
+            d="M15.8 12.6 C13.8 14.0 13.0 15.8 12.8 18.6"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="1.0"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+
+          {/* Neck "1L" dark oval badge + tiny vanilla flower */}
+          <circle cx="18.6" cy="9.1" r="1.55" fill="#231f20" />
+          <text
+            x="18.6"
+            y="9.85"
+            textAnchor="middle"
+            fill="#f8fafc"
+            fontSize="1.95"
+            fontWeight="700"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            1L
+          </text>
+          <circle cx="21.5" cy="9.4" r="1.15" fill="#fef08a" />
+          <circle cx="21.5" cy="9.4" r="0.35" fill="#7c2d12" />
+          <line x1="17.8" y1="11.5" x2="22.2" y2="11.5" stroke="#262626" strokeWidth="0.55" strokeLinecap="round" opacity="0.75" />
+
+          {/* Iconic black curved side panels framing the pouring golden cream funnel */}
+          <path
+            d="M12.1 20.6 C14.6 23.0 18.0 24.4 19.6 27.6 C20.2 28.8 20.1 30.8 19.4 33.4 L12.8 33.4 C11.9 29.2 11.8 24.2 12.1 20.6 Z"
+            fill="#171717"
+          />
+          <path
+            d="M27.9 20.2 C25.2 23.0 22.8 25.0 22.1 28.4 C21.8 29.8 21.8 31.4 22.2 33.4 L27.2 33.4 C28.1 29.0 28.2 23.8 27.9 20.2 Z"
+            fill="#171717"
+          />
+          {/* Subtle vertical glossy highlights on black side panels */}
+          <path d="M12.6 22.0 C12.4 25.4 12.5 29.0 13.0 32.0" fill="none" stroke="#52525b" strokeWidth="0.75" strokeLinecap="round" opacity="0.5" />
+          <path d="M27.3 21.8 C27.5 25.2 27.4 28.8 26.9 31.8" fill="none" stroke="#52525b" strokeWidth="0.75" strokeLinecap="round" opacity="0.5" />
+
+          {/* Rich golden pouring swirl highlight down the center */}
+          <path
+            d="M19.4 22.8 C20.4 25.0 21.0 28.0 20.6 32.4"
+            fill="none"
+            stroke="#facc15"
+            strokeWidth="1.25"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+
+          {/* Bold dark "Malizia" wordmark & "BAGNO SCHIUMA" bar */}
+          <text
+            x="20"
+            y="18.2"
+            textAnchor="middle"
+            fill="#1f2937"
+            fontSize="5.1"
+            fontWeight="700"
+            fontFamily="Georgia, 'Times New Roman', serif"
+            letterSpacing="-0.25"
+          >
+            Malizia
+          </text>
+          <text
+            x="20"
+            y="20.4"
+            textAnchor="middle"
+            fill="#1f2937"
+            fontSize="1.65"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="0.05"
+          >
+            BAGNO SCHIUMA
+          </text>
+
+          {/* Left panel golden text hint ("argan e vaniglia") */}
+          <line x1="13.2" y1="26.4" x2="17.2" y2="26.4" stroke="#facc15" strokeWidth="0.65" strokeLinecap="round" />
+          <line x1="13.8" y1="27.8" x2="17.8" y2="27.8" stroke="#facc15" strokeWidth="0.5" strokeLinecap="round" opacity="0.9" />
+
+          {/* Right panel mini Italian flag ("Made in Italy") */}
+          <rect x="23.5" y="26.2" width="0.9" height="0.75" fill="#16a34a" />
+          <rect x="24.4" y="26.2" width="0.9" height="0.75" fill="#ffffff" />
+          <rect x="25.3" y="26.2" width="0.9" height="0.75" fill="#dc2626" />
+
+          {/* Creamy golden splash band across the lower bottle */}
+          <path
+            d="M12.6 32.0 C15.2 31.2 18.6 31.6 20.6 32.4 C22.8 31.4 25.4 31.2 27.4 32.2 L26.9 35.0 C26.4 36.2 25.6 36.8 24.4 36.9 L15.6 36.9 C14.4 36.8 13.6 36.2 13.1 35.0 Z"
+            fill="#eab308"
+          />
+
+          {/* Left creamy-yellow 5-petal vanilla blossom */}
+          <path d="M16.1 31.2 L17.3 33.4 L19.4 32.6 L17.9 34.4 L19.0 36.2 L16.6 35.1 L15.4 36.6 L15.2 34.5 L13.1 34.0 L15.3 33.2 Z" fill="#fef08a" stroke="#ca8a04" strokeWidth="0.3" strokeLinejoin="round" />
+          <circle cx="16.4" cy="34.0" r="0.75" fill="#9a3412" />
+
+          {/* Dark glossy brown argan nuts + halved nut showing cream kernel */}
+          <ellipse cx="25.4" cy="31.5" rx="2.0" ry="1.2" transform="rotate(-48 25.4 31.5)" fill="#5c2d16" />
+          <ellipse cx="24.0" cy="33.8" rx="2.5" ry="1.5" transform="rotate(14 24.0 33.8)" fill="#6f361a" />
+          <path d="M22.8 33.2 C23.8 32.9 24.8 33.1 25.6 33.5" fill="none" stroke="#c28b69" strokeWidth="0.45" strokeLinecap="round" opacity="0.75" />
+          <ellipse cx="22.1" cy="35.3" rx="2.1" ry="1.45" fill="#5c2d16" />
+          <ellipse cx="22.0" cy="35.3" rx="1.45" ry="0.95" fill="#f3e5c0" />
+
+          {/* Subtle frosted base line */}
+          <line x1="15.2" y1="36.8" x2="24.8" y2="36.8" stroke="#fef9c3" strokeWidth="0.55" strokeLinecap="round" opacity="0.75" />
+        </>
+      );
+
+    case 'coccolino_softener':
+      return (
+        <>
+          {/* Stepped frosted white cap */}
+          <path
+            d="M17.4 3.2 C17.4 2.6 18.4 2.3 20.0 2.3 C21.6 2.3 22.6 2.6 22.6 3.2 L22.9 5.2 L17.1 5.2 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M16.7 5.1 L23.3 5.1 L23.6 7.4 L16.4 7.4 Z"
+            fill="#f1f5f9"
+            stroke="#cbd5e1"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          <line x1="17.3" y1="6.2" x2="22.7" y2="6.2" stroke="#e2e8f0" strokeWidth="0.6" />
+
+          {/* Blush-pink rounded jug body with transparent oval handle cutout */}
+          <path
+            fillRule="evenodd"
+            d="M16.3 7.3 L23.7 7.3 C27.8 8.8 30.8 13.0 31.1 19.6 C31.4 25.8 31.1 32.0 29.8 35.4 C29.2 36.7 25.4 37.4 20.0 37.4 C14.6 37.4 10.9 36.7 10.3 35.4 C8.9 32.0 8.7 25.6 9.1 19.4 C9.5 12.8 12.4 8.8 16.3 7.3 Z M26.1 16.0 C27.4 15.9 28.5 17.6 28.5 20.2 C28.5 22.8 27.4 24.4 26.1 24.3 C24.9 24.2 24.0 22.6 24.0 20.2 C24.0 17.7 24.9 16.1 26.1 16.0 Z"
+            fill="#fad4dc"
+            stroke="#e4a4b4"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+          {/* Softer milky-pink top shoulder glow */}
+          <path
+            d="M16.5 7.9 C13.2 9.4 11.2 12.2 10.5 16.0"
+            fill="none"
+            stroke="#fff1f2"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            opacity="0.85"
+          />
+          {/* Soft recessed handle crease shadow */}
+          <path
+            d="M24.2 14.5 C22.5 16.4 22.1 21.8 23.8 24.8"
+            fill="none"
+            stroke="#eaa3b4"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+
+          {/* Curved front label (sky blue top + pink meadow + lush flower bottom) */}
+          <path
+            d="M11.1 18.8 C12.4 13.8 16.6 11.5 22.2 12.0 C23.2 12.2 23.8 13.6 23.5 15.8 C22.4 18.4 22.2 23.2 24.2 26.4 C25.4 28.0 26.5 29.0 26.8 31.2 C26.6 33.4 25.0 34.4 20.0 34.6 C14.6 34.8 11.8 33.6 11.2 31.2 C10.6 27.6 10.5 22.6 11.1 18.8 Z"
+            fill="#fbcfe8"
+          />
+          {/* Bright sky-blue upper sky arc */}
+          <path
+            d="M11.8 17.6 C13.2 13.4 17.0 11.6 22.1 12.1 C23.0 12.3 23.6 13.5 23.3 15.5 L22.5 17.8 L11.5 18.2 Z"
+            fill="#38bdf8"
+          />
+          <path
+            d="M14.2 12.8 C16.8 11.8 19.8 11.7 22.0 12.2 C22.8 12.5 23.2 13.4 22.8 14.5 L15.0 15.2 Z"
+            fill="#0284c7"
+            opacity="0.32"
+          />
+          {/* Two floating magenta rose petals in the sky */}
+          <path d="M19.0 13.8 C19.8 13.0 21.1 13.3 21.4 14.1 C20.6 14.6 19.5 14.7 19.0 13.8 Z" fill="#ec4899" />
+          <path d="M21.4 16.0 C21.9 15.5 22.7 15.6 22.9 16.2 C22.4 16.6 21.8 16.6 21.4 16.0 Z" fill="#f472b6" />
+
+          {/* Adorable golden Coccolino teddy bear peeking above the white badge */}
+          <circle cx="13.6" cy="15.8" r="1.45" fill="#de9c52" />
+          <circle cx="13.6" cy="15.8" r="0.85" fill="#b77432" />
+          <circle cx="18.6" cy="16.2" r="1.4" fill="#de9c52" />
+          <circle cx="18.6" cy="16.2" r="0.8" fill="#b77432" />
+          {/* Little waving bear paw on right */}
+          <circle cx="21.4" cy="20.4" r="1.45" fill="#de9c52" />
+          <circle cx="21.4" cy="20.4" r="0.8" fill="#f3d2a4" />
+          {/* Bear head */}
+          <ellipse cx="16.1" cy="18.0" rx="2.9" ry="2.6" fill="#e5a65c" />
+          {/* Pale cream muzzle */}
+          <ellipse cx="16.1" cy="18.8" rx="1.35" ry="1.05" fill="#f8e1be" />
+          {/* Cute tiny eyes, dark nose & smile */}
+          <circle cx="15.1" cy="17.5" r="0.38" fill="#291709" />
+          <circle cx="17.1" cy="17.6" r="0.38" fill="#291709" />
+          <ellipse cx="16.1" cy="18.45" rx="0.48" ry="0.32" fill="#291709" />
+          <path d="M15.4 19.05 Q16.1 19.55 16.8 19.05" fill="none" stroke="#7c2d12" strokeWidth="0.35" strokeLinecap="round" />
+
+          {/* White rounded chest circle with navy "Coccolino" wordmark */}
+          <ellipse cx="16.9" cy="23.9" rx="4.9" ry="3.7" fill="#ffffff" />
+          <text
+            x="17.0"
+            y="22.8"
+            textAnchor="middle"
+            fill="#1e3a8a"
+            fontSize="3.35"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.2"
+          >
+            Coccolino
+          </text>
+          {/* Delicate rose-pink subtitle lines ("SENSAZIONE SETA") */}
+          <line x1="14.2" y1="24.5" x2="19.8" y2="24.5" stroke="#db2777" strokeWidth="0.55" strokeLinecap="round" opacity="0.72" />
+          <line x1="15.3" y1="25.7" x2="18.7" y2="25.7" stroke="#db2777" strokeWidth="0.5" strokeLinecap="round" opacity="0.65" />
+
+          {/* Lush magenta & pink peony flowers across the bottom of the label */}
+          <circle cx="13.4" cy="30.2" r="2.9" fill="#db2777" />
+          <circle cx="13.8" cy="29.8" r="1.9" fill="#f472b6" />
+          <circle cx="19.4" cy="31.8" r="2.8" fill="#ec4899" />
+          <circle cx="19.6" cy="31.4" r="1.7" fill="#f9a8d4" />
+          <circle cx="23.2" cy="30.0" r="2.2" fill="#be185d" />
+          <circle cx="22.8" cy="29.7" r="1.2" fill="#ec4899" />
+          <circle cx="16.8" cy="29.0" r="1.25" fill="#f472b6" />
+          {/* Tiny fresh green leaf accents */}
+          <path d="M11.6 32.8 C12.4 32.0 13.6 32.2 13.9 33.2 Z" fill="#16a34a" opacity="0.8" />
+          <path d="M23.8 33.0 C24.6 32.2 25.8 32.2 26.2 33.0 Z" fill="#16a34a" opacity="0.75" />
+
+          {/* Compact bottom-left white pill ("40") */}
+          <rect x="12.6" y="31.8" width="6.2" height="1.9" rx="0.5" fill="#ffffff" opacity="0.95" />
+          <line x1="13.3" y1="32.75" x2="16.0" y2="32.75" stroke="#be185d" strokeWidth="0.4" strokeLinecap="round" opacity="0.75" />
+          <text
+            x="17.5"
+            y="33.35"
+            textAnchor="middle"
+            fill="#9d174d"
+            fontSize="1.65"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            40
+          </text>
+
+          {/* Soft bottom rim shading */}
+          <path
+            d="M12.4 36.1 C16.4 36.9 23.6 36.9 27.6 36.1"
+            fill="none"
+            stroke="#e4a4b4"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+        </>
+      );
+
+    case 'rio_casamia':
+      return (
+        <>
+          {/* Stepped cobalt-blue cap */}
+          <path
+            d="M17.8 3.0 C17.8 2.5 18.6 2.2 20.0 2.2 C21.4 2.2 22.2 2.5 22.2 3.0 L22.4 4.4 L17.6 4.4 Z"
+            fill="#1e40af"
+            stroke="#1e3a8a"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M17.0 4.3 L23.0 4.3 L23.2 6.5 L16.8 6.5 Z"
+            fill="#1d4ed8"
+            stroke="#1e3a8a"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          <line x1="18.1" y1="3.1" x2="19.8" y2="3.1" stroke="#93c5fd" strokeWidth="0.5" strokeLinecap="round" opacity="0.8" />
+          <line x1="17.8" y1="5.3" x2="22.2" y2="5.3" stroke="#60a5fa" strokeWidth="0.45" opacity="0.55" />
+
+          {/* Tall white bottle silhouette with sculpted right waist grip indentation */}
+          <path
+            d="M16.7 6.5 L23.3 6.5 C26.6 7.9 28.4 10.6 28.5 13.6 C28.5 14.8 26.8 15.8 26.9 18.2 C27.0 20.2 28.5 21.8 28.5 24.4 L28.4 33.8 C28.3 35.8 27.0 37.2 24.8 37.3 L15.2 37.3 C13.0 37.2 11.7 35.8 11.6 33.8 L11.5 13.8 C11.6 10.6 13.4 7.9 16.7 6.5 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+
+          {/* Subtle shoulder shadow & embossed RIO hint */}
+          <path d="M12.2 13.0 C12.4 10.4 14.0 8.2 16.7 7.1" fill="none" stroke="#ffffff" strokeWidth="1.0" strokeLinecap="round" opacity="0.9" />
+          <text
+            x="20"
+            y="11.6"
+            textAnchor="middle"
+            fill="#e2e8f0"
+            fontSize="3.2"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="0.2"
+          >
+            RIO
+          </text>
+
+          {/* Sculpted oval grip hollow on upper-right side */}
+          <ellipse cx="22.8" cy="17.2" rx="2.0" ry="2.2" fill="#edf2f7" stroke="#e2e8f0" strokeWidth="0.45" />
+
+          {/* Main green & mint curved label */}
+          <path
+            d="M12.4 15.0 C12.4 14.3 13.0 13.9 14.0 13.9 C15.8 13.9 17.6 14.5 18.6 15.8 C19.8 17.8 21.8 20.6 25.2 22.0 C26.6 22.6 27.2 23.4 27.2 24.4 L27.2 33.4 C27.2 34.1 26.6 34.5 25.8 34.5 L14.2 34.5 C13.2 34.5 12.6 34.0 12.5 33.2 Z"
+            fill="#dcfce7"
+          />
+          {/* Rich emerald-green lower & right sweeping body */}
+          <path
+            d="M12.5 23.4 C15.8 20.4 21.4 20.4 27.2 23.2 L27.2 33.4 C27.2 34.1 26.6 34.5 25.8 34.5 L14.2 34.5 C13.2 34.5 12.6 34.0 12.5 33.2 Z"
+            fill="#059669"
+          />
+          <path
+            d="M12.5 27.6 C16.6 26.4 22.2 26.4 27.2 27.8 L27.2 33.4 C27.2 34.1 26.6 34.5 25.8 34.5 L14.2 34.5 C13.2 34.5 12.6 34.0 12.5 33.2 Z"
+            fill="#047857"
+            opacity="0.5"
+          />
+
+          {/* Red top-left "Nuova Formula" tab */}
+          <path
+            d="M12.4 14.9 C12.4 14.2 13.0 13.9 13.9 13.9 L16.9 13.9 C17.5 13.9 18.0 14.3 18.1 14.9 L18.3 16.5 L12.4 17.8 Z"
+            fill="#dc2626"
+          />
+          <line x1="13.2" y1="15.1" x2="16.8" y2="14.7" stroke="#ffffff" strokeWidth="0.55" strokeLinecap="round" opacity="0.92" />
+          <line x1="13.2" y1="16.2" x2="17.2" y2="15.7" stroke="#ffffff" strokeWidth="0.5" strokeLinecap="round" opacity="0.88" />
+
+          {/* Mint leaves & small white blossoms above the RIO logo */}
+          <path d="M13.0 21.8 C14.0 19.6 16.0 19.2 17.4 20.6 C16.0 21.8 14.4 22.2 13.0 21.8 Z" fill="#15803d" />
+          <path d="M17.2 20.4 C18.6 19.0 20.4 19.2 21.4 20.6 C19.8 21.6 18.4 21.6 17.2 20.4 Z" fill="#16a34a" />
+          <circle cx="15.0" cy="21.0" r="0.95" fill="#ffffff" />
+          <circle cx="18.6" cy="20.4" r="1.05" fill="#ffffff" />
+          <circle cx="18.6" cy="20.4" r="0.32" fill="#f472b6" />
+          <circle cx="17.1" cy="21.6" r="0.7" fill="#fce7f3" />
+
+          {/* Iconic blue oval RIO logo */}
+          <ellipse cx="19.1" cy="23.6" rx="4.4" ry="2.6" fill="#0284c7" stroke="#ffffff" strokeWidth="0.65" />
+          <ellipse cx="19.1" cy="23.6" rx="3.9" ry="2.1" fill="#1d4ed8" opacity="0.4" />
+          <text
+            x="19.1"
+            y="24.9"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="3.8"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.15"
+            transform="rotate(-5 19.1 23.6)"
+          >
+            RIO
+          </text>
+
+          {/* Curved red CASAMIA banner with crisp white border */}
+          <path
+            d="M14.0 26.2 Q19.2 27.6 24.4 25.0 L24.9 27.0 Q19.4 29.8 13.7 28.1 Z"
+            fill="#dc2626"
+            stroke="#ffffff"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+          <text
+            x="19.3"
+            y="27.45"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="2.2"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="0.05"
+            transform="rotate(-7 19.3 27.0)"
+          >
+            CASAMIA
+          </text>
+          {/* Thin white & red sub-ribbon ("SUPER IGIENIZZANTE") */}
+          <path d="M15.4 29.2 Q19.4 30.2 23.3 28.6" fill="none" stroke="#ffffff" strokeWidth="1.25" strokeLinecap="round" />
+          <path d="M15.8 29.2 Q19.4 30.1 22.9 28.7" fill="none" stroke="#dc2626" strokeWidth="0.55" strokeLinecap="round" />
+
+          {/* Tiny white sparkling stars */}
+          <path d="M25.6 24.6 L25.85 25.4 L26.6 25.6 L25.85 25.8 L25.6 26.6 L25.35 25.8 L24.6 25.6 L25.35 25.4 Z" fill="#ffffff" opacity="0.92" />
+          <path d="M24.6 30.0 L24.8 30.6 L25.4 30.8 L24.8 31.0 L24.6 31.6 L24.4 31.0 L23.8 30.8 L24.4 30.6 Z" fill="#ffffff" opacity="0.9" />
+          <path d="M14.2 30.4 L14.35 30.9 L14.85 31.05 L14.35 31.2 L14.2 31.7 L14.05 31.2 L13.55 31.05 L14.05 30.9 Z" fill="#ffffff" opacity="0.88" />
+
+          {/* White bottom accent bar + red "1250" pill */}
+          <rect x="13.2" y="32.4" width="3.0" height="1.15" rx="0.25" fill="#dc2626" stroke="#ffffff" strokeWidth="0.3" />
+          <rect x="16.8" y="32.5" width="9.5" height="0.95" rx="0.25" fill="#ffffff" opacity="0.92" />
+
+          {/* Soft base rim shadow */}
+          <path
+            d="M14.0 36.2 C17.6 36.9 22.4 36.9 26.0 36.2"
+            fill="none"
+            stroke="#cbd5e1"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+        </>
+      );
+
+    case 'heliocare_spray':
+      return (
+        <>
+          {/* Glossy black trigger spray head pointing left */}
+          {/* Angled curved trigger lever */}
+          <path
+            d="M14.2 7.2 L12.8 7.2 C11.8 9.2 10.6 11.4 9.2 13.6 L10.6 14.0 C12.0 12.0 13.2 9.8 14.2 7.2 Z"
+            fill="#171717"
+          />
+          {/* Small trigger lock nub under nozzle */}
+          <path d="M13.6 7.5 C14.6 7.5 15.2 8.2 15.0 9.0 L13.4 8.6 Z" fill="#27272a" />
+          {/* Main black domed trigger shroud & nozzle */}
+          <path
+            d="M12.2 3.3 L12.6 3.3 L22.0 2.6 C24.8 2.6 26.8 4.4 27.6 6.8 L24.6 7.8 L24.2 11.8 L17.6 11.8 L17.4 7.6 L12.2 7.4 Z"
+            fill="#171717"
+          />
+          {/* Nozzle face tip */}
+          <rect x="11.6" y="3.5" width="1.1" height="3.6" rx="0.25" fill="#27272a" />
+          {/* Glossy reflections on black trigger housing */}
+          <path d="M14.4 3.7 C17.8 3.2 21.8 3.0 24.4 4.0" fill="none" stroke="#52525b" strokeWidth="0.7" strokeLinecap="round" opacity="0.75" />
+          <path d="M19.8 5.2 C20.4 4.2 22.0 4.2 22.6 5.4 L22.5 10.4" fill="none" stroke="#3f3f46" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+          <line x1="17.8" y1="11.2" x2="24.0" y2="11.2" stroke="#52525b" strokeWidth="0.45" opacity="0.55" />
+
+          {/* Smooth matte-white asymmetrical rounded bottle */}
+          <path
+            d="M17.4 11.8 L24.2 11.8 C27.8 14.6 30.2 19.6 30.3 25.6 C30.4 30.8 29.6 34.4 28.4 36.2 C27.8 36.9 26.6 37.2 20.6 37.2 C14.6 37.2 13.4 36.9 12.8 36.2 C11.4 33.4 11.0 28.8 11.8 23.6 C12.6 18.8 15.8 16.4 17.8 14.0 Z"
+            fill="#fafafa"
+            stroke="#cbd5e1"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+          {/* Subtle left shoulder soft light sheen */}
+          <path
+            d="M17.8 14.8 C14.6 18.0 12.8 21.6 12.5 26.4"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            opacity="0.95"
+          />
+
+          {/* Tiny cantabria labs circular mark */}
+          <circle cx="21.0" cy="14.5" r="0.9" fill="none" stroke="#52525b" strokeWidth="0.45" />
+          <circle cx="21.0" cy="14.5" r="0.32" fill="#52525b" />
+          <line x1="18.2" y1="16.2" x2="23.8" y2="16.2" stroke="#94a3b8" strokeWidth="0.45" strokeLinecap="round" />
+
+          {/* Crisp tall dark "HELIOCARE" wordmark */}
+          <text
+            x="21.0"
+            y="19.8"
+            textAnchor="middle"
+            fill="#171717"
+            fontSize="3.1"
+            fontWeight="700"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.08"
+          >
+            HELIOCARE
+          </text>
+
+          {/* Signature warm mustard-gold "360°" bar */}
+          <rect x="16.0" y="20.6" width="10.0" height="2.6" rx="0.3" fill="#d99a14" />
+          <text
+            x="21.0"
+            y="22.7"
+            textAnchor="middle"
+            fill="#171717"
+            fontSize="2.25"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="0.05"
+          >
+            360°
+          </text>
+
+          {/* "Fluid Spray" gold accent line + grey descriptor lines */}
+          <line x1="17.0" y1="24.8" x2="24.8" y2="24.8" stroke="#d99a14" strokeWidth="0.7" strokeLinecap="round" />
+          <line x1="17.0" y1="26.2" x2="23.0" y2="26.2" stroke="#94a3b8" strokeWidth="0.45" strokeLinecap="round" />
+          <line x1="17.0" y1="27.3" x2="24.2" y2="27.3" stroke="#eab308" strokeWidth="0.4" strokeLinecap="round" opacity="0.85" />
+
+          {/* Iconic circular mustard-gold SPF 50 badge (lower left) */}
+          <circle cx="16.6" cy="31.5" r="2.75" fill="none" stroke="#d99a14" strokeWidth="0.45" />
+          <circle cx="16.6" cy="31.5" r="2.1" fill="#eab308" />
+          <text
+            x="16.6"
+            y="32.35"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="2.2"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            50
+          </text>
+
+          {/* Right-side compact UV/PA spec lines */}
+          <line x1="23.2" y1="29.6" x2="27.2" y2="29.6" stroke="#64748b" strokeWidth="0.4" strokeLinecap="round" />
+          <line x1="23.8" y1="30.8" x2="27.2" y2="30.8" stroke="#d99a14" strokeWidth="0.5" strokeLinecap="round" />
+          <line x1="23.8" y1="31.9" x2="27.2" y2="31.9" stroke="#d99a14" strokeWidth="0.5" strokeLinecap="round" />
+          <line x1="24.4" y1="33.1" x2="27.2" y2="33.1" stroke="#64748b" strokeWidth="0.4" strokeLinecap="round" />
+
+          {/* Bottom "Fernblock+" subtle mark & base rim */}
+          <line x1="18.2" y1="35.1" x2="23.8" y2="35.1" stroke="#52525b" strokeWidth="0.5" strokeLinecap="round" opacity="0.7" />
+          <path
+            d="M14.2 36.2 C18.0 36.9 23.2 36.9 27.0 36.2"
+            fill="none"
+            stroke="#cbd5e1"
+            strokeWidth="0.8"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+        </>
+      );
+
+    case 'dishwasher_salt':
+      return (
+        <>
+          {/* 3D top flap of the blue box */}
+          <path
+            d="M7.6 5.2 L29.6 3.8 L33.6 5.0 L11.4 6.6 Z"
+            fill="#3b82f6"
+            stroke="#1e3a8a"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          <path d="M13.5 5.4 L25.0 4.6" stroke="#eff6ff" strokeWidth="0.8" opacity="0.7" strokeLinecap="round" />
+
+          {/* Deep navy-blue left spine */}
+          <path
+            d="M7.6 5.2 L11.4 6.6 L11.4 36.2 L7.6 34.4 Z"
+            fill="#0b2875"
+            stroke="#081c54"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          {/* Tiny vertical orange-red Dexal hint on spine */}
+          <rect x="8.8" y="10.4" width="1.6" height="4.8" rx="0.2" fill="#ea580c" stroke="#ffffff" strokeWidth="0.25" />
+          <line x1="8.7" y1="18.2" x2="10.3" y2="18.8" stroke="#93c5fd" strokeWidth="0.35" opacity="0.65" />
+          <line x1="8.7" y1="20.0" x2="10.3" y2="20.6" stroke="#93c5fd" strokeWidth="0.35" opacity="0.55" />
+          <line x1="8.7" y1="21.8" x2="10.3" y2="22.4" stroke="#93c5fd" strokeWidth="0.35" opacity="0.5" />
+
+          {/* Vivid blue front face */}
+          <path
+            d="M11.4 6.6 L33.6 5.0 L33.6 34.4 L11.4 36.2 Z"
+            fill="#1565c0"
+            stroke="#0b3a82"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+          {/* Brighter upper-left azure sheen */}
+          <path
+            d="M11.6 6.8 L33.2 5.3 L33.2 14.0 C26.0 11.2 18.0 11.2 11.6 13.4 Z"
+            fill="#2b8be6"
+            opacity="0.65"
+          />
+          {/* Deeper blue lower curved band */}
+          <path
+            d="M11.6 25.0 C18.2 28.0 26.2 27.6 33.2 24.4 L33.2 27.2 C26.2 30.2 18.2 30.4 11.6 27.8 Z"
+            fill="#0d3b9c"
+          />
+
+          {/* Curved white/ice-blue banner across upper front */}
+          <path
+            d="M11.6 12.2 C18.4 14.2 26.2 13.6 33.2 10.6 L33.2 16.0 C26.2 18.6 18.4 18.8 11.6 16.6 Z"
+            fill="#eef6ff"
+          />
+
+          {/* Bold dark royal-blue "SALE" text */}
+          <text
+            x="21.8"
+            y="14.3"
+            textAnchor="middle"
+            fill="#0d3b9c"
+            fontSize="5.4"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.15"
+            transform="rotate(-3 21.8 13.6)"
+          >
+            SALE
+          </text>
+          {/* Thin dark blue subtitle line ("PER LAVASTOVIGLIE") */}
+          <line x1="16.4" y1="16.2" x2="27.2" y2="15.6" stroke="#0d3b9c" strokeWidth="0.7" strokeLinecap="round" opacity="0.88" />
+
+          {/* Coarse white/ice-blue salt crystals mound on right */}
+          <g fill="#f0f9ff" stroke="#bae6fd" strokeWidth="0.28">
+            <circle cx="29.0" cy="12.2" r="1.05" />
+            <circle cx="30.6" cy="11.6" r="1.2" />
+            <circle cx="31.9" cy="12.3" r="0.95" />
+            <circle cx="29.9" cy="13.2" r="1.0" fill="#dbeafe" />
+            <circle cx="31.4" cy="13.2" r="1.05" fill="#ffffff" />
+            <circle cx="28.3" cy="13.3" r="0.85" fill="#e0f2fe" />
+          </g>
+
+          {/* Floating sparkling bubbles on the left */}
+          <circle cx="14.4" cy="9.2" r="1.1" fill="#93c5fd" opacity="0.65" />
+          <circle cx="14.1" cy="8.9" r="0.35" fill="#ffffff" />
+          <circle cx="14.8" cy="19.6" r="1.35" fill="#93c5fd" stroke="#e0f2fe" strokeWidth="0.3" opacity="0.72" />
+          <circle cx="16.6" cy="23.2" r="1.05" fill="#93c5fd" opacity="0.65" />
+          <circle cx="13.4" cy="23.0" r="0.75" fill="#e0f2fe" opacity="0.7" />
+          <circle cx="15.2" cy="26.0" r="0.6" fill="#ffffff" opacity="0.8" />
+
+          {/* Bold orange-red "Dexal" wordmark with crisp white halo */}
+          <text
+            x="21.8"
+            y="22.8"
+            textAnchor="middle"
+            fill="#ffffff"
+            stroke="#ffffff"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+            fontSize="5.0"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.25"
+            transform="rotate(-3 21.8 22.0)"
+          >
+            Dexal
+          </text>
+          <text
+            x="21.8"
+            y="22.8"
+            textAnchor="middle"
+            fill="#ea580c"
+            fontSize="5.0"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.25"
+            transform="rotate(-3 21.8 22.0)"
+          >
+            Dexal
+          </text>
+
+          {/* Sparkling translucent wine glass on lower right */}
+          <line x1="27.8" y1="30.2" x2="28.3" y2="34.9" stroke="#e0f2fe" strokeWidth="1.0" strokeLinecap="round" opacity="0.9" />
+          <path
+            d="M23.8 23.0 L30.2 21.2 C31.4 25.0 30.8 29.2 27.9 30.1 C25.0 30.8 23.2 27.6 23.8 23.0 Z"
+            fill="#93c5fd"
+            fillOpacity="0.4"
+            stroke="#e0f2fe"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          <path d="M24.6 24.4 C24.5 26.8 25.2 28.6 26.6 29.2" fill="none" stroke="#ffffff" strokeWidth="0.55" strokeLinecap="round" opacity="0.75" />
+          {/* Big bright sparkle star on glass rim */}
+          <path d="M30.0 21.4 L30.4 22.7 L31.7 23.0 L30.4 23.3 L30.0 24.6 L29.6 23.3 L28.3 23.0 L29.6 22.7 Z" fill="#ffffff" />
+
+          {/* Flowing white wave ribbons + bottom-left tagline lines */}
+          <path d="M11.8 32.0 C18.0 30.4 25.2 31.8 32.8 29.2" fill="none" stroke="#bfdbfe" strokeWidth="0.55" opacity="0.65" />
+          <path d="M11.8 34.0 C18.4 32.4 25.8 33.4 33.0 31.0" fill="none" stroke="#93c5fd" strokeWidth="0.5" opacity="0.6" />
+          <line x1="13.2" y1="30.6" x2="19.6" y2="30.3" stroke="#ffffff" strokeWidth="0.75" strokeLinecap="round" opacity="0.92" />
+          <line x1="13.2" y1="32.1" x2="18.2" y2="31.9" stroke="#e0f2fe" strokeWidth="0.55" strokeLinecap="round" opacity="0.85" />
+          <line x1="13.2" y1="33.4" x2="17.2" y2="33.2" stroke="#e0f2fe" strokeWidth="0.55" strokeLinecap="round" opacity="0.8" />
+
+          {/* Tiny "1kg" label at bottom right */}
+          <text
+            x="30.8"
+            y="33.6"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="1.95"
+            fontWeight="700"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            1kg
+          </text>
+        </>
+      );
+
+    case 'viakal':
+      return (
+        <>
+          {/* White trigger nozzle & angled lever pointing left */}
+          <path
+            d="M15.8 5.3 L14.8 5.3 C14.1 6.7 13.4 8.0 12.6 9.3 L13.7 9.6 C14.6 8.3 15.2 6.8 15.8 5.3 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="0.5"
+            strokeLinejoin="round"
+          />
+          <rect x="13.2" y="2.8" width="1.4" height="2.4" rx="0.25" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.45" />
+          {/* Two-tone cobalt-blue rear trigger housing & collar */}
+          <path
+            d="M15.0 3.0 L24.6 3.2 C25.2 3.4 25.0 4.2 23.4 5.2 L23.0 8.5 L18.4 8.5 L18.2 5.4 L15.2 5.2 Z"
+            fill="#1e3a8a"
+            stroke="#172554"
+            strokeWidth="0.5"
+            strokeLinejoin="round"
+          />
+          {/* Glossy white top cap crown over blue trigger */}
+          <path
+            d="M14.3 2.5 C17.6 1.8 21.8 2.0 24.7 3.1 L24.2 3.8 C21.2 3.4 17.8 3.6 14.5 4.8 L14.3 2.5 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="0.45"
+            strokeLinejoin="round"
+          />
+          {/* Glossy highlight on blue collar */}
+          <path d="M19.2 5.4 L19.4 7.9" stroke="#60a5fa" strokeWidth="0.6" strokeLinecap="round" opacity="0.65" />
+
+          {/* Tall sleek asymmetrical white Viakal bottle */}
+          <path
+            d="M18.4 8.5 L23.0 8.5 C24.6 11.4 25.6 13.8 26.8 15.6 L26.9 33.4 C26.8 35.8 26.0 37.2 24.2 37.3 L15.0 37.3 C13.4 37.2 12.6 35.8 12.5 33.4 L12.4 19.6 C12.4 17.8 13.6 16.4 15.8 15.0 C17.4 14.0 18.2 11.8 18.4 8.5 Z"
+            fill="#fafafa"
+            stroke="#cbd5e1"
+            strokeWidth="0.8"
+            strokeLinejoin="round"
+          />
+          {/* Subtle left shoulder sheen */}
+          <path d="M18.0 12.8 C17.2 15.0 15.0 16.4 13.2 18.6" fill="none" stroke="#ffffff" strokeWidth="1.0" strokeLinecap="round" opacity="0.95" />
+
+          {/* Front curved bathroom-tile & sky-blue label */}
+          <path
+            d="M13.3 19.6 C16.0 17.4 20.6 16.2 25.4 16.4 L25.5 32.8 C25.4 34.4 24.0 35.2 19.5 35.2 C15.2 35.2 13.6 34.4 13.4 32.8 Z"
+            fill="#e0f2fe"
+          />
+          {/* Bright sky-blue tile wash upper left & sides */}
+          <path
+            d="M13.3 19.6 C15.4 18.0 18.2 17.0 21.0 16.6 L21.0 23.8 L13.3 23.8 Z"
+            fill="#0284c7"
+            opacity="0.72"
+          />
+          <path d="M13.3 24.0 L25.4 24.0 L25.4 27.6 L13.3 27.6 Z" fill="#38bdf8" opacity="0.35" />
+
+          {/* Deep crimson top-right "NUOVO" wedge */}
+          <path
+            d="M17.2 17.6 C20.0 16.5 22.8 16.1 25.4 16.4 L25.4 21.2 L17.2 17.6 Z"
+            fill="#991b1b"
+          />
+          <line x1="20.4" y1="17.8" x2="24.5" y2="17.8" stroke="#ffffff" strokeWidth="0.65" strokeLinecap="round" opacity="0.92" />
+          <line x1="21.0" y1="19.0" x2="24.4" y2="19.0" stroke="#fecaca" strokeWidth="0.45" strokeLinecap="round" opacity="0.85" />
+
+          {/* Gleaming chrome showerhead illustration */}
+          <path d="M15.4 23.4 L16.3 20.8" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
+          <ellipse cx="18.2" cy="20.6" rx="2.4" ry="1.25" transform="rotate(-28 18.2 20.6)" fill="#cbd5e1" stroke="#475569" strokeWidth="0.4" />
+          <ellipse cx="18.5" cy="21.0" rx="1.75" ry="0.75" transform="rotate(-28 18.5 21.0)" fill="#f8fafc" />
+          {/* Tiny sparkle on upper left */}
+          <path d="M14.8 18.6 L15.05 19.3 L15.7 19.5 L15.05 19.7 L14.8 20.4 L14.55 19.7 L13.9 19.5 L14.55 19.3 Z" fill="#ffffff" />
+
+          {/* Iconic metallic-framed royal-blue VIAKAL shield */}
+          <path
+            d="M14.6 24.4 L24.2 24.4 L24.2 29.4 C22.0 30.8 19.4 31.4 19.4 31.4 C19.4 31.4 16.8 30.8 14.6 29.4 Z"
+            fill="#1e3a8a"
+            stroke="#cbd5e1"
+            strokeWidth="0.6"
+            strokeLinejoin="round"
+          />
+          {/* Crimson top & bottom shield accent stripes */}
+          <rect x="14.9" y="24.2" width="9.0" height="0.65" fill="#dc2626" />
+          <path
+            d="M14.6 28.6 Q19.4 30.8 24.2 28.6 L24.2 29.6 Q19.4 31.8 14.6 29.6 Z"
+            fill="#f8fafc"
+            stroke="#b91c1c"
+            strokeWidth="0.45"
+            strokeLinejoin="round"
+          />
+          {/* Bold tall white "VIAKAL" wordmark */}
+          <text
+            x="19.4"
+            y="28.15"
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="3.45"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.25"
+          >
+            VIAKAL
+          </text>
+
+          {/* Subtle white sink/bidet hints on lower tile section */}
+          <path d="M13.5 31.2 L18.2 31.2 L17.6 32.8 L14.1 32.8 Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.3" strokeLinejoin="round" />
+          <path d="M20.2 31.4 L24.8 31.4 L24.4 33.1 L20.6 33.1 Z" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="0.3" strokeLinejoin="round" />
+
+          {/* Deep royal-blue "CLASSICO" bottom bar */}
+          <path
+            d="M13.5 33.2 L25.4 33.2 C25.2 34.4 23.6 35.1 19.5 35.1 C15.4 35.1 13.7 34.4 13.5 33.2 Z"
+            fill="#1d4ed8"
+          />
+          <line x1="16.4" y1="34.2" x2="22.6" y2="34.2" stroke="#ffffff" strokeWidth="0.65" strokeLinecap="round" opacity="0.95" />
+
+          {/* Soft base rim */}
+          <path d="M14.4 36.3 C17.6 36.9 21.8 36.9 24.8 36.3" fill="none" stroke="#cbd5e1" strokeWidth="0.75" strokeLinecap="round" opacity="0.65" />
         </>
       );
 
@@ -7816,6 +9282,114 @@ function renderArtVector(
           <path d="M13.8 16.4 C14.0 20.4 14.8 22.8 16.4 24.2" stroke="#ffffff" strokeWidth="1.05" strokeLinecap="round" fill="none" opacity="0.72" />
           <path d="M20.0 27.0 L20.0 34.0 M15.2 34.0 L24.8 34.0" stroke="#64748b" strokeWidth="1.6" strokeLinecap="round" />
         </>
+      );
+
+    case 'mentadent':
+      return (
+        <g transform="rotate(-14 20 20)">
+          {/* Subtle top/bottom carton shadow rim */}
+          <rect
+            x="3.2"
+            y="14.2"
+            width="33.6"
+            height="12.8"
+            rx="0.9"
+            fill="#cbd5e1"
+            opacity="0.45"
+          />
+          {/* White main rectangular carton */}
+          <rect
+            x="3.2"
+            y="13.4"
+            width="33.6"
+            height="12.8"
+            rx="0.85"
+            fill="#f8fafc"
+            stroke="#94a3b8"
+            strokeWidth="0.65"
+          />
+          {/* Tiny green fold sliver on far left edge */}
+          <rect x="3.4" y="15.0" width="0.45" height="9.8" fill="#16a34a" opacity="0.7" />
+
+          {/* Curved grey-silver transition into rich emerald green right section */}
+          <path
+            d="M21.8 13.7 C20.6 18.2 19.6 22.8 17.8 25.9 L36.4 25.9 L36.4 13.7 Z"
+            fill="#94a3b8"
+            opacity="0.55"
+          />
+          <path
+            d="M22.2 13.7 C21.0 18.2 20.1 22.8 18.4 25.9 L36.4 25.9 C36.6 25.9 36.6 25.7 36.6 25.4 L36.6 14.2 C36.6 13.9 36.4 13.7 36.1 13.7 Z"
+            fill="#04783a"
+          />
+          {/* Bright emerald diagonal glow */}
+          <path
+            d="M23.8 13.7 L31.2 13.7 L26.0 25.9 L20.0 25.9 Z"
+            fill="#16a34a"
+            opacity="0.38"
+          />
+          {/* Subtle lime-silver horizontal stripe accents on far right */}
+          <g stroke="#bef264" strokeWidth="0.38" opacity="0.48">
+            <line x1="29.4" y1="15.2" x2="36.4" y2="15.2" />
+            <line x1="29.0" y1="16.6" x2="36.4" y2="16.6" />
+            <line x1="28.8" y1="18.0" x2="36.4" y2="18.0" />
+            <line x1="28.8" y1="21.8" x2="36.4" y2="21.8" />
+            <line x1="29.2" y1="23.2" x2="36.4" y2="23.2" />
+            <line x1="29.6" y1="24.6" x2="36.4" y2="24.6" />
+          </g>
+
+          {/* Left white panel: grey micro header, navy "mentadent", ANDI & recycle badges */}
+          <line x1="6.4" y1="15.6" x2="17.2" y2="15.6" stroke="#94a3b8" strokeWidth="0.55" strokeLinecap="round" />
+          <text
+            x="11.8"
+            y="20.4"
+            textAnchor="middle"
+            fill="#0f244d"
+            fontSize="3.45"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.2"
+          >
+            mentadent
+          </text>
+          {/* Mini navy ANDI square seal */}
+          <rect x="4.6" y="22.1" width="2.7" height="2.4" rx="0.25" fill="#1e3a8a" />
+          <rect x="5.0" y="22.8" width="1.9" height="1.1" rx="0.15" fill="#e2e8f0" opacity="0.92" />
+          {/* Mini green recycle circle */}
+          <circle cx="8.8" cy="23.3" r="1.05" fill="none" stroke="#16a34a" strokeWidth="0.45" strokeDasharray="1.6 0.65" />
+          <line x1="10.4" y1="22.8" x2="13.4" y2="22.8" stroke="#04783a" strokeWidth="0.4" strokeLinecap="round" opacity="0.8" />
+          <line x1="10.4" y1="23.7" x2="12.6" y2="23.7" stroke="#04783a" strokeWidth="0.4" strokeLinecap="round" opacity="0.7" />
+
+          {/* Bold silver-white "P" on green section */}
+          <text
+            x="23.6"
+            y="20.3"
+            textAnchor="middle"
+            fill="#f1f5f9"
+            fontSize="6.1"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            P
+          </text>
+          {/* Compact white bars beside P ("PREVENZIONE COMPLETA") & bottom line */}
+          <line x1="25.9" y1="18.0" x2="29.0" y2="18.0" stroke="#ffffff" strokeWidth="0.55" strokeLinecap="round" opacity="0.92" />
+          <line x1="25.9" y1="19.3" x2="28.6" y2="19.3" stroke="#ffffff" strokeWidth="0.55" strokeLinecap="round" opacity="0.88" />
+          <line x1="21.9" y1="22.2" x2="28.4" y2="22.2" stroke="#dcfce7" strokeWidth="0.45" strokeLinecap="round" opacity="0.85" />
+          <line x1="21.6" y1="23.4" x2="26.5" y2="23.4" stroke="#dcfce7" strokeWidth="0.45" strokeLinecap="round" opacity="0.75" />
+
+          {/* Right white circular tooth protection seal */}
+          <circle cx="32.7" cy="19.8" r="3.15" fill="#f8fafc" stroke="#065f46" strokeWidth="0.45" />
+          <circle cx="32.7" cy="19.8" r="2.25" fill="#04783a" />
+          {/* Tiny white molar tooth */}
+          <path
+            d="M31.6 18.8 C31.6 18.1 32.2 17.9 32.7 18.2 C33.2 17.9 33.8 18.1 33.8 18.8 C33.8 19.6 33.5 21.1 33.1 21.1 C32.9 21.1 32.8 20.5 32.7 20.2 C32.6 20.5 32.5 21.1 32.3 21.1 C31.9 21.1 31.6 19.6 31.6 18.8 Z"
+            fill="#f8fafc"
+          />
+          <ellipse cx="32.7" cy="19.6" rx="1.85" ry="0.55" fill="none" stroke="#86efac" strokeWidth="0.3" opacity="0.85" />
+
+          {/* Subtle top glossy carton sheen */}
+          <line x1="4.0" y1="14.2" x2="35.8" y2="14.2" stroke="#ffffff" strokeWidth="0.55" opacity="0.5" />
+        </g>
       );
 
     case 'toothpaste':

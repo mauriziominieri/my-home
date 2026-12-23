@@ -91,6 +91,7 @@ import {
   isPieceUnit,
   isQuickNameInCart,
   isVariantPilotProduct,
+  isVirtualBrandGroupId,
   isWeighableLooseItem,
   listProductValidOptionEntries,
   MEAL_VOUCHER_MAX_COUNT,
@@ -108,6 +109,7 @@ import {
   resolveGroceryProductBestFormatsView,
   resolveGroceryProductVariantView,
   sanitizeCartGroceryItems,
+  sanitizeGroceryGroupOrBrand,
   sanitizeGroceryPieceCounts,
   sanitizeGroceryPlacePrices,
   sanitizeGroceryProductFormats,
@@ -1202,6 +1204,8 @@ export function GroceryView({
   const [activeCatalogVariants, setActiveCatalogVariants] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [packSize, setPackSize] = useState('');
+  const [groupName, setGroupName] = useState('');
+  const [brand, setBrand] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -2372,6 +2376,19 @@ export function GroceryView({
   );
   const catalogProductsForDisplay = displayCatalog.items;
   const originByDisplayId = displayCatalog.originById;
+  const brandGroupByDisplayId = displayCatalog.brandGroupById;
+  const existingGroupNames = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const p of products) {
+      const g = sanitizeGroceryGroupOrBrand(p.groupName);
+      if (g) seen.set(g.toLowerCase(), g);
+    }
+    for (const grp of brandGroupByDisplayId.values()) {
+      const g = sanitizeGroceryGroupOrBrand(grp.familyName);
+      if (g) seen.set(g.toLowerCase(), g);
+    }
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
+  }, [products, brandGroupByDisplayId]);
 
   function resetForm() {
     setEditingId(null);
@@ -2419,6 +2436,8 @@ export function GroceryView({
     setIsEditingModalName(false);
     setNotes('');
     setPackSize('');
+    setGroupName('');
+    setBrand('');
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
     setPhotoError(null);
@@ -4063,6 +4082,11 @@ export function GroceryView({
       onAfterClose?: (reason: 'dismiss' | 'save' | 'delete') => void;
     }
   ) {
+    if (isVirtualBrandGroupId(rawItem.id)) {
+      const grp = brandGroupByDisplayId.get(rawItem.id);
+      if (!grp || grp.members.length === 0) return;
+      rawItem = grp.members[0].product;
+    }
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     clearFormCloseTimer();
     formReturnActionRef.current = options?.onAfterClose ?? null;
@@ -4258,6 +4282,8 @@ export function GroceryView({
     pendingSupermarketFocusRef.current = null;
     setNotes(item.notes || '');
     setPackSize(defaultNonFood ? item.packSize || '' : '');
+    setGroupName(item.groupName || '');
+    setBrand(item.brand || '');
     setPhotoDataUrl(item.photoDataUrl);
     setPhotoLoading(false);
     setPhotoError(null);
@@ -4728,6 +4754,8 @@ export function GroceryView({
           }),
       notes: notes.trim().slice(0, 240) || undefined,
       photoDataUrl: photoDataUrl || undefined,
+      groupName: sanitizeGroceryGroupOrBrand(groupName),
+      brand: sanitizeGroceryGroupOrBrand(brand),
     };
 
     const signatureVariant = mergedVariants[0];
@@ -4772,6 +4800,8 @@ export function GroceryView({
       formats: [],
       notes: catalogPayload.notes || '',
       photoDataUrl: catalogPayload.photoDataUrl || '',
+      groupName: catalogPayload.groupName || '',
+      brand: catalogPayload.brand || '',
     });
 
     return {
@@ -5125,7 +5155,9 @@ export function GroceryView({
               JSON.stringify(prevRaw.variants ?? []) !== JSON.stringify(finalVariants) ||
               JSON.stringify(prevRaw.formats ?? []) !== JSON.stringify(finalFormats) ||
               (prevRaw.notes || '') !== (nextCatalogPayload.notes || '') ||
-              (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '');
+              (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '') ||
+              (prevRaw.groupName || '') !== (nextCatalogPayload.groupName || '') ||
+              (prevRaw.brand || '') !== (nextCatalogPayload.brand || '');
 
         const wasLocallyInList = localIdsSet.has(editingId);
         const prevVariantListIds = sanitizeShoppingListIds(
@@ -5881,6 +5913,7 @@ export function GroceryView({
 
   function toggleShoppingList(rawItem: GroceryProduct) {
     if (readOnly) return;
+    if (isVirtualBrandGroupId(rawItem.id)) return;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     const skipCart = hideCartAndVouchersRef.current;
     const itemHasVariants = (item.variants?.length ?? 0) > 0;
@@ -6745,7 +6778,8 @@ export function GroceryView({
       catalogProductsForDisplay,
       localList.quickItems,
       raw,
-      variantDisplayMode === 'separate' ? originByDisplayId : undefined
+      variantDisplayMode === 'separate' ? originByDisplayId : undefined,
+      variantDisplayMode !== 'separate' ? brandGroupByDisplayId : undefined
     );
     return {
       matches: res.catalogMatches.slice(0, 8).map((entry) => entry.product),
@@ -6760,10 +6794,12 @@ export function GroceryView({
     quickAddText,
     variantDisplayMode,
     originByDisplayId,
+    brandGroupByDisplayId,
   ]);
 
   function ensureInShoppingList(rawItem: GroceryProduct) {
     if (readOnly) return;
+    if (isVirtualBrandGroupId(rawItem.id)) return;
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     const itemHasVariants = (item.variants?.length ?? 0) > 0;
     const hasSelectedVars =
@@ -7925,7 +7961,8 @@ export function GroceryView({
       catalogProductsForDisplay,
       localList.quickItems,
       q,
-      variantDisplayMode === 'separate' ? originByDisplayId : undefined
+      variantDisplayMode === 'separate' ? originByDisplayId : undefined,
+      variantDisplayMode !== 'separate' ? brandGroupByDisplayId : undefined
     );
     const matchScoreById = new Map<string, number>();
     const matchMetaById = new Map<string, SmartSearchMatchMeta>();
@@ -7953,6 +7990,7 @@ export function GroceryView({
     selectedCategory,
     variantDisplayMode,
     originByDisplayId,
+    brandGroupByDisplayId,
   ]);
 
   const filteredProducts = useMemo(() => {
@@ -8239,6 +8277,7 @@ export function GroceryView({
         products={effectiveProducts}
         displayProducts={catalogProductsForDisplay}
         separateOriginById={originByDisplayId}
+        brandGroupByDisplayId={brandGroupByDisplayId}
         variantDisplayMode={variantDisplayMode}
         onChangeVariantDisplayMode={handleChangeVariantDisplayMode}
         quickItems={activeQuickItems}
@@ -9487,8 +9526,9 @@ export function GroceryView({
                         name={match.name}
                         category={match.category}
                         notes={
-                          [match.variants?.[0]?.label, match.notes].filter(Boolean).join(' ') ||
-                          undefined
+                          [match.brand, match.variants?.[0]?.label, match.notes]
+                            .filter(Boolean)
+                            .join(' ') || undefined
                         }
                         className="w-6 h-6"
                         muted={!match.inShoppingList && !isBlockedByCart}
@@ -10363,10 +10403,12 @@ export function GroceryView({
                 </tr>
               ) : (
                 filteredProducts.map((rawItem, idx) => {
+                  const brandGroup = brandGroupByDisplayId.get(rawItem.id);
                   const sepOrigin = originByDisplayId.get(rawItem.id);
                   const targetBaseProduct = sepOrigin ? sepOrigin.baseProduct : rawItem;
                   const searchMeta = desktopSmartSearch?.matchMetaById.get(rawItem.id);
                   const searchVarId =
+                    !brandGroup &&
                     !sepOrigin &&
                     variantDisplayMode !== 'separate' &&
                     desktopSmartSearch &&
@@ -10505,11 +10547,15 @@ export function GroceryView({
                   );
                   const isRowBlockedByCart = !item.inShoppingList && rowCartStatus.isFullyInCart;
                   const rowArtNotes = sepOrigin
-                    ? sepOrigin.artNotes
+                    ? [sepOrigin.baseProduct.brand, sepOrigin.artNotes]
+                        .filter(Boolean)
+                        .join(' ') || undefined
                     : (() => {
                         const rowArtVarId = searchVarId ?? item.variants?.[0]?.id;
                         return (
                           [
+                            targetBaseProduct.brand,
+                            item.brand,
                             item.variants?.find((v) => v.id === rowArtVarId)?.label,
                             item.notes,
                           ]
@@ -10576,9 +10622,9 @@ export function GroceryView({
                           <div className="inline-flex flex-col items-center gap-1">
                             <button
                               type="button"
-                              disabled={readOnly || isRowBlockedByCart}
+                              disabled={readOnly || isRowBlockedByCart || Boolean(brandGroup)}
                               onClick={(e) => {
-                                if (isRowBlockedByCart) return;
+                                if (isRowBlockedByCart || brandGroup) return;
                                 const rowEl =
                                   (e.currentTarget.closest('tr') as HTMLElement | null) ??
                                   e.currentTarget;
@@ -10863,13 +10909,15 @@ export function GroceryView({
                                             }`}
                                           >
                                             {pp.place} · {formatPriceEur(pp.price)}
-                                            {isPieceUnit(item.unit)
-                                              ? '/pz'
-                                              : itemIsLiquid
-                                                ? '/L'
-                                                : isDefaultKgUnit(item.unit)
-                                                  ? '/kg'
-                                                  : `/${item.unit}`}
+                                            {item.nonFood && item.packSize
+                                              ? ''
+                                              : isPieceUnit(item.unit)
+                                                ? '/pz'
+                                                : itemIsLiquid
+                                                  ? '/L'
+                                                  : isDefaultKgUnit(item.unit)
+                                                    ? '/kg'
+                                                    : `/${item.unit}`}
                                           </span>
                                         );
                                       })
@@ -10882,6 +10930,72 @@ export function GroceryView({
                                     )
                                   ))}
                               </div>
+                              {brandGroup && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                  {brandGroup.members.map(({ product: member, brandLabel }) => {
+                                    const memberBest = getBestSupermarkets(member);
+                                    const memberInList = member.inShoppingList;
+                                    const memberInCart =
+                                      !hideCartAndVouchers &&
+                                      getCatalogCartStatus(member, activeCartItems).isFullyInCart;
+                                    const memberVarCount = member.variants?.length ?? 0;
+                                    return (
+                                      <div
+                                        key={member.id}
+                                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                          memberInList
+                                            ? 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-300/80 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                            : memberInCart
+                                              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-dashed border-emerald-400/60 text-emerald-700 dark:text-emerald-300'
+                                              : 'bg-white/90 dark:bg-spesa-card border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-200'
+                                        }`}
+                                      >
+                                        <button
+                                          type="button"
+                                          disabled={readOnly || (memberInCart && !memberInList)}
+                                          onClick={() => toggleShoppingList(member)}
+                                          title={
+                                            memberInList
+                                              ? `Togli ${member.name} dalla lista`
+                                              : `Aggiungi ${member.name} alla lista`
+                                          }
+                                          className="inline-flex items-center gap-1 disabled:cursor-default"
+                                        >
+                                          {memberInList ? (
+                                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                          ) : memberInCart ? (
+                                            <ShoppingCart className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                          ) : (
+                                            <Plus className="w-3 h-3 text-slate-400 shrink-0" />
+                                          )}
+                                          <span className="font-semibold">{brandLabel}</span>
+                                          {memberBest.minPrice !== null && (
+                                            <span className="font-sans tabular-nums text-[10px] opacity-80">
+                                              {formatPriceEur(memberBest.minPrice)}
+                                            </span>
+                                          )}
+                                          {memberVarCount >= 2 && (
+                                            <span className="text-[10px] text-sky-600 dark:text-sky-300">
+                                              · {memberVarCount} var.
+                                            </span>
+                                          )}
+                                        </button>
+                                        {!readOnly && (
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditForm(member)}
+                                            aria-label={`Modifica ${member.name}`}
+                                            title={`Modifica ${member.name}`}
+                                            className="p-0.5 text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded"
+                                          >
+                                            <Pencil className="w-2.5 h-2.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                               {variantDisplayMode !== 'separate' &&
                                 (() => {
                                   const hasVariants = Boolean(item.variants && item.variants.length > 0);
@@ -11085,54 +11199,60 @@ export function GroceryView({
                         </td>
                         {!readOnly && (
                           <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (sepOrigin) {
-                                    openEditForm(sepOrigin.baseProduct, {
-                                      ...(sepOrigin.entry.variantId
-                                        ? { initialVariantId: sepOrigin.entry.variantId }
-                                        : {}),
+                            {brandGroup ? (
+                              <span className="text-[10.5px] font-medium text-slate-400 dark:text-stone-500">
+                                {brandGroup.members.length} marche
+                              </span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (sepOrigin) {
+                                      openEditForm(sepOrigin.baseProduct, {
+                                        ...(sepOrigin.entry.variantId
+                                          ? { initialVariantId: sepOrigin.entry.variantId }
+                                          : {}),
+                                      });
+                                      return;
+                                    }
+                                    const rowActiveVarId =
+                                      variantDisplayMode !== 'separate'
+                                        ? (searchVarId ??
+                                            activeCatalogVariants[item.id] ??
+                                            item.activeVariantId ??
+                                            item.variants?.[0]?.id)
+                                        : undefined;
+                                    openEditForm(item, {
+                                      ...(rowActiveVarId ? { initialVariantId: rowActiveVarId } : {}),
                                     });
-                                    return;
-                                  }
-                                  const rowActiveVarId =
-                                    variantDisplayMode !== 'separate'
-                                      ? (searchVarId ??
-                                          activeCatalogVariants[item.id] ??
-                                          item.activeVariantId ??
-                                          item.variants?.[0]?.id)
-                                      : undefined;
-                                  openEditForm(item, {
-                                    ...(rowActiveVarId ? { initialVariantId: rowActiveVarId } : {}),
-                                  });
-                                }}
-                                aria-label={`Modifica ${item.name}`}
-                                className="p-1.5 text-slate-500 dark:text-stone-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const sepVarId =
-                                    sepOrigin?.entry.variantId &&
-                                    (sepOrigin.baseProduct.variants?.length ?? 0) >= 2
-                                      ? sepOrigin.entry.variantId
-                                      : undefined;
-                                  setPendingDelete({
-                                    product: targetBaseProduct,
-                                    ...(sepVarId ? { separateVariantId: sepVarId } : {}),
-                                    displayName: item.name,
-                                  });
-                                }}
-                                aria-label={`Elimina ${item.name}`}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                                  }}
+                                  aria-label={`Modifica ${item.name}`}
+                                  className="p-1.5 text-slate-500 dark:text-stone-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const sepVarId =
+                                      sepOrigin?.entry.variantId &&
+                                      (sepOrigin.baseProduct.variants?.length ?? 0) >= 2
+                                        ? sepOrigin.entry.variantId
+                                        : undefined;
+                                    setPendingDelete({
+                                      product: targetBaseProduct,
+                                      ...(sepVarId ? { separateVariantId: sepVarId } : {}),
+                                      displayName: item.name,
+                                    });
+                                  }}
+                                  aria-label={`Elimina ${item.name}`}
+                                  className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -12086,6 +12206,76 @@ export function GroceryView({
                         </label>
                       )}
 
+                      <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
+                        <span className="flex items-center gap-2.5 shrink-0">
+                          <Layers className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                            Famiglia
+                          </span>
+                          <span
+                            className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                            aria-hidden="true"
+                          />
+                        </span>
+                        <input
+                          type="text"
+                          list="grocery-group-family-suggestions"
+                          maxLength={40}
+                          placeholder="Es. Ammorbidente, Pasta, Caffè..."
+                          aria-label="Famiglia o gruppo multimarca"
+                          value={groupName}
+                          onChange={(e) => setGroupName(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
+                        />
+                        {groupName.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setGroupName('')}
+                            aria-label="Cancella famiglia"
+                            className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <datalist id="grocery-group-family-suggestions">
+                          {existingGroupNames.map((gName) => (
+                            <option key={gName} value={gName} />
+                          ))}
+                        </datalist>
+                      </label>
+
+                      <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
+                        <span className="flex items-center gap-2.5 shrink-0">
+                          <Tag className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                            Marca
+                          </span>
+                          <span
+                            className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                            aria-hidden="true"
+                          />
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          placeholder="Es. Coccolino, Barilla..."
+                          aria-label="Marca del prodotto"
+                          value={brand}
+                          onChange={(e) => setBrand(e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
+                        />
+                        {brand.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setBrand('')}
+                            aria-label="Cancella marca"
+                            className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </label>
+
                       {!nonFood && !modalIsLiquid && modalSupportsLooseSwitch && (
                         <button
                           type="button"
@@ -12731,9 +12921,11 @@ export function GroceryView({
                         'w-full min-h-[44px] sm:min-h-[40px] px-1.5 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-transparent placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:bg-white dark:focus:bg-white/[0.06] focus:ring-1 focus:ring-inset transition-colors';
                       const bestSummarySuffix =
                         isSimpleSingleCol
-                          ? headerUnit === 'pezzo'
-                            ? '/pz'
-                            : `/${headerUnit}`
+                          ? nonFood && packSize.trim()
+                            ? ` · ${packSize.trim()}`
+                            : headerUnit === 'pezzo'
+                              ? '/pz'
+                              : `/${headerUnit}`
                           : modalIsLiquid
                             ? '/L'
                             : '/kg';

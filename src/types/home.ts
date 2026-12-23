@@ -489,6 +489,8 @@ export interface GroceryProduct {
   activeVariantId?: string;
   formats?: GroceryProductFormat[];
   activeFormatId?: string;
+  groupName?: string;
+  brand?: string;
 }
 
 export type MeatOrderGroup = 'bottega' | 'longato';

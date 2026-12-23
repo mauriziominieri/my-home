@@ -2,6 +2,7 @@ import { GroceryProduct } from '../types/home';
 import {
   QuickGroceryItem,
   SeparateProductOrigin,
+  VirtualBrandGroup,
   findClassicVariantForProduct,
 } from './carGroceryStore';
 
@@ -2452,7 +2453,8 @@ export function runSmartGrocerySearch(
   products: GroceryProduct[],
   quickItems: QuickGroceryItem[],
   rawQuery: string,
-  separateOriginById?: Map<string, SeparateProductOrigin>
+  separateOriginById?: Map<string, SeparateProductOrigin>,
+  brandGroupById?: Map<string, VirtualBrandGroup>
 ): SmartSearchResults {
   const normQuery = normalizeGroceryText(rawQuery);
   if (!normQuery) {
@@ -2551,6 +2553,22 @@ export function runSmartGrocerySearch(
     } else if (!exactCatalogMatch && areGroceryNamesEquivalent(product.name, rawQuery)) {
       exactCatalogMatch = product;
     }
+    const brandGroup = brandGroupById?.get(product.id);
+    if (brandGroup) {
+      for (const m of brandGroup.members) {
+        const normMemberName = normalizeGroceryText(m.product.name);
+        if (normMemberName) existingNormNames.add(normMemberName);
+        if (normMemberName === normQuery || areGroceryNamesEquivalent(m.product.name, rawQuery)) {
+          exactCatalogMatch = product;
+        }
+        const combinedFamilyBrand = normalizeGroceryText(`${brandGroup.familyName} ${m.brandLabel}`);
+        if (combinedFamilyBrand) existingNormNames.add(combinedFamilyBrand);
+        for (const v of m.product.variants ?? []) {
+          const combinedVar = normalizeGroceryText(`${m.product.name} ${v.label}`);
+          if (combinedVar) existingNormNames.add(combinedVar);
+        }
+      }
+    }
     const placeSearchTokens = [
       product.notes,
       product.buyPlace,
@@ -2559,6 +2577,17 @@ export function runSmartGrocerySearch(
       ...(product.variants?.map((v) => v.notes) ?? []),
       ...(product.variants?.flatMap((v) => v.formats?.map((f) => f.label) ?? []) ?? []),
       ...(product.formats?.map((f) => f.label) ?? []),
+      ...(brandGroup
+        ? brandGroup.members.flatMap((m) => [
+            m.product.name,
+            m.brandLabel,
+            m.product.notes,
+            m.product.buyPlace,
+            ...(m.product.placePrices?.map((p) => p.place) ?? []),
+            ...(m.product.variants?.map((v) => v.label) ?? []),
+            ...(m.product.variants?.map((v) => v.notes) ?? []),
+          ])
+        : []),
     ]
       .filter(Boolean)
       .join(' ');

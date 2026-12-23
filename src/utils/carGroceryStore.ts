@@ -3029,12 +3029,21 @@ export function findProductOptionEntry(
   return undefined;
 }
 
+export function sanitizeGroceryGroupOrBrand(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return undefined;
+  return cleaned.slice(0, 40);
+}
+
 interface ParsedGroceryManualExtract {
   photoDataUrl?: string;
   variants?: GroceryProductVariant[];
   activeVariantId?: string;
   formats?: GroceryProductFormat[];
   activeFormatId?: string;
+  groupName?: string;
+  brand?: string;
 }
 
 function parseGroceryManualExtract(
@@ -3059,11 +3068,21 @@ function parseGroceryManualExtract(
       activeVariantId?: unknown;
       formats?: unknown;
       activeFormatId?: unknown;
+      groupName?: unknown;
+      brand?: unknown;
     };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const photoDataUrl =
       typeof parsed.photo === 'string'
         ? sanitizeGroceryPhotoDataUrl(parsed.photo)
+        : undefined;
+    const groupName =
+      typeof parsed.groupName === 'string'
+        ? sanitizeGroceryGroupOrBrand(parsed.groupName)
+        : undefined;
+    const brand =
+      typeof parsed.brand === 'string'
+        ? sanitizeGroceryGroupOrBrand(parsed.brand)
         : undefined;
     const formats = sanitizeGroceryProductFormats(parsed.formats, nonFood, loose, unit);
     const validFormatIds = formats.length > 0 ? new Set(formats.map((f) => f.id)) : null;
@@ -3097,6 +3116,8 @@ function parseGroceryManualExtract(
       variants.length === 0 || variants.some((v) => !Array.isArray(v.formats));
     return {
       ...(photoDataUrl ? { photoDataUrl } : {}),
+      ...(groupName ? { groupName } : {}),
+      ...(brand ? { brand } : {}),
       ...(variants.length > 0 ? { variants, activeVariantId } : {}),
       ...(keepRootFormats && formats.length > 0 ? { formats } : {}),
       ...(activeFormatId ? { activeFormatId } : {}),
@@ -3175,6 +3196,8 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
     notes: article.notes || undefined,
     photoDataUrl: extra.photoDataUrl,
+    ...(extra.groupName ? { groupName: extra.groupName } : {}),
+    ...(extra.brand ? { brand: extra.brand } : {}),
     ...(extra.variants && extra.variants.length > 0
       ? {
           variants: extra.variants,
@@ -3346,10 +3369,14 @@ export function groceryProductToArticlePayload(
     }
   }
 
+  const cleanGroupName = sanitizeGroceryGroupOrBrand(item.groupName);
+  const cleanBrand = sanitizeGroceryGroupOrBrand(item.brand);
   let manualExtractText: string | undefined = photoDataUrl;
-  if (cleanVariants.length > 0 || rootFormatsToSave.length > 0) {
+  if (cleanVariants.length > 0 || rootFormatsToSave.length > 0 || cleanGroupName || cleanBrand) {
     const packedBase = {
       v: 1,
+      ...(cleanGroupName ? { groupName: cleanGroupName } : {}),
+      ...(cleanBrand ? { brand: cleanBrand } : {}),
       ...(activeVariantId ? { activeVariantId } : {}),
       ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
       ...(activeFormatId ? { activeFormatId } : {}),
@@ -4152,9 +4179,258 @@ export interface SeparateProductOrigin {
   isDefaultEntry: boolean;
 }
 
+export const VIRTUAL_BRAND_GROUP_PREFIX = '__mbrand__:';
+
+export function isVirtualBrandGroupId(id?: string | null): boolean {
+  return Boolean(id && id.startsWith(VIRTUAL_BRAND_GROUP_PREFIX));
+}
+
+export interface VirtualBrandGroupMember {
+  product: GroceryProduct;
+  brandLabel: string;
+}
+
+export interface VirtualBrandGroup {
+  id: string;
+  familyName: string;
+  members: VirtualBrandGroupMember[];
+}
+
 export interface ExpandedDisplayCatalog {
   items: GroceryProduct[];
   originById: Map<string, SeparateProductOrigin>;
+  brandGroupById: Map<string, VirtualBrandGroup>;
+}
+
+function getMinimumNumericPrice(product: GroceryProduct): number | null {
+  const candidates: number[] = [];
+  if (product.priceIns !== null && Number.isFinite(product.priceIns)) candidates.push(product.priceIns);
+  if (product.priceMd !== null && Number.isFinite(product.priceMd)) candidates.push(product.priceMd);
+  if (product.priceConad !== null && Number.isFinite(product.priceConad)) candidates.push(product.priceConad);
+  if (product.pricePlace !== null && product.pricePlace !== undefined && Number.isFinite(product.pricePlace)) {
+    candidates.push(product.pricePlace);
+  }
+  for (const pp of product.placePrices ?? []) {
+    if (pp && Number.isFinite(pp.price)) candidates.push(pp.price);
+  }
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
+}
+
+function deriveBrandLabelForGroup(product: GroceryProduct, familyName: string): string {
+  const explicitBrand = sanitizeGroceryGroupOrBrand(product.brand);
+  if (explicitBrand) return explicitBrand;
+  const nameWords = splitSeparateGroupWords(product.name);
+  const familyTokens = splitSeparateGroupWords(familyName).map(foldSeparateGroupToken).filter(Boolean);
+  let startIdx = 0;
+  while (
+    startIdx < familyTokens.length &&
+    startIdx < nameWords.length &&
+    foldSeparateGroupToken(nameWords[startIdx]) === familyTokens[startIdx]
+  ) {
+    startIdx++;
+  }
+  if (startIdx === familyTokens.length && startIdx > 0) {
+    while (
+      startIdx < nameWords.length &&
+      SEPARATE_GROUP_TRAILING_CONNECTORS.has(foldSeparateGroupToken(nameWords[startIdx]))
+    ) {
+      startIdx++;
+    }
+    const rest = nameWords.slice(startIdx).join(' ').trim();
+    if (rest) return capitalizeFirstChar(rest);
+  }
+  return 'Generico';
+}
+
+function buildVirtualBrandGroupedCatalog(products: GroceryProduct[]): {
+  items: GroceryProduct[];
+  brandGroupById: Map<string, VirtualBrandGroup>;
+} {
+  const brandGroupById = new Map<string, VirtualBrandGroup>();
+  const buckets = new Map<string, GroceryProduct[]>();
+
+  for (const p of products) {
+    const cat = normalizeGroceryCategory(p.category, p.name);
+    const nf = p.nonFood ? '1' : '0';
+    const key = `${cat}|${nf}`;
+    const list = buckets.get(key);
+    if (list) list.push(p);
+    else buckets.set(key, [p]);
+  }
+
+  const productToGroupMeta = new Map<string, { groupId: string; familyName: string }>();
+
+  for (const [bucketKey, bucketItems] of buckets.entries()) {
+    if (bucketItems.length < 2) continue;
+
+    // 1. Explicit groupName takes priority
+    const explicitBuckets = new Map<string, { familyName: string; members: GroceryProduct[] }>();
+    const autoCandidates: GroceryProduct[] = [];
+
+    for (const item of bucketItems) {
+      const explicitGroup = sanitizeGroceryGroupOrBrand(item.groupName);
+      if (explicitGroup) {
+        const gKey = splitSeparateGroupWords(explicitGroup)
+          .map(foldSeparateGroupToken)
+          .filter(Boolean)
+          .join('_');
+        if (gKey) {
+          const entry = explicitBuckets.get(gKey);
+          if (entry) {
+            entry.members.push(item);
+          } else {
+            explicitBuckets.set(gKey, { familyName: capitalizeFirstChar(explicitGroup), members: [item] });
+          }
+          continue;
+        }
+      }
+      autoCandidates.push(item);
+    }
+
+    for (const [gKey, entry] of explicitBuckets.entries()) {
+      if (entry.members.length >= 2) {
+        const groupId = `${VIRTUAL_BRAND_GROUP_PREFIX}${bucketKey}|exp|${gKey}`;
+        for (const m of entry.members) {
+          productToGroupMeta.set(m.id, { groupId, familyName: entry.familyName });
+        }
+      } else if (entry.members.length === 1) {
+        autoCandidates.push(entry.members[0]);
+      }
+    }
+
+    // 2. Smart automatic family detection for standalone/multi-variant siblings without conflicting explicit groups
+    if (autoCandidates.length >= 2) {
+      const tokenized = autoCandidates.map((item) => {
+        const words = splitSeparateGroupWords(item.name);
+        const tokens = words.map(foldSeparateGroupToken);
+        return { item, words, tokens };
+      });
+      // Group by longest valid common prefix (preferring 2+ words over 1 word when possible)
+      const assigned = new Set<string>();
+      const tryPrefixLength = (prefLen: number) => {
+        const prefixGroups = new Map<string, { familyName: string; members: GroceryProduct[] }>();
+        for (const entry of tokenized) {
+          if (assigned.has(entry.item.id)) continue;
+          if (entry.tokens.length < prefLen) continue;
+          const prefTokens = entry.tokens.slice(0, prefLen);
+          if (prefTokens.some((t) => !t)) continue;
+          // Trim trailing connectors when checking validity
+          let trimmedLen = prefLen;
+          while (
+            trimmedLen > 0 &&
+            SEPARATE_GROUP_TRAILING_CONNECTORS.has(prefTokens[trimmedLen - 1])
+          ) {
+            trimmedLen--;
+          }
+          if (trimmedLen === 0) continue;
+          if (trimmedLen === 1 && !isValidSingleWordGroupBase(prefTokens[0])) continue;
+          if (prefLen !== trimmedLen) continue;
+
+          const pKey = prefTokens.join('_');
+          const familyLabel = capitalizeFirstChar(entry.words.slice(0, prefLen).join(' '));
+          const bucket = prefixGroups.get(pKey);
+          if (bucket) {
+            bucket.members.push(entry.item);
+          } else {
+            prefixGroups.set(pKey, { familyName: familyLabel, members: [entry.item] });
+          }
+        }
+        for (const [pKey, grp] of prefixGroups.entries()) {
+          if (grp.members.length < 2) continue;
+          // Only group if this doesn't swallow items whose explicit groupName differs from the detected family
+          const explicitConflicts = grp.members.some((m) => {
+            const eg = sanitizeGroceryGroupOrBrand(m.groupName);
+            if (!eg) return false;
+            const egKey = splitSeparateGroupWords(eg).map(foldSeparateGroupToken).filter(Boolean).join('_');
+            return egKey && egKey !== pKey;
+          });
+          if (explicitConflicts) continue;
+          const groupId = `${VIRTUAL_BRAND_GROUP_PREFIX}${bucketKey}|auto|${pKey}`;
+          for (const m of grp.members) {
+            assigned.add(m.id);
+            productToGroupMeta.set(m.id, { groupId, familyName: grp.familyName });
+          }
+        }
+      };
+      // Check longer prefixes first (3, 2), then safe single-word bases (1)
+      tryPrefixLength(3);
+      tryPrefixLength(2);
+      tryPrefixLength(1);
+    }
+  }
+
+  // Build output in original order (emitting each virtual group at its first member's position)
+  const emittedGroups = new Set<string>();
+  const membersByGroupId = new Map<string, { familyName: string; products: GroceryProduct[] }>();
+  for (const p of products) {
+    const meta = productToGroupMeta.get(p.id);
+    if (!meta) continue;
+    const entry = membersByGroupId.get(meta.groupId);
+    if (entry) entry.products.push(p);
+    else membersByGroupId.set(meta.groupId, { familyName: meta.familyName, products: [p] });
+  }
+
+  const items: GroceryProduct[] = [];
+  for (const p of products) {
+    const meta = productToGroupMeta.get(p.id);
+    if (!meta) {
+      items.push(p);
+      continue;
+    }
+    if (emittedGroups.has(meta.groupId)) continue;
+    emittedGroups.add(meta.groupId);
+
+    const grpData = membersByGroupId.get(meta.groupId)!;
+    const members: VirtualBrandGroupMember[] = grpData.products
+      .map((prod) => ({
+        product: prod,
+        brandLabel: deriveBrandLabelForGroup(prod, grpData.familyName),
+      }))
+      .sort((a, b) => a.brandLabel.localeCompare(b.brandLabel, 'it', { sensitivity: 'base' }));
+
+    brandGroupById.set(meta.groupId, {
+      id: meta.groupId,
+      familyName: grpData.familyName,
+      members,
+    });
+
+    // Pick cheapest member (or first) to represent summary price/unit/packSize/icon
+    let leadMember = members[0].product;
+    let leadMin = getMinimumNumericPrice(leadMember);
+    for (const m of members.slice(1)) {
+      const mMin = getMinimumNumericPrice(m.product);
+      if (mMin !== null && (leadMin === null || mMin < leadMin)) {
+        leadMember = m.product;
+        leadMin = mMin;
+      }
+    }
+
+    const syntheticCard: GroceryProduct = {
+      id: meta.groupId,
+      name: grpData.familyName,
+      category: leadMember.category,
+      unit: leadMember.unit,
+      ...(leadMember.packKg !== undefined ? { packKg: leadMember.packKg } : {}),
+      ...(leadMember.packKgByStore ? { packKgByStore: leadMember.packKgByStore } : {}),
+      ...(leadMember.packSize ? { packSize: leadMember.packSize } : {}),
+      priceIns: leadMember.priceIns,
+      priceMd: leadMember.priceMd,
+      priceConad: leadMember.priceConad,
+      inShoppingList: members.some((m) => m.product.inShoppingList),
+      ...(leadMember.nonFood ? { nonFood: true } : {}),
+      ...(leadMember.loose !== undefined ? { loose: leadMember.loose } : {}),
+      ...(leadMember.buyPlace ? { buyPlace: leadMember.buyPlace } : {}),
+      ...(leadMember.pricePlace !== undefined ? { pricePlace: leadMember.pricePlace } : {}),
+      ...(leadMember.placePrices ? { placePrices: leadMember.placePrices } : {}),
+      notes: [leadMember.name, leadMember.brand, leadMember.notes].filter(Boolean).join(' ') || undefined,
+      photoDataUrl: leadMember.photoDataUrl,
+      groupName: grpData.familyName,
+    };
+    items.push(syntheticCard);
+  }
+
+  return { items, brandGroupById };
 }
 
 export function buildExpandedDisplayCatalog(
@@ -4164,7 +4440,12 @@ export function buildExpandedDisplayCatalog(
 ): ExpandedDisplayCatalog {
   const originById = new Map<string, SeparateProductOrigin>();
   if (mode !== 'separate') {
-    return { items: products, originById };
+    const grouped = buildVirtualBrandGroupedCatalog(products);
+    return {
+      items: grouped.items,
+      originById,
+      brandGroupById: grouped.brandGroupById,
+    };
   }
 
   const items: GroceryProduct[] = [];
@@ -4206,7 +4487,8 @@ export function buildExpandedDisplayCatalog(
       const addToken = variant.id;
       const activeToken = matchedTokens[0] ?? addToken;
       const fullDisplayName = formatProductVariantDisplayName(product.name, variant.label);
-      const artNotes = [variant.label, resolved.notes].filter(Boolean).join(' ') || undefined;
+      const artNotes =
+        [product.brand, variant.label, resolved.notes].filter(Boolean).join(' ') || undefined;
       const isInList = matchedTokens.length > 0 || (useLegacyDefault && idx === 0);
 
       const entry: ProductOptionSelectionEntry = {
@@ -4242,7 +4524,7 @@ export function buildExpandedDisplayCatalog(
     }
   }
 
-  return { items, originById };
+  return { items, originById, brandGroupById: new Map<string, VirtualBrandGroup>() };
 }
 
 export interface CatalogCartStatus {
