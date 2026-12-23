@@ -567,7 +567,7 @@ export interface DocumentsMobileViewProps {
   onOpenCar?: () => void;
   onOpenResearches?: () => void;
   onOpenBills?: () => void;
-  onOpenReminders?: () => void;
+  onOpenReminders?: (reminderId?: string) => void;
   formatExpiryNotice: (
     doc: HomeDocumentRecord
   ) => { text: string; tone: 'expired' | 'soon' | 'ok' } | null;
@@ -2013,7 +2013,7 @@ export function DocumentsMobileView({
                         onClick={(e) => {
                           e.stopPropagation();
                           triggerHaptic('light');
-                          onOpenReminders?.();
+                          onOpenReminders?.(linkedReminderByDocId.get(doc.id)?.id);
                         }}
                         aria-label="Apri in Promemoria"
                         className="inline-flex items-center text-amber-700 dark:text-amber-300 shrink-0"
@@ -2142,7 +2142,7 @@ export function DocumentsMobileView({
                       onClick={(e) => {
                         e.stopPropagation();
                         triggerHaptic('light');
-                        onOpenReminders?.();
+                        onOpenReminders?.(linkedReminderByDocId.get(doc.id)?.id);
                       }}
                       className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap"
                     >

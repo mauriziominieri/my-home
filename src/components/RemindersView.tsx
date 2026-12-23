@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlarmClock,
@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  StickyNote,
   Trash2,
   Upload,
   X,
@@ -69,8 +70,13 @@ import {
 } from '../utils/remindersStore';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
-import { RemindersDesktopView } from './RemindersDesktopView';
+import {
+  ReminderActionAnim,
+  ReminderActionAnimDir,
+  RemindersDesktopView,
+} from './RemindersDesktopView';
 import { SettingsSortList } from './SettingsSortList';
+import { TactileButton } from './TactileButton';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -86,6 +92,8 @@ interface RemindersViewProps {
   onSignIn?: () => void;
   onOpenCar?: () => void;
   onOpenDocuments?: () => void;
+  focusRequest?: { reminderId: string; nonce: number } | null;
+  onConsumeFocusRequest?: () => void;
   onAddReminder: (
     reminder: Omit<HomeReminderRecord, 'id'>,
     options?: { skipAutoDocCreation?: boolean }
@@ -510,6 +518,8 @@ export function RemindersView({
   readOnly = false,
   onOpenCar,
   onOpenDocuments,
+  focusRequest = null,
+  onConsumeFocusRequest,
   onAddReminder,
   onUpdateReminder,
   onDeleteReminder,
@@ -532,6 +542,43 @@ export function RemindersView({
   const [hideCompleted, setHideCompleted] = useState(false);
   const [onlyWithAttachments, setOnlyWithAttachments] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [actionAnimMap, setActionAnimMap] = useState<Record<string, ReminderActionAnim>>({});
+  const actionAnimSeqRef = useRef(0);
+  const actionAnimTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = actionAnimTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  function triggerActionAnim(key: string, dir: ReminderActionAnimDir) {
+    const seq = ++actionAnimSeqRef.current;
+    setActionAnimMap((prev) => ({ ...prev, [key]: { dir, seq } }));
+    const existing = actionAnimTimersRef.current[key];
+    if (existing) window.clearTimeout(existing);
+    actionAnimTimersRef.current[key] = window.setTimeout(() => {
+      setActionAnimMap((prev) => {
+        const cur = prev[key];
+        if (!cur || cur.seq !== seq) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      delete actionAnimTimersRef.current[key];
+    }, 640);
+  }
+  const [highlightedReminderKey, setHighlightedReminderKey] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync preferred view mode when loaded from Firestore settings
   useEffect(() => {
@@ -801,6 +848,82 @@ export function RemindersView({
       otherEntries: completed,
     };
   }, [reminders, allDocuments, todayIso, carProfile.currentKm]);
+
+  useEffect(() => {
+    if (!focusRequest?.reminderId) return;
+    const targetId = focusRequest.reminderId;
+    const matchInRecurring = recurringEntries.find((e) => e.reminder.id === targetId);
+    const matchInOnce = onceEntries.find((e) => e.reminder.id === targetId);
+    const matchInOther = otherEntries.find((e) => e.reminder.id === targetId);
+    const targetEntry = matchInRecurring || matchInOnce || matchInOther;
+
+    if (!targetEntry) {
+      onConsumeFocusRequest?.();
+      return;
+    }
+
+    // Ensure the target reminder is not hidden by active filters or collapsed sections
+    if (filterMode !== 'all') {
+      if (matchInRecurring && filterMode !== 'recurring') setFilterMode('all');
+      if (matchInOnce && filterMode !== 'once') setFilterMode('all');
+      if (matchInOther) setFilterMode('all');
+    }
+    if (searchQuery.trim() !== '') setSearchQuery('');
+    if (onlyUrgent) setOnlyUrgent(false);
+    if (onlyWithAttachments) setOnlyWithAttachments(false);
+    if (hideCompleted && matchInOther) setHideCompleted(false);
+    if (matchInRecurring) setShowRecurring(true);
+    if (matchInOnce) setShowOnce(true);
+    if (matchInOther) setShowOtherSaved(true);
+
+    setHighlightedReminderKey(targetEntry.key);
+    onConsumeFocusRequest?.();
+  }, [
+    focusRequest?.nonce,
+    focusRequest?.reminderId,
+    recurringEntries,
+    onceEntries,
+    otherEntries,
+    filterMode,
+    searchQuery,
+    onlyUrgent,
+    onlyWithAttachments,
+    hideCompleted,
+    onConsumeFocusRequest,
+  ]);
+
+  useEffect(() => {
+    if (!highlightedReminderKey) return;
+    const targetKey = highlightedReminderKey;
+
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedReminderKey((cur) => (cur === targetKey ? null : cur));
+      highlightTimerRef.current = null;
+    }, 3800);
+
+    // Scroll the visible copy (mobile or desktop) into the center of the viewport after layout updates
+    const scrollTarget = () => {
+      const nodes = document.querySelectorAll<HTMLElement>(
+        `[data-reminder-key="${CSS.escape(targetKey)}"]`
+      );
+      const visibleEl = Array.from(nodes).find((el) => el.getClientRects().length > 0);
+      if (visibleEl) {
+        visibleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    const raf1 = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(scrollTarget);
+    });
+    const retryTimer = window.setTimeout(scrollTarget, 240);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.clearTimeout(retryTimer);
+    };
+  }, [highlightedReminderKey]);
 
   const isEntryUrgentOrSoon = (entry: ResolvedEntry) => {
     if (entry.reminder.completed) return false;
@@ -1114,10 +1237,77 @@ export function RemindersView({
     }
   }
 
-  function openEditModal(entry: ResolvedEntry) {
+  const editorNotesRef = useRef<HTMLLabelElement | null>(null);
+  const editorNotificationsRef = useRef<HTMLDivElement | null>(null);
+  const editorLinksRef = useRef<HTMLDivElement | null>(null);
+  const editorAttachmentsRef = useRef<HTMLDivElement | null>(null);
+  const [editorFocusSection, setEditorFocusSection] = useState<{
+    section: 'notes' | 'notifications' | 'links' | 'attachments';
+    seq: number;
+  } | null>(null);
+  const [editorHighlightedSection, setEditorHighlightedSection] = useState<
+    'notes' | 'notifications' | 'links' | 'attachments' | null
+  >(null);
+  const editorFocusSeqRef = useRef(0);
+  const editorHighlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (editorHighlightTimerRef.current !== null) {
+        window.clearTimeout(editorHighlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!editor || !editorFocusSection) return;
+    const { section } = editorFocusSection;
+    setEditorHighlightedSection(section);
+    if (editorHighlightTimerRef.current !== null) {
+      window.clearTimeout(editorHighlightTimerRef.current);
+    }
+    editorHighlightTimerRef.current = window.setTimeout(() => {
+      setEditorHighlightedSection((cur) => (cur === section ? null : cur));
+      editorHighlightTimerRef.current = null;
+    }, 1800);
+
+    const resolveTargetEl = () =>
+      section === 'notes'
+        ? editorNotesRef.current
+        : section === 'attachments'
+          ? editorAttachmentsRef.current
+          : section === 'links'
+            ? editorLinksRef.current
+            : editorNotificationsRef.current;
+
+    const targetEl = resolveTargetEl();
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+      return;
+    }
+
+    const raf = window.requestAnimationFrame(() => {
+      resolveTargetEl()?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+    };
+  }, [editor?.targetId, editor?.mode, editorFocusSection?.seq]);
+
+  function openEditModal(
+    entry: ResolvedEntry,
+    focusSection?: 'notes' | 'notifications' | 'links' | 'attachments'
+  ) {
     if (readOnly) {
       setNotice({ tone: 'info', text: 'Modalità sola lettura attiva.' });
       return;
+    }
+    if (focusSection) {
+      setEditorFocusSection({ section: focusSection, seq: ++editorFocusSeqRef.current });
+    } else {
+      setEditorFocusSection(null);
+      setEditorHighlightedSection(null);
     }
     const r = entry.reminder;
     setEditor({
@@ -1534,6 +1724,9 @@ export function RemindersView({
 
     const { iconBoxClass, cornerClass } = resolveEntryVisual(entry);
     const leadMeta = resolveReminderLeadNotice(r);
+    const hasEmailNotify = r.notifyEnabled !== false && Boolean(r.notifyEmail);
+    const hasWhatsappNotify = r.notifyEnabled !== false && Boolean(r.notifyWhatsapp);
+    const hasNotes = Boolean(r.notes && r.notes.trim());
     const leadBadgeToneClass =
       r.completed || !leadMeta.enabled
         ? 'bg-slate-100/90 dark:bg-spesa-subtle border-slate-200/90 dark:border-spesa-border text-slate-400 dark:text-stone-400'
@@ -1573,11 +1766,41 @@ export function RemindersView({
     const batteryCap = typeof r.capacityPct === 'number' ? Math.round(r.capacityPct) : null;
     const batteryDate = normalizeReminderDateIso(r.capacityCheckedDate);
     const hasExpandedPanel = attachmentsOpen && totalAttachments > 0;
+    const actionAnim = actionAnimMap[entry.key];
+    const isCelebrateAnim = actionAnim?.dir === 'done' || actionAnim?.dir === 'renew';
+    const isReopenAnim = actionAnim?.dir === 'reopen';
+    const ringToneClass =
+      actionAnim?.dir === 'renew'
+        ? 'border-emerald-400'
+        : actionAnim?.dir === 'done'
+          ? 'border-sky-400'
+          : 'border-amber-400';
+    const sparkToneClass =
+      actionAnim?.dir === 'renew'
+        ? 'from-emerald-400 to-teal-300'
+        : actionAnim?.dir === 'done'
+          ? 'from-sky-400 to-cyan-300'
+          : 'from-amber-400 to-yellow-300';
+    const sparkAngles = [0, 60, 120, 180, 240, 300];
+    const reopenAngles = [35, 145, 215, 325];
+
+    const isFocused = highlightedReminderKey === entry.key;
 
     return (
       <article
         key={entry.key}
-        className={`relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] ${cardSurfaceClass}`}
+        data-reminder-key={entry.key}
+        className={`relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 shadow-[0_4px_14px_-3px_rgba(15,23,42,0.08),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.48),0_1px_3px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.08)] ${cardSurfaceClass} ${
+          isFocused
+            ? 'ring-2 ring-brand-500 dark:ring-brand-400 border-brand-500/95 dark:border-brand-400/90 animate-reminder-focus-pulse'
+            : ''
+        } ${
+          isCelebrateAnim
+            ? 'animate-valigia-row-pack-flash'
+            : isReopenAnim
+              ? 'animate-valigia-row-unpack-flash'
+              : ''
+        }`}
       >
         {/* Signature Spesa-style corner ribbon tag (list mode only; grid renders inline top bar to save vertical space) */}
         {!isGrid && (
@@ -1597,11 +1820,11 @@ export function RemindersView({
         )}
 
         {isGrid ? (
-          <div className="flex flex-col flex-1 px-2.5 pb-2.5 gap-1.5">
-            {/* Compact top bar: ribbon tag flush top-left + tiny icon + edit button */}
-            <div className="-mx-2.5 flex items-start justify-between gap-1.5 pr-2.5">
+          <div className="flex flex-col flex-1 px-2.5 pb-2.5 gap-1.5 min-w-0">
+            {/* Compact top bar: fixed height so every card starts the title at the same Y */}
+            <div className="-mx-2.5 h-[28px] flex items-start justify-between gap-1 pr-2">
               <span
-                className={`pointer-events-none self-start px-2.5 py-1 rounded-br-xl border-b border-r text-[9.5px] font-bold uppercase tracking-wider leading-none whitespace-nowrap ${
+                className={`pointer-events-none self-start px-2 py-1 rounded-br-xl border-b border-r text-[9px] font-bold uppercase tracking-wide leading-none whitespace-nowrap ${
                   isUrgent
                     ? 'bg-gradient-to-br from-rose-500 to-rose-600 text-white border-rose-600/35'
                     : isWarning
@@ -1614,33 +1837,30 @@ export function RemindersView({
                 {cornerLabel}
               </span>
 
-              <div className="flex items-center gap-1 pt-1.5 shrink-0">
+              <div className="flex items-center gap-1 pt-1 shrink-0">
                 <div
-                  className={`h-6 min-w-[30px] px-1.5 rounded-lg border inline-flex items-center justify-center shrink-0 font-mono tabular-nums text-[10px] font-bold tracking-tight leading-none ${leadBadgeToneClass}`}
+                  className={`h-[22px] min-w-[26px] px-1 rounded-md border inline-flex items-center justify-center shrink-0 font-mono tabular-nums text-[9.5px] font-bold tracking-tight leading-none ${leadBadgeToneClass}`}
                   title={leadMeta.title}
                   aria-label={leadMeta.title}
                 >
                   {leadMeta.shortLabel}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    openEditModal(entry);
-                  }}
+                <TactileButton
+                  haptic="light"
+                  onClick={() => openEditModal(entry)}
                   aria-label={`Modifica ${r.title}`}
                   title="Modifica"
-                  className="w-6 h-6 rounded-lg border border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-subtle/75 text-slate-500 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.94] transition-all cursor-pointer"
+                  className="w-6 h-6 rounded-lg border border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-subtle/75 text-slate-500 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.88] transition-all duration-150 cursor-pointer"
                 >
                   <Pencil className="w-3 h-3" />
-                </button>
+                </TactileButton>
               </div>
             </div>
 
-            {/* Full-width title (zero truncation) */}
-            <div className="min-w-0">
+            {/* Standardized 2-line title slot for uniform visual rhythm across cards */}
+            <div className="min-w-0 min-h-[32px] sm:min-h-[35px] flex items-start">
               <h3
-                className={`text-[13px] sm:text-[14px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-[1.2] break-words ${
+                className={`text-[13px] sm:text-[14px] font-bold tracking-tight text-slate-900 dark:text-stone-100 leading-[1.22] break-words ${
                   r.completed ? 'line-through opacity-75' : ''
                 }`}
               >
@@ -1653,78 +1873,220 @@ export function RemindersView({
               </h3>
             </div>
 
-            {/* Single-line compact date + countdown (never wraps) */}
-            <div className="flex items-center justify-between gap-1 text-[11px] leading-none whitespace-nowrap">
-              <span className="font-mono tabular-nums font-semibold text-slate-600 dark:text-stone-300">
-                {showDueDate ? formatIsoToItCompactDate(showDueDate) : ''}
-                {!isRec && r.dueTime ? ` · ${r.dueTime}` : ''}
-              </span>
-              <span
-                className={`font-semibold tabular-nums ${
-                  isUrgent
-                    ? 'text-rose-600 dark:text-rose-400 font-bold'
-                    : isWarning
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-slate-500 dark:text-stone-400'
-                }`}
-              >
-                {formatDueRelativeCompact(entry.lifecycle, r.completed)}
-              </span>
-            </div>
+            {/* Standardized rows: date + countdown (with optional vertical battery gauge on the right) and unified symbols dock */}
+            <div className="flex flex-col gap-1 min-w-0">
+              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                <div className="flex flex-col gap-1 min-w-0 flex-1">
+                  {/* Row 1: Date */}
+                  <div className="h-[18px] flex items-center min-w-0">
+                    {showDueDate ? (
+                      <span className="text-[10.5px] leading-tight font-mono tabular-nums font-medium text-slate-500 dark:text-stone-400 truncate">
+                        {formatIsoToItCompactDate(showDueDate)}
+                        {!isRec && r.dueTime ? ` · ${r.dueTime}` : ''}
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+                  </div>
 
-            {/* Ultra-compact battery capacity gauge */}
-            {isBattery && batteryCap !== null && (
-              <div className="rounded-lg border border-amber-300/65 dark:border-amber-500/30 bg-amber-50/75 dark:bg-amber-950/30 px-2 py-1 space-y-1">
-                <div className="flex items-center justify-between gap-1 text-[10.5px] leading-none whitespace-nowrap">
-                  <span className="font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1">
-                    <span>Batt.</span>
-                    <span className="font-mono tabular-nums font-bold">{batteryCap}%</span>
-                  </span>
-                  {batteryDate && (
-                    <span className="font-mono tabular-nums text-amber-800/80 dark:text-amber-300/80">
-                      {formatIsoToItCompactDate(batteryDate)}
+                  {/* Row 2: Countdown (never shares space with icons so Y height is identical on every card) */}
+                  <div className="h-[20px] flex items-center min-w-0">
+                    <span
+                      className={`text-[11.5px] leading-[1.35] tabular-nums truncate ${
+                        isUrgent
+                          ? 'text-rose-600 dark:text-rose-400 font-bold'
+                          : isWarning
+                            ? 'text-amber-700 dark:text-amber-300 font-bold'
+                            : 'text-slate-700 dark:text-stone-200 font-semibold'
+                      }`}
+                    >
+                      {formatDueRelativeCompact(entry.lifecycle, r.completed)}
                     </span>
+                  </div>
+                </div>
+
+                {/* Vertical battery gauge on the right, directly above Email/WhatsApp */}
+                {isBattery && batteryCap !== null && (
+                  <div
+                    className="flex flex-col items-center justify-center shrink-0 gap-0.5 pr-0.5"
+                    title={`Batteria ${batteryCap}%${batteryDate ? ` (${formatIsoToItCompactDate(batteryDate)})` : ''}`}
+                    aria-label={`Capacità batteria ${batteryCap}%${batteryDate ? ` al ${formatIsoToItCompactDate(batteryDate)}` : ''}`}
+                  >
+                    <div className="flex flex-col items-center">
+                      <span
+                        className={`w-[8px] h-[2.5px] rounded-t-[2px] ${
+                          batteryCap <= 40
+                            ? 'bg-rose-400/80 dark:bg-rose-400/70'
+                            : batteryCap <= 70
+                              ? 'bg-amber-400/85 dark:bg-amber-400/70'
+                              : 'bg-emerald-500/80 dark:bg-emerald-400/75'
+                        }`}
+                      />
+                      <div
+                        className={`relative w-[16px] h-[24px] rounded-[4px] border p-[1.5px] overflow-hidden bg-white/60 dark:bg-spesa-canvas/70 flex items-end ${
+                          batteryCap <= 40
+                            ? 'border-rose-400/75 dark:border-rose-500/55'
+                            : batteryCap <= 70
+                              ? 'border-amber-400/80 dark:border-amber-500/55'
+                              : 'border-emerald-500/75 dark:border-emerald-500/55'
+                        }`}
+                      >
+                        <div
+                          className={`w-full rounded-[2px] transition-all duration-300 ${
+                            batteryCap <= 40
+                              ? 'bg-gradient-to-t from-rose-500 to-amber-500'
+                              : batteryCap <= 70
+                                ? 'bg-gradient-to-t from-amber-500 to-yellow-400'
+                                : 'bg-gradient-to-t from-emerald-500 to-teal-400'
+                          }`}
+                          style={{ height: `${Math.max(8, Math.min(100, batteryCap))}%` }}
+                        />
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[9.5px] font-mono font-bold tabular-nums leading-none ${
+                        batteryCap <= 40
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : batteryCap <= 70
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {batteryCap}%
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Row 3: Dedicated symbols row (note, attachments, links, email, WhatsApp) */}
+              <div className="min-h-[22px] pt-0.5 flex flex-wrap items-center justify-between gap-1 min-w-0">
+                <div className="inline-flex items-center gap-1 min-w-0">
+                  {hasNotes && (
+                    <TactileButton
+                      haptic="light"
+                      onClick={() => openEditModal(entry, 'notes')}
+                      aria-label={`Apri nota di ${r.title}`}
+                      title={r.notes?.trim() || 'Nota presente'}
+                      className="w-[18px] h-[18px] rounded-md bg-slate-100/95 dark:bg-spesa-subtle/85 border border-slate-200/85 dark:border-spesa-border text-slate-600 dark:text-stone-300 inline-flex items-center justify-center shrink-0 active:scale-[0.9] transition-transform cursor-pointer"
+                    >
+                      <StickyNote className="w-2.5 h-2.5 shrink-0" />
+                    </TactileButton>
+                  )}
+                  {totalAttachments > 0 && (
+                    <TactileButton
+                      haptic="light"
+                      onClick={() => openEditModal(entry, 'attachments')}
+                      aria-label={`Apri ${totalAttachments} ${totalAttachments === 1 ? 'allegato' : 'allegati'} di ${r.title}`}
+                      title={`${totalAttachments} ${totalAttachments === 1 ? 'allegato' : 'allegati'}`}
+                      className="inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-md bg-slate-100/95 dark:bg-spesa-subtle/85 border border-slate-200/85 dark:border-spesa-border text-[9.5px] font-mono font-bold tabular-nums leading-none text-slate-600 dark:text-stone-300 shrink-0 active:scale-[0.9] transition-transform cursor-pointer"
+                    >
+                      <Paperclip className="w-2.5 h-2.5 shrink-0" />
+                      <span>{totalAttachments}</span>
+                    </TactileButton>
+                  )}
+                  {links.length > 0 && (
+                    <TactileButton
+                      haptic="light"
+                      onClick={() => openEditModal(entry, 'links')}
+                      aria-label={`Apri ${links.length} link di ${r.title}`}
+                      title={`${links.length} link`}
+                      className="inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-md bg-sky-50/95 dark:bg-sky-500/15 border border-sky-200/85 dark:border-sky-500/35 text-[9.5px] font-mono font-bold tabular-nums leading-none text-sky-700 dark:text-sky-300 shrink-0 active:scale-[0.9] transition-transform cursor-pointer"
+                    >
+                      <Link2 className="w-2.5 h-2.5 shrink-0" />
+                      <span>{links.length}</span>
+                    </TactileButton>
                   )}
                 </div>
-                <div className="h-1.5 rounded-full bg-amber-200/70 dark:bg-amber-900/60 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      batteryCap <= 40
-                        ? 'bg-gradient-to-r from-rose-500 to-amber-500'
-                        : batteryCap <= 70
-                          ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
-                          : 'bg-gradient-to-r from-emerald-500 to-teal-400'
-                    }`}
-                    style={{ width: `${Math.max(4, Math.min(100, batteryCap))}%` }}
-                  />
-                </div>
-              </div>
-            )}
 
-            {/* Compact due-date progress bar (for both Ricorrenti and Una tantum) */}
-            <div className="flex items-center gap-1.5">
-              <div className="h-1.5 flex-1 rounded-full bg-slate-200/85 dark:bg-spesa-subtle overflow-hidden shadow-[inset_0_1px_2px_rgba(15,23,42,0.08)]">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${barGradient}`}
-                  style={{ width: `${Math.max(pct > 0 ? 3 : 0, Math.min(100, pct))}%` }}
-                />
+                {(hasEmailNotify || hasWhatsappNotify) && (
+                  <TactileButton
+                    haptic="light"
+                    onClick={() => openEditModal(entry, 'notifications')}
+                    aria-label={`Notifiche attive: ${[
+                      hasEmailNotify ? 'Email' : '',
+                      hasWhatsappNotify ? 'WhatsApp' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' e ')} per ${r.title}`}
+                    title={`Avvisi: ${[
+                      hasEmailNotify ? 'Email' : '',
+                      hasWhatsappNotify ? 'WhatsApp' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' + ')}`}
+                    className="inline-flex items-center gap-1 shrink-0 active:scale-[0.9] transition-transform cursor-pointer"
+                  >
+                    {hasEmailNotify && (
+                      <span
+                        className="w-[18px] h-[18px] rounded-md bg-sky-50/95 dark:bg-sky-500/15 border border-sky-200/85 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 inline-flex items-center justify-center shrink-0"
+                        title="Notifica Email attiva"
+                      >
+                        <Mail className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                    {hasWhatsappNotify && (
+                      <span
+                        className="w-[18px] h-[18px] rounded-md bg-emerald-50/95 dark:bg-emerald-500/15 border border-emerald-200/85 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center shrink-0"
+                        title="Notifica WhatsApp attiva"
+                      >
+                        <MessageCircle className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </TactileButton>
+                )}
               </div>
-              <span className={`font-mono tabular-nums text-[11px] font-bold w-8 text-right leading-none ${pctTextColor}`}>
-                {pct}%
-              </span>
             </div>
 
-            {/* Aligned compact bottom action button */}
-            <div className="mt-auto pt-1">
-              <button
-                type="button"
+            {/* Bottom-pinned progress bar + action button so adjacent cards stay razor-aligned */}
+            <div className="mt-auto pt-1 space-y-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="h-1.5 flex-1 min-w-0 rounded-full bg-slate-200/85 dark:bg-spesa-subtle overflow-hidden shadow-[inset_0_1px_2px_rgba(15,23,42,0.08)]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${barGradient}`}
+                    style={{ width: `${Math.max(pct > 0 ? 3 : 0, Math.min(100, pct))}%` }}
+                  />
+                </div>
+                <span className={`font-mono tabular-nums text-[10.5px] font-bold shrink-0 min-w-[28px] text-right leading-none ${pctTextColor}`}>
+                  {pct}%
+                </span>
+              </div>
+
+              <div className="relative">
+                {actionAnim && isCelebrateAnim && (
+                  <span
+                    key={`grid-ring-c-${actionAnim.seq}`}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 rounded-xl border-2 animate-valigia-pack-ring ${ringToneClass}`}
+                  />
+                )}
+              {actionAnim && isReopenAnim && (
+                <span
+                  key={`grid-ring-r-${actionAnim.seq}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-xl border-2 border-amber-400 animate-valigia-unpack-ring"
+                />
+              )}
+              <TactileButton
+                key={actionAnim ? `grid-btn-${actionAnim.seq}` : 'grid-btn-static'}
+                haptic="medium"
                 disabled={busyId === entry.key}
                 onClick={() => {
-                  triggerHaptic('medium');
+                  if (!readOnly) {
+                    triggerActionAnim(
+                      entry.key,
+                      !r.completed && isRec ? 'renew' : r.completed ? 'reopen' : 'done'
+                    );
+                  }
                   if (!r.completed && isRec) void handleMarkRecurringDone(entry);
                   else void handleToggleOnce(entry);
                 }}
-                className={`w-full min-h-[34px] px-2 rounded-xl text-[11.5px] sm:text-[12px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 active:scale-[0.96] transition-all cursor-pointer disabled:opacity-50 ${
+                className={`relative z-10 w-full min-h-[34px] px-1.5 rounded-xl text-[11px] sm:text-[12px] font-bold tracking-tight whitespace-nowrap inline-flex items-center justify-center gap-1 active:scale-[0.92] transition-all duration-150 cursor-pointer disabled:opacity-50 ${
+                  isCelebrateAnim
+                    ? 'animate-valigia-pack-pop'
+                    : isReopenAnim
+                      ? 'animate-valigia-unpack-wobble'
+                      : ''
+                } ${
                   r.completed
                     ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
                     : isRec
@@ -1736,19 +2098,54 @@ export function RemindersView({
                       : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.38)] hover:brightness-105'
                 }`}
               >
-                {r.completed ? (
-                  <RotateCcw className="w-3 h-3 shrink-0" />
-                ) : isRec ? (
-                  <RefreshCw
-                    className={`w-3 h-3 shrink-0 stroke-[2.3] ${
-                      busyId === entry.key ? 'animate-spin' : ''
-                    }`}
-                  />
-                ) : (
-                  <Check className="w-3 h-3 shrink-0 stroke-[2.6]" />
-                )}
+                <span className="relative inline-flex items-center justify-center shrink-0">
+                  {actionAnim &&
+                    isCelebrateAnim &&
+                    sparkAngles.map((angle) => (
+                      <span
+                        key={`grid-sp-c-${actionAnim.seq}-${angle}`}
+                        aria-hidden="true"
+                        style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                        className={`pointer-events-none absolute left-1/2 top-1/2 -ml-[2px] -mt-[4px] w-[4px] h-[8px] rounded-full bg-gradient-to-t animate-valigia-spark-burst ${sparkToneClass}`}
+                      />
+                    ))}
+                  {actionAnim &&
+                    isReopenAnim &&
+                    reopenAngles.map((angle) => (
+                      <span
+                        key={`grid-sp-r-${actionAnim.seq}-${angle}`}
+                        aria-hidden="true"
+                        style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                        className="pointer-events-none absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] w-[5px] h-[5px] rounded-full bg-amber-400 animate-valigia-spark-burst"
+                      />
+                    ))}
+                  {r.completed ? (
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                  ) : isRec ? (
+                    <RefreshCw
+                      className={`w-3 h-3 shrink-0 stroke-[2.3] ${
+                        busyId === entry.key ? 'animate-spin' : ''
+                      }`}
+                    />
+                  ) : actionAnim?.dir === 'done' ? (
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-3 h-3 shrink-0"
+                    >
+                      <path d="M20 6 9 17l-5-5" className="animate-valigia-check-draw" />
+                    </svg>
+                  ) : (
+                    <Check className="w-3 h-3 shrink-0 stroke-[2.6]" />
+                  )}
+                </span>
                 <span className="truncate">{doneBtnLabel}</span>
-              </button>
+              </TactileButton>
+              </div>
             </div>
           </div>
         ) : (
@@ -1814,9 +2211,27 @@ export function RemindersView({
                   </span>
                 </div>
 
-                {isRec && (
-                  <div className="text-[12px] text-slate-500 dark:text-stone-400">
-                    {formatRepeatLabel(r)}
+                {(isRec || hasEmailNotify || hasWhatsappNotify) && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-500 dark:text-stone-400">
+                    {isRec && <span>{formatRepeatLabel(r)}</span>}
+                    {hasEmailNotify && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50/95 dark:bg-sky-500/15 border border-sky-200/85 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 text-[10.5px] font-semibold leading-none"
+                        title="Notifica Email attiva"
+                      >
+                        <Mail className="w-3 h-3 shrink-0" />
+                        <span>Email</span>
+                      </span>
+                    )}
+                    {hasWhatsappNotify && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50/95 dark:bg-emerald-500/15 border border-emerald-200/85 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold leading-none"
+                        title="Notifica WhatsApp attiva"
+                      >
+                        <MessageCircle className="w-3 h-3 shrink-0" />
+                        <span>WhatsApp</span>
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -1878,13 +2293,12 @@ export function RemindersView({
             {(totalAttachments > 0 || links.length > 0 || (!entry.isVirtual && onUploadLinkedDocument && !readOnly && entry.slotKey === 'mutuo_casa')) && (
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {totalAttachments > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setOpenAttachmentsMap((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }));
-                    }}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle/75 hover:bg-slate-100 dark:hover:bg-spesa-control text-[12.5px] font-bold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
+                  <TactileButton
+                    haptic="light"
+                    onClick={() =>
+                      setOpenAttachmentsMap((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
+                    }
+                    className="min-h-[38px] px-3 rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-subtle/75 hover:bg-slate-100 dark:hover:bg-spesa-control text-[12.5px] font-bold text-slate-800 dark:text-stone-100 inline-flex items-center gap-1.5 active:scale-[0.92] transition-all duration-150 cursor-pointer"
                   >
                     <Paperclip className="w-3.5 h-3.5 text-slate-500 dark:text-stone-300" />
                     <span className="tabular-nums">Allegati ({totalAttachments})</span>
@@ -1893,7 +2307,7 @@ export function RemindersView({
                     ) : (
                       <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-stone-400" />
                     )}
-                  </button>
+                  </TactileButton>
                 )}
 
                 {totalAttachments === 0 && !entry.isVirtual && onUploadLinkedDocument && !readOnly && entry.slotKey === 'mutuo_casa' && (
@@ -1932,67 +2346,123 @@ export function RemindersView({
 
             {/* Tactile bottom action bar */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/75 dark:border-spesa-border/80">
-              <button
-                type="button"
-                disabled={busyId === entry.key}
-                onClick={() => {
-                  triggerHaptic('medium');
-                  if (!r.completed && isRec) void handleMarkRecurringDone(entry);
-                  else void handleToggleOnce(entry);
-                }}
-                className={`flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl text-[13.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer disabled:opacity-50 ${
-                  r.completed
-                    ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
-                    : isRec
-                      ? isUrgent
-                        ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white shadow-[0_3px_10px_-2px_rgba(225,29,72,0.45)] hover:from-rose-700 hover:to-rose-600'
-                        : isWarning
-                          ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_3px_10px_-2px_rgba(217,119,6,0.45)] hover:from-amber-600 hover:to-amber-700'
-                          : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(16,185,129,0.4)] hover:brightness-105'
-                      : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.4)] hover:brightness-105'
-                }`}
-              >
-                {r.completed ? (
-                  <RotateCcw className="w-4 h-4 shrink-0" />
-                ) : isRec ? (
-                  <RefreshCw
-                    className={`w-4 h-4 shrink-0 stroke-[2.3] ${
-                      busyId === entry.key ? 'animate-spin' : ''
-                    }`}
+              <div className="relative flex-1 sm:flex-none flex">
+                {actionAnim && isCelebrateAnim && (
+                  <span
+                    key={`list-ring-c-${actionAnim.seq}`}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 rounded-xl border-2 animate-valigia-pack-ring ${ringToneClass}`}
                   />
-                ) : (
-                  <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
                 )}
-                <span>{doneBtnLabel}</span>
-              </button>
+                {actionAnim && isReopenAnim && (
+                  <span
+                    key={`list-ring-r-${actionAnim.seq}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-xl border-2 border-amber-400 animate-valigia-unpack-ring"
+                  />
+                )}
+                <TactileButton
+                  key={actionAnim ? `list-btn-${actionAnim.seq}` : 'list-btn-static'}
+                  haptic="medium"
+                  disabled={busyId === entry.key}
+                  onClick={() => {
+                    if (!readOnly) {
+                      triggerActionAnim(
+                        entry.key,
+                        !r.completed && isRec ? 'renew' : r.completed ? 'reopen' : 'done'
+                      );
+                    }
+                    if (!r.completed && isRec) void handleMarkRecurringDone(entry);
+                    else void handleToggleOnce(entry);
+                  }}
+                  className={`relative z-10 w-full sm:w-auto min-h-[42px] px-4 rounded-xl text-[13.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:scale-[0.92] transition-all duration-150 cursor-pointer disabled:opacity-50 ${
+                    isCelebrateAnim
+                      ? 'animate-valigia-pack-pop'
+                      : isReopenAnim
+                        ? 'animate-valigia-unpack-wobble'
+                        : ''
+                  } ${
+                    r.completed
+                      ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
+                      : isRec
+                        ? isUrgent
+                          ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white shadow-[0_3px_10px_-2px_rgba(225,29,72,0.45)] hover:from-rose-700 hover:to-rose-600'
+                          : isWarning
+                            ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_3px_10px_-2px_rgba(217,119,6,0.45)] hover:from-amber-600 hover:to-amber-700'
+                            : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(16,185,129,0.4)] hover:brightness-105'
+                        : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.4)] hover:brightness-105'
+                  }`}
+                >
+                  <span className="relative inline-flex items-center justify-center shrink-0">
+                    {actionAnim &&
+                      isCelebrateAnim &&
+                      sparkAngles.map((angle) => (
+                        <span
+                          key={`list-sp-c-${actionAnim.seq}-${angle}`}
+                          aria-hidden="true"
+                          style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                          className={`pointer-events-none absolute left-1/2 top-1/2 -ml-[2px] -mt-[4px] w-[4px] h-[8px] rounded-full bg-gradient-to-t animate-valigia-spark-burst ${sparkToneClass}`}
+                        />
+                      ))}
+                    {actionAnim &&
+                      isReopenAnim &&
+                      reopenAngles.map((angle) => (
+                        <span
+                          key={`list-sp-r-${actionAnim.seq}-${angle}`}
+                          aria-hidden="true"
+                          style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                          className="pointer-events-none absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] w-[5px] h-[5px] rounded-full bg-amber-400 animate-valigia-spark-burst"
+                        />
+                      ))}
+                    {r.completed ? (
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                    ) : isRec ? (
+                      <RefreshCw
+                        className={`w-4 h-4 shrink-0 stroke-[2.3] ${
+                          busyId === entry.key ? 'animate-spin' : ''
+                        }`}
+                      />
+                    ) : actionAnim?.dir === 'done' ? (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="w-4 h-4 shrink-0"
+                      >
+                        <path d="M20 6 9 17l-5-5" className="animate-valigia-check-draw" />
+                      </svg>
+                    ) : (
+                      <Check className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                    )}
+                  </span>
+                  <span>{doneBtnLabel}</span>
+                </TactileButton>
+              </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    openEditModal(entry);
-                  }}
+                <TactileButton
+                  haptic="light"
+                  onClick={() => openEditModal(entry)}
                   aria-label={`Modifica ${r.title}`}
                   title="Modifica"
-                  className="w-[42px] h-[42px] rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-slate-50/90 dark:bg-spesa-subtle/70 text-slate-600 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.95] transition-all cursor-pointer"
+                  className="w-[42px] h-[42px] rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-slate-50/90 dark:bg-spesa-subtle/70 text-slate-600 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control inline-flex items-center justify-center active:scale-[0.90] transition-all duration-150 cursor-pointer"
                 >
                   <Pencil className="w-4 h-4" />
-                </button>
+                </TactileButton>
 
                 {!entry.isVirtual && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setPendingDelete(entry);
-                    }}
+                  <TactileButton
+                    haptic="light"
+                    onClick={() => setPendingDelete(entry)}
                     aria-label={`Elimina ${r.title}`}
                     title="Elimina"
-                    className="w-[42px] h-[42px] rounded-xl border border-rose-200/75 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-500/12 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center active:scale-[0.95] transition-all cursor-pointer"
+                    className="w-[42px] h-[42px] rounded-xl border border-rose-200/75 dark:border-rose-500/30 bg-rose-50/75 dark:bg-rose-500/12 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center active:scale-[0.90] transition-all duration-150 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </TactileButton>
                 )}
               </div>
             </div>
@@ -2115,6 +2585,9 @@ export function RemindersView({
         onRequestDelete={setPendingDelete}
         onRenewRecurring={(entry) => void handleMarkRecurringDone(entry)}
         onToggleOnce={(entry) => void handleToggleOnce(entry)}
+        actionAnimMap={actionAnimMap}
+        onTriggerActionAnim={triggerActionAnim}
+        highlightedReminderKey={highlightedReminderKey}
         onTriggerUpload={triggerUploadFor}
         canUploadLinkedDocument={Boolean(onUploadLinkedDocument)}
         onPreviewQuietanza={handlePreviewQuietanza}
@@ -2164,14 +2637,11 @@ export function RemindersView({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            setSettingsOpen(true);
-          }}
+        <TactileButton
+          haptic="light"
+          onClick={() => setSettingsOpen(true)}
           aria-label="Impostazioni Promemoria"
-          className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.08)] active:scale-[0.97] transition-transform cursor-pointer"
+          className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.08)] active:scale-[0.90] transition-all duration-150 cursor-pointer"
         >
           <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
           {activeSettingsFilterCount > 0 && (
@@ -2179,14 +2649,15 @@ export function RemindersView({
               {activeSettingsFilterCount}
             </span>
           )}
-        </button>
+        </TactileButton>
       </header>
 
       {/* Feedback notice */}
       {notice && (
         <div
+          key={notice.text}
           role="status"
-          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border text-[13px] font-medium shadow-xs ${
+          className={`animate-valigia-toast-pop flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border text-[13px] font-medium shadow-xs ${
             notice.tone === 'ok'
               ? 'bg-emerald-50/95 dark:bg-emerald-950/55 border-emerald-300/80 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-100'
               : notice.tone === 'err'
@@ -2320,7 +2791,7 @@ export function RemindersView({
               <div
                 className={
                   viewMode === 'grid'
-                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3.5 items-stretch'
                     : 'grid grid-cols-1 gap-3'
                 }
               >
@@ -2366,7 +2837,7 @@ export function RemindersView({
               <div
                 className={
                   viewMode === 'grid'
-                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3.5 items-stretch'
                     : 'grid grid-cols-1 gap-3'
                 }
               >
@@ -2406,7 +2877,7 @@ export function RemindersView({
             <div
               className={`mt-3 ${
                 viewMode === 'grid'
-                  ? 'grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 items-stretch'
+                  ? 'grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3.5 items-stretch'
                   : 'grid grid-cols-1 gap-3'
               }`}
             >
@@ -2641,10 +3112,10 @@ export function RemindersView({
 
                 {/* Battery capacity (shown when relevant or already present) */}
                 {(editor.capacityPct !== '' || /\bbatteria\b/i.test(editor.title)) && (
-                  <div className="grid grid-cols-1 min-[360px]:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-3">
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-3">
                     <label className="block min-w-0 space-y-1.5">
-                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
-                        Capacità batteria (%)
+                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200 whitespace-nowrap truncate">
+                        Capacità (%)
                       </span>
                       <input
                         type="number"
@@ -2659,7 +3130,7 @@ export function RemindersView({
                       />
                     </label>
                     <label className="block min-w-0 overflow-hidden space-y-1.5">
-                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
+                      <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200 whitespace-nowrap truncate">
                         Data misurazione
                       </span>
                       <input
@@ -2677,21 +3148,35 @@ export function RemindersView({
                 )}
 
                 {/* Notes */}
-                <label className="block space-y-1">
+                <label
+                  ref={editorNotesRef}
+                  className={`scroll-mt-4 block space-y-1 rounded-2xl transition-all duration-300 ${
+                    editorHighlightedSection === 'notes'
+                      ? 'p-2 -mx-2 ring-2 ring-brand-500/80 dark:ring-brand-400/80 bg-brand-50/55 dark:bg-brand-500/12'
+                      : ''
+                  }`}
+                >
                   <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                     Note
                   </span>
                   <textarea
-                    rows={2}
+                    rows={5}
                     value={editor.notes}
                     onChange={(e) => setEditor((prev) => (prev ? { ...prev, notes: e.target.value } : null))}
                     placeholder="Informazioni aggiuntive..."
-                    className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13.5px] text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
+                    className={`w-full min-h-[120px] resize-y px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/60 dark:bg-spesa-canvas text-[13.5px] leading-relaxed text-slate-900 dark:text-stone-100 transition-colors ${fieldFocusClass}`}
                   />
                 </label>
 
                 {/* Notification channels per reminder */}
-                <div className="space-y-1.5">
+                <div
+                  ref={editorNotificationsRef}
+                  className={`scroll-mt-4 space-y-1.5 rounded-2xl transition-all duration-300 ${
+                    editorHighlightedSection === 'notifications'
+                      ? 'p-2 -mx-2 ring-2 ring-brand-500/80 dark:ring-brand-400/80 bg-brand-50/55 dark:bg-brand-500/12'
+                      : ''
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                       Avvisami su
@@ -2808,7 +3293,14 @@ export function RemindersView({
                 </div>
 
                 {/* Links */}
-                <div className="space-y-2">
+                <div
+                  ref={editorLinksRef}
+                  className={`scroll-mt-4 space-y-2 rounded-2xl transition-all duration-300 ${
+                    editorHighlightedSection === 'links'
+                      ? 'p-2 -mx-2 ring-2 ring-brand-500/80 dark:ring-brand-400/80 bg-brand-50/55 dark:bg-brand-500/12'
+                      : ''
+                  }`}
+                >
                   <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                     Link ({editor.links.length})
                   </span>
@@ -2892,7 +3384,14 @@ export function RemindersView({
                     : undefined;
                   if (!liveEntry) {
                     return (
-                      <div className="space-y-1.5">
+                      <div
+                        ref={editorAttachmentsRef}
+                        className={`scroll-mt-4 space-y-1.5 rounded-2xl transition-all duration-300 ${
+                          editorHighlightedSection === 'attachments'
+                            ? 'p-2 -mx-2 ring-2 ring-brand-500/80 dark:ring-brand-400/80 bg-brand-50/55 dark:bg-brand-500/12'
+                            : ''
+                        }`}
+                      >
                         <span className="block text-[12.5px] font-bold text-slate-700 dark:text-stone-200">
                           Allegati
                         </span>
@@ -2905,7 +3404,14 @@ export function RemindersView({
                   const liveTotal = liveEntry.linkedDocs.length + (liveEntry.qMeta ? 1 : 0);
                   const liveReminder = liveEntry.reminder;
                   return (
-                    <div className="space-y-2">
+                    <div
+                      ref={editorAttachmentsRef}
+                      className={`scroll-mt-4 space-y-2 rounded-2xl transition-all duration-300 ${
+                        editorHighlightedSection === 'attachments'
+                          ? 'p-2 -mx-2 ring-2 ring-brand-500/80 dark:ring-brand-400/80 bg-brand-50/55 dark:bg-brand-500/12'
+                          : ''
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[12.5px] font-bold text-slate-700 dark:text-stone-200 inline-flex items-center gap-1.5">
                           <Paperclip className="w-3.5 h-3.5 text-slate-500 dark:text-stone-400" />

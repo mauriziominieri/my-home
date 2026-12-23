@@ -2227,6 +2227,10 @@ export default function App() {
     researchId: string;
     nonce: number;
   } | null>(null);
+  const [remindersFocusRequest, setRemindersFocusRequest] = useState<{
+    reminderId: string;
+    nonce: number;
+  } | null>(null);
 
   const navigateToSection = useCallback(
     (section: NavSection, options?: { skipScrollTop?: boolean }) => {
@@ -2234,6 +2238,9 @@ export default function App() {
       setActiveNav(section);
       if (section !== 'impostazioni') {
         setSettingsFocusRequest(null);
+      }
+      if (section !== 'promemoria') {
+        setRemindersFocusRequest(null);
       }
       if (SIDEBAR_MORE_IDS.has(section)) {
         setSidebarMoreOpen(true);
@@ -12909,7 +12916,15 @@ export default function App() {
               onOpenCar={() => navigateToSection('macchina')}
               onOpenResearches={() => navigateToSection('ricerche')}
               onOpenBills={() => navigateToSection('bollette')}
-              onOpenReminders={() => navigateToSection('promemoria')}
+              onOpenReminders={(reminderId) => {
+                if (reminderId) {
+                  setRemindersFocusRequest({ reminderId, nonce: Date.now() });
+                  navigateToSection('promemoria', { skipScrollTop: true });
+                } else {
+                  setRemindersFocusRequest(null);
+                  navigateToSection('promemoria');
+                }
+              }}
               onAddDocument={handleAddDocument}
               onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteLinkedDocument}
@@ -12962,6 +12977,8 @@ export default function App() {
               allDocuments={homeDocuments}
               todayIso={todayIso}
               ownerUid={dataOwnerUid}
+              focusRequest={remindersFocusRequest}
+              onConsumeFocusRequest={() => setRemindersFocusRequest(null)}
               readOnly={!canEdit}
               isGmailConnected={Boolean(gmailToken)}
               sendingEmail={sendingReminderEmail}

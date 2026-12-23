@@ -244,7 +244,7 @@ interface DocumentsViewProps {
   onOpenCar?: () => void;
   onOpenResearches?: () => void;
   onOpenBills?: () => void;
-  onOpenReminders?: () => void;
+  onOpenReminders?: (reminderId?: string) => void;
   onAddDocument: (
     doc: Omit<HomeDocumentRecord, 'id'>,
     options?: {
@@ -6863,7 +6863,7 @@ export function DocumentsView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onOpenReminders();
+                              onOpenReminders(linkedReminderByDocId.get(doc.id)?.id);
                             }}
                             onKeyDown={(e) => e.stopPropagation()}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30"
@@ -7168,7 +7168,7 @@ export function DocumentsView({
                           {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
                             <button
                               type="button"
-                              onClick={onOpenReminders}
+                              onClick={() => onOpenReminders(linkedReminderByDocId.get(doc.id)?.id)}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25 border border-amber-200/80 dark:border-amber-500/30 transition-colors"
                             >
                               <Bell className="w-3 h-3" />
@@ -7563,7 +7563,7 @@ export function DocumentsView({
                         {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
                           <button
                             type="button"
-                            onClick={onOpenReminders}
+                            onClick={() => onOpenReminders(linkedReminderByDocId.get(doc.id)?.id)}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 transition-colors"
                           >
                             <Bell className="w-3 h-3" />
@@ -10923,7 +10923,7 @@ export function DocumentsView({
                         type="button"
                         onClick={() => {
                           setMobileActionTarget(null);
-                          onOpenReminders();
+                          onOpenReminders(linkedReminderByDocId.get(doc.id)?.id);
                         }}
                         className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
                       >

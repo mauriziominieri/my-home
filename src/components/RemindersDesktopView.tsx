@@ -14,6 +14,8 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Mail,
+  MessageCircle,
   Paperclip,
   Pencil,
   Plus,
@@ -40,6 +42,12 @@ import {
 } from '../utils/remindersStore';
 import { triggerHaptic } from '../utils/haptics';
 import { QuietanzaAttachmentMeta, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
+
+export type ReminderActionAnimDir = 'done' | 'renew' | 'reopen';
+export type ReminderActionAnim = { dir: ReminderActionAnimDir; seq: number };
+
+const DONE_SPARK_ANGLES = [0, 60, 120, 180, 240, 300];
+const REOPEN_SPARK_ANGLES = [35, 145, 215, 325];
 
 export type ReminderFilterMode = 'all' | 'recurring' | 'once';
 export type ReminderSortMode =
@@ -118,6 +126,9 @@ interface RemindersDesktopViewProps {
   onRequestDelete: (entry: ResolvedReminderEntry) => void;
   onRenewRecurring: (entry: ResolvedReminderEntry) => void;
   onToggleOnce: (entry: ResolvedReminderEntry) => void;
+  actionAnimMap?: Record<string, ReminderActionAnim>;
+  onTriggerActionAnim?: (key: string, dir: ReminderActionAnimDir) => void;
+  highlightedReminderKey?: string | null;
   onTriggerUpload: (entry: ResolvedReminderEntry) => void;
   canUploadLinkedDocument: boolean;
   onPreviewQuietanza: (reminder: HomeReminderRecord, qMeta: QuietanzaAttachmentMeta) => void;
@@ -192,6 +203,9 @@ export function RemindersDesktopView({
   onRequestDelete,
   onRenewRecurring,
   onToggleOnce,
+  actionAnimMap = {},
+  onTriggerActionAnim,
+  highlightedReminderKey = null,
   onTriggerUpload,
   canUploadLinkedDocument,
   onPreviewQuietanza,
@@ -335,10 +349,39 @@ export function RemindersDesktopView({
     const batteryCap = typeof r.capacityPct === 'number' ? Math.round(r.capacityPct) : null;
     const batteryDate = normalizeReminderDateIso(r.capacityCheckedDate);
 
+    const actionAnim = actionAnimMap[entry.key];
+    const isCelebrateAnim = actionAnim?.dir === 'done' || actionAnim?.dir === 'renew';
+    const isReopenAnim = actionAnim?.dir === 'reopen';
+    const ringToneClass =
+      actionAnim?.dir === 'renew'
+        ? 'border-emerald-400'
+        : actionAnim?.dir === 'done'
+          ? 'border-sky-400'
+          : 'border-amber-400';
+    const sparkToneClass =
+      actionAnim?.dir === 'renew'
+        ? 'from-emerald-400 to-teal-300'
+        : actionAnim?.dir === 'done'
+          ? 'from-sky-400 to-cyan-300'
+          : 'from-amber-400 to-yellow-300';
+
+    const isFocused = highlightedReminderKey === entry.key;
+
     return (
       <article
         key={entry.key}
-        className={`relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.62)] shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)] ${cardSurfaceClass}`}
+        data-reminder-key={entry.key}
+        className={`relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_12px_30px_-8px_rgba(0,0,0,0.62)] shadow-[0_2px_10px_-3px_rgba(15,23,42,0.06)] ${cardSurfaceClass} ${
+          isFocused
+            ? 'ring-2 ring-brand-500 dark:ring-brand-400 border-brand-500/95 dark:border-brand-400/90 animate-reminder-focus-pulse'
+            : ''
+        } ${
+          isCelebrateAnim
+            ? 'animate-valigia-row-pack-flash'
+            : isReopenAnim
+              ? 'animate-valigia-row-unpack-flash'
+              : ''
+        }`}
       >
         <div className="flex items-start justify-between gap-2 pr-4">
           <span
@@ -427,6 +470,24 @@ export function RemindersDesktopView({
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{r.dueTime}</span>
                   </>
+                )}
+                {r.notifyEnabled !== false && r.notifyEmail && (
+                  <span
+                    className="w-[18px] h-[18px] rounded-md bg-sky-50/95 dark:bg-sky-500/15 border border-sky-200/85 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 inline-flex items-center justify-center shrink-0"
+                    title="Notifica Email attiva"
+                    aria-label="Notifica Email attiva"
+                  >
+                    <Mail className="w-2.5 h-2.5" />
+                  </span>
+                )}
+                {r.notifyEnabled !== false && r.notifyWhatsapp && (
+                  <span
+                    className="w-[18px] h-[18px] rounded-md bg-emerald-50/95 dark:bg-emerald-500/15 border border-emerald-200/85 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center shrink-0"
+                    title="Notifica WhatsApp attiva"
+                    aria-label="Notifica WhatsApp attiva"
+                  >
+                    <MessageCircle className="w-2.5 h-2.5" />
+                  </span>
                 )}
                 <span aria-hidden="true">·</span>
                 <span
@@ -563,37 +624,88 @@ export function RemindersDesktopView({
               </span>
             </div>
 
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => {
-                triggerHaptic('medium');
-                if (!r.completed && isRec) onRenewRecurring(entry);
-                else onToggleOnce(entry);
-              }}
-              className={`w-full h-9 px-3.5 rounded-xl text-[12.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-                r.completed
-                  ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
-                  : isRec
-                    ? isUrgent
-                      ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white shadow-[0_3px_10px_-2px_rgba(225,29,72,0.42)] hover:brightness-105'
-                      : isWarning
-                        ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_3px_10px_-2px_rgba(217,119,6,0.42)] hover:brightness-105'
-                        : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(16,185,129,0.38)] hover:brightness-105'
-                    : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.38)] hover:brightness-105'
-              }`}
-            >
-              {r.completed ? (
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              ) : isRec ? (
-                <RefreshCw
-                  className={`w-3.5 h-3.5 shrink-0 stroke-[2.3] ${isBusy ? 'animate-spin' : ''}`}
+            <div className="relative">
+              {actionAnim && isCelebrateAnim && (
+                <span
+                  key={`dk-ring-c-${actionAnim.seq}`}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 rounded-xl border-2 animate-valigia-pack-ring ${ringToneClass}`}
                 />
-              ) : (
-                <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
               )}
-              <span>{actionLabel}</span>
-            </button>
+              {actionAnim && isReopenAnim && (
+                <span
+                  key={`dk-ring-r-${actionAnim.seq}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-xl border-2 border-amber-400 animate-valigia-unpack-ring"
+                />
+              )}
+              <button
+                key={actionAnim ? `dk-btn-${actionAnim.seq}` : 'dk-btn-static'}
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  triggerHaptic('medium');
+                  if (!readOnly && onTriggerActionAnim) {
+                    onTriggerActionAnim(
+                      entry.key,
+                      !r.completed && isRec ? 'renew' : r.completed ? 'reopen' : 'done'
+                    );
+                  }
+                  if (!r.completed && isRec) onRenewRecurring(entry);
+                  else onToggleOnce(entry);
+                }}
+                className={`relative z-10 w-full h-9 px-3.5 rounded-xl text-[12.5px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 active:scale-[0.94] transition-all duration-150 cursor-pointer disabled:opacity-50 ${
+                  isCelebrateAnim
+                    ? 'animate-valigia-pack-pop'
+                    : isReopenAnim
+                      ? 'animate-valigia-unpack-wobble'
+                      : ''
+                } ${
+                  r.completed
+                    ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
+                    : isRec
+                      ? isUrgent
+                        ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white shadow-[0_3px_10px_-2px_rgba(225,29,72,0.42)] hover:brightness-105'
+                        : isWarning
+                          ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_3px_10px_-2px_rgba(217,119,6,0.42)] hover:brightness-105'
+                          : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(16,185,129,0.38)] hover:brightness-105'
+                      : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 shadow-[0_3px_10px_-2px_rgba(14,165,233,0.38)] hover:brightness-105'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center shrink-0">
+                  {actionAnim &&
+                    isCelebrateAnim &&
+                    DONE_SPARK_ANGLES.map((angle) => (
+                      <span
+                        key={`dk-sp-c-${actionAnim.seq}-${angle}`}
+                        aria-hidden="true"
+                        style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                        className={`pointer-events-none absolute left-1/2 top-1/2 -ml-[2px] -mt-[4px] w-[4px] h-[8px] rounded-full bg-gradient-to-t animate-valigia-spark-burst ${sparkToneClass}`}
+                      />
+                    ))}
+                  {actionAnim &&
+                    isReopenAnim &&
+                    REOPEN_SPARK_ANGLES.map((angle) => (
+                      <span
+                        key={`dk-sp-r-${actionAnim.seq}-${angle}`}
+                        aria-hidden="true"
+                        style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                        className="pointer-events-none absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] w-[5px] h-[5px] rounded-full bg-amber-400 animate-valigia-spark-burst"
+                      />
+                    ))}
+                  {r.completed ? (
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  ) : isRec ? (
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 shrink-0 stroke-[2.3] ${isBusy ? 'animate-spin' : ''}`}
+                    />
+                  ) : (
+                    <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                  )}
+                </span>
+                <span>{actionLabel}</span>
+              </button>
+            </div>
           </div>
 
           {attachmentsOpen && totalAttachments > 0 && (
@@ -674,11 +786,40 @@ export function RemindersDesktopView({
                     ? 'text-amber-700 dark:text-amber-300'
                     : 'text-emerald-700 dark:text-emerald-300';
 
+              const actionAnim = actionAnimMap[entry.key];
+              const isCelebrateAnim = actionAnim?.dir === 'done' || actionAnim?.dir === 'renew';
+              const isReopenAnim = actionAnim?.dir === 'reopen';
+              const ringToneClass =
+                actionAnim?.dir === 'renew'
+                  ? 'border-emerald-400'
+                  : actionAnim?.dir === 'done'
+                    ? 'border-sky-400'
+                    : 'border-amber-400';
+              const sparkToneClass =
+                actionAnim?.dir === 'renew'
+                  ? 'from-emerald-400 to-teal-300'
+                  : actionAnim?.dir === 'done'
+                    ? 'from-sky-400 to-cyan-300'
+                    : 'from-amber-400 to-yellow-300';
+
+              const isFocused = highlightedReminderKey === entry.key;
+
               return (
                 <React.Fragment key={entry.key}>
                   <tr
+                    data-reminder-key={entry.key}
                     className={`transition-colors hover:bg-slate-50/75 dark:hover:bg-spesa-subtle/35 ${
                       r.completed ? 'opacity-75' : ''
+                    } ${
+                      isFocused
+                        ? 'bg-brand-50/75 dark:bg-brand-500/15 ring-2 ring-inset ring-brand-500/85 dark:ring-brand-400/85 animate-reminder-focus-pulse'
+                        : ''
+                    } ${
+                      isCelebrateAnim
+                        ? 'animate-valigia-row-pack-flash'
+                        : isReopenAnim
+                          ? 'animate-valigia-row-unpack-flash'
+                          : ''
                     }`}
                   >
                     <td className="py-3 pl-4 pr-3 align-middle">
@@ -831,39 +972,90 @@ export function RemindersDesktopView({
 
                     <td className="py-3 pl-3 pr-4 align-middle whitespace-nowrap text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            triggerHaptic('medium');
-                            if (!r.completed && isRec) onRenewRecurring(entry);
-                            else onToggleOnce(entry);
-                          }}
-                          className={`h-8 px-3 rounded-lg text-[12px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 ${
-                            r.completed
-                              ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
-                              : isRec
-                                ? isUrgent
-                                  ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white hover:brightness-105'
-                                  : isWarning
-                                    ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white hover:brightness-105'
-                                    : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 hover:brightness-105'
-                                : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 hover:brightness-105'
-                          }`}
-                        >
-                          {r.completed ? (
-                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                          ) : isRec ? (
-                            <RefreshCw
-                              className={`w-3.5 h-3.5 shrink-0 stroke-[2.3] ${
-                                isBusy ? 'animate-spin' : ''
-                              }`}
+                        <div className="relative inline-flex">
+                          {actionAnim && isCelebrateAnim && (
+                            <span
+                              key={`tbl-ring-c-${actionAnim.seq}`}
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-0 rounded-lg border-2 animate-valigia-pack-ring ${ringToneClass}`}
                             />
-                          ) : (
-                            <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
                           )}
-                          <span>{actionLabel}</span>
-                        </button>
+                          {actionAnim && isReopenAnim && (
+                            <span
+                              key={`tbl-ring-r-${actionAnim.seq}`}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 rounded-lg border-2 border-amber-400 animate-valigia-unpack-ring"
+                            />
+                          )}
+                          <button
+                            key={actionAnim ? `tbl-btn-${actionAnim.seq}` : 'tbl-btn-static'}
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              triggerHaptic('medium');
+                              if (!readOnly && onTriggerActionAnim) {
+                                onTriggerActionAnim(
+                                  entry.key,
+                                  !r.completed && isRec ? 'renew' : r.completed ? 'reopen' : 'done'
+                                );
+                              }
+                              if (!r.completed && isRec) onRenewRecurring(entry);
+                              else onToggleOnce(entry);
+                            }}
+                            className={`relative z-10 h-8 px-3 rounded-lg text-[12px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 active:scale-[0.93] transition-all duration-150 cursor-pointer disabled:opacity-50 ${
+                              isCelebrateAnim
+                                ? 'animate-valigia-pack-pop'
+                                : isReopenAnim
+                                  ? 'animate-valigia-unpack-wobble'
+                                  : ''
+                            } ${
+                              r.completed
+                                ? 'border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-subtle text-slate-700 dark:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-control'
+                                : isRec
+                                  ? isUrgent
+                                    ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white hover:brightness-105'
+                                    : isWarning
+                                      ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white hover:brightness-105'
+                                      : 'bg-gradient-to-br from-emerald-600 to-emerald-500 text-white dark:from-emerald-500 dark:to-emerald-400 dark:text-stone-950 hover:brightness-105'
+                                  : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white dark:from-sky-500 dark:to-sky-400 dark:text-stone-950 hover:brightness-105'
+                            }`}
+                          >
+                            <span className="relative inline-flex items-center justify-center shrink-0">
+                              {actionAnim &&
+                                isCelebrateAnim &&
+                                DONE_SPARK_ANGLES.map((angle) => (
+                                  <span
+                                    key={`tbl-sp-c-${actionAnim.seq}-${angle}`}
+                                    aria-hidden="true"
+                                    style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                                    className={`pointer-events-none absolute left-1/2 top-1/2 -ml-[2px] -mt-[4px] w-[4px] h-[8px] rounded-full bg-gradient-to-t animate-valigia-spark-burst ${sparkToneClass}`}
+                                  />
+                                ))}
+                              {actionAnim &&
+                                isReopenAnim &&
+                                REOPEN_SPARK_ANGLES.map((angle) => (
+                                  <span
+                                    key={`tbl-sp-r-${actionAnim.seq}-${angle}`}
+                                    aria-hidden="true"
+                                    style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+                                    className="pointer-events-none absolute left-1/2 top-1/2 -ml-[2.5px] -mt-[2.5px] w-[5px] h-[5px] rounded-full bg-amber-400 animate-valigia-spark-burst"
+                                  />
+                                ))}
+                              {r.completed ? (
+                                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              ) : isRec ? (
+                                <RefreshCw
+                                  className={`w-3.5 h-3.5 shrink-0 stroke-[2.3] ${
+                                    isBusy ? 'animate-spin' : ''
+                                  }`}
+                                />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                              )}
+                            </span>
+                            <span>{actionLabel}</span>
+                          </button>
+                        </div>
 
                         <button
                           type="button"
@@ -975,8 +1167,9 @@ export function RemindersDesktopView({
       {/* Notice */}
       {notice && (
         <div
+          key={notice.text}
           role="status"
-          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border text-[13px] font-medium shadow-xs ${
+          className={`animate-valigia-toast-pop flex items-start justify-between gap-3 px-4 py-3 rounded-2xl border text-[13px] font-medium shadow-xs ${
             notice.tone === 'ok'
               ? 'bg-emerald-50/95 dark:bg-emerald-950/55 border-emerald-300/80 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-100'
               : notice.tone === 'err'

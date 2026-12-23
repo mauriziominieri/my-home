@@ -135,6 +135,9 @@ function runDailyRemindersCore_(forceRun) {
       '/documents';
 
     var props = PropertiesService.getScriptProperties();
+    if (!ensureExternalRequestAuthorized_(props)) {
+      return;
+    }
     var oauthToken = getRemindersFirestoreToken_(props);
 
     var ownerUid = (
@@ -795,6 +798,69 @@ function markReminderNotifiedToday_(docName, reminderObj, todayIso, oauthToken) 
   }
 }
 
+function ensureExternalRequestAuthorized_(props) {
+  try {
+    if (
+      typeof ScriptApp === 'undefined' ||
+      typeof ScriptApp.getAuthorizationInfo !== 'function' ||
+      !ScriptApp.AuthMode ||
+      !ScriptApp.AuthorizationStatus
+    ) {
+      return true;
+    }
+    var authInfo = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    if (authInfo.getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED) {
+      return true;
+    }
+    var authUrl = '';
+    try {
+      authUrl = authInfo.getAuthorizationUrl() || '';
+    } catch (e) {}
+    var msg =
+      'Autorizzazione mancante in Google Apps Script (scope richiesti in appsscript.json, incluso script.external_request). ' +
+      'Apri script.google.com, esegui manualmente "attivaTuttoAutomatico" una volta e accetta i permessi.' +
+      (authUrl ? ' Link autorizzazione: ' + authUrl : '');
+    Logger.log(msg);
+    notifyAuthIssueOncePerDay_(props, authUrl);
+    throw new Error(msg);
+  } catch (err) {
+    if (String(err && err.message ? err.message : err).indexOf('Autorizzazione mancante in Google Apps Script') !== -1) {
+      throw err;
+    }
+    Logger.log('Nota verifica autorizzazione Apps Script: ' + err);
+    return true;
+  }
+}
+
+function notifyAuthIssueOncePerDay_(props, authUrl) {
+  try {
+    var todayRome = Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd');
+    if (props.getProperty('AUTH_ALERT_LAST_DATE') === todayRome) {
+      return;
+    }
+    var recipient = (props.getProperty('REMINDERS_EMAIL_TO') || '').trim();
+    if (!recipient) {
+      try {
+        recipient = (Session.getEffectiveUser().getEmail() || '').trim();
+      } catch (e) {}
+    }
+    if (!recipient) return;
+    MailApp.sendEmail(
+      recipient,
+      '[my-home] Autorizzazione Google Apps Script richiesta',
+      'Il trigger giornaliero dei promemoria non dispone ancora dell\'autorizzazione per UrlFetchApp (script.external_request).\n\n' +
+        'Per risolvere definitivamente:\n' +
+        '1. Apri https://script.google.com e verifica che in appsscript.json sia presente "https://www.googleapis.com/auth/script.external_request".\n' +
+        '2. Seleziona la funzione "attivaTuttoAutomatico" e clicca "Esegui".\n' +
+        '3. Nella schermata Google accetta tutti i permessi richiesti.\n' +
+        (authUrl ? '\nLink diretto autorizzazione:\n' + authUrl + '\n' : '')
+    );
+    props.setProperty('AUTH_ALERT_LAST_DATE', todayRome);
+  } catch (mailErr) {
+    Logger.log('Nota invio email avviso autorizzazione: ' + mailErr);
+  }
+}
+
 function getRemindersFirestoreToken_(props) {
   var saRaw = props.getProperty('FIREBASE_SERVICE_ACCOUNT');
   if (saRaw && saRaw.trim()) {
@@ -816,14 +882,28 @@ function getRemindersFirestoreToken_(props) {
     ).replace(/=+$/, '');
     var sigBytes = Utilities.computeRsaSha256Signature(header + '.' + claim, sa.private_key);
     var sig = Utilities.base64EncodeWebSafe(sigBytes).replace(/=+$/, '');
-    var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
-      method: 'post',
-      payload: {
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        assertion: header + '.' + claim + '.' + sig
-      },
-      muteHttpExceptions: true
-    });
+    var res;
+    try {
+      res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+        method: 'post',
+        payload: {
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion: header + '.' + claim + '.' + sig
+        },
+        muteHttpExceptions: true
+      });
+    } catch (fetchErr) {
+      var fetchMsg = String(fetchErr && fetchErr.message ? fetchErr.message : fetchErr);
+      if (fetchMsg.indexOf('script.external_request') !== -1 || fetchMsg.indexOf('UrlFetchApp') !== -1) {
+        notifyAuthIssueOncePerDay_(props, '');
+        throw new Error(
+          'Autorizzazione mancante per UrlFetchApp (script.external_request). ' +
+            'Apri script.google.com, verifica che appsscript.json contenga "https://www.googleapis.com/auth/script.external_request", ' +
+            'esegui manualmente "attivaTuttoAutomatico" una volta e accetta i permessi.'
+        );
+      }
+      throw fetchErr;
+    }
     var json = JSON.parse(res.getContentText() || '{}');
     if (json.access_token) {
       try {

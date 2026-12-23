@@ -1,6 +1,6 @@
 export type HapticStyle = 'light' | 'selection' | 'medium' | 'longPress' | 'success' | 'warning';
 
-const IOS_HAPTIC_ID = '__myhome_ios_taptic_switch';
+export const IOS_HAPTIC_ID = '__myhome_ios_taptic_switch';
 let iosPrewarmHooked = false;
 
 export function isTouchAppleDevice(): boolean {
@@ -12,7 +12,10 @@ export function isTouchAppleDevice(): boolean {
   return isIosUa || isIpadOs;
 }
 
-function ensureIosTapticSwitchMounted(): HTMLLabelElement | null {
+export function ensureIosTapticSwitchMounted(): {
+  input: HTMLInputElement;
+  label: HTMLLabelElement;
+} | null {
   if (typeof document === 'undefined' || !document.body) return null;
   try {
     let input = document.getElementById(IOS_HAPTIC_ID) as HTMLInputElement | null;
@@ -27,21 +30,22 @@ function ensureIosTapticSwitchMounted(): HTMLLabelElement | null {
       input.setAttribute('switch', '');
       input.setAttribute('aria-hidden', 'true');
       input.tabIndex = -1;
-      // Keep rendered inside viewport without clip-path so iOS Safari does not skip Taptic feedback
+      // Keep native switch geometry rendered inside the viewport behind page layers
+      // so direct physical <label htmlFor> taps on modern iOS WebKit trigger Taptic feedback.
       input.style.cssText =
-        'position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0.015;pointer-events:none;';
+        'position:fixed;left:0;top:0;margin:0;padding:0;border:0;opacity:0.01;z-index:-1;';
 
       label = document.createElement('label');
       label.htmlFor = IOS_HAPTIC_ID;
       label.setAttribute('aria-hidden', 'true');
       label.style.cssText =
-        'position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0.015;pointer-events:none;';
+        'position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0.01;overflow:hidden;z-index:-1;';
 
       document.body.appendChild(input);
       document.body.appendChild(label);
     }
 
-    return label;
+    return { input, label };
   } catch {
     return null;
   }
@@ -69,13 +73,17 @@ if (typeof window !== 'undefined') {
 }
 
 function pulseIosTapticSwitch(): void {
-  const label = ensureIosTapticSwitchMounted();
-  if (!label) return;
+  const nodes = ensureIosTapticSwitchMounted();
+  if (!nodes) return;
   try {
-    // Must stay synchronous within direct user tap so iOS Safari honors Taptic feedback
-    label.click();
+    // Must stay synchronous within direct user tap so iOS WebKit honors Taptic feedback
+    nodes.label.click();
   } catch {
-    // ignore unsupported browsers
+    try {
+      nodes.input.click();
+    } catch {
+      // ignore unsupported browsers
+    }
   }
 }
 
