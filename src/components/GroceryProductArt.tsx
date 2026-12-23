@@ -329,6 +329,7 @@ export type GroceryArtKey =
   | 'spuma_sciampagna'
   | 'coccolino_softener'
   | 'rio_casamia'
+  | 'svelto_refill'
   | 'cleaning'
   | 'whole_grain'
   | 'pantry';
@@ -581,6 +582,10 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(rio\s*casa\s*mia|casa\s*mia\s+rio)\b/,
     key: 'rio_casamia',
+  },
+  {
+    pattern: /\b(?:svelto\b.*\b(?:eco\s*)?ricaric\w*|(?:eco\s*)?ricaric\w*\b.*\bsvelto)\b/,
+    key: 'svelto_refill',
   },
   {
     pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|anticalcare|disinfettante|lysoform|viakal|svelto|pril|dixan|dash|pasta\s+lavamani|acqua\s+(?:distillata|demineralizzata))\b/,
@@ -1163,6 +1168,7 @@ const SPECIFIC_CLEANING_OR_HYGIENE_KEYS = new Set<GroceryArtKey>([
   'spuma_sciampagna',
   'coccolino_softener',
   'rio_casamia',
+  'svelto_refill',
   'viakal',
   'lycia_pads',
   'malizia_bath_foam',
@@ -1191,9 +1197,15 @@ function computeGroceryArtKey(
       if ((rule.key === 'whole_grain' || rule.key === 'yogurt') && notes) {
         break;
       }
-      // If name alone matched generic "cleaning" or "hygiene" (e.g. "Ammorbidente"), check notes/brand
-      // only against specific cleaning/hygiene brand icons to avoid false overrides like "profumo limone".
-      if ((rule.key === 'cleaning' || rule.key === 'hygiene') && notes) {
+      // If name alone matched generic "cleaning", "hygiene", "toothpaste" or "spray" (e.g. "Ammorbidente"),
+      // check notes/brand only against specific cleaning/hygiene brand icons to avoid false overrides like "profumo limone".
+      if (
+        (rule.key === 'cleaning' ||
+          rule.key === 'hygiene' ||
+          rule.key === 'toothpaste' ||
+          rule.key === 'spray') &&
+        notes
+      ) {
         const normWithBrandNotes = normalizeGroceryText(`${name} ${notes}`);
         for (const specificRule of KEYWORD_TO_ART) {
           if (
@@ -6850,6 +6862,248 @@ function renderArtVector(
             strokeWidth="0.85"
             strokeLinecap="round"
             opacity="0.7"
+          />
+        </>
+      );
+
+    case 'svelto_refill':
+      return (
+        <>
+          {/* White angled spout & ribbed cap on upper-left */}
+          <g transform="rotate(-38 8.0 4.6)">
+            <rect x="6.5" y="4.9" width="3.0" height="1.5" rx="0.25" fill="#e2e8f0" stroke="#cbd5e1" strokeWidth="0.35" />
+            <rect x="6.2" y="2.5" width="3.6" height="2.6" rx="0.45" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.4" />
+            <line x1="7.0" y1="2.8" x2="7.0" y2="4.8" stroke="#e2e8f0" strokeWidth="0.35" />
+            <line x1="8.0" y1="2.8" x2="8.0" y2="4.8" stroke="#e2e8f0" strokeWidth="0.35" />
+            <line x1="9.0" y1="2.8" x2="9.0" y2="4.8" stroke="#e2e8f0" strokeWidth="0.35" />
+          </g>
+
+          {/* Main stand-up green pouch silhouette with transparent right handle cutout */}
+          <path
+            fillRule="evenodd"
+            d="M12.2 3.1 C18.5 2.5 26.8 2.6 32.0 3.0 C33.1 3.1 33.9 4.2 33.8 5.6 L33.1 11.4 C32.9 13.0 31.8 14.2 31.7 15.8 C31.6 18.8 32.6 24.4 33.0 31.8 C33.1 34.4 32.5 36.2 31.2 36.6 C26.6 37.5 14.2 37.6 9.6 36.7 C8.2 36.4 7.7 34.8 7.6 32.6 L6.8 16.4 C6.6 13.2 5.4 10.6 5.6 8.2 C5.8 6.8 7.2 5.8 8.8 4.9 L10.7 3.8 C11.1 3.4 11.6 3.2 12.2 3.1 Z M28.0 4.9 C28.8 4.4 30.2 4.6 30.4 5.7 L29.7 10.7 C29.5 11.7 28.1 12.0 27.3 11.2 C26.7 10.6 27.0 6.1 28.0 4.9 Z"
+            fill="#15803d"
+            stroke="#065f1f"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+
+          {/* Bright emerald inner front panel */}
+          <path
+            d="M7.6 12.6 C10.6 8.0 18.2 4.4 25.4 4.2 C26.0 7.4 26.2 10.6 27.0 12.6 C28.4 13.6 30.4 13.6 31.0 16.2 L32.2 32.6 C32.3 34.6 31.6 35.8 30.4 36.1 C25.6 36.9 14.4 37.0 10.0 36.1 C8.9 35.8 8.5 34.6 8.4 32.8 Z"
+            fill="#16a34a"
+            opacity="0.55"
+          />
+
+          {/* Deeper green lower pouch shading for volume */}
+          <path
+            d="M8.4 27.8 C14.6 30.8 24.4 30.6 31.8 27.4 L32.4 33.4 C32.4 35.0 31.6 36.0 30.4 36.3 C25.4 37.1 14.6 37.2 10.0 36.3 C8.8 36.0 8.3 34.8 8.3 33.0 Z"
+            fill="#047857"
+            opacity="0.62"
+          />
+
+          {/* Clean yellow-green upper-left shoulder (no '2L formato risparmio' text) */}
+          <path
+            d="M6.2 8.2 C6.4 6.8 7.8 5.8 9.2 4.9 L12.0 3.3 C16.6 2.9 21.8 3.0 24.2 3.8 C21.8 7.4 15.8 11.4 7.6 15.2 C6.8 12.4 6.0 10.0 6.2 8.2 Z"
+            fill="#d9e91b"
+          />
+          <path
+            d="M7.0 9.0 C8.2 7.0 11.6 4.8 15.8 3.6 C18.2 3.4 20.6 3.5 22.6 4.0 C19.4 6.8 13.8 10.2 7.8 13.0 Z"
+            fill="#bef264"
+            opacity="0.65"
+          />
+          {/* Soft pouch seam folds near the spout */}
+          <line x1="7.2" y1="6.8" x2="10.2" y2="9.2" stroke="#a3c40d" strokeWidth="0.45" strokeLinecap="round" opacity="0.65" />
+          <line x1="8.2" y1="5.8" x2="11.2" y2="8.0" stroke="#a3c40d" strokeWidth="0.4" strokeLinecap="round" opacity="0.55" />
+          {/* Thin red decorative accent curve along shoulder border */}
+          <path
+            d="M7.6 16.0 C10.4 11.4 16.4 7.4 23.0 5.4"
+            fill="none"
+            stroke="#dc2626"
+            strokeWidth="0.55"
+            strokeLinecap="round"
+            opacity="0.72"
+          />
+
+          {/* Soft radiant white-lime burst behind the central lime slice */}
+          <path
+            d="M11.6 11.2 L16.2 4.8 L18.4 5.2 L14.8 12.4 Z"
+            fill="#ffffff"
+            opacity="0.48"
+          />
+          <path
+            d="M18.6 10.0 L23.2 4.0 L25.0 4.8 L21.0 11.2 Z"
+            fill="#ffffff"
+            opacity="0.42"
+          />
+          <path
+            d="M23.0 12.6 L25.8 8.2 L26.2 11.6 L24.2 14.4 Z"
+            fill="#ffffff"
+            opacity="0.34"
+          />
+
+          {/* Right edge glossy highlight & dark green seam fold */}
+          <path d="M31.6 15.2 C31.5 19.6 32.3 25.2 32.5 31.8" fill="none" stroke="#4ade80" strokeWidth="0.65" strokeLinecap="round" opacity="0.38" />
+          <path d="M26.2 4.0 C25.6 6.8 25.6 10.2 26.8 12.4" fill="none" stroke="#064e3b" strokeWidth="0.55" strokeLinecap="round" opacity="0.45" />
+
+          {/* Tilted hero lime/lemon cross-section slice */}
+          <g transform="rotate(-17 18.4 16.6)">
+            {/* Soft luminous aura */}
+            <ellipse cx="18.4" cy="16.6" rx="10.8" ry="8.1" fill="#ecfccb" opacity="0.52" />
+            {/* Dark green rind visible at lower curve */}
+            <ellipse cx="18.4" cy="17.2" rx="9.7" ry="7.2" fill="#15803d" />
+            {/* Crisp white pith */}
+            <ellipse cx="18.4" cy="16.4" rx="9.6" ry="7.1" fill="#f8fafc" />
+            {/* Bright citrus interior */}
+            <ellipse cx="18.4" cy="16.3" rx="8.4" ry="6.0" fill="#65a30d" />
+            {/* Citrus juice segments */}
+            <path d="M18.4 16.3 L18.4 10.7 A8.0 5.6 0 0 1 24.4 12.6 Z" fill="#bef264" />
+            <path d="M18.4 16.3 L24.6 13.0 A8.0 5.6 0 0 1 25.8 18.0 Z" fill="#a3e635" />
+            <path d="M18.4 16.3 L25.4 18.5 A8.0 5.6 0 0 1 19.8 21.9 Z" fill="#84cc16" />
+            <path d="M18.4 16.3 L19.2 22.0 A8.0 5.6 0 0 1 12.2 19.6 Z" fill="#a3e635" />
+            <path d="M18.4 16.3 L11.8 19.1 A8.0 5.6 0 0 1 12.2 13.2 Z" fill="#84cc16" />
+            <path d="M18.4 16.3 L12.6 12.8 A8.0 5.6 0 0 1 18.0 10.7 Z" fill="#bef264" />
+            {/* Crisp white segment membrane spokes */}
+            <line x1="18.4" y1="10.5" x2="18.4" y2="22.1" stroke="#f8fafc" strokeWidth="0.65" opacity="0.92" />
+            <line x1="10.5" y1="16.3" x2="26.3" y2="16.3" stroke="#f8fafc" strokeWidth="0.55" opacity="0.88" />
+            <line x1="12.2" y1="12.6" x2="24.6" y2="20.0" stroke="#f8fafc" strokeWidth="0.55" opacity="0.86" />
+            <line x1="12.4" y1="20.1" x2="24.4" y2="12.5" stroke="#f8fafc" strokeWidth="0.55" opacity="0.86" />
+            {/* Specular juice droplets on slice */}
+            <ellipse cx="16.2" cy="19.6" rx="0.45" ry="0.7" fill="#ecfccb" opacity="0.92" />
+            <ellipse cx="20.9" cy="19.2" rx="0.42" ry="0.65" fill="#ecfccb" opacity="0.9" />
+          </g>
+
+          {/* Curved yellow banner under lime slice ("con VERO succo di limone") */}
+          <path
+            d="M9.6 22.8 Q19.2 26.2 27.6 17.6 L26.9 19.6 Q19.4 28.0 9.4 24.4 Z"
+            fill="#fde047"
+          />
+          <path
+            d="M11.6 23.6 Q18.8 25.4 25.2 20.4"
+            fill="none"
+            stroke="#14532d"
+            strokeWidth="0.55"
+            strokeLinecap="round"
+            opacity="0.78"
+          />
+
+          {/* Bold dark-green tilted Svelto wordmark */}
+          <g transform="rotate(-19 18.2 16.4)">
+            <text
+              x="18.2"
+              y="18.9"
+              textAnchor="middle"
+              fill="#052e16"
+              stroke="#f0fdf4"
+              strokeWidth="0.75"
+              paintOrder="stroke"
+              fontSize="8.3"
+              fontWeight="900"
+              fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+              letterSpacing="-0.35"
+            >
+              Svelto
+            </text>
+          </g>
+
+          {/* Floating sparkling lime juice droplet on right */}
+          <circle cx="28.3" cy="17.8" r="2.2" fill="#fef08a" opacity="0.42" />
+          <path
+            d="M27.3 16.2 C28.2 16.6 29.2 17.2 29.3 18.1 C29.4 18.9 28.6 19.3 27.8 18.9 C27.2 18.5 27.0 17.4 27.3 16.2 Z"
+            fill="#a3e635"
+            stroke="#3f6212"
+            strokeWidth="0.35"
+          />
+          <circle cx="28.2" cy="17.8" r="0.45" fill="#ffffff" opacity="0.92" />
+
+          {/* Small yellow serrated badge on lower right */}
+          <circle cx="30.2" cy="22.8" r="2.1" fill="#fde047" stroke="#eab308" strokeWidth="0.35" strokeDasharray="0.9 0.55" />
+          <line x1="29.3" y1="22.2" x2="31.1" y2="22.2" stroke="#14532d" strokeWidth="0.45" strokeLinecap="round" opacity="0.8" />
+          <line x1="29.1" y1="23.0" x2="31.3" y2="23.0" stroke="#14532d" strokeWidth="0.35" strokeLinecap="round" opacity="0.65" />
+          <line x1="29.4" y1="23.7" x2="30.9" y2="23.7" stroke="#14532d" strokeWidth="0.32" strokeLinecap="round" opacity="0.58" />
+
+          {/* White plate & gleaming crystal wine glass on lower right */}
+          <ellipse cx="25.6" cy="29.2" rx="4.9" ry="4.7" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.45" />
+          <ellipse cx="25.6" cy="29.2" rx="3.4" ry="3.2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.4" />
+          <g transform="rotate(9 26.2 28.4)">
+            {/* Glass bowl */}
+            <path
+              d="M24.2 24.6 L27.6 24.6 L27.5 27.6 C27.4 29.0 26.6 29.8 25.9 29.8 C25.2 29.8 24.4 29.0 24.3 27.6 Z"
+              fill="#f1f5f9"
+              fillOpacity="0.62"
+              stroke="#64748b"
+              strokeWidth="0.42"
+              strokeLinejoin="round"
+            />
+            <path d="M24.9 25.4 L24.9 27.8" fill="none" stroke="#ffffff" strokeWidth="0.55" strokeLinecap="round" opacity="0.9" />
+            {/* Stem & foot */}
+            <line x1="25.9" y1="29.8" x2="25.9" y2="33.0" stroke="#64748b" strokeWidth="0.45" />
+            <ellipse cx="25.9" cy="33.1" rx="1.6" ry="0.42" fill="#e2e8f0" stroke="#64748b" strokeWidth="0.32" />
+          </g>
+
+          {/* Iconic red curved Lemon-100 / EcoRicarica banner */}
+          <path
+            d="M9.6 23.0 C12.8 26.6 18.8 27.4 23.6 25.2 L22.9 31.8 C18.0 33.2 12.2 31.8 10.2 27.8 Z"
+            fill="#dc2626"
+            stroke="#ffffff"
+            strokeWidth="0.45"
+            strokeLinejoin="round"
+          />
+          <text
+            x="16.6"
+            y="28.95"
+            textAnchor="middle"
+            fill="#fde047"
+            fontSize="2.2"
+            fontWeight="900"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.08"
+            transform="rotate(4 16.6 28.95)"
+          >
+            Lemon-100
+          </text>
+          <text
+            x="16.4"
+            y="31.05"
+            textAnchor="middle"
+            fill="#fef08a"
+            fontSize="1.65"
+            fontWeight="800"
+            fontFamily="system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            letterSpacing="-0.05"
+            transform="rotate(4 16.4 31.05)"
+          >
+            EcoRicarica
+          </text>
+
+          {/* Small fresh lime slice & wedges along bottom */}
+          <g transform="translate(14.0 34.0)">
+            <ellipse cx="0" cy="0.35" rx="2.7" ry="1.35" fill="#15803d" />
+            <ellipse cx="0" cy="0" rx="2.6" ry="1.25" fill="#f8fafc" />
+            <ellipse cx="0" cy="0" rx="2.1" ry="0.92" fill="#84cc16" />
+            <line x1="-1.9" y1="0" x2="1.9" y2="0" stroke="#f8fafc" strokeWidth="0.28" />
+            <line x1="0" y1="-0.85" x2="0" y2="0.85" stroke="#f8fafc" strokeWidth="0.28" />
+          </g>
+          {/* Center tiny lime wedge */}
+          <path d="M19.0 35.1 L22.0 33.4 C22.5 34.2 22.1 35.3 20.8 35.7 C19.9 35.9 19.3 35.6 19.0 35.1 Z" fill="#16a34a" />
+          <path d="M19.3 34.9 L21.7 33.5 C21.9 34.1 21.5 34.8 20.6 35.1 Z" fill="#bef264" />
+          {/* Right tiny lime wedge */}
+          <path d="M24.2 33.9 L26.0 35.2 C25.4 35.8 24.4 35.8 23.9 35.1 Z" fill="#16a34a" />
+          <path d="M24.4 34.2 L25.6 35.0 C25.2 35.3 24.6 35.3 24.3 34.9 Z" fill="#a3e635" />
+
+          {/* Crisp white cleaning sparkles */}
+          <path d="M25.6 23.4 L25.9 24.3 L26.8 24.6 L25.9 24.9 L25.6 25.8 L25.3 24.9 L24.4 24.6 L25.3 24.3 Z" fill="#ffffff" opacity="0.95" />
+          <path d="M22.2 31.8 L22.45 32.5 L23.15 32.7 L22.45 32.9 L22.2 33.6 L21.95 32.9 L21.25 32.7 L21.95 32.5 Z" fill="#ffffff" opacity="0.92" />
+          <path d="M10.4 22.4 L10.58 22.9 L11.08 23.08 L10.58 23.25 L10.4 23.75 L10.22 23.25 L9.72 23.08 L10.22 22.9 Z" fill="#ffffff" opacity="0.88" />
+
+          {/* Subtle bottom gusset crease line */}
+          <path
+            d="M11.6 36.1 C16.6 36.7 23.8 36.7 28.8 36.1"
+            fill="none"
+            stroke="#064e3b"
+            strokeWidth="0.65"
+            strokeLinecap="round"
+            opacity="0.45"
           />
         </>
       );

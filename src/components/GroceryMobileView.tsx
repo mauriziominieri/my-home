@@ -1660,7 +1660,7 @@ export function GroceryMobileView({
           const mBrand = m.product.brand?.trim();
           const hasBrandInName =
             !mBrand || m.product.name.toLowerCase().includes(mBrand.toLowerCase());
-          const enrichedName = hasBrandInName ? m.product.name : `${m.product.name} ${mBrand}`;
+          const enrichedName = hasBrandInName ? m.product.name : `${m.product.name} · ${mBrand}`;
           const enrichedNotes =
             [m.brandLabel, m.product.brand, m.product.notes].filter(Boolean).join(' ') || undefined;
           expandedInListProducts.push(
@@ -1670,7 +1670,20 @@ export function GroceryMobileView({
           );
         }
       } else {
-        expandedInListProducts.push(p);
+        const pBrand = p.brand?.trim();
+        const hasBrandInName =
+          !pBrand || p.name.toLowerCase().includes(pBrand.toLowerCase());
+        if (pBrand && !hasBrandInName) {
+          const enrichedNotes =
+            [pBrand, p.notes].filter(Boolean).join(' ') || undefined;
+          expandedInListProducts.push({
+            ...p,
+            name: `${p.name} · ${pBrand}`,
+            notes: enrichedNotes,
+          });
+        } else {
+          expandedInListProducts.push(p);
+        }
       }
     }
     for (const product of expandedInListProducts) {
@@ -2790,19 +2803,32 @@ export function GroceryMobileView({
                               findClassicVariantForProduct(product)?.id ??
                               product.variants![0].id)
                             : undefined;
-                          const searchDisplayTitle =
-                            !sepOrigin &&
-                            !brandGroup &&
-                            meta.matchedVariantLabel &&
-                            !product.name
-                              .toLowerCase()
-                              .includes(meta.matchedVariantLabel.toLowerCase())
-                              ? meta.matchedVariantLabel
-                                  .toLowerCase()
-                                  .includes(product.name.toLowerCase())
+                          const searchDisplayTitle = (() => {
+                            const baseTitle =
+                              !sepOrigin &&
+                              !brandGroup &&
+                              meta.matchedVariantLabel &&
+                              !product.name
+                                .toLowerCase()
+                                .includes(meta.matchedVariantLabel.toLowerCase())
                                 ? meta.matchedVariantLabel
-                                : `${product.name} ${meta.matchedVariantLabel}`
-                              : product.name;
+                                    .toLowerCase()
+                                    .includes(product.name.toLowerCase())
+                                  ? meta.matchedVariantLabel
+                                  : `${product.name} · ${meta.matchedVariantLabel}`
+                                : product.name;
+                            const sBrand = product.brand?.trim();
+                            if (
+                              variantDisplayMode === 'separate' &&
+                              !sepOrigin &&
+                              !brandGroup &&
+                              sBrand &&
+                              !baseTitle.toLowerCase().includes(sBrand.toLowerCase())
+                            ) {
+                              return `${baseTitle} · ${sBrand}`;
+                            }
+                            return baseTitle;
+                          })();
                           const displayProduct = sepOrigin || brandGroup
                             ? product
                             : resolveDisplayProductForCatalog(product, searchVariantId);
@@ -3290,15 +3316,28 @@ export function GroceryMobileView({
                       findClassicVariantForProduct(product)?.id ??
                       product.variants![0].id)
                     : undefined;
-                  const searchDisplayTitle =
-                    !sepOrigin &&
-                    !brandGroup &&
-                    meta.matchedVariantLabel &&
-                    !product.name.toLowerCase().includes(meta.matchedVariantLabel.toLowerCase())
-                      ? meta.matchedVariantLabel.toLowerCase().includes(product.name.toLowerCase())
-                        ? meta.matchedVariantLabel
-                        : `${product.name} ${meta.matchedVariantLabel}`
-                      : product.name;
+                  const searchDisplayTitle = (() => {
+                    const baseTitle =
+                      !sepOrigin &&
+                      !brandGroup &&
+                      meta.matchedVariantLabel &&
+                      !product.name.toLowerCase().includes(meta.matchedVariantLabel.toLowerCase())
+                        ? meta.matchedVariantLabel.toLowerCase().includes(product.name.toLowerCase())
+                          ? meta.matchedVariantLabel
+                          : `${product.name} · ${meta.matchedVariantLabel}`
+                        : product.name;
+                    const sBrand = product.brand?.trim();
+                    if (
+                      variantDisplayMode === 'separate' &&
+                      !sepOrigin &&
+                      !brandGroup &&
+                      sBrand &&
+                      !baseTitle.toLowerCase().includes(sBrand.toLowerCase())
+                    ) {
+                      return `${baseTitle} · ${sBrand}`;
+                    }
+                    return baseTitle;
+                  })();
                   const displayProduct = sepOrigin || brandGroup
                     ? product
                     : resolveDisplayProductForCatalog(product, searchVariantId);
@@ -3655,19 +3694,32 @@ export function GroceryMobileView({
                             findClassicVariantForProduct(product)?.id ??
                             product.variants![0].id)
                           : undefined;
-                        const searchDisplayTitle =
-                          !sepOrigin &&
-                          !brandGroup &&
-                          meta.matchedVariantLabel &&
-                          !product.name
-                            .toLowerCase()
-                            .includes(meta.matchedVariantLabel.toLowerCase())
-                            ? meta.matchedVariantLabel
-                                .toLowerCase()
-                                .includes(product.name.toLowerCase())
+                        const searchDisplayTitle = (() => {
+                          const baseTitle =
+                            !sepOrigin &&
+                            !brandGroup &&
+                            meta.matchedVariantLabel &&
+                            !product.name
+                              .toLowerCase()
+                              .includes(meta.matchedVariantLabel.toLowerCase())
                               ? meta.matchedVariantLabel
-                              : `${product.name} ${meta.matchedVariantLabel}`
-                            : product.name;
+                                  .toLowerCase()
+                                  .includes(product.name.toLowerCase())
+                                ? meta.matchedVariantLabel
+                                : `${product.name} · ${meta.matchedVariantLabel}`
+                              : product.name;
+                          const sBrand = product.brand?.trim();
+                          if (
+                            variantDisplayMode === 'separate' &&
+                            !sepOrigin &&
+                            !brandGroup &&
+                            sBrand &&
+                            !baseTitle.toLowerCase().includes(sBrand.toLowerCase())
+                          ) {
+                            return `${baseTitle} · ${sBrand}`;
+                          }
+                          return baseTitle;
+                        })();
                         const displayProduct = sepOrigin || brandGroup
                           ? product
                           : resolveDisplayProductForCatalog(product, searchVariantId);
@@ -5245,7 +5297,17 @@ export function GroceryMobileView({
         )}
 
         {(() => {
-          const cardNameLayout = getGridCardNameLayout(item.name, false);
+          const cardBrand = item.brand?.trim();
+          const cardDisplayTitle =
+            variantDisplayMode === 'separate' &&
+            !variantContext &&
+            !sepOrigin &&
+            !brandGroup &&
+            cardBrand &&
+            !item.name.toLowerCase().includes(cardBrand.toLowerCase())
+              ? `${item.name} · ${cardBrand}`
+              : item.name;
+          const cardNameLayout = getGridCardNameLayout(cardDisplayTitle, false);
           return (
             <>
               <GroceryProductArt
@@ -5265,7 +5327,7 @@ export function GroceryMobileView({
                       : 'font-semibold text-slate-800 dark:text-stone-100'
                 }`}
               >
-                {item.name}
+                {cardDisplayTitle}
               </div>
             </>
           );
@@ -5832,7 +5894,20 @@ export function GroceryMobileView({
                       : 'font-medium text-slate-600 dark:text-stone-300'
                 }`}
               >
-                {item.name}
+                {(() => {
+                  const rowBrand = item.brand?.trim();
+                  if (
+                    variantDisplayMode === 'separate' &&
+                    !variantContext &&
+                    !sepOrigin &&
+                    !brandGroup &&
+                    rowBrand &&
+                    !item.name.toLowerCase().includes(rowBrand.toLowerCase())
+                  ) {
+                    return `${item.name} · ${rowBrand}`;
+                  }
+                  return item.name;
+                })()}
               </div>
 
               {!qtyControlsNode && (
@@ -7676,40 +7751,26 @@ export function GroceryMobileView({
                           <ShoppingCart className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          data-no-longpress="true"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openOptionEdit();
+                          }}
+                          aria-label={`Modifica ${flavorPickerProduct.name} ${row.title}`}
+                          title={`Modifica ${flavorPickerProduct.name} ${row.title}`}
+                          className="w-8 h-8 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-500 dark:text-stone-300 hover:text-sky-600 dark:hover:text-sky-300 inline-flex items-center justify-center shrink-0 active:scale-90 transition-all"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
               </div>
-
-              {!readOnly && (
-                <div className="pt-2 border-t border-slate-100 dark:border-spesa-border shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetProd = flavorPickerProduct;
-                      const returnFromToBuy = flavorPickerFromToBuy;
-                      const returnVariantId =
-                        activeSheetVariant?.id ?? flavorPickerActiveVariantId ?? null;
-                      const initialVarId = activeSheetVariant?.id ?? targetProd.variants?.[0]?.id;
-                      closeFlavorPicker();
-                      if (searchOpen) {
-                        closeMobileSearch({ immediate: true });
-                      }
-                      onOpenEditForm(targetProd, {
-                        ...(initialVarId ? { initialVariantId: initialVarId } : {}),
-                        onAfterClose: (reason) => {
-                          if (reason === 'delete') return;
-                          restoreFlavorPicker(targetProd.id, returnFromToBuy, returnVariantId);
-                        },
-                      });
-                    }}
-                    className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50 dark:bg-spesa-canvas/70 text-[13px] font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center gap-2 active:scale-[0.985]"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Modifica varianti</span>
-                  </button>
-                </div>
-              )}
             </SwipeableSheet>
           );
           return typeof document !== 'undefined'

@@ -1206,6 +1206,16 @@ export function GroceryView({
   const [packSize, setPackSize] = useState('');
   const [groupName, setGroupName] = useState('');
   const [brand, setBrand] = useState('');
+  const [pendingBrandSwitch, setPendingBrandSwitch] = useState<GroceryProduct | null>(null);
+  const pendingSwitchAfterSaveRef = useRef<GroceryProduct | null>(null);
+  const [addingBrandOpen, setAddingBrandOpen] = useState(false);
+  const [newBrandDraft, setNewBrandDraft] = useState('');
+  const newBrandInputRef = useRef<HTMLInputElement | null>(null);
+  const [renamingBrandOpen, setRenamingBrandOpen] = useState(false);
+  const [renamingBrandDraft, setRenamingBrandDraft] = useState('');
+  const renameBrandInputRef = useRef<HTMLInputElement | null>(null);
+  const [creatingBrandSaving, setCreatingBrandSaving] = useState(false);
+  const [brandAddNotice, setBrandAddNotice] = useState<string | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -2377,18 +2387,20 @@ export function GroceryView({
   const catalogProductsForDisplay = displayCatalog.items;
   const originByDisplayId = displayCatalog.originById;
   const brandGroupByDisplayId = displayCatalog.brandGroupById;
-  const existingGroupNames = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const p of products) {
-      const g = sanitizeGroceryGroupOrBrand(p.groupName);
-      if (g) seen.set(g.toLowerCase(), g);
-    }
+  const editingBrandGroup = useMemo(() => {
+    if (!editingId || variantDisplayMode === 'separate') return null;
     for (const grp of brandGroupByDisplayId.values()) {
-      const g = sanitizeGroceryGroupOrBrand(grp.familyName);
-      if (g) seen.set(g.toLowerCase(), g);
+      if (grp.members.length >= 2 && grp.members.some((m) => m.product.id === editingId)) {
+        return grp;
+      }
     }
-    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
-  }, [products, brandGroupByDisplayId]);
+    return null;
+  }, [editingId, variantDisplayMode, brandGroupByDisplayId]);
+  const showMarcheCard = Boolean(
+    editingId &&
+      variantDisplayMode !== 'separate' &&
+      (editingBrandGroup || nonFood || brand.trim() || formVariants.length === 0)
+  );
 
   function resetForm() {
     setEditingId(null);
@@ -2438,6 +2450,14 @@ export function GroceryView({
     setPackSize('');
     setGroupName('');
     setBrand('');
+    setPendingBrandSwitch(null);
+    pendingSwitchAfterSaveRef.current = null;
+    setAddingBrandOpen(false);
+    setNewBrandDraft('');
+    setRenamingBrandOpen(false);
+    setRenamingBrandDraft('');
+    setCreatingBrandSaving(false);
+    setBrandAddNotice(null);
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
     setPhotoError(null);
@@ -4079,6 +4099,7 @@ export function GroceryView({
       focusMissingPrice?: boolean;
       initialVariantId?: string;
       initialFormatId?: string;
+      skipEnterAnim?: boolean;
       onAfterClose?: (reason: 'dismiss' | 'save' | 'delete') => void;
     }
   ) {
@@ -4090,6 +4111,14 @@ export function GroceryView({
     const item = products.find((p) => p.id === rawItem.id) ?? rawItem;
     clearFormCloseTimer();
     formReturnActionRef.current = options?.onAfterClose ?? null;
+    setPendingBrandSwitch(null);
+    pendingSwitchAfterSaveRef.current = null;
+    setAddingBrandOpen(false);
+    setNewBrandDraft('');
+    setRenamingBrandOpen(false);
+    setRenamingBrandDraft('');
+    setCreatingBrandSaving(false);
+    setBrandAddNotice(null);
     setFormIsClosing(false);
     lastOtherFormInputRef.current = null;
     formOpenedAtRef.current = Date.now();
@@ -4292,7 +4321,7 @@ export function GroceryView({
     }
     setFormFocusTarget('none');
     setIsEditingModalName(false);
-    setFormPlayEnterAnim(true);
+    setFormPlayEnterAnim(!options?.skipEnterAnim);
     setShowForm(true);
   }
 
@@ -5202,6 +5231,14 @@ export function GroceryView({
           !listMetaChanged &&
           !variantListChanged
         ) {
+          const nextSwitch = pendingSwitchAfterSaveRef.current;
+          if (nextSwitch) {
+            pendingSwitchAfterSaveRef.current = null;
+            openEditForm(nextSwitch, {
+              skipEnterAnim: true,
+              onAfterClose: formReturnActionRef.current ?? undefined,
+            });
+          }
           return;
         }
 
@@ -5271,7 +5308,16 @@ export function GroceryView({
         }
 
         triggerHaptic('success');
-        closeForm('save');
+        const nextSwitch = pendingSwitchAfterSaveRef.current;
+        if (nextSwitch) {
+          pendingSwitchAfterSaveRef.current = null;
+          openEditForm(nextSwitch, {
+            skipEnterAnim: true,
+            onAfterClose: formReturnActionRef.current ?? undefined,
+          });
+        } else {
+          closeForm('save');
+        }
       } else {
         const newId = await onAddProduct(nextCatalogPayload);
         if (typeof newId === 'string' && newId) {
@@ -9797,8 +9843,9 @@ export function GroceryView({
                           name={item.name}
                           category={item.category}
                           notes={
-                            [item.variants?.[0]?.label, item.notes].filter(Boolean).join(' ') ||
-                            undefined
+                            [item.brand, item.variants?.[0]?.label, item.notes]
+                              .filter(Boolean)
+                              .join(' ') || undefined
                           }
                           className="w-6 h-6"
                           muted={!alreadyInList && !alreadyInCart}
@@ -9811,7 +9858,18 @@ export function GroceryView({
                                 : 'font-medium text-slate-700 dark:text-stone-200'
                             }`}
                           >
-                            {item.name}
+                            {(() => {
+                              const pickerBrand = item.brand?.trim();
+                              if (
+                                variantDisplayMode === 'separate' &&
+                                !sepOrigin &&
+                                pickerBrand &&
+                                !item.name.toLowerCase().includes(pickerBrand.toLowerCase())
+                              ) {
+                                return `${item.name} · ${pickerBrand}`;
+                              }
+                              return item.name;
+                            })()}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate font-mono tabular-nums">
                             {bestText}
@@ -10421,13 +10479,28 @@ export function GroceryView({
                     const resolvedView = resolveGroceryProductVariantView(rawItem, searchVarId);
                     return { ...resolvedView, inShoppingList: rawItem.inShoppingList };
                   })();
-                  const displayItemTitle =
-                    !sepOrigin &&
-                    desktopSmartSearch &&
-                    searchMeta?.matchedVariantLabel &&
-                    !item.name.toLowerCase().includes(searchMeta.matchedVariantLabel.toLowerCase())
-                      ? `${item.name} ${searchMeta.matchedVariantLabel}`
-                      : item.name;
+                  const displayItemTitle = (() => {
+                    const baseTitle =
+                      !sepOrigin &&
+                      desktopSmartSearch &&
+                      searchMeta?.matchedVariantLabel &&
+                      !item.name
+                        .toLowerCase()
+                        .includes(searchMeta.matchedVariantLabel.toLowerCase())
+                        ? `${item.name} · ${searchMeta.matchedVariantLabel}`
+                        : item.name;
+                    const itemBrand = item.brand?.trim();
+                    if (
+                      (item.inShoppingList || variantDisplayMode === 'separate') &&
+                      !sepOrigin &&
+                      !brandGroup &&
+                      itemBrand &&
+                      !baseTitle.toLowerCase().includes(itemBrand.toLowerCase())
+                    ) {
+                      return `${baseTitle} · ${itemBrand}`;
+                    }
+                    return baseTitle;
+                  })();
                   const best = getBestSupermarkets(item);
                   const showListHeader = groupedInStoreProducts.hasSplit && idx === 0;
                   const showCatalogDivider =
@@ -11119,6 +11192,21 @@ export function GroceryView({
                                                 </span>
                                               )}
                                             </button>
+                                            {!readOnly && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  openEditForm(item, {
+                                                    initialVariantId: variant.id,
+                                                  })
+                                                }
+                                                aria-label={`Modifica ${item.name} ${variant.label}`}
+                                                title={`Modifica ${item.name} ${variant.label}`}
+                                                className="pr-1 pl-0.5 py-0.5 text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded"
+                                              >
+                                                <Pencil className="w-2.5 h-2.5" />
+                                              </button>
+                                            )}
                                           </div>
                                         );
                                       })}
@@ -11781,6 +11869,7 @@ export function GroceryView({
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
                         notes={[
+                          brand.trim(),
                           renamingFlavorId && renamingFlavorId === activeFormVariant?.id
                             ? renamingFlavorDraft.trim() || activeFormVariant.label
                             : addingFlavorOpen && newFlavorDraft.trim()
@@ -11803,6 +11892,7 @@ export function GroceryView({
                         name={name || 'Prodotto'}
                         category={modalEffectiveCategory}
                         notes={[
+                          brand.trim(),
                           renamingFlavorId && renamingFlavorId === activeFormVariant?.id
                             ? renamingFlavorDraft.trim() || activeFormVariant.label
                             : addingFlavorOpen && newFlavorDraft.trim()
@@ -11838,9 +11928,19 @@ export function GroceryView({
                       !baseHeaderTitle
                         .toLowerCase()
                         .endsWith(` ${headerVariantLabel.toLowerCase()}`);
+                    const headerBrandLabel =
+                      variantDisplayMode === 'separate' && Boolean(editingId) && !showVariantSuffixInHeader
+                        ? brand.trim()
+                        : '';
+                    const showBrandSuffixInHeader =
+                      Boolean(baseHeaderTitle) &&
+                      Boolean(headerBrandLabel) &&
+                      !baseHeaderTitle.toLowerCase().includes(headerBrandLabel.toLowerCase());
                     const compositeHeaderTitle = showVariantSuffixInHeader
                       ? `${baseHeaderTitle} ${headerVariantLabel}`
-                      : baseHeaderTitle;
+                      : showBrandSuffixInHeader
+                        ? `${baseHeaderTitle} ${headerBrandLabel}`
+                        : baseHeaderTitle;
                     const showCompositeTitleButton =
                       !isEditingModalName && Boolean(baseHeaderTitle);
 
@@ -12206,75 +12306,39 @@ export function GroceryView({
                         </label>
                       )}
 
-                      <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
-                        <span className="flex items-center gap-2.5 shrink-0">
-                          <Layers className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
-                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                            Famiglia
+                      {!showMarcheCard && !(variantDisplayMode === 'separate' && Boolean(editingId)) && (
+                        <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
+                          <span className="flex items-center gap-2.5 shrink-0">
+                            <Tag className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                            <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                              Marca
+                            </span>
+                            <span
+                              className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                              aria-hidden="true"
+                            />
                           </span>
-                          <span
-                            className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
-                            aria-hidden="true"
+                          <input
+                            type="text"
+                            maxLength={40}
+                            placeholder="Es. Coccolino, Barilla..."
+                            aria-label="Marca del prodotto"
+                            value={brand}
+                            onChange={(e) => setBrand(e.target.value)}
+                            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
                           />
-                        </span>
-                        <input
-                          type="text"
-                          list="grocery-group-family-suggestions"
-                          maxLength={40}
-                          placeholder="Es. Ammorbidente, Pasta, Caffè..."
-                          aria-label="Famiglia o gruppo multimarca"
-                          value={groupName}
-                          onChange={(e) => setGroupName(e.target.value)}
-                          className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
-                        />
-                        {groupName.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setGroupName('')}
-                            aria-label="Cancella famiglia"
-                            className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <datalist id="grocery-group-family-suggestions">
-                          {existingGroupNames.map((gName) => (
-                            <option key={gName} value={gName} />
-                          ))}
-                        </datalist>
-                      </label>
-
-                      <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
-                        <span className="flex items-center gap-2.5 shrink-0">
-                          <Tag className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
-                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                            Marca
-                          </span>
-                          <span
-                            className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
-                            aria-hidden="true"
-                          />
-                        </span>
-                        <input
-                          type="text"
-                          maxLength={40}
-                          placeholder="Es. Coccolino, Barilla..."
-                          aria-label="Marca del prodotto"
-                          value={brand}
-                          onChange={(e) => setBrand(e.target.value)}
-                          className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
-                        />
-                        {brand.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setBrand('')}
-                            aria-label="Cancella marca"
-                            className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </label>
+                          {brand.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setBrand('')}
+                              aria-label="Cancella marca"
+                              className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </label>
+                      )}
 
                       {!nonFood && !modalIsLiquid && modalSupportsLooseSwitch && (
                         <button
@@ -12596,6 +12660,475 @@ export function GroceryView({
                         {photoError}
                       </p>
                     )}
+
+                    {showMarcheCard &&
+                      (() => {
+                        const currentProduct = editingId
+                          ? products.find((p) => p.id === editingId) ?? null
+                          : null;
+                        const activeMember = editingBrandGroup?.members.find(
+                          (m) => m.product.id === editingId
+                        );
+                        const activeBrandLabel =
+                          sanitizeGroceryGroupOrBrand(brand) || activeMember?.brandLabel || '';
+                        const familyTitle =
+                          editingBrandGroup?.familyName ||
+                          formatGroceryProductName(name) ||
+                          currentProduct?.name ||
+                          '';
+                        const marcheMembers = editingBrandGroup
+                          ? editingBrandGroup.members
+                          : currentProduct && activeBrandLabel
+                            ? [{ product: currentProduct, brandLabel: activeBrandLabel }]
+                            : [];
+                        const brandInListCount = marcheMembers.filter(
+                          (m) => m.product.inShoppingList
+                        ).length;
+                        const isBrandInputOpen = addingBrandOpen || renamingBrandOpen;
+                        const cleanBrandRenameDraft =
+                          sanitizeGroceryGroupOrBrand(renamingBrandDraft) ?? '';
+                        const brandRenameHasCollision =
+                          Boolean(renamingBrandOpen && cleanBrandRenameDraft) &&
+                          marcheMembers.some(
+                            (m) =>
+                              m.product.id !== editingId &&
+                              m.brandLabel.toLowerCase() === cleanBrandRenameDraft.toLowerCase()
+                          );
+                        const cleanNewBrandDraft =
+                          sanitizeGroceryGroupOrBrand(newBrandDraft) ?? '';
+                        const newBrandHasCollision =
+                          Boolean(cleanNewBrandDraft) &&
+                          marcheMembers.some(
+                            (m) =>
+                              (m.product.id === editingId
+                                ? activeBrandLabel
+                                : m.brandLabel
+                              ).toLowerCase() === cleanNewBrandDraft.toLowerCase()
+                          );
+                        const hasMarcheBody =
+                          marcheMembers.length > 0 ||
+                          Boolean(pendingBrandSwitch) ||
+                          Boolean(brandAddNotice);
+
+                        const getCurrentBrandDirtyState = () => {
+                          const readyBaseline =
+                            editBaseline && editBaseline.productId === editingId
+                              ? editBaseline
+                              : null;
+                          const { catalogSignature: currentCatSig, isLooseTarget: curLoose } =
+                            buildFormCatalogState();
+                          const curListState = computeFormListState(curLoose);
+                          const hasDirtyCatalog = readyBaseline
+                            ? currentCatSig !== readyBaseline.catalogSignature
+                            : false;
+                          const hasDirtyList = readyBaseline
+                            ? readyBaseline.wasInShoppingList
+                              ? !curListState.effectiveInShoppingList ||
+                                (curListState.nextQty ?? null) !== readyBaseline.origQty ||
+                                (curListState.nextPieceCount ?? null) !==
+                                  readyBaseline.origPieceCount ||
+                                (curListState.nextWeighedPrice ?? null) !==
+                                  readyBaseline.origWeighedPrice
+                              : curListState.effectiveInShoppingList
+                            : false;
+                          return hasDirtyCatalog || hasDirtyList;
+                        };
+
+                        const openNewBrandInput = () => {
+                          triggerHaptic('selection');
+                          setBrandAddNotice(null);
+                          setPendingBrandSwitch(null);
+                          flushSync(() => {
+                            setRenamingBrandOpen(false);
+                            setRenamingBrandDraft('');
+                            setAddingBrandOpen(true);
+                          });
+                          const input = newBrandInputRef.current;
+                          if (input) {
+                            try {
+                              input.focus({ preventScroll: true });
+                            } catch {
+                              input.focus();
+                            }
+                            scheduleKeyboardScrollIntoView(input, { force: true });
+                          }
+                        };
+
+                        const startRenamingActiveBrand = () => {
+                          triggerHaptic('selection');
+                          setBrandAddNotice(null);
+                          setPendingBrandSwitch(null);
+                          flushSync(() => {
+                            setAddingBrandOpen(false);
+                            setNewBrandDraft('');
+                            setRenamingBrandDraft(activeBrandLabel);
+                            setRenamingBrandOpen(true);
+                          });
+                          const input = renameBrandInputRef.current;
+                          if (input) {
+                            try {
+                              input.focus({ preventScroll: true });
+                              input.select();
+                            } catch {
+                              input.focus();
+                            }
+                            scheduleKeyboardScrollIntoView(input, { force: true });
+                          }
+                        };
+
+                        const commitRenameBrand = () => {
+                          if (!cleanBrandRenameDraft || brandRenameHasCollision) return;
+                          triggerHaptic('selection');
+                          blurActiveFormInput();
+                          setBrand(cleanBrandRenameDraft);
+                          setRenamingBrandOpen(false);
+                          setRenamingBrandDraft('');
+                        };
+
+                        const commitAddNewBrand = async () => {
+                          if (
+                            readOnly ||
+                            creatingBrandSaving ||
+                            !cleanNewBrandDraft ||
+                            newBrandHasCollision
+                          ) {
+                            return;
+                          }
+                          triggerHaptic('selection');
+                          blurActiveFormInput();
+                          setBrandAddNotice(null);
+                          // If the current product doesn't have a brand yet, assign it in-place first
+                          // instead of spawning an extra unbranded duplicate product.
+                          if (!editingBrandGroup && !activeBrandLabel) {
+                            setBrand(cleanNewBrandDraft);
+                            setAddingBrandOpen(false);
+                            setNewBrandDraft('');
+                            return;
+                          }
+                          if (!familyTitle) return;
+                          const hasDirtyCurrent = getCurrentBrandDirtyState();
+                          setCreatingBrandSaving(true);
+                          try {
+                            const newBrandPayload: Omit<GroceryProduct, 'id'> = {
+                              name: familyTitle,
+                              category,
+                              unit: unit || (nonFood ? 'al pezzo' : '1 kg'),
+                              priceIns: null,
+                              priceMd: null,
+                              priceConad: null,
+                              inShoppingList: false,
+                              ...(nonFood ? { nonFood: true } : {}),
+                              ...(nonFood && packSize.trim()
+                                ? { packSize: sanitizePackSize(packSize) }
+                                : {}),
+                              ...(groupName.trim()
+                                ? { groupName: sanitizeGroceryGroupOrBrand(groupName) }
+                                : {}),
+                              brand: cleanNewBrandDraft,
+                            };
+                            const newId = await onAddProduct(newBrandPayload);
+                            setAddingBrandOpen(false);
+                            setNewBrandDraft('');
+                            if (typeof newId === 'string' && newId) {
+                              if (hasDirtyCurrent) {
+                                setBrandAddNotice(
+                                  `Marca "${cleanNewBrandDraft}" aggiunta. Salva le modifiche su "${activeBrandLabel || name}" prima di cambiare scheda.`
+                                );
+                              } else {
+                                openEditForm(
+                                  { id: newId, ...newBrandPayload },
+                                  {
+                                    skipEnterAnim: true,
+                                    onAfterClose: formReturnActionRef.current ?? undefined,
+                                  }
+                                );
+                              }
+                            }
+                          } finally {
+                            setCreatingBrandSaving(false);
+                          }
+                        };
+
+                        const handleSwitchBrandTab = (target: GroceryProduct) => {
+                          if (!editingId || target.id === editingId) return;
+                          triggerHaptic('selection');
+                          setBrandAddNotice(null);
+                          setAddingBrandOpen(false);
+                          setNewBrandDraft('');
+                          setRenamingBrandOpen(false);
+                          setRenamingBrandDraft('');
+                          if (getCurrentBrandDirtyState() && !readOnly) {
+                            setPendingBrandSwitch(target);
+                            return;
+                          }
+                          openEditForm(target, {
+                            skipEnterAnim: true,
+                            onAfterClose: formReturnActionRef.current ?? undefined,
+                          });
+                        };
+
+                        return (
+                          <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                            <div
+                              className={`flex items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-spesa-card/75 ${
+                                hasMarcheBody || isBrandInputOpen
+                                  ? 'border-b border-slate-200/80 dark:border-spesa-border'
+                                  : ''
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100 min-w-0">
+                                <Tag className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>Marche</span>
+                                {marcheMembers.length > 0 && (
+                                  <span className="font-medium text-slate-400 dark:text-stone-500 tabular-nums truncate">
+                                    · {marcheMembers.length}
+                                    {brandInListCount > 0 && (
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        {' '}
+                                        · {brandInListCount} in lista
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
+                              </span>
+                              {!readOnly &&
+                                (!isBrandInputOpen ? (
+                                  <div className="flex items-center gap-1 -mr-1 shrink-0">
+                                    {activeBrandLabel && (
+                                      <button
+                                        type="button"
+                                        onClick={startRenamingActiveBrand}
+                                        aria-label={`Rinomina marca ${activeBrandLabel}`}
+                                        title={`Rinomina marca ${activeBrandLabel}`}
+                                        className="h-6 w-6 sm:w-auto sm:px-1.5 inline-flex items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                      >
+                                        <Pencil className="w-3 h-3 shrink-0" />
+                                        <span className="hidden sm:inline">Rinomina</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={openNewBrandInput}
+                                      className="h-6 px-1.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] shrink-0 active:scale-95 transition-all"
+                                    >
+                                      <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                      <span>Nuovo</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    data-allow-kb-blur="true"
+                                    data-no-kb-scroll="true"
+                                    onClick={() => {
+                                      blurActiveFormInput();
+                                      setAddingBrandOpen(false);
+                                      setNewBrandDraft('');
+                                      setRenamingBrandOpen(false);
+                                      setRenamingBrandDraft('');
+                                    }}
+                                    aria-label={
+                                      renamingBrandOpen
+                                        ? 'Chiudi rinomina marca'
+                                        : 'Chiudi aggiunta marca'
+                                    }
+                                    className="w-6 h-6 -mr-0.5 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center shrink-0 transition-colors"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                ))}
+                            </div>
+                            {hasMarcheBody && (
+                              <div className="p-2 space-y-1.5">
+                                {marcheMembers.length > 0 && (
+                                  <div
+                                    role="tablist"
+                                    aria-label={`Marche disponibili per ${familyTitle}`}
+                                    className={`grid ${
+                                      marcheMembers.length === 1
+                                        ? 'grid-cols-1'
+                                        : marcheMembers.length === 2
+                                          ? 'grid-cols-2'
+                                          : 'grid-cols-3'
+                                    } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
+                                  >
+                                    {marcheMembers.map(({ product: member, brandLabel }) => {
+                                      const isSelected = member.id === editingId;
+                                      const displayTabLabel = isSelected
+                                        ? activeBrandLabel || brandLabel
+                                        : brandLabel;
+                                      const memberArtNotes =
+                                        [
+                                          displayTabLabel,
+                                          isSelected ? brand : member.brand,
+                                          member.notes,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' ') || undefined;
+                                      return (
+                                        <button
+                                          key={member.id}
+                                          type="button"
+                                          role="tab"
+                                          aria-selected={isSelected}
+                                          data-no-kb-scroll="true"
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={() => handleSwitchBrandTab(member)}
+                                          className={`min-h-[38px] sm:min-h-[34px] w-full min-w-0 rounded-[10px] inline-flex items-center justify-center gap-1.5 px-2 py-1 text-[11.5px] sm:text-xs whitespace-nowrap transition-all ${
+                                            isSelected
+                                              ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
+                                              : 'bg-transparent text-slate-600 dark:text-stone-400 font-medium hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
+                                          }`}
+                                        >
+                                          {member.inShoppingList && (
+                                            <>
+                                              <span
+                                                aria-hidden="true"
+                                                className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
+                                              />
+                                              <span className="sr-only">in lista</span>
+                                            </>
+                                          )}
+                                          <GroceryProductArt
+                                            name={member.name}
+                                            category={member.category}
+                                            notes={memberArtNotes}
+                                            className="w-4 h-4 shrink-0"
+                                          />
+                                          <span className="truncate">{displayTabLabel}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                {pendingBrandSwitch &&
+                                  marcheMembers.some(
+                                    (m) => m.product.id === pendingBrandSwitch.id
+                                  ) && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/90 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-100">
+                                      <span className="min-w-0 truncate">
+                                        Modifiche non salvate su{' '}
+                                        <strong>{activeBrandLabel || name}</strong>.
+                                      </span>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const target = pendingBrandSwitch;
+                                            setPendingBrandSwitch(null);
+                                            openEditForm(target, {
+                                              skipEnterAnim: true,
+                                              onAfterClose: formReturnActionRef.current ?? undefined,
+                                            });
+                                          }}
+                                          className="px-2 py-1 rounded-lg font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-200/60 dark:hover:bg-amber-500/20 transition-colors"
+                                        >
+                                          Scarta
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            pendingSwitchAfterSaveRef.current = pendingBrandSwitch;
+                                            setPendingBrandSwitch(null);
+                                            formSheetRef.current?.requestSubmit();
+                                          }}
+                                          className="px-2 py-1 rounded-lg font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                                        >
+                                          Salva e passa
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                {brandAddNotice && (
+                                  <p className="px-1 text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                                    {brandAddNotice}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {renamingBrandOpen && (
+                              <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
+                                <input
+                                  ref={renameBrandInputRef}
+                                  type="text"
+                                  maxLength={40}
+                                  placeholder="Nuovo nome marca..."
+                                  aria-label="Rinomina marca"
+                                  value={renamingBrandDraft}
+                                  onChange={(e) => setRenamingBrandDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      commitRenameBrand();
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      blurActiveFormInput();
+                                      setRenamingBrandOpen(false);
+                                      setRenamingBrandDraft('');
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  data-allow-kb-blur="true"
+                                  data-no-kb-scroll="true"
+                                  disabled={!cleanBrandRenameDraft || brandRenameHasCollision}
+                                  onClick={commitRenameBrand}
+                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                >
+                                  Rinomina
+                                </button>
+                              </div>
+                            )}
+
+                            {addingBrandOpen && (
+                              <div className="flex items-center gap-1.5 p-2 bg-white/90 dark:bg-spesa-card/80 border-t border-slate-200/80 dark:border-spesa-border">
+                                <input
+                                  ref={newBrandInputRef}
+                                  type="text"
+                                  maxLength={40}
+                                  placeholder="Es. Coccolino, Lenor, Spuma di Sciampagna..."
+                                  aria-label="Nuova marca"
+                                  value={newBrandDraft}
+                                  onChange={(e) => setNewBrandDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      void commitAddNewBrand();
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      blurActiveFormInput();
+                                      setAddingBrandOpen(false);
+                                      setNewBrandDraft('');
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1 text-base sm:text-xs bg-slate-50/80 dark:bg-spesa-canvas/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  data-allow-kb-blur="true"
+                                  data-no-kb-scroll="true"
+                                  disabled={
+                                    creatingBrandSaving ||
+                                    !cleanNewBrandDraft ||
+                                    newBrandHasCollision
+                                  }
+                                  onClick={() => void commitAddNewBrand()}
+                                  className="min-h-[38px] sm:min-h-[34px] px-3.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-stone-100 dark:hover:bg-white dark:text-stone-950 disabled:opacity-40 text-white text-xs font-semibold shrink-0 transition-colors"
+                                >
+                                  Aggiungi
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                     {variantDisplayMode !== 'separate' &&
                       isVariantPilotProduct({ name, variants: formVariants }) &&

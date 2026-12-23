@@ -4252,7 +4252,7 @@ function buildVirtualBrandGroupedCatalog(products: GroceryProduct[]): {
 
   for (const p of products) {
     const cat = normalizeGroceryCategory(p.category, p.name);
-    const nf = p.nonFood ? '1' : '0';
+    const nf = cat === 'Casa & Altro' || p.nonFood ? '1' : '0';
     const key = `${cat}|${nf}`;
     const list = buckets.get(key);
     if (list) list.push(p);
@@ -4353,9 +4353,41 @@ function buildVirtualBrandGroupedCatalog(products: GroceryProduct[]): {
           }
         }
       };
-      // Check longer prefixes first (3, 2), then safe single-word bases (1)
+      const tryExactTitle = () => {
+        const exactGroups = new Map<string, { familyName: string; members: GroceryProduct[] }>();
+        for (const entry of tokenized) {
+          if (assigned.has(entry.item.id)) continue;
+          const cleanTokens = entry.tokens.filter(Boolean);
+          if (cleanTokens.length === 0) continue;
+          const tKey = cleanTokens.join('_');
+          const familyLabel = capitalizeFirstChar(entry.words.join(' '));
+          const bucket = exactGroups.get(tKey);
+          if (bucket) {
+            bucket.members.push(entry.item);
+          } else {
+            exactGroups.set(tKey, { familyName: familyLabel, members: [entry.item] });
+          }
+        }
+        for (const [tKey, grp] of exactGroups.entries()) {
+          if (grp.members.length < 2) continue;
+          const explicitConflicts = grp.members.some((m) => {
+            const eg = sanitizeGroceryGroupOrBrand(m.groupName);
+            if (!eg) return false;
+            const egKey = splitSeparateGroupWords(eg).map(foldSeparateGroupToken).filter(Boolean).join('_');
+            return egKey && egKey !== tKey;
+          });
+          if (explicitConflicts) continue;
+          const groupId = `${VIRTUAL_BRAND_GROUP_PREFIX}${bucketKey}|exact|${tKey}`;
+          for (const m of grp.members) {
+            assigned.add(m.id);
+            productToGroupMeta.set(m.id, { groupId, familyName: grp.familyName });
+          }
+        }
+      };
+      // Check longer prefixes first (3, 2), then exact identical titles, then safe single-word bases (1)
       tryPrefixLength(3);
       tryPrefixLength(2);
+      tryExactTitle();
       tryPrefixLength(1);
     }
   }
