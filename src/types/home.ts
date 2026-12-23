@@ -473,6 +473,7 @@ export interface GroceryProduct {
   unit: string;
   packKg?: number | null;
   packKgByStore?: Partial<Record<SupermarketId, number>>;
+  packSize?: string;
   priceIns: number | null;
   priceMd: number | null;
   priceConad: number | null;

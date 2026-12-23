@@ -2204,23 +2204,26 @@ export function GroceryMobileView({
     const activeDisplayStore: SupermarketId | null = isBestHere
       ? bestStoreFilter
       : (best.bestIds[0] ?? (bestStoreFilter !== 'all' ? bestStoreFilter : null));
-    const packLabel =
-      !item.nonFood && defaultMeasure
+    const packLabel = item.nonFood
+      ? item.packSize || null
+      : defaultMeasure
         ? formatPackWeightLabel(getStorePackKg(item, activeDisplayStore), liquidItem)
         : null;
     const weighedPrice = showQuantity ? weighedPrices?.[item.id] : undefined;
     const itemPieceCount = showQuantity ? pieceCounts?.[item.id] : undefined;
     const hasExplicitQty = showQuantity && quantities?.[item.id] !== undefined;
     const itemQty = showQuantity ? (quantities?.[item.id] ?? 1) : 1;
-    const unitSuffix = !customUnit
-      ? liquidItem
-        ? '/L'
-        : '/kg'
-      : customUnit === 'al pezzo'
-        ? '/pz'
-        : customUnit === 'al L'
+    const unitSuffix = item.nonFood && item.packSize
+      ? `· ${item.packSize}`
+      : !customUnit
+        ? liquidItem
           ? '/L'
-          : `/${customUnit}`;
+          : '/kg'
+        : customUnit === 'al pezzo'
+          ? '/pz'
+          : customUnit === 'al L'
+            ? '/L'
+            : `/${customUnit}`;
 
     if (weighedPrice !== undefined) {
       if (mode === 'grid') {
@@ -5258,13 +5261,18 @@ export function GroceryMobileView({
         : undefined;
     const minQty = isBulkKgItem ? 0.5 : 1;
     const decrementStep = isBulkKgItem && itemQty <= 1 ? 0.5 : 1;
-    const packLabel =
-      !displayItem.nonFood && defaultMeasure ? formatPackWeightLabel(activePackKg, liquidItem) : null;
-    const unitSubtitle = packLabel
-      ? best.minPrice !== null
-        ? `Conf. ${packLabel} (${formatPriceEur(best.minPrice)}/${liquidItem ? 'L' : 'kg'})`
-        : `Conf. ${packLabel}`
-      : formatCustomUnit(displayItem.unit) || (liquidItem && defaultMeasure ? 'al L' : null);
+    const packLabel = displayItem.nonFood
+      ? displayItem.packSize || null
+      : defaultMeasure
+        ? formatPackWeightLabel(activePackKg, liquidItem)
+        : null;
+    const unitSubtitle = displayItem.nonFood && displayItem.packSize
+      ? `Conf. ${displayItem.packSize}`
+      : packLabel
+        ? best.minPrice !== null
+          ? `Conf. ${packLabel} (${formatPriceEur(best.minPrice)}/${liquidItem ? 'L' : 'kg'})`
+          : `Conf. ${packLabel}`
+        : formatCustomUnit(displayItem.unit) || (liquidItem && defaultMeasure ? 'al L' : null);
 
     const artNotes = variantContext
       ? [variantContext.artLabel, item.notes].filter(Boolean).join(' ') || undefined

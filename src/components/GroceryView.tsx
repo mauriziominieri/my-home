@@ -118,6 +118,7 @@ import {
   sanitizeGroceryWeighedPrices,
   sanitizePackKg,
   sanitizePackKgByStore,
+  sanitizePackSize,
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
   shouldDefaultCatalogQuantoToPieceCount,
@@ -1200,6 +1201,7 @@ export function GroceryView({
   const renameFlavorInputRef = useRef<HTMLInputElement | null>(null);
   const [activeCatalogVariants, setActiveCatalogVariants] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
+  const [packSize, setPackSize] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -2416,6 +2418,7 @@ export function GroceryView({
     setFormFocusTarget('none');
     setIsEditingModalName(false);
     setNotes('');
+    setPackSize('');
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
     setPhotoError(null);
@@ -4254,6 +4257,7 @@ export function GroceryView({
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
     setNotes(item.notes || '');
+    setPackSize(defaultNonFood ? item.packSize || '' : '');
     setPhotoDataUrl(item.photoDataUrl);
     setPhotoLoading(false);
     setPhotoError(null);
@@ -4665,6 +4669,7 @@ export function GroceryView({
       placePrices: snap.nextPlacePrices.length > 0 ? snap.nextPlacePrices : undefined,
       inShoppingList: false,
       nonFood: nonFood || undefined,
+      ...(nonFood ? { packSize: sanitizePackSize(packSize) } : {}),
       ...(!nonFood && !snap.isLiquidTarget ? { loose: snap.isLooseTarget } : {}),
       ...(mergedVariants.length > 0
         ? {
@@ -4703,6 +4708,7 @@ export function GroceryView({
         ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
         : false,
       nonFood: nonFood || undefined,
+      ...(nonFood ? { packSize: sanitizePackSize(packSize) } : {}),
       ...(!nonFood && !snap.isLiquidTarget ? { loose: snap.isLooseTarget } : {}),
       buyPlace: effectivePrimaryPlace,
       pricePlace: effectivePrimaryPricePlace,
@@ -4754,6 +4760,7 @@ export function GroceryView({
       priceMd: signatureView.priceMd ?? null,
       priceConad: signatureView.priceConad ?? null,
       nonFood: Boolean(catalogPayload.nonFood),
+      packSize: catalogPayload.packSize || '',
       loose: catalogPayload.loose ?? null,
       buyPlace: signatureView.buyPlace || '',
       pricePlace: signatureView.pricePlace ?? null,
@@ -5110,6 +5117,7 @@ export function GroceryView({
               prevRaw.priceMd !== nextCatalogPayload.priceMd ||
               prevRaw.priceConad !== nextCatalogPayload.priceConad ||
               Boolean(prevRaw.nonFood) !== Boolean(nextCatalogPayload.nonFood) ||
+              (prevRaw.packSize || '') !== (nextCatalogPayload.packSize || '') ||
               prevRaw.loose !== nextCatalogPayload.loose ||
               (prevRaw.buyPlace || '') !== (nextCatalogPayload.buyPlace || '') ||
               (prevRaw.pricePlace ?? null) !== (nextCatalogPayload.pricePlace ?? null) ||
@@ -10811,17 +10819,19 @@ export function GroceryView({
                                 )}
                                 {(() => {
                                   const unitBadge =
-                                    formatCustomUnit(item.unit) ||
-                                    (itemIsLiquid && isDefaultMeasureUnit(item.unit) ? 'al L' : null);
+                                    item.nonFood && item.packSize
+                                      ? null
+                                      : formatCustomUnit(item.unit) ||
+                                        (itemIsLiquid && isDefaultMeasureUnit(item.unit) ? 'al L' : null);
                                   return unitBadge ? (
                                     <span className="text-[11px] font-normal text-slate-500 dark:text-stone-400">
                                       ({unitBadge})
                                     </span>
                                   ) : null;
                                 })()}
-                                {packWeightText && (
+                                {(packWeightText || (item.nonFood && item.packSize)) && (
                                   <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 text-[10px] font-semibold">
-                                    Conf. {packWeightText}
+                                    Conf. {item.nonFood && item.packSize ? item.packSize : packWeightText}
                                   </span>
                                 )}
                                 {weighedVal !== undefined && (
@@ -12042,6 +12052,40 @@ export function GroceryView({
                         />
                       </label>
 
+                      {nonFood && (
+                        <label className="w-full flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
+                          <span className="flex items-center gap-2.5 shrink-0">
+                            <Layers className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                            <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                              Confezione
+                            </span>
+                            <span
+                              className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={32}
+                            placeholder="Es. 1 L, 750 ml, 20 lavaggi..."
+                            aria-label="Capacità o formato confezione"
+                            value={packSize}
+                            onChange={(e) => setPackSize(e.target.value)}
+                            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 focus:outline-none"
+                          />
+                          {packSize.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setPackSize('')}
+                              aria-label="Cancella confezione"
+                              className="w-6 h-6 rounded-lg inline-flex items-center justify-center text-slate-400 dark:text-stone-500 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] shrink-0 transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </label>
+                      )}
+
                       {!nonFood && !modalIsLiquid && modalSupportsLooseSwitch && (
                         <button
                           type="button"
@@ -12365,6 +12409,7 @@ export function GroceryView({
 
                     {variantDisplayMode !== 'separate' &&
                       isVariantPilotProduct({ name, variants: formVariants }) &&
+                      (!nonFood || formVariants.length > 0) &&
                       (() => {
                         const openNewFlavorInput = () => {
                           triggerHaptic('selection');
@@ -12746,7 +12791,9 @@ export function GroceryView({
                                       Negozio
                                     </span>
                                     <span className="px-2 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
-                                      Prezzo (€/{headerUnit === 'pezzo' ? 'pz' : headerUnit})
+                                      {nonFood && packSize.trim()
+                                        ? 'Prezzo conf. (€)'
+                                        : `Prezzo (€/${headerUnit === 'pezzo' ? 'pz' : headerUnit})`}
                                     </span>
                                   </div>
                                 )}

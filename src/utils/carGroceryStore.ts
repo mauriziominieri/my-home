@@ -1036,6 +1036,16 @@ export function sanitizePackKg(raw: unknown): number | null {
   return rounded > 0 ? rounded : null;
 }
 
+export function sanitizePackSize(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/[|;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 32);
+  return cleaned || undefined;
+}
+
 export function parseSmartMeasureToBaseUnit(raw: string): number | null {
   const normalized = raw.trim().toLowerCase().replace(',', '.');
   if (!normalized) return null;
@@ -3137,6 +3147,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
       ? sanitizePackKg(kv.PACK) ?? (allThreeParsedSame ? parsedStoreVals[0] : null)
       : null;
 
+  const packSize = nonFood ? sanitizePackSize(kv.CAP) : undefined;
   const extra = parseGroceryManualExtract(
     article.manualExtractText,
     nonFood,
@@ -3152,6 +3163,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     unit,
     ...(packKg ? { packKg } : {}),
     ...(parsedPackKgByStore ? { packKgByStore: parsedPackKgByStore } : {}),
+    ...(packSize ? { packSize } : {}),
     priceIns: parsePriceVal(kv.INS),
     priceMd: parsePriceVal(kv.MD),
     priceConad: parsePriceVal(kv.CONAD),
@@ -3305,7 +3317,11 @@ export function groceryProductToArticlePayload(
       .join(';');
     specParts.push(`PKGS:${encoded}`);
   }
-  if (item.nonFood) specParts.push('NF:1');
+  if (item.nonFood) {
+    specParts.push('NF:1');
+    const cleanPackSize = sanitizePackSize(item.packSize);
+    if (cleanPackSize) specParts.push(`CAP:${cleanPackSize}`);
+  }
   if (!item.nonFood && typeof item.loose === 'boolean') {
     specParts.push(item.loose ? 'SF:1' : 'SF:0');
   }
