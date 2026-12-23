@@ -39,6 +39,7 @@ import {
   FileUp,
   GraduationCap,
   GripVertical,
+  HeartPulse,
   HelpCircle,
   Landmark,
   Layers,
@@ -58,6 +59,8 @@ import {
 import {
   HomeDocumentRecord,
   WorkCareerProfile,
+  WorkHealthClaimRecord,
+  WorkHealthPolicyInfo,
   WorkHolderId,
   WorkLockableProfileField,
   WorkPayslipEntry,
@@ -106,6 +109,8 @@ import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { WorkCareerMobileView } from './WorkCareerMobileView';
+import { WorkHealthCuContribution, WorkHealthSection } from './WorkHealthSection';
+import { defaultWorkHealthPolicy, WORK_HEALTH_OPEN_STATUSES } from '../utils/workHealthStore';
 
 interface WorkCareerViewProps {
   profiles: Record<WorkHolderId, WorkCareerProfile>;
@@ -139,6 +144,13 @@ interface WorkCareerViewProps {
     docId?: string;
   }>;
   onOpenDocuments?: () => void;
+  healthPolicies?: Record<WorkHolderId, WorkHealthPolicyInfo>;
+  healthClaims?: WorkHealthClaimRecord[];
+  onSaveHealthPolicy?: (policy: WorkHealthPolicyInfo) => Promise<void>;
+  onUpsertHealthClaim?: (
+    claim: Omit<WorkHealthClaimRecord, 'id'>,
+    existingId?: string
+  ) => Promise<void>;
 }
 
 type WorkSectionId =
@@ -146,6 +158,7 @@ type WorkSectionId =
   | 'crescita_netto'
   | 'andamento_mensile'
   | 'buoni_pasto'
+  | 'sanita_metasalute'
   | 'scuola_compensi'
   | 'crescita_annuale'
   | 'radiografia_busta'
@@ -179,6 +192,7 @@ const DEFAULT_WORK_SECTION_ORDER: readonly WorkSectionId[] = [
   'crescita_netto',
   'andamento_mensile',
   'buoni_pasto',
+  'sanita_metasalute',
   'scuola_compensi',
   'crescita_annuale',
   'radiografia_busta',
@@ -228,6 +242,10 @@ export function WorkCareerView({
   onSaveVaultE2eeConfig,
   onUploadOfficialCareerDocument,
   onOpenDocuments,
+  healthPolicies,
+  healthClaims = [],
+  onSaveHealthPolicy,
+  onUpsertHealthClaim,
 }: WorkCareerViewProps) {
   const [activeHolder, setActiveHolder] = useState<WorkHolderId>('maurizio');
   const [selectedWorkYear, setSelectedWorkYear] = useState<'all' | number>('all');
@@ -580,12 +598,52 @@ export function WorkCareerView({
 
   const isTeacherPa = analytics.isTeacherPa;
 
+  const holderHealthPolicy = useMemo<WorkHealthPolicyInfo>(
+    () =>
+      healthPolicies?.[activeHolder] ??
+      defaultWorkHealthPolicy(activeHolder, effectiveProfile.companyName || savedProfile.companyName),
+    [healthPolicies, activeHolder, effectiveProfile.companyName, savedProfile.companyName]
+  );
+
+  const holderHealthClaims = useMemo(
+    () => healthClaims.filter((c) => c.holder === activeHolder),
+    [healthClaims, activeHolder]
+  );
+
+  const healthCuContributions = useMemo<WorkHealthCuContribution[]>(() => {
+    const out: WorkHealthCuContribution[] = [];
+    for (const r of effectiveProfile.ralHistory ?? []) {
+      if (typeof r.healthFundEur === 'number' && r.healthFundEur > 0) {
+        out.push({ year: r.year, amountEur: r.healthFundEur });
+      }
+    }
+    return out.sort((a, b) => b.year - a.year);
+  }, [effectiveProfile.ralHistory]);
+
+  const healthPayslipMentionCount = useMemo(() => {
+    return payslips.filter(
+      (p) =>
+        p.holder === activeHolder &&
+        p.lineItems?.some((li) =>
+          /metasalute|fondo\s*est|cassa\s*sanit|quas/i.test(li.description)
+        )
+    ).length;
+  }, [payslips, activeHolder]);
+
+  const showHealthSection =
+    !isTeacherPa ||
+    holderHealthClaims.length > 0 ||
+    Boolean(holderHealthPolicy.planName?.trim() || holderHealthPolicy.policyNumber?.trim());
+
   const visibleSectionOrder = useMemo(
     () =>
-      sectionOrder.filter((secId) =>
-        isTeacherPa ? secId !== 'buoni_pasto' : secId !== 'scuola_compensi'
-      ),
-    [sectionOrder, isTeacherPa]
+      sectionOrder.filter((secId) => {
+        if (isTeacherPa && secId === 'buoni_pasto') return false;
+        if (!isTeacherPa && secId === 'scuola_compensi') return false;
+        if (secId === 'sanita_metasalute' && !showHealthSection) return false;
+        return true;
+      }),
+    [sectionOrder, isTeacherPa, showHealthSection]
   );
 
   useEffect(() => {
@@ -1542,6 +1600,25 @@ export function WorkCareerView({
         icon: <Utensils className="w-4 h-4" />,
         iconSurfaceClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
       },
+      sanita_metasalute: {
+        title: `Assicurazione Sanitaria · ${holderHealthPolicy.providerName || 'MétaSalute'}`,
+        subtitle: (() => {
+          const openCnt = holderHealthClaims.filter((c) =>
+            WORK_HEALTH_OPEN_STATUSES.has(c.status)
+          ).length;
+          const parts = [
+            holderHealthPolicy.companyName || effectiveProfile.companyName || '',
+            holderHealthPolicy.planName || '',
+            holderHealthClaims.length > 0
+              ? `${holderHealthClaims.length} ${holderHealthClaims.length === 1 ? 'pratica' : 'pratiche'}${openCnt > 0 ? ` (${openCnt} ${openCnt === 1 ? 'aperta' : 'aperte'})` : ''}`
+              : 'Polizza, voucher e rimborsi sanitari',
+          ].filter(Boolean);
+          return parts.join(' · ');
+        })(),
+        count: holderHealthClaims.length > 0 ? holderHealthClaims.length : undefined,
+        icon: <HeartPulse className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
+      },
       scuola_compensi: {
         title: 'Compensi Accessori Scuola & Carta Docente',
         subtitle:
@@ -1606,6 +1683,11 @@ export function WorkCareerView({
       effectiveProfile.targetRetirementAge,
       yearFilteredPayslipSeries.length,
       yearFilteredOfficialCareerDocs.length,
+      holderHealthPolicy.providerName,
+      holderHealthPolicy.companyName,
+      holderHealthPolicy.planName,
+      holderHealthClaims,
+      effectiveProfile.companyName,
     ]
   );
 
@@ -4278,6 +4360,36 @@ export function WorkCareerView({
       );
     }
 
+    if (id === 'sanita_metasalute') {
+      return (
+        <section
+          id="lavoro-sanita"
+          key={id}
+          ref={getSectionRef(id)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
+        >
+          {renderSectionHeader(id)}
+          {!collapsed && (
+            <div className="p-3.5 sm:p-4">
+              <WorkHealthSection
+                holder={activeHolder}
+                companyName={effectiveProfile.companyName || savedProfile.companyName}
+                policy={holderHealthPolicy}
+                claims={holderHealthClaims}
+                selectedYear={selectedWorkYear}
+                cuContributions={healthCuContributions}
+                payslipMentionCount={healthPayslipMentionCount}
+                readOnly={readOnly}
+                onSavePolicy={onSaveHealthPolicy}
+                onUpsertClaim={onUpsertHealthClaim}
+                onDeleteClaim={onDeleteEntry}
+              />
+            </div>
+          )}
+        </section>
+      );
+    }
+
     // elenco_dati
     return (
       <section
@@ -5301,6 +5413,14 @@ export function WorkCareerView({
         }}
         onRequestDeleteRalYear={(yr) => setPendingDeleteRalYear(yr)}
         onOpenDocuments={onOpenDocuments}
+        showHealthSection={showHealthSection}
+        healthPolicy={holderHealthPolicy}
+        healthClaims={holderHealthClaims}
+        healthCuContributions={healthCuContributions}
+        healthPayslipMentionCount={healthPayslipMentionCount}
+        onSaveHealthPolicy={onSaveHealthPolicy}
+        onUpsertHealthClaim={onUpsertHealthClaim}
+        onDeleteHealthClaim={onDeleteEntry}
       />
 
       <div className="hidden md:block space-y-5">

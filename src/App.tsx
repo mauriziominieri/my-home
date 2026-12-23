@@ -134,6 +134,8 @@ import {
   VmcDayRecord,
   WaterBillRecord,
   WorkCareerProfile,
+  WorkHealthClaimRecord,
+  WorkHealthPolicyInfo,
   WorkHolderId,
   WorkLockableProfileField,
   WorkPayslipEntry,
@@ -802,7 +804,13 @@ function diffHomeArticleFields(
     } else if (isLavoroRecord) {
       changedFields.push('manualExtractText');
       changedDetails.push(
-        docId.startsWith('lavoro_profile_') ? 'Profilo lavoro/pensione aggiornato' : 'Dati cedolino aggiornati'
+        docId.startsWith('lavoro_profile_')
+          ? 'Profilo lavoro/pensione aggiornato'
+          : docId.startsWith('lavoro_health_policy_')
+            ? 'Polizza sanitaria aggiornata'
+            : docId.startsWith('lavoro_health_claim_')
+              ? 'Pratica sanitaria aggiornata'
+              : 'Dati cedolino aggiornati'
       );
     } else if (docId === MAPPA_DOC_ID || next.room === SYSTEM_ROOM_MAPPA) {
       changedFields.push('manualExtractText');
@@ -1073,6 +1081,15 @@ import {
   workPayslipToArticlePayload,
   workProfileToArticlePayload,
 } from './utils/workCareerStore';
+import {
+  articleToWorkHealthClaim,
+  articleToWorkHealthPolicy,
+  buildWorkHealthClaimDocId,
+  getWorkHealthPolicyDocId,
+  isWorkHealthClaimArticle,
+  workHealthClaimToArticlePayload,
+  workHealthPolicyToArticlePayload,
+} from './utils/workHealthStore';
 import { VintedView } from './components/VintedView';
 import { PasticciView } from './components/PasticciView';
 import {
@@ -9525,6 +9542,22 @@ export default function App() {
     await handleUpdateArticle(docId, workProfileToArticlePayload(effectiveProfile));
   }
 
+  async function handleSaveWorkHealthPolicy(policy: WorkHealthPolicyInfo) {
+    const docId = getWorkHealthPolicyDocId(policy.holder);
+    await handleUpdateArticle(docId, workHealthPolicyToArticlePayload(policy));
+  }
+
+  async function handleUpsertWorkHealthClaim(
+    claim: Omit<WorkHealthClaimRecord, 'id'>,
+    existingId?: string
+  ) {
+    const targetId =
+      existingId && /^[a-zA-Z0-9_-]+$/.test(existingId)
+        ? existingId
+        : buildWorkHealthClaimDocId(claim.holder);
+    await handleUpdateArticle(targetId, workHealthClaimToArticlePayload(claim));
+  }
+
   async function handleUpsertWorkPayslip(
     entry: Omit<WorkPayslipEntry, 'id'>,
     existingId?: string,
@@ -10641,6 +10674,33 @@ export default function App() {
 
   const workProfiles = workProfileResolution.profiles;
   const workProfileLocks = workProfileResolution.locks;
+  const workHealthPolicies = useMemo<Record<WorkHolderId, WorkHealthPolicyInfo>>(
+    () => ({
+      maurizio: articleToWorkHealthPolicy(
+        homeArticles.find(
+          (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkHealthPolicyDocId('maurizio')
+        ),
+        'maurizio',
+        workProfiles.maurizio.companyName
+      ),
+      roberta: articleToWorkHealthPolicy(
+        homeArticles.find(
+          (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkHealthPolicyDocId('roberta')
+        ),
+        'roberta',
+        workProfiles.roberta.companyName
+      ),
+    }),
+    [homeArticles, workProfiles.maurizio.companyName, workProfiles.roberta.companyName]
+  );
+  const workHealthClaims = useMemo<WorkHealthClaimRecord[]>(
+    () =>
+      homeArticles
+        .filter((a) => isWorkHealthClaimArticle(a))
+        .map(articleToWorkHealthClaim)
+        .filter((x): x is WorkHealthClaimRecord => Boolean(x)),
+    [homeArticles]
+  );
   const latestMealVoucherInfo = useMemo(
     () => resolveLatestMealVoucherUnitEur(workPayslips, workProfiles),
     [workPayslips, workProfiles]
@@ -13045,6 +13105,10 @@ export default function App() {
               onSignIn={handleSignIn}
               onSaveProfile={handleSaveWorkProfile}
               onUpsertPayslip={handleUpsertWorkPayslip}
+              healthPolicies={workHealthPolicies}
+              healthClaims={workHealthClaims}
+              onSaveHealthPolicy={handleSaveWorkHealthPolicy}
+              onUpsertHealthClaim={handleUpsertWorkHealthClaim}
               onDeleteEntry={handleDeleteArticle}
               onDeleteSourceDocument={handleDeleteLinkedDocument}
               onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}

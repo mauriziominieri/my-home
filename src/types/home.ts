@@ -879,6 +879,62 @@ export interface WorkCareerProfile {
   ralHistory: WorkRalHistoryItem[];
 }
 
+export type WorkHealthCategory =
+  | 'visita'
+  | 'diagnostica'
+  | 'odontoiatria'
+  | 'occhiali'
+  | 'fisioterapia'
+  | 'ricovero'
+  | 'prevenzione'
+  | 'ticket_ssn'
+  | 'altro';
+
+export type WorkHealthClaimType = 'diretta' | 'rimborso' | 'voucher' | 'prevenzione' | 'altro';
+
+export type WorkHealthClaimStatus =
+  | 'bozza'
+  | 'inviata'
+  | 'approvata'
+  | 'rimborsata'
+  | 'rifiutata'
+  | 'scaduta';
+
+export interface WorkHealthPolicyInfo {
+  holder: WorkHolderId;
+  providerName: string;
+  companyName: string;
+  planName: string;
+  policyNumber?: string;
+  memberCode?: string;
+  validUntil?: string;
+  annualCeilingEur?: number;
+  familyCovered: boolean;
+  dependentsNote?: string;
+  portalUrl?: string;
+  phoneNumber?: string;
+  notes?: string;
+  updatedAtMs?: number;
+}
+
+export interface WorkHealthClaimRecord {
+  id: string;
+  holder: WorkHolderId;
+  date: string;
+  title: string;
+  category: WorkHealthCategory;
+  claimType: WorkHealthClaimType;
+  status: WorkHealthClaimStatus;
+  beneficiary?: string;
+  providerStructure?: string;
+  practiceCode?: string;
+  totalCostEur: number;
+  reimbursedEur: number;
+  franchigiaEur?: number;
+  notes?: string;
+  updatedAtMs?: number;
+}
+
 export interface WorkPayslipFixedElement {
   label: string;
   amountEur: number;

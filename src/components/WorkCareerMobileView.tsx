@@ -75,8 +75,10 @@ import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
+import { WorkHealthCuContribution, WorkHealthSection } from './WorkHealthSection';
+import { WorkHealthClaimRecord, WorkHealthPolicyInfo } from '../types/home';
 
-export type WorkMobileTab = 'riepilogo' | 'grafici' | 'archivio' | 'pensione';
+export type WorkMobileTab = 'riepilogo' | 'sanita' | 'grafici' | 'archivio' | 'pensione';
 export type WorkPayslipSortKey = 'period' | 'net_pay';
 
 type MobileWorkLayoutMode = 'grid' | 'list';
@@ -393,6 +395,17 @@ export interface WorkCareerMobileViewProps {
   }) => void;
   onRequestDeleteRalYear: (year: number) => void;
   onOpenDocuments?: () => void;
+  showHealthSection?: boolean;
+  healthPolicy?: WorkHealthPolicyInfo;
+  healthClaims?: WorkHealthClaimRecord[];
+  healthCuContributions?: WorkHealthCuContribution[];
+  healthPayslipMentionCount?: number;
+  onSaveHealthPolicy?: (policy: WorkHealthPolicyInfo) => Promise<void>;
+  onUpsertHealthClaim?: (
+    claim: Omit<WorkHealthClaimRecord, 'id'>,
+    existingId?: string
+  ) => Promise<void>;
+  onDeleteHealthClaim?: (claimId: string) => Promise<void>;
 }
 
 interface WorkKpiCardConfig {
@@ -537,6 +550,14 @@ export function WorkCareerMobileView({
   onRequestDeletePayslip,
   onRequestDeleteRalYear,
   onOpenDocuments,
+  showHealthSection = false,
+  healthPolicy,
+  healthClaims = [],
+  healthCuContributions = [],
+  healthPayslipMentionCount = 0,
+  onSaveHealthPolicy,
+  onUpsertHealthClaim,
+  onDeleteHealthClaim,
 }: WorkCareerMobileViewProps) {
   const [activeTab, setActiveTab] = useState<WorkMobileTab>('riepilogo');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1147,6 +1168,15 @@ export function WorkCareerMobileView({
 
   const tabs: Array<{ id: WorkMobileTab; label: string }> = [
     { id: 'riepilogo', label: 'Riepilogo' },
+    ...(showHealthSection && healthPolicy
+      ? [
+          {
+            id: 'sanita' as WorkMobileTab,
+            label:
+              healthClaims.length > 0 ? `Sanità (${healthClaims.length})` : 'Sanità · MétaSalute',
+          },
+        ]
+      : []),
     { id: 'grafici', label: 'Grafici' },
     { id: 'archivio', label: `Archivio (${yearFilteredPayslipSeries.length})` },
     { id: 'pensione', label: 'Pensione' },
@@ -1524,11 +1554,13 @@ export function WorkCareerMobileView({
               {formatCedolinoHolderLabel(activeHolder)} ·{' '}
               {activeTab === 'riepilogo'
                 ? 'Riepilogo'
-                : activeTab === 'grafici'
-                  ? 'Grafici'
-                  : activeTab === 'archivio'
-                    ? 'Archivio'
-                    : 'Pensione'}
+                : activeTab === 'sanita'
+                  ? 'Sanità'
+                  : activeTab === 'grafici'
+                    ? 'Grafici'
+                    : activeTab === 'archivio'
+                      ? 'Archivio'
+                      : 'Pensione'}
             </span>
             <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
           </button>
@@ -1967,6 +1999,26 @@ export function WorkCareerMobileView({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== TAB SANITÀ · MÉTASALUTE ==================== */}
+      {activeTab === 'sanita' && healthPolicy && (
+        <div className="space-y-3.5">
+          <WorkHealthSection
+            holder={activeHolder}
+            companyName={effectiveProfile.companyName || savedProfile.companyName}
+            policy={healthPolicy}
+            claims={healthClaims}
+            selectedYear={selectedWorkYear}
+            cuContributions={healthCuContributions}
+            payslipMentionCount={healthPayslipMentionCount}
+            readOnly={readOnly}
+            compactMobile
+            onSavePolicy={onSaveHealthPolicy}
+            onUpsertClaim={onUpsertHealthClaim}
+            onDeleteClaim={onDeleteHealthClaim}
+          />
         </div>
       )}
 
