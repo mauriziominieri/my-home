@@ -292,6 +292,27 @@ interface DocumentsViewProps {
 
 export type OriginKey = 'documenti' | 'lavoro' | 'identita' | 'ricerche' | 'macchina' | 'bollette';
 export type OriginFilter = 'all' | OriginKey | 'non_bollette' | 'periodici';
+type ManualDocumentSection = 'auto' | 'documenti' | 'identita' | 'lavoro' | 'macchina';
+
+const MANUAL_SECTION_OPTIONS: Array<{ value: ManualDocumentSection; label: string }> = [
+  { value: 'auto', label: 'Automatica (in base al contenuto)' },
+  { value: 'documenti', label: 'Casa & Mutuo' },
+  { value: 'identita', label: 'Identità & Anagrafe' },
+  { value: 'lavoro', label: 'Cedolini & CU' },
+  { value: 'macchina', label: 'Auto' },
+];
+
+function parseManualSectionRef(
+  ref?: string | null
+): Exclude<ManualDocumentSection, 'auto'> | null {
+  if (!ref) return null;
+  const m = /^SEC:(documenti|identita|lavoro|macchina)$/i.exec(ref.trim());
+  return m ? (m[1].toLowerCase() as Exclude<ManualDocumentSection, 'auto'>) : null;
+}
+
+function buildManualSectionRef(section: Exclude<ManualDocumentSection, 'auto'>): string {
+  return `SEC:${section}`;
+}
 type ViewMode = 'list' | 'grid';
 export type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'date_desc';
 export type SortDirection = 'asc' | 'desc';
@@ -952,6 +973,7 @@ export function DocumentsView({
   const [provider, setProvider] = useState('');
   const [referenceCode, setReferenceCode] = useState('');
   const [preservedInternalRef, setPreservedInternalRef] = useState('');
+  const [sectionOverride, setSectionOverride] = useState<ManualDocumentSection>('auto');
   const [linkedResearchId, setLinkedResearchId] = useState('');
   const [linkedDocType, setLinkedDocType] = useState<ArticleAttachmentType>('manuale');
   const [productPickerOpen, setProductPickerOpen] = useState(false);
@@ -1590,6 +1612,7 @@ export function DocumentsView({
     setProvider('');
     setReferenceCode('');
     setPreservedInternalRef('');
+    setSectionOverride('auto');
     setLinkedResearchId('');
     setLinkedDocType('manuale');
     setProductPickerOpen(false);
@@ -1851,20 +1874,30 @@ export function DocumentsView({
     const parsedResearch = parseResearchDocumentRef(doc.referenceCode);
     const parsedCar = parseCarDocumentRef(doc.referenceCode);
     const parsedArt = parseArticleDocumentRef(doc.referenceCode);
+    const parsedManualSection = parseManualSectionRef(doc.referenceCode);
     if (parsedResearch) {
       setLinkedResearchId(parsedResearch.researchId);
       setLinkedDocType(parsedResearch.docType || 'manuale');
       setPreservedInternalRef('');
+      setSectionOverride('auto');
       setReferenceCode('');
-    } else if (parsedCar || parsedArt || /^(RES|AUTO|ART|REC):/i.test(doc.referenceCode || '')) {
+    } else if (parsedManualSection) {
+      setLinkedResearchId('');
+      setLinkedDocType('manuale');
+      setPreservedInternalRef('');
+      setSectionOverride(parsedManualSection);
+      setReferenceCode('');
+    } else if (parsedCar || parsedArt || /^(RES|AUTO|ART|REC|SEC):/i.test(doc.referenceCode || '')) {
       setLinkedResearchId('');
       setLinkedDocType('manuale');
       setPreservedInternalRef(doc.referenceCode || '');
+      setSectionOverride('auto');
       setReferenceCode('');
     } else {
       setLinkedResearchId('');
       setLinkedDocType('manuale');
       setPreservedInternalRef('');
+      setSectionOverride('auto');
       setReferenceCode(doc.referenceCode || '');
     }
     setProductPickerOpen(false);
@@ -2497,7 +2530,7 @@ export function DocumentsView({
         !isCedolinoSubmit && linkedResearchId
           ? researchesMap.get(linkedResearchId)
           : undefined;
-      const cleanManualRef = /^(RES|AUTO|ART|REC):/i.test(referenceCode.trim())
+      const cleanManualRef = /^(RES|AUTO|ART|REC|SEC):/i.test(referenceCode.trim())
         ? ''
         : referenceCode.trim().slice(0, 80);
       const cedolinoHolderForSubmit = isCedolinoSubmit
@@ -2515,7 +2548,9 @@ export function DocumentsView({
         ? buildRecurringDocumentRef('cedolino', cedolinoHolderForSubmit)
         : linkedResearchId
           ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
-          : cleanManualRef || preservedInternalRef || detectedOfficialCareerRef || undefined;
+          : sectionOverride !== 'auto'
+            ? buildManualSectionRef(sectionOverride)
+            : cleanManualRef || preservedInternalRef || detectedOfficialCareerRef || undefined;
       let effectiveProviderInput = provider.trim();
       let effectiveIssueDate = issueDate.trim().slice(0, 20) || undefined;
       let effectiveExpiryDate = isCedolinoSubmit
@@ -4397,6 +4432,44 @@ export function DocumentsView({
       };
     }
 
+    const manualSection = parseManualSectionRef(doc.referenceCode);
+    if (manualSection === 'identita') {
+      return {
+        key: 'identita',
+        label: 'Identità & Anagrafe',
+        detail: 'Documento personale',
+        groupKey: 'identita',
+        groupTitle: 'Identità & Anagrafe',
+      };
+    }
+    if (manualSection === 'lavoro') {
+      return {
+        key: 'lavoro',
+        label: 'Cedolini & CU',
+        detail: 'Documento lavoro',
+        groupKey: 'lavoro:cedolini',
+        groupTitle: 'Cedolini & CU',
+      };
+    }
+    if (manualSection === 'macchina') {
+      return {
+        key: 'macchina',
+        label: `Auto ${carPlate}`,
+        detail: 'Documento veicolo',
+        groupKey: `car:${carPlate}`,
+        groupTitle: `Auto ${carPlate}`,
+      };
+    }
+    if (manualSection === 'documenti') {
+      return {
+        key: 'documenti',
+        label: 'Casa & Mutuo',
+        detail: '',
+        groupKey: 'house',
+        groupTitle: 'Casa & Mutuo',
+      };
+    }
+
     const carRef = parseCarDocumentRef(doc.referenceCode);
     if (carRef || isCarLinkedDocument(doc, carPlate)) {
       const slot =
@@ -4447,7 +4520,7 @@ export function DocumentsView({
     if (
       recRefId === 'anpr_certificati' ||
       (!/^(RES|AUTO|ART):/i.test((doc.referenceCode || '').trim()) &&
-        /\banpr\b|certificat[oi]\s*(?:anagrafic|di\s*residenza|contestual|di\s*nascita|di\s*matrimonio|di\s*cittadinanza|di\s*esistenza|cumulativ)|stato\s*di\s*famiglia|carta\s*(?:d['’]?\s*)?identit|\bcie\b|passaport|tessera\s*sanitaria|codice\s*fiscale|patente\s*(?:di\s*guida)?/.test(
+        /\banpr\b|certificat[oi]\s*(?:anagrafic|di\s*residenza|contestual|di\s*nascita|di\s*matrimonio|di\s*cittadinanza|di\s*esistenza|cumulativ)|stato\s*di\s*famiglia|carta\s*(?:d['’]?\s*)?identit|\bcie\b|passaport|tessera\s*sanitaria|codice\s*fiscale|patente\s*(?:di\s*guida)?|idoneit[a]\s*(?:alla\s*mansione|lavorativ|dator)|giudizio\s*di\s*idoneit/.test(
           idHay
         ))
     ) {
@@ -6778,7 +6851,8 @@ export function DocumentsView({
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
                 !doc.referenceCode.startsWith('AUTO:') &&
-                !doc.referenceCode.startsWith('REC:')
+                !doc.referenceCode.startsWith('REC:') &&
+                !doc.referenceCode.startsWith('SEC:')
                   ? doc.referenceCode
                   : '';
               const rawScopedTitle =
@@ -7053,7 +7127,8 @@ export function DocumentsView({
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
                 !doc.referenceCode.startsWith('AUTO:') &&
-                !doc.referenceCode.startsWith('REC:')
+                !doc.referenceCode.startsWith('REC:') &&
+                !doc.referenceCode.startsWith('SEC:')
                   ? doc.referenceCode
                   : '';
 
@@ -7465,7 +7540,8 @@ export function DocumentsView({
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
                 !doc.referenceCode.startsWith('AUTO:') &&
-                !doc.referenceCode.startsWith('REC:')
+                !doc.referenceCode.startsWith('REC:') &&
+                !doc.referenceCode.startsWith('SEC:')
                   ? doc.referenceCode
                   : '';
 
@@ -10295,6 +10371,32 @@ export function DocumentsView({
                             </select>
                           </div>
                         </div>
+
+                        {!linkedResearchId && (
+                          <div className="px-3.5 py-2.5 flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              <FolderOpen className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">
+                                Sezione archivio
+                              </label>
+                              <select
+                                value={sectionOverride}
+                                onChange={(e) =>
+                                  setSectionOverride(e.target.value as ManualDocumentSection)
+                                }
+                                className="w-full min-h-[34px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                              >
+                                {MANUAL_SECTION_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="px-3.5 py-2.5">
                           <label className="block text-[11px] font-medium text-slate-500 dark:text-stone-400">

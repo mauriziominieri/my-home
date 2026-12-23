@@ -1333,6 +1333,45 @@ export function WorkHealthSection({
               </div>
             </div>
 
+            {/* Cosa dire ai medici */}
+            <div className="rounded-xl border border-sky-200/85 dark:border-sky-500/30 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+              <div className="min-w-0 space-y-1">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Stethoscope className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Cosa dire ai medici</span>
+                </div>
+                <p className="text-[11.5px] leading-relaxed text-slate-700 dark:text-slate-200 italic">
+                  «Sono iscritto al fondo sanitario Metasalute e devo richiedere il rimborso della
+                  prestazione. Potrebbe rilasciarmi una fattura intestata a me, con la descrizione
+                  specifica della prestazione effettuata, e il relativo referto o documentazione
+                  clinica?»
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy(
+                    'doctorScript',
+                    'Sono iscritto al fondo sanitario Metasalute e devo richiedere il rimborso della prestazione. Potrebbe rilasciarmi una fattura intestata a me, con la descrizione specifica della prestazione effettuata, e il relativo referto o documentazione clinica?'
+                  )
+                }
+                className="min-h-[34px] px-3 rounded-lg border border-sky-300/80 dark:border-sky-500/40 bg-white/95 dark:bg-slate-800/90 text-sky-800 dark:text-sky-200 text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-sky-100/70 dark:hover:bg-sky-900/40 shrink-0 self-start transition-colors"
+                title="Copia frase da dire ai medici"
+              >
+                {copiedToken === 'doctorScript' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Copiata</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 opacity-75" />
+                    <span>Copia</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             <div className="grid sm:grid-cols-3 gap-2.5">
               {QUICK_GUIDE_ITEMS.map((item) => (
                 <div

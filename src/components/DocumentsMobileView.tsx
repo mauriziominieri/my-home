@@ -1711,7 +1711,8 @@ export function DocumentsMobileView({
       !doc.referenceCode.startsWith('ART:') &&
       !doc.referenceCode.startsWith('RES:') &&
       !doc.referenceCode.startsWith('AUTO:') &&
-      !doc.referenceCode.startsWith('REC:')
+      !doc.referenceCode.startsWith('REC:') &&
+      !doc.referenceCode.startsWith('SEC:')
         ? doc.referenceCode
         : '';
     const rawScopedTitle =
