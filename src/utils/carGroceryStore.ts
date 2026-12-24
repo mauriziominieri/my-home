@@ -3703,6 +3703,293 @@ export function mergeGroceryStatMaps(
   return out;
 }
 
+function areStringArraysEqual(a?: string[], b?: string[]): boolean {
+  const aa = a ?? [];
+  const bb = b ?? [];
+  if (aa.length !== bb.length) return false;
+  for (let i = 0; i < aa.length; i += 1) {
+    if (aa[i] !== bb[i]) return false;
+  }
+  return true;
+}
+
+function mergeNumericRecord3Way(
+  baseMap: Record<string, number> | undefined,
+  localMap: Record<string, number> | undefined,
+  remoteMap: Record<string, number> | undefined,
+  activeKeySet: Set<string>,
+  additiveOnly: boolean
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (remoteMap) {
+    for (const [k, v] of Object.entries(remoteMap)) {
+      if (activeKeySet.has(k) && typeof v === 'number' && Number.isFinite(v)) {
+        out[k] = v;
+      }
+    }
+  }
+  if (additiveOnly) {
+    if (localMap) {
+      for (const [k, v] of Object.entries(localMap)) {
+        if (activeKeySet.has(k) && out[k] === undefined && typeof v === 'number' && Number.isFinite(v)) {
+          out[k] = v;
+        }
+      }
+    }
+    return out;
+  }
+  const allKeys = new Set<string>([
+    ...Object.keys(baseMap ?? {}),
+    ...Object.keys(localMap ?? {}),
+  ]);
+  for (const k of allKeys) {
+    const baseVal = baseMap?.[k];
+    const localVal = localMap?.[k];
+    if (baseVal === localVal) continue;
+    if (localVal === undefined) {
+      delete out[k];
+    } else if (activeKeySet.has(k) && typeof localVal === 'number' && Number.isFinite(localVal)) {
+      out[k] = localVal;
+    }
+  }
+  return out;
+}
+
+function mergeKeyedArray3Way<T extends { id: string }>(
+  baseItems: T[] | undefined,
+  localItems: T[] | undefined,
+  remoteItems: T[] | undefined,
+  additiveOnly: boolean
+): T[] {
+  const baseList = baseItems ?? [];
+  const localList = localItems ?? [];
+  const remoteList = remoteItems ?? [];
+
+  if (additiveOnly) {
+    const seen = new Set(remoteList.map((item) => item.id));
+    const merged = [...remoteList];
+    for (const item of localList) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }
+
+  const baseById = new Map<string, T>(baseList.map((item) => [item.id, item]));
+  const localById = new Map<string, T>(localList.map((item) => [item.id, item]));
+
+  const removedIds = new Set<string>();
+  for (const id of baseById.keys()) {
+    if (!localById.has(id)) {
+      removedIds.add(id);
+    }
+  }
+
+  const result: T[] = [];
+  const placedIds = new Set<string>();
+
+  for (const rItem of remoteList) {
+    if (removedIds.has(rItem.id)) continue;
+    const bItem = baseById.get(rItem.id);
+    const lItem = localById.get(rItem.id);
+    if (lItem && (!bItem || JSON.stringify(bItem) !== JSON.stringify(lItem))) {
+      result.push(lItem);
+    } else {
+      result.push(rItem);
+    }
+    placedIds.add(rItem.id);
+  }
+
+  for (const lItem of localList) {
+    if (placedIds.has(lItem.id)) continue;
+    if (!baseById.has(lItem.id)) {
+      result.push(lItem);
+      placedIds.add(lItem.id);
+    }
+  }
+
+  return result;
+}
+
+export function mergeGroceryShoppingListStates(
+  base: GroceryShoppingListCloudState | null | undefined,
+  local: GroceryShoppingListCloudState,
+  remote: GroceryShoppingListCloudState | null | undefined
+): GroceryShoppingListCloudState {
+  const nowTs = Date.now();
+
+  if (!remote) {
+    const cleanIds = sanitizeShoppingListIds(local.ids);
+    const cleanQuick = sanitizeQuickGroceryItems(local.quickItems);
+    const cleanIdSet = new Set(cleanIds);
+    const activeKeySet = new Set<string>([...cleanIds, ...cleanQuick.map((q) => q.id)]);
+    const variantSelections = sanitizeGroceryVariantSelections(local.variantSelections);
+    const prunedVariants: Record<string, string[]> = {};
+    for (const [pid, vids] of Object.entries(variantSelections)) {
+      if (!cleanIdSet.has(pid)) continue;
+      prunedVariants[pid] = vids;
+      for (const vid of vids) activeKeySet.add(buildVariantSelectionKey(pid, vid));
+    }
+    const quantities = mergeNumericRecord3Way(undefined, sanitizeGroceryQuantities(local.quantities), undefined, activeKeySet, true);
+    const variantQuantities = mergeNumericRecord3Way(undefined, sanitizeGroceryQuantities(local.variantQuantities), undefined, activeKeySet, true);
+    const pieceCounts = mergeNumericRecord3Way(undefined, sanitizeGroceryPieceCounts(local.pieceCounts), undefined, activeKeySet, true);
+    const weighedPrices = mergeNumericRecord3Way(undefined, sanitizeGroceryWeighedPrices(local.weighedPrices), undefined, activeKeySet, true);
+    const cartItems = sanitizeCartGroceryItems(local.cartItems);
+    return {
+      ids: cleanIds,
+      quickItems: cleanQuick,
+      ...(Object.keys(prunedVariants).length > 0 ? { variantSelections: prunedVariants } : {}),
+      ...(Object.keys(variantQuantities).length > 0 ? { variantQuantities } : {}),
+      ...(Object.keys(quantities).length > 0 ? { quantities } : {}),
+      ...(Object.keys(pieceCounts).length > 0 ? { pieceCounts } : {}),
+      ...(Object.keys(weighedPrices).length > 0 ? { weighedPrices } : {}),
+      ...(cartItems.length > 0 ? { cartItems } : {}),
+      updatedAt: Math.max(nowTs, local.updatedAt || 0),
+      ...(local.purchaseCounts && Object.keys(local.purchaseCounts).length > 0
+        ? { purchaseCounts: sanitizeGroceryStatMap(local.purchaseCounts) }
+        : {}),
+      ...(local.lastBoughtAt && Object.keys(local.lastBoughtAt).length > 0
+        ? { lastBoughtAt: sanitizeGroceryStatMap(local.lastBoughtAt) }
+        : {}),
+      ...(local.lastTouchedAt && Object.keys(local.lastTouchedAt).length > 0
+        ? { lastTouchedAt: sanitizeGroceryStatMap(local.lastTouchedAt) }
+        : {}),
+      ...(local.lastEvent ? { lastEvent: local.lastEvent } : {}),
+    };
+  }
+
+  // Without a prior cloud base snapshot, never delete existing DB entries.
+  const additiveOnly = !base;
+  const baseIds = new Set(base?.ids ?? []);
+  const localIdsList = sanitizeShoppingListIds(local.ids);
+  const localIdsSet = new Set(localIdsList);
+  const remoteIdsList = sanitizeShoppingListIds(remote.ids);
+
+  let mergedIds: string[];
+  if (additiveOnly) {
+    mergedIds = sanitizeShoppingListIds([...remoteIdsList, ...localIdsList]);
+  } else {
+    const removedIds = new Set<string>();
+    for (const id of baseIds) {
+      if (!localIdsSet.has(id)) removedIds.add(id);
+    }
+    const addedIds = localIdsList.filter((id) => !baseIds.has(id));
+    mergedIds = sanitizeShoppingListIds([
+      ...remoteIdsList.filter((id) => !removedIds.has(id)),
+      ...addedIds,
+    ]);
+  }
+
+  const mergedQuick = sanitizeQuickGroceryItems(
+    mergeKeyedArray3Way(
+      sanitizeQuickGroceryItems(base?.quickItems),
+      sanitizeQuickGroceryItems(local.quickItems),
+      sanitizeQuickGroceryItems(remote.quickItems),
+      additiveOnly
+    )
+  );
+
+  const mergedIdSet = new Set(mergedIds);
+  const activeKeySet = new Set<string>([...mergedIds, ...mergedQuick.map((q) => q.id)]);
+
+  const baseVars = sanitizeGroceryVariantSelections(base?.variantSelections);
+  const localVars = sanitizeGroceryVariantSelections(local.variantSelections);
+  const remoteVars = sanitizeGroceryVariantSelections(remote.variantSelections);
+  const mergedVariants: Record<string, string[]> = {};
+  const allVarPids = new Set<string>([
+    ...Object.keys(remoteVars),
+    ...Object.keys(localVars),
+    ...Object.keys(baseVars),
+  ]);
+  for (const pid of allVarPids) {
+    if (!mergedIdSet.has(pid)) continue;
+    const bList = baseVars[pid] ?? [];
+    const lList = localVars[pid] ?? [];
+    const rList = remoteVars[pid] ?? [];
+    let nextList: string[];
+    if (additiveOnly) {
+      nextList = Array.from(new Set([...rList, ...lList]));
+    } else if (areStringArraysEqual(bList, lList)) {
+      nextList = rList;
+    } else {
+      const bSet = new Set(bList);
+      const lSet = new Set(lList);
+      const removed = new Set(bList.filter((v) => !lSet.has(v)));
+      const added = lList.filter((v) => !bSet.has(v));
+      nextList = Array.from(new Set([...rList.filter((v) => !removed.has(v)), ...added]));
+    }
+    if (nextList.length > 0) {
+      mergedVariants[pid] = nextList;
+      for (const vid of nextList) {
+        activeKeySet.add(buildVariantSelectionKey(pid, vid));
+      }
+    }
+  }
+
+  const mergedQuantities = mergeNumericRecord3Way(
+    sanitizeGroceryQuantities(base?.quantities),
+    sanitizeGroceryQuantities(local.quantities),
+    sanitizeGroceryQuantities(remote.quantities),
+    activeKeySet,
+    additiveOnly
+  );
+  const mergedVariantQuantities = mergeNumericRecord3Way(
+    sanitizeGroceryQuantities(base?.variantQuantities),
+    sanitizeGroceryQuantities(local.variantQuantities),
+    sanitizeGroceryQuantities(remote.variantQuantities),
+    activeKeySet,
+    additiveOnly
+  );
+  const mergedPieceCounts = mergeNumericRecord3Way(
+    sanitizeGroceryPieceCounts(base?.pieceCounts),
+    sanitizeGroceryPieceCounts(local.pieceCounts),
+    sanitizeGroceryPieceCounts(remote.pieceCounts),
+    activeKeySet,
+    additiveOnly
+  );
+  const mergedWeighedPrices = mergeNumericRecord3Way(
+    sanitizeGroceryWeighedPrices(base?.weighedPrices),
+    sanitizeGroceryWeighedPrices(local.weighedPrices),
+    sanitizeGroceryWeighedPrices(remote.weighedPrices),
+    activeKeySet,
+    additiveOnly
+  );
+  const mergedCart = sanitizeCartGroceryItems(
+    mergeKeyedArray3Way(
+      sanitizeCartGroceryItems(base?.cartItems),
+      sanitizeCartGroceryItems(local.cartItems),
+      sanitizeCartGroceryItems(remote.cartItems),
+      additiveOnly
+    )
+  );
+
+  const purchaseCounts = mergeGroceryStatMaps(remote.purchaseCounts, local.purchaseCounts);
+  const lastBoughtAt = mergeGroceryStatMaps(remote.lastBoughtAt, local.lastBoughtAt);
+  const lastTouchedAt = mergeGroceryStatMaps(remote.lastTouchedAt, local.lastTouchedAt);
+  const nextUpdatedAt = Math.max(nowTs, (remote.updatedAt || 0) + 1);
+  const lastEvent = local.lastEvent ?? remote.lastEvent;
+
+  return {
+    ids: mergedIds,
+    quickItems: mergedQuick,
+    ...(Object.keys(mergedVariants).length > 0 ? { variantSelections: mergedVariants } : {}),
+    ...(Object.keys(mergedVariantQuantities).length > 0
+      ? { variantQuantities: mergedVariantQuantities }
+      : {}),
+    ...(Object.keys(mergedQuantities).length > 0 ? { quantities: mergedQuantities } : {}),
+    ...(Object.keys(mergedPieceCounts).length > 0 ? { pieceCounts: mergedPieceCounts } : {}),
+    ...(Object.keys(mergedWeighedPrices).length > 0 ? { weighedPrices: mergedWeighedPrices } : {}),
+    ...(mergedCart.length > 0 ? { cartItems: mergedCart } : {}),
+    updatedAt: nextUpdatedAt,
+    ...(Object.keys(purchaseCounts).length > 0 ? { purchaseCounts } : {}),
+    ...(Object.keys(lastBoughtAt).length > 0 ? { lastBoughtAt } : {}),
+    ...(Object.keys(lastTouchedAt).length > 0 ? { lastTouchedAt } : {}),
+    ...(lastEvent ? { lastEvent } : {}),
+  };
+}
+
 export function sanitizeShoppingListIds(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();

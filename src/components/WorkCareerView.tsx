@@ -22,6 +22,7 @@ import {
   ArrowDown,
   ArrowUp,
   Award,
+  BadgePercent,
   BarChart3,
   BookOpen,
   Briefcase,
@@ -37,6 +38,7 @@ import {
   Eye,
   FileText,
   FileUp,
+  Gift,
   GraduationCap,
   GripVertical,
   HeartPulse,
@@ -67,10 +69,13 @@ import {
   WorkPayslipLineItem,
   WorkProfileFieldLock,
   WorkRalHistoryItem,
+  WorkWelfareConfig,
+  WorkWelfareEntry,
 } from '../types/home';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 import {
   detectPayslipHolderFromText,
+  extractMonthAndYearFromDoc,
   formatCedolinoHolderLabel,
   getCedolinoHolder,
   getOfficialCareerDocKind,
@@ -111,6 +116,9 @@ import { SwipeableSheet } from './SwipeableSheet';
 import { WorkCareerMobileView } from './WorkCareerMobileView';
 import { WorkHealthCuContribution, WorkHealthSection } from './WorkHealthSection';
 import { defaultWorkHealthPolicy, WORK_HEALTH_OPEN_STATUSES } from '../utils/workHealthStore';
+import { WorkBenefitsSection } from './WorkBenefitsSection';
+import { WorkWelfareSection } from './WorkWelfareSection';
+import { defaultWorkWelfareConfig } from '../utils/workWelfareStore';
 
 interface WorkCareerViewProps {
   profiles: Record<WorkHolderId, WorkCareerProfile>;
@@ -151,6 +159,14 @@ interface WorkCareerViewProps {
     claim: Omit<WorkHealthClaimRecord, 'id'>,
     existingId?: string
   ) => Promise<void>;
+  welfareConfigs?: Record<WorkHolderId, WorkWelfareConfig>;
+  welfareEntries?: WorkWelfareEntry[];
+  onSaveWelfareConfig?: (config: WorkWelfareConfig) => Promise<void>;
+  onUpsertWelfareEntry?: (
+    entry: Omit<WorkWelfareEntry, 'id'>,
+    existingId?: string
+  ) => Promise<void>;
+  onDeleteWelfareEntry?: (id: string) => Promise<void>;
 }
 
 type WorkSectionId =
@@ -159,6 +175,8 @@ type WorkSectionId =
   | 'andamento_mensile'
   | 'buoni_pasto'
   | 'sanita_metasalute'
+  | 'welfare_epassi'
+  | 'benefits_sconti'
   | 'scuola_compensi'
   | 'crescita_annuale'
   | 'radiografia_busta'
@@ -193,6 +211,8 @@ const DEFAULT_WORK_SECTION_ORDER: readonly WorkSectionId[] = [
   'andamento_mensile',
   'buoni_pasto',
   'sanita_metasalute',
+  'welfare_epassi',
+  'benefits_sconti',
   'scuola_compensi',
   'crescita_annuale',
   'radiografia_busta',
@@ -246,6 +266,11 @@ export function WorkCareerView({
   healthClaims = [],
   onSaveHealthPolicy,
   onUpsertHealthClaim,
+  welfareConfigs,
+  welfareEntries = [],
+  onSaveWelfareConfig,
+  onUpsertWelfareEntry,
+  onDeleteWelfareEntry,
 }: WorkCareerViewProps) {
   const [activeHolder, setActiveHolder] = useState<WorkHolderId>('maurizio');
   const [selectedWorkYear, setSelectedWorkYear] = useState<'all' | number>('all');
@@ -610,6 +635,18 @@ export function WorkCareerView({
     [healthClaims, activeHolder]
   );
 
+  const holderWelfareConfig = useMemo<WorkWelfareConfig>(
+    () =>
+      welfareConfigs?.[activeHolder] ??
+      defaultWorkWelfareConfig(activeHolder, effectiveProfile.companyName || savedProfile.companyName),
+    [welfareConfigs, activeHolder, effectiveProfile.companyName, savedProfile.companyName]
+  );
+
+  const holderWelfareEntries = useMemo(
+    () => welfareEntries.filter((e) => e.holder === activeHolder),
+    [welfareEntries, activeHolder]
+  );
+
   const healthCuContributions = useMemo<WorkHealthCuContribution[]>(() => {
     const out: WorkHealthCuContribution[] = [];
     for (const r of effectiveProfile.ralHistory ?? []) {
@@ -635,15 +672,26 @@ export function WorkCareerView({
     holderHealthClaims.length > 0 ||
     Boolean(holderHealthPolicy.planName?.trim() || holderHealthPolicy.policyNumber?.trim());
 
+  const showWelfareSection =
+    !isTeacherPa ||
+    holderWelfareEntries.length > 0 ||
+    Boolean(holderWelfareConfig.updatedAtMs);
+
+  const showBenefitsSection =
+    !isTeacherPa ||
+    Boolean(holderWelfareConfig.discountsPortalUrl || holderWelfareConfig.updatedAtMs);
+
   const visibleSectionOrder = useMemo(
     () =>
       sectionOrder.filter((secId) => {
         if (isTeacherPa && secId === 'buoni_pasto') return false;
         if (!isTeacherPa && secId === 'scuola_compensi') return false;
         if (secId === 'sanita_metasalute' && !showHealthSection) return false;
+        if (secId === 'welfare_epassi' && !showWelfareSection) return false;
+        if (secId === 'benefits_sconti' && !showBenefitsSection) return false;
         return true;
       }),
-    [sectionOrder, isTeacherPa, showHealthSection]
+    [sectionOrder, isTeacherPa, showHealthSection, showWelfareSection, showBenefitsSection]
   );
 
   useEffect(() => {
@@ -665,6 +713,28 @@ export function WorkCareerView({
     });
   }, [cedolinoDocuments, activeHolder]);
 
+  const compareOfficialCareerDocsByPeriod = (
+    a: HomeDocumentRecord,
+    b: HomeDocumentRecord,
+    dirMult: number
+  ): number => {
+    const cuA = findCuRalForDoc(a);
+    const cuB = findCuRalForDoc(b);
+    const extA = extractMonthAndYearFromDoc(a);
+    const extB = extractMonthAndYearFromDoc(b);
+    const yearA = cuA?.year ?? extA.year ?? 0;
+    const yearB = cuB?.year ?? extB.year ?? 0;
+    const monthA = extA.month ?? 0;
+    const monthB = extB.month ?? 0;
+    const hasA = yearA > 0 || extA.sortMs > 0;
+    const hasB = yearB > 0 || extB.sortMs > 0;
+    if (hasA !== hasB) return hasA ? -1 : 1;
+    if (yearA !== yearB) return (yearA - yearB) * dirMult;
+    if (monthA !== monthB) return (monthA - monthB) * dirMult;
+    if (extA.sortMs !== extB.sortMs) return (extA.sortMs - extB.sortMs) * dirMult;
+    return (a.title || '').localeCompare(b.title || '', 'it') * dirMult;
+  };
+
   const holderOfficialCareerDocs = useMemo(() => {
     const otherHolder: WorkHolderId = activeHolder === 'maurizio' ? 'roberta' : 'maurizio';
     const syncedHere = new Set(savedProfile.syncedCareerDocIds || []);
@@ -681,12 +751,13 @@ export function WorkCareerView({
         if (h === null && activeHolder === 'maurizio') return true;
         return false;
       })
-      .sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
+      .sort((a, b) => compareOfficialCareerDocsByPeriod(a, b, -1));
   }, [
     officialCareerDocuments,
     activeHolder,
     savedProfile.syncedCareerDocIds,
     profiles,
+    savedProfile.ralHistory,
   ]);
 
   const payslipBySourceDocId = useMemo(() => {
@@ -752,9 +823,27 @@ export function WorkCareerView({
   };
 
   const yearFilteredOfficialCareerDocs = useMemo(() => {
-    if (selectedWorkYear === 'all') return holderOfficialCareerDocs;
-    return holderOfficialCareerDocs.filter((doc) => getOfficialDocYear(doc) === selectedWorkYear);
-  }, [holderOfficialCareerDocs, selectedWorkYear, savedProfile.ralHistory]);
+    const dirMult = payslipSort.dir === 'asc' ? 1 : -1;
+    const filtered =
+      selectedWorkYear === 'all'
+        ? holderOfficialCareerDocs
+        : holderOfficialCareerDocs.filter((doc) => getOfficialDocYear(doc) === selectedWorkYear);
+    return [...filtered].sort((a, b) => {
+      if (payslipSort.key === 'net_pay') {
+        const cuA = findCuRalForDoc(a);
+        const cuB = findCuRalForDoc(b);
+        const valA = cuA?.netAnnualEur ?? cuA?.ralEur;
+        const valB = cuB?.netAnnualEur ?? cuB?.ralEur;
+        const hasValA = typeof valA === 'number' && Number.isFinite(valA);
+        const hasValB = typeof valB === 'number' && Number.isFinite(valB);
+        if (hasValA !== hasValB) return hasValA ? -1 : 1;
+        if (hasValA && hasValB && Math.abs(valA - valB) > 0.001) {
+          return (valA - valB) * dirMult;
+        }
+      }
+      return compareOfficialCareerDocsByPeriod(a, b, dirMult);
+    });
+  }, [holderOfficialCareerDocs, selectedWorkYear, savedProfile.ralHistory, payslipSort]);
 
   const yearFilteredAnnualSeries = useMemo(() => {
     if (selectedWorkYear === 'all') return analytics.annualSeries;
@@ -1618,6 +1707,39 @@ export function WorkCareerView({
         count: holderHealthClaims.length > 0 ? holderHealthClaims.length : undefined,
         icon: <HeartPulse className="w-4 h-4" />,
         iconSurfaceClass: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
+      },
+      welfare_epassi: {
+        title: `Welfare Aziendale · ${holderWelfareConfig.welfareAppName || 'Epassi Italia'}`,
+        subtitle: (() => {
+          const credits = holderWelfareEntries
+            .filter((e) => e.kind === 'credito')
+            .reduce((s, e) => s + e.amountEur, 0);
+          const usages = holderWelfareEntries
+            .filter((e) => e.kind === 'utilizzo')
+            .reduce((s, e) => s + e.amountEur, 0);
+          const balance = Math.round((credits - usages) * 100) / 100;
+          const parts = [
+            holderWelfareConfig.companyName || effectiveProfile.companyName || '',
+            holderWelfareEntries.length > 0
+              ? `Saldo ${formatEur(balance, 2)}`
+              : 'Accrediti welfare',
+          ].filter(Boolean);
+          return parts.join(' · ');
+        })(),
+        count: holderWelfareEntries.length > 0 ? holderWelfareEntries.length : undefined,
+        icon: <Gift className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
+      },
+      benefits_sconti: {
+        title: `Benefits & Sconti · ${holderWelfareConfig.discountsAppName || 'Benefits'}`,
+        subtitle: [
+          holderWelfareConfig.companyName || effectiveProfile.companyName || '',
+          'Convenzioni e sconti aziendali',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        icon: <BadgePercent className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
       },
       scuola_compensi: {
         title: 'Compensi Accessori Scuola & Carta Docente',
@@ -4390,6 +4512,58 @@ export function WorkCareerView({
       );
     }
 
+    if (id === 'welfare_epassi') {
+      return (
+        <section
+          id="lavoro-welfare"
+          key={id}
+          ref={getSectionRef(id)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
+        >
+          {renderSectionHeader(id)}
+          {!collapsed && (
+            <div className="p-3.5 sm:p-4">
+              <WorkWelfareSection
+                holder={activeHolder}
+                companyName={effectiveProfile.companyName || savedProfile.companyName}
+                config={holderWelfareConfig}
+                entries={holderWelfareEntries}
+                selectedYear={selectedWorkYear}
+                readOnly={readOnly}
+                onSaveConfig={onSaveWelfareConfig}
+                onUpsertEntry={onUpsertWelfareEntry}
+                onDeleteEntry={onDeleteWelfareEntry ?? onDeleteEntry}
+              />
+            </div>
+          )}
+        </section>
+      );
+    }
+
+    if (id === 'benefits_sconti') {
+      return (
+        <section
+          id="lavoro-benefits"
+          key={id}
+          ref={getSectionRef(id)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
+        >
+          {renderSectionHeader(id)}
+          {!collapsed && (
+            <div className="p-3.5 sm:p-4">
+              <WorkBenefitsSection
+                holder={activeHolder}
+                companyName={effectiveProfile.companyName || savedProfile.companyName}
+                config={holderWelfareConfig}
+                readOnly={readOnly}
+                onSaveConfig={onSaveWelfareConfig}
+              />
+            </div>
+          )}
+        </section>
+      );
+    }
+
     // elenco_dati
     return (
       <section
@@ -4942,6 +5116,30 @@ export function WorkCareerView({
                 </div>
               ) : (
                 <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {yearFilteredOfficialCareerDocs.length}{' '}
+                      {yearFilteredOfficialCareerDocs.length === 1 ? 'documento' : 'documenti'}
+                      {selectedWorkYear !== 'all' ? ` · Anno ${selectedWorkYear}` : ''}
+                    </span>
+                    <SplitSortControl
+                      value={payslipSort.key}
+                      direction={payslipSort.dir}
+                      options={WORK_PAYSLIP_SORT_OPTIONS}
+                      ariaLabel="Ordina CU e documenti"
+                      directionAriaLabel="Inverti ordine CU e documenti"
+                      onChangeKey={(nextKey) => {
+                        const opt = WORK_PAYSLIP_SORT_OPTIONS.find((o) => o.key === nextKey);
+                        setPayslipSort({ key: nextKey, dir: opt?.defaultDir ?? 'desc' });
+                      }}
+                      onToggleDirection={() =>
+                        setPayslipSort((prev) => ({
+                          ...prev,
+                          dir: prev.dir === 'asc' ? 'desc' : 'asc',
+                        }))
+                      }
+                    />
+                  </div>
                   {yearFilteredOfficialCareerDocs.map((doc) => {
                     const kind = getOfficialCareerDocKind(doc);
                     const isCu = kind === 'cu_cud';
@@ -5421,6 +5619,13 @@ export function WorkCareerView({
         onSaveHealthPolicy={onSaveHealthPolicy}
         onUpsertHealthClaim={onUpsertHealthClaim}
         onDeleteHealthClaim={onDeleteEntry}
+        showWelfareSection={showWelfareSection}
+        showBenefitsSection={showBenefitsSection}
+        welfareConfig={holderWelfareConfig}
+        welfareEntries={holderWelfareEntries}
+        onSaveWelfareConfig={onSaveWelfareConfig}
+        onUpsertWelfareEntry={onUpsertWelfareEntry}
+        onDeleteWelfareEntry={onDeleteWelfareEntry ?? onDeleteEntry}
       />
 
       <div className="hidden md:block space-y-5">

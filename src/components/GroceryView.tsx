@@ -260,6 +260,7 @@ export interface GroceryRemoteAlert {
 interface GroceryViewProps {
   products: GroceryProduct[];
   catalogLoaded?: boolean;
+  serverSynced?: boolean;
   cloudShoppingListState?: GroceryShoppingListCloudState | null;
   readOnly?: boolean;
   isHouseOwner?: boolean;
@@ -278,7 +279,10 @@ interface GroceryViewProps {
   onAddProduct: (product: Omit<GroceryProduct, 'id'>) => Promise<string | void>;
   onUpdateProduct: (id: string, product: Omit<GroceryProduct, 'id'>) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
-  onSyncShoppingList?: (state: GroceryShoppingListCloudState) => Promise<void>;
+  onSyncShoppingList?: (
+    state: GroceryShoppingListCloudState,
+    baseState?: GroceryShoppingListCloudState | null
+  ) => Promise<GroceryShoppingListCloudState | void>;
   onShoppingListActivity?: () => void;
   mealVoucherValueEur?: number;
   mealVoucherSourceLabel?: string | null;
@@ -816,6 +820,7 @@ function arePackMapsEqual(
 export function GroceryView({
   products,
   catalogLoaded = false,
+  serverSynced = false,
   cloudShoppingListState = null,
   readOnly = false,
   isHouseOwner = false,
@@ -884,9 +889,30 @@ export function GroceryView({
     [effectiveMeatFishState]
   );
 
-  const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
-    readLocalShoppingList()
-  );
+  const [localList, setLocalList] = useState<LocalShoppingListStorage>(() => {
+    if (cloudShoppingListState) {
+      return {
+        ids: sanitizeShoppingListIds(cloudShoppingListState.ids),
+        quickItems: sanitizeQuickGroceryItems(cloudShoppingListState.quickItems),
+        variantSelections: sanitizeGroceryVariantSelections(
+          cloudShoppingListState.variantSelections
+        ),
+        variantQuantities: sanitizeGroceryQuantities(
+          cloudShoppingListState.variantQuantities
+        ),
+        quantities: sanitizeGroceryQuantities(cloudShoppingListState.quantities),
+        pieceCounts: sanitizeGroceryPieceCounts(cloudShoppingListState.pieceCounts),
+        weighedPrices: sanitizeGroceryWeighedPrices(cloudShoppingListState.weighedPrices),
+        cartItems: sanitizeCartGroceryItems(cloudShoppingListState.cartItems),
+        updatedAt: cloudShoppingListState.updatedAt || 0,
+        seededFromLegacy: true,
+        purchaseCounts: sanitizeGroceryStatMap(cloudShoppingListState.purchaseCounts),
+        lastBoughtAt: sanitizeGroceryStatMap(cloudShoppingListState.lastBoughtAt),
+        lastTouchedAt: sanitizeGroceryStatMap(cloudShoppingListState.lastTouchedAt),
+      };
+    }
+    return readLocalShoppingList();
+  });
   const [recentRemoved, setRecentRemoved] = useState<RecentRemovedGroceryEntry[]>(() =>
     readRecentRemovedEntries()
   );
@@ -1561,9 +1587,14 @@ export function GroceryView({
   onSyncShoppingListRef.current = onSyncShoppingList;
   const onShoppingListActivityRef = useRef(onShoppingListActivity);
   onShoppingListActivityRef.current = onShoppingListActivity;
+  const syncBaseCloudStateRef = useRef<GroceryShoppingListCloudState | null>(
+    cloudShoppingListState
+  );
   const syncingCloudRef = useRef(false);
   const catalogLoadedRef = useRef(catalogLoaded);
   catalogLoadedRef.current = catalogLoaded;
+  const serverSyncedRef = useRef(serverSynced);
+  serverSyncedRef.current = serverSynced;
   const pendingStaleCloudPushRef = useRef(false);
   const existingProductIdSetRef = useRef<Set<string>>(new Set());
   const sessionAddedIdsRef = useRef<Set<string>>(new Set());
@@ -2030,19 +2061,12 @@ export function GroceryView({
 
   useEffect(() => {
     if (readOnly || !onSyncShoppingList) return;
-    const currentLocal = localListRef.current;
-    const currentCloud = cloudShoppingListStateRef.current;
-    const hasNewerUnsyncedLocal =
-      currentLocal.updatedAt > 0 &&
-      (!currentCloud || currentLocal.updatedAt > currentCloud.updatedAt) &&
-      (currentLocal.ids.length > 0 ||
-        currentLocal.quickItems.length > 0 ||
-        (currentLocal.cartItems?.length ?? 0) > 0 ||
-        Boolean(currentCloud));
+    // Never auto-push stale localStorage just because local device clock is newer than cloud.
+    // Only flush genuine in-session edits initiated by the user on this screen.
     if (
       pendingBatchEventRef.current !== null ||
-      lastUserEditAtRef.current > 0 ||
-      hasNewerUnsyncedLocal
+      pendingBatchStartedAtRef.current !== null ||
+      lastUserEditAtRef.current > 0
     ) {
       scheduleAutoCloudSync();
     }
@@ -2064,6 +2088,14 @@ export function GroceryView({
     },
     overrideUpdatedAt?: number
   ) {
+    // Freeze the exact DB state the user started editing from so transactional sync computes a clean 3-way delta.
+    if (
+      pendingAutoSyncTimerRef.current === null &&
+      pendingBatchStartedAtRef.current === null &&
+      !syncingCloudRef.current
+    ) {
+      syncBaseCloudStateRef.current = cloudShoppingListStateRef.current;
+    }
     lastUserEditAtRef.current = Date.now();
     const prev = localListRef.current;
     const next = updater(prev);
@@ -2171,9 +2203,12 @@ export function GroceryView({
     ) {
       return;
     }
-    if (isEchoFromThisDevice && Date.now() - lastUserEditAtRef.current < 15_000) return;
 
+    // The DB document is ALWAYS the official source of truth:
+    // whenever no local edit batch is pending/in-flight, unconditionally adopt the cloud state
+    // (even if a stale device clock had local.updatedAt > cloud.updatedAt).
     pendingStaleCloudPushRef.current = false;
+    syncBaseCloudStateRef.current = cloudShoppingListState;
     setLocalList((prev) => {
       const idSet = existingProductIdSetRef.current;
       const cloudSig = buildComparableShoppingListSignature(
@@ -2198,29 +2233,11 @@ export function GroceryView({
         prev.variantSelections,
         prev.variantQuantities
       );
-      const hasNewerTimestamp = cloudShoppingListState.updatedAt > prev.updatedAt;
-      const isLocalStrictlyNewer =
-        prev.updatedAt > 0 &&
-        cloudShoppingListState.updatedAt > 0 &&
-        prev.updatedAt > cloudShoppingListState.updatedAt;
+      const statsDiffer =
+        cloudShoppingListState.updatedAt !== prev.updatedAt ||
+        isUnseenRemoteEvent;
 
-      // Never overwrite strictly newer unsynced local edits (e.g. quantity changes made right before closing)
-      // with an older cloud snapshot unless a genuinely unseen event came from another device.
-      if (isLocalStrictlyNewer && !isUnseenRemoteEvent) {
-        lastAdoptedCloudUpdatedAtRef.current = cloudShoppingListState.updatedAt;
-        if (cloudSig !== prevSig) {
-          pendingStaleCloudPushRef.current = true;
-        }
-        return prev;
-      }
-
-      const hasFreshCloudUpdate =
-        cloudSig !== prevSig &&
-        (isUnseenRemoteEvent ||
-          prev.updatedAt === 0 ||
-          cloudShoppingListState.updatedAt !== lastAdoptedCloudUpdatedAtRef.current);
-
-      if (!hasNewerTimestamp && !hasFreshCloudUpdate) return prev;
+      if (cloudSig === prevSig && !statsDiffer) return prev;
 
       lastAdoptedCloudUpdatedAtRef.current = cloudShoppingListState.updatedAt;
       const adopted: LocalShoppingListStorage = {
@@ -2236,7 +2253,7 @@ export function GroceryView({
         pieceCounts: sanitizeGroceryPieceCounts(cloudShoppingListState.pieceCounts),
         weighedPrices: sanitizeGroceryWeighedPrices(cloudShoppingListState.weighedPrices),
         cartItems: sanitizeCartGroceryItems(cloudShoppingListState.cartItems),
-        updatedAt: Math.max(cloudShoppingListState.updatedAt, prev.updatedAt),
+        updatedAt: cloudShoppingListState.updatedAt,
         seededFromLegacy: true,
         purchaseCounts: mergeGroceryStatMaps(
           prev.purchaseCounts,
@@ -2255,15 +2272,11 @@ export function GroceryView({
       writeLocalShoppingList(adopted);
       return adopted;
     });
-    if (pendingStaleCloudPushRef.current) {
-      pendingStaleCloudPushRef.current = false;
-      scheduleAutoCloudSync();
-    }
   }, [readOnly, cloudShoppingListState, effectiveDeviceId]);
 
-  // Seed once from legacy Firestore `inShoppingList` booleans on first visit if no cloud list doc exists yet
+  // Seed once from legacy Firestore `inShoppingList` booleans only after server confirms no cloud list doc exists
   useEffect(() => {
-    if (readOnly || cloudShoppingListState) return;
+    if (readOnly || !serverSynced || cloudShoppingListState) return;
     if (localList.seededFromLegacy) return;
     if (!catalogLoaded && products.length === 0) return;
     const legacyIds = products.filter((p) => p.inShoppingList).map((p) => p.id);
@@ -2288,7 +2301,7 @@ export function GroceryView({
       writeLocalShoppingList(seeded);
       return seeded;
     });
-  }, [readOnly, cloudShoppingListState, localList.seededFromLegacy, catalogLoaded, products]);
+  }, [readOnly, serverSynced, cloudShoppingListState, localList.seededFromLegacy, catalogLoaded, products]);
 
   const localIdsSet = useMemo(() => new Set(localList.ids), [localList.ids]);
   const cloudIdsSet = useMemo(
@@ -7459,7 +7472,8 @@ export function GroceryView({
         lastTouchedAt: currentLocal.lastTouchedAt,
         ...(eventToSend ? { lastEvent: eventToSend } : {}),
       };
-      await onSyncToCloudImpl(payload, nextUpdatedAt, silent);
+      const baseSnapshot = syncBaseCloudStateRef.current ?? cloudShoppingListStateRef.current;
+      await onSyncToCloudImpl(payload, baseSnapshot, nextUpdatedAt, silent);
     } catch {
       if (batchSnapshot && !pendingBatchEventRef.current) {
         pendingBatchEventRef.current = batchSnapshot;
@@ -7471,7 +7485,7 @@ export function GroceryView({
       syncingCloudRef.current = false;
       setSyncingCloud(false);
 
-      // If more taps happened while this Firestore write was in-flight, batch & flush them now
+      // If more taps happened while this Firestore transaction was in-flight, flush them now
       const latestLocal = localListRef.current;
       const idSet = existingProductIdSetRef.current;
       const latestSig = buildComparableShoppingListSignature(
@@ -7507,15 +7521,78 @@ export function GroceryView({
 
   async function onSyncToCloudImpl(
     payload: GroceryShoppingListCloudState,
+    baseSnapshot: GroceryShoppingListCloudState | null,
     nextUpdatedAt: number,
     silent = false
   ) {
     const syncFn = onSyncShoppingListRef.current;
     if (!syncFn) return;
-    await syncFn(payload);
-    lastAdoptedCloudUpdatedAtRef.current = nextUpdatedAt;
-    // IMPORTANT: Never overwrite localList.ids/quickItems with stale payload.ids — rapid taps
-    // performed while await syncFn() was in flight must remain intact!
+    const idSet = existingProductIdSetRef.current;
+    const sentSig = buildComparableShoppingListSignature(
+      payload.ids,
+      payload.quickItems,
+      idSet,
+      payload.quantities,
+      payload.weighedPrices,
+      payload.cartItems,
+      payload.pieceCounts,
+      payload.variantSelections,
+      payload.variantQuantities
+    );
+    const committed = (await syncFn(payload, baseSnapshot)) || payload;
+    lastAdoptedCloudUpdatedAtRef.current = committed.updatedAt || nextUpdatedAt;
+
+    const currentLocal = localListRef.current;
+    const currentSig = buildComparableShoppingListSignature(
+      currentLocal.ids,
+      currentLocal.quickItems,
+      idSet,
+      currentLocal.quantities,
+      currentLocal.weighedPrices,
+      currentLocal.cartItems,
+      currentLocal.pieceCounts,
+      currentLocal.variantSelections,
+      currentLocal.variantQuantities
+    );
+
+    if (currentSig === sentSig) {
+      // No new taps during the transaction: adopt the official merged DB state immediately!
+      syncBaseCloudStateRef.current = committed;
+      cloudShoppingListStateRef.current = committed;
+      const adopted: LocalShoppingListStorage = {
+        ids: sanitizeShoppingListIds(committed.ids),
+        quickItems: sanitizeQuickGroceryItems(committed.quickItems),
+        variantSelections: sanitizeGroceryVariantSelections(committed.variantSelections),
+        variantQuantities: sanitizeGroceryQuantities(committed.variantQuantities),
+        quantities: sanitizeGroceryQuantities(committed.quantities),
+        pieceCounts: sanitizeGroceryPieceCounts(committed.pieceCounts),
+        weighedPrices: sanitizeGroceryWeighedPrices(committed.weighedPrices),
+        cartItems: sanitizeCartGroceryItems(committed.cartItems),
+        updatedAt: committed.updatedAt || nextUpdatedAt,
+        seededFromLegacy: true,
+        purchaseCounts: mergeGroceryStatMaps(
+          currentLocal.purchaseCounts,
+          committed.purchaseCounts
+        ),
+        lastBoughtAt: mergeGroceryStatMaps(
+          currentLocal.lastBoughtAt,
+          committed.lastBoughtAt
+        ),
+        lastTouchedAt: mergeGroceryStatMaps(
+          currentLocal.lastTouchedAt,
+          committed.lastTouchedAt
+        ),
+      };
+      localListRef.current = adopted;
+      writeLocalShoppingList(adopted);
+      setLocalList(adopted);
+    } else {
+      // Extra taps happened while the transaction was in-flight:
+      // advance the base snapshot to `payload` so the next flush diffs only the extra taps.
+      syncBaseCloudStateRef.current = payload;
+      cloudShoppingListStateRef.current = committed;
+    }
+
     if (!silent) {
       notifyQuick('Lista sincronizzata col cloud');
     }

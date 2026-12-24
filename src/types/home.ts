@@ -935,6 +935,45 @@ export interface WorkHealthClaimRecord {
   updatedAtMs?: number;
 }
 
+export type WorkWelfareEntryKind = 'credito' | 'utilizzo';
+
+export type WorkWelfareCategory =
+  | 'welfare_aziendale'
+  | 'premio_risultato'
+  | 'buoni_acquisto'
+  | 'sanita'
+  | 'istruzione'
+  | 'trasporti'
+  | 'viaggi'
+  | 'sport_benessere'
+  | 'altro';
+
+export interface WorkWelfareConfig {
+  holder: WorkHolderId;
+  companyName: string;
+  welfareAppName: string;
+  welfarePortalUrl?: string;
+  discountsAppName: string;
+  discountsPortalUrl?: string;
+  annualTargetEur?: number;
+  notes?: string;
+  updatedAtMs?: number;
+}
+
+export interface WorkWelfareEntry {
+  id: string;
+  holder: WorkHolderId;
+  date: string;
+  expiryDate?: string;
+  kind: WorkWelfareEntryKind;
+  title: string;
+  category: WorkWelfareCategory;
+  amountEur: number;
+  appName?: string;
+  notes?: string;
+  updatedAtMs?: number;
+}
+
 export interface WorkPayslipFixedElement {
   label: string;
   amountEur: number;

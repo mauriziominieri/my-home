@@ -72,6 +72,7 @@ import {
   guardedWriteBatch as writeBatch,
   handleFirestoreError,
   hasRegisteredBaseDoc,
+  isFirestoreQuotaError,
   isFirestoreQuotaExceededActive,
   isFirestoreWritesDisabled,
   liveDeleteDoc,
@@ -79,6 +80,9 @@ import {
   mergeSimulatedOpsIntoRawDocs,
   notifyFirestoreQuotaExceeded,
   OperationType,
+  raceWithFirestoreQuotaAbort,
+  recordFirestoreReadsExecuted,
+  recordFirestoreWritesExecuted,
   saveSystemStateDoc,
   setSimulatedOpDetailHint,
   setSimulatedOpTitleHint,
@@ -136,6 +140,8 @@ import {
   WorkCareerProfile,
   WorkHealthClaimRecord,
   WorkHealthPolicyInfo,
+  WorkWelfareConfig,
+  WorkWelfareEntry,
   WorkHolderId,
   WorkLockableProfileField,
   WorkPayslipEntry,
@@ -838,6 +844,7 @@ import {
   articleToGroceryProduct,
   buildGroceryMeatFishFirestorePayload,
   buildGroceryShoppingListFirestorePayload,
+  mergeGroceryShoppingListStates,
   buildResearchDocumentRef,
   buildSpesaUserPrefsPayload,
   CAR_POLICY_ID,
@@ -1090,6 +1097,19 @@ import {
   workHealthClaimToArticlePayload,
   workHealthPolicyToArticlePayload,
 } from './utils/workHealthStore';
+import {
+  articleToWorkWelfareConfig,
+  buildWorkWelfareEntryDocId,
+  getMissingWorkWelfareSeedEntries,
+  getWorkWelfareConfigDocId,
+  INITIAL_WORK_WELFARE_ID_SET,
+  markLocalDeletedWorkWelfareSeedId,
+  readLocalDeletedWorkWelfareSeedIds,
+  resolveEffectiveWorkWelfareEntries,
+  WORK_WELFARE_SEED_MARKER_ID,
+  workWelfareConfigToArticlePayload,
+  workWelfareEntryToArticlePayload,
+} from './utils/workWelfareStore';
 import { VintedView } from './components/VintedView';
 import { PasticciView } from './components/PasticciView';
 import {
@@ -2405,6 +2425,10 @@ export default function App() {
   const [localDeletedPasticciSeeds, setLocalDeletedPasticciSeeds] = useState<Set<string>>(() =>
     readLocalDeletedPasticciSeedIds()
   );
+  const workWelfareSeededRef = useRef(false);
+  const [localDeletedWelfareSeeds, setLocalDeletedWelfareSeeds] = useState<Set<string>>(() =>
+    readLocalDeletedWorkWelfareSeedIds()
+  );
   const ownerCheckedUidRef = useRef<string | null>(null);
   const autoReminderEmailAttemptedDateRef = useRef<string | null>(null);
   const skippedTrashIdsRef = useRef<Set<string>>(new Set());
@@ -3391,6 +3415,7 @@ export default function App() {
       carPolicySeededRef.current = false;
       vintedCsvSeededRef.current = false;
       pasticciSeededRef.current = false;
+      workWelfareSeededRef.current = false;
       setReadingsLoading(true);
       return;
     }
@@ -8517,16 +8542,16 @@ export default function App() {
     }
   }
 
-  async function handleSyncGroceryShoppingList(state: GroceryShoppingListCloudState) {
-    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+  async function handleSyncGroceryShoppingList(
+    state: GroceryShoppingListCloudState,
+    baseState?: GroceryShoppingListCloudState | null
+  ): Promise<GroceryShoppingListCloudState | undefined> {
+    if (!user || !canEditSpesa || !spesaOwnerUid) return undefined;
     const path = `users/${spesaOwnerUid}/homeArticles/${GROCERY_SHOPPING_LIST_DOC_ID}`;
-    const payload = buildGroceryShoppingListFirestorePayload(
-      spesaOwnerUid,
-      state,
-      serverTimestamp()
-    );
-    try {
-      const totalCount = state.ids.length + state.quickItems.length;
+    const docRef = doc(db, path);
+
+    const writeHint = (merged: GroceryShoppingListCloudState) => {
+      const totalCount = merged.ids.length + merged.quickItems.length;
       setSimulatedOpDetailHint(path, {
         title:
           totalCount === 0
@@ -8534,13 +8559,71 @@ export default function App() {
             : `Lista spesa (${totalCount} ${totalCount === 1 ? 'articolo' : 'articoli'})`,
         actionLabel: 'Lista spesa aggiornata',
       });
-      await liveSetDoc(doc(db, path), payload);
-      setCloudShoppingListState(state);
-      writeCachedCloudShoppingListState(state);
-      if (state.lastEvent && state.lastEvent.deviceId === spesaDeviceId) {
-        void notifySpesaPeers(state.lastEvent);
+    };
+
+    if (isFirestoreQuotaExceededActive()) {
+      const fallbackMerged = mergeGroceryShoppingListStates(
+        baseState ?? null,
+        state,
+        cloudShoppingListState
+      );
+      writeHint(fallbackMerged);
+      const payload = buildGroceryShoppingListFirestorePayload(
+        spesaOwnerUid,
+        fallbackMerged,
+        serverTimestamp()
+      );
+      await liveSetDoc(docRef, payload);
+      setCloudShoppingListState(fallbackMerged);
+      writeCachedCloudShoppingListState(fallbackMerged);
+      return fallbackMerged;
+    }
+
+    try {
+      const mergedState = await raceWithFirestoreQuotaAbort(
+        runTransaction(db, async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteState = snap.exists()
+            ? parseGroceryShoppingListDoc(snap.data() as Record<string, unknown>)
+            : null;
+          const merged = mergeGroceryShoppingListStates(baseState ?? null, state, remoteState);
+          const payload = buildGroceryShoppingListFirestorePayload(
+            spesaOwnerUid,
+            merged,
+            serverTimestamp()
+          );
+          tx.set(docRef, payload);
+          return merged;
+        })
+      );
+      recordFirestoreReadsExecuted(1, 1);
+      recordFirestoreWritesExecuted(1, 'Sync live Spesa (transazione)');
+      writeHint(mergedState);
+      setCloudShoppingListState(mergedState);
+      writeCachedCloudShoppingListState(mergedState);
+      if (mergedState.lastEvent && mergedState.lastEvent.deviceId === spesaDeviceId) {
+        void notifySpesaPeers(mergedState.lastEvent);
       }
+      return mergedState;
     } catch (error) {
+      if (isFirestoreQuotaError(error) || isFirestoreQuotaExceededActive()) {
+        notifyFirestoreQuotaExceeded();
+        const fallbackMerged = mergeGroceryShoppingListStates(
+          baseState ?? null,
+          state,
+          cloudShoppingListState
+        );
+        writeHint(fallbackMerged);
+        const payload = buildGroceryShoppingListFirestorePayload(
+          spesaOwnerUid,
+          fallbackMerged,
+          serverTimestamp()
+        );
+        await liveSetDoc(docRef, payload);
+        setCloudShoppingListState(fallbackMerged);
+        writeCachedCloudShoppingListState(fallbackMerged);
+        return fallbackMerged;
+      }
       handleFirestoreError(error, OperationType.UPDATE, path);
       throw error;
     }
@@ -9556,6 +9639,124 @@ export default function App() {
         ? existingId
         : buildWorkHealthClaimDocId(claim.holder);
     await handleUpdateArticle(targetId, workHealthClaimToArticlePayload(claim));
+  }
+
+  async function handleSaveWorkWelfareConfig(cfg: WorkWelfareConfig) {
+    const docId = getWorkWelfareConfigDocId(cfg.holder);
+    await handleUpdateArticle(docId, workWelfareConfigToArticlePayload(cfg));
+  }
+
+  async function handleUpsertWorkWelfareEntry(
+    entry: Omit<WorkWelfareEntry, 'id'>,
+    existingId?: string
+  ) {
+    const targetId =
+      existingId && /^[a-zA-Z0-9_-]+$/.test(existingId)
+        ? existingId
+        : buildWorkWelfareEntryDocId(entry.holder);
+    await handleUpdateArticle(targetId, workWelfareEntryToArticlePayload(entry));
+  }
+
+  async function handleDeleteWorkWelfareEntry(id: string) {
+    if (INITIAL_WORK_WELFARE_ID_SET.has(id)) {
+      markLocalDeletedWorkWelfareSeedId(id);
+      setLocalDeletedWelfareSeeds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    }
+    const existsInCloudOrLocalStore = latestHomeArticlesRef.current.some((a) => a.id === id);
+    if (existsInCloudOrLocalStore) {
+      await handleDeleteArticle(id);
+    }
+  }
+
+  async function handleBatchSeedWorkWelfare(
+    entries: ReadonlyArray<WorkWelfareEntry>
+  ): Promise<number> {
+    if (!user || !dataOwnerUid) return 0;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
+    const addedRecords: HomeArticleRecord[] = [];
+    const ops: { docId: string; payload: Record<string, unknown>; record?: HomeArticleRecord }[] = [];
+
+    for (const item of entries) {
+      const { id: seedId, ...entryRest } = item;
+      const article = workWelfareEntryToArticlePayload(entryRest);
+      const docId = seedId;
+      const payload: Record<string, unknown> = {
+        ownerId: dataOwnerUid,
+        name: article.name.slice(0, 80),
+        brand: article.brand.slice(0, 60),
+        model: article.model.slice(0, 80),
+        category: article.category,
+        room: article.room.slice(0, 60),
+        familyWarranty: Boolean(article.familyWarranty),
+        createdAt: serverTimestamp(),
+      };
+      if (article.purchaseDate?.trim()) {
+        payload.purchaseDate = article.purchaseDate.trim().slice(0, 20);
+      }
+      if (typeof article.purchasePriceEur === 'number' && Number.isFinite(article.purchasePriceEur)) {
+        payload.purchasePriceEur = article.purchasePriceEur;
+      }
+      if (article.specs?.trim()) {
+        payload.specs = article.specs.trim().slice(0, 240);
+      }
+      if (article.notes?.trim()) {
+        payload.notes = article.notes.trim().slice(0, 240);
+      }
+      if (article.manualExtractText?.trim()) {
+        payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
+      }
+      const record: HomeArticleRecord = { ...article, id: docId };
+      addedRecords.push(record);
+      ops.push({ docId, payload, record });
+    }
+
+    ops.push({
+      docId: WORK_WELFARE_SEED_MARKER_ID,
+      payload: {
+        ownerId: dataOwnerUid,
+        name: 'Welfare Epassi Italia Seed v1',
+        brand: 'Epassi Italia',
+        model: 'seed-v1',
+        category: 'altro',
+        room: SYSTEM_ROOM_LAVORO,
+        familyWarranty: false,
+        createdAt: serverTimestamp(),
+      },
+    });
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.record) {
+          const artDiff = diffHomeArticleFields(undefined, op.record, op.docId);
+          setSimulatedOpDetailHint(`${basePath}/${op.docId}`, {
+            title: op.record.name.slice(0, 80),
+            actionLabel: 'Inizializzazione Welfare',
+            groupKey: 'lavoro_welfare_seed_v1',
+            groupSection: 'Lavoro',
+            groupTitle: 'Accrediti Welfare Epassi Italia (2022–2026)',
+            changedFields: artDiff.changedFields,
+            changedDetails: artDiff.changedDetails,
+          });
+        }
+        batch.set(doc(db, basePath, op.docId), op.payload);
+      }
+      await batch.commit();
+    }
+
+    if (addedRecords.length > 0) {
+      latestHomeArticlesRef.current = [...latestHomeArticlesRef.current, ...addedRecords];
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setHomeArticles((prev) => [...prev, ...addedRecords]);
+      }
+    }
+    return addedRecords.length;
   }
 
   async function handleUpsertWorkPayslip(
@@ -10701,6 +10902,29 @@ export default function App() {
         .filter((x): x is WorkHealthClaimRecord => Boolean(x)),
     [homeArticles]
   );
+  const workWelfareConfigs = useMemo<Record<WorkHolderId, WorkWelfareConfig>>(
+    () => ({
+      maurizio: articleToWorkWelfareConfig(
+        homeArticles.find(
+          (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkWelfareConfigDocId('maurizio')
+        ),
+        'maurizio',
+        workProfiles.maurizio.companyName
+      ),
+      roberta: articleToWorkWelfareConfig(
+        homeArticles.find(
+          (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkWelfareConfigDocId('roberta')
+        ),
+        'roberta',
+        workProfiles.roberta.companyName
+      ),
+    }),
+    [homeArticles, workProfiles.maurizio.companyName, workProfiles.roberta.companyName]
+  );
+  const workWelfareEntries = useMemo<WorkWelfareEntry[]>(
+    () => resolveEffectiveWorkWelfareEntries(homeArticles, localDeletedWelfareSeeds),
+    [homeArticles, localDeletedWelfareSeeds]
+  );
   const latestMealVoucherInfo = useMemo(
     () => resolveLatestMealVoucherUnitEur(workPayslips, workProfiles),
     [workPayslips, workProfiles]
@@ -10889,6 +11113,31 @@ export default function App() {
     void handleBatchSeedPasticci(missing).catch((err) => {
       pasticciSeededRef.current = false;
       console.warn('Auto-seed pasticci saltato:', err);
+    });
+  }, [user, canEdit, homeArticlesLoaded, homeArticlesServerSynced]);
+
+  // Auto-seed initial 5 Epassi Italia welfare credits once when Firestore sync is active
+  useEffect(() => {
+    if (
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      !homeArticlesServerSynced ||
+      workWelfareSeededRef.current
+    ) {
+      return;
+    }
+    if (isFirestoreWritesDisabled()) return;
+    const rawDocs = rawSnapshotsRef.current.homeArticles || [];
+    if (rawDocs.some((d) => d.id === WORK_WELFARE_SEED_MARKER_ID)) {
+      workWelfareSeededRef.current = true;
+      return;
+    }
+    workWelfareSeededRef.current = true;
+    const missing = getMissingWorkWelfareSeedEntries(latestHomeArticlesRef.current);
+    void handleBatchSeedWorkWelfare(missing).catch((err) => {
+      workWelfareSeededRef.current = false;
+      console.warn('Auto-seed welfare saltato:', err);
     });
   }, [user, canEdit, homeArticlesLoaded, homeArticlesServerSynced]);
 
@@ -13109,6 +13358,11 @@ export default function App() {
               healthClaims={workHealthClaims}
               onSaveHealthPolicy={handleSaveWorkHealthPolicy}
               onUpsertHealthClaim={handleUpsertWorkHealthClaim}
+              welfareConfigs={workWelfareConfigs}
+              welfareEntries={workWelfareEntries}
+              onSaveWelfareConfig={handleSaveWorkWelfareConfig}
+              onUpsertWelfareEntry={handleUpsertWorkWelfareEntry}
+              onDeleteWelfareEntry={handleDeleteWorkWelfareEntry}
               onDeleteEntry={handleDeleteArticle}
               onDeleteSourceDocument={handleDeleteLinkedDocument}
               onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}
@@ -13121,6 +13375,7 @@ export default function App() {
             <GroceryView
               products={groceryProducts}
               catalogLoaded={spesaArticlesLoaded}
+              serverSynced={spesaServerSynced}
               cloudShoppingListState={cloudShoppingListState}
               readOnly={!authReady ? !cachedSpesaEditorHint : !canEditSpesa}
               isHouseOwner={isPrimaryOwner}

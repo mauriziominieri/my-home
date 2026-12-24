@@ -72,13 +72,20 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
+import { SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SettingsSortList } from './SettingsSortList';
 import { SwipeableSheet } from './SwipeableSheet';
 import { WorkHealthCuContribution, WorkHealthSection } from './WorkHealthSection';
-import { WorkHealthClaimRecord, WorkHealthPolicyInfo } from '../types/home';
+import { WorkBenefitsSection } from './WorkBenefitsSection';
+import { WorkWelfareSection } from './WorkWelfareSection';
+import {
+  WorkHealthClaimRecord,
+  WorkHealthPolicyInfo,
+  WorkWelfareConfig,
+  WorkWelfareEntry,
+} from '../types/home';
 
-export type WorkMobileTab = 'riepilogo' | 'sanita' | 'grafici' | 'archivio' | 'pensione';
+export type WorkMobileTab = 'riepilogo' | 'sanita' | 'welfare' | 'benefits' | 'grafici' | 'archivio' | 'pensione';
 export type WorkPayslipSortKey = 'period' | 'net_pay';
 
 type MobileWorkLayoutMode = 'grid' | 'list';
@@ -406,6 +413,16 @@ export interface WorkCareerMobileViewProps {
     existingId?: string
   ) => Promise<void>;
   onDeleteHealthClaim?: (claimId: string) => Promise<void>;
+  showWelfareSection?: boolean;
+  showBenefitsSection?: boolean;
+  welfareConfig?: WorkWelfareConfig;
+  welfareEntries?: WorkWelfareEntry[];
+  onSaveWelfareConfig?: (config: WorkWelfareConfig) => Promise<void>;
+  onUpsertWelfareEntry?: (
+    entry: Omit<WorkWelfareEntry, 'id'>,
+    existingId?: string
+  ) => Promise<void>;
+  onDeleteWelfareEntry?: (entryId: string) => Promise<void>;
 }
 
 interface WorkKpiCardConfig {
@@ -558,6 +575,13 @@ export function WorkCareerMobileView({
   onSaveHealthPolicy,
   onUpsertHealthClaim,
   onDeleteHealthClaim,
+  showWelfareSection = false,
+  showBenefitsSection = false,
+  welfareConfig,
+  welfareEntries = [],
+  onSaveWelfareConfig,
+  onUpsertWelfareEntry,
+  onDeleteWelfareEntry,
 }: WorkCareerMobileViewProps) {
   const [activeTab, setActiveTab] = useState<WorkMobileTab>('riepilogo');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1177,6 +1201,23 @@ export function WorkCareerMobileView({
           },
         ]
       : []),
+    ...(showWelfareSection && welfareConfig
+      ? [
+          {
+            id: 'welfare' as WorkMobileTab,
+            label:
+              welfareEntries.length > 0 ? `Welfare (${welfareEntries.length})` : 'Welfare',
+          },
+        ]
+      : []),
+    ...(showBenefitsSection && welfareConfig
+      ? [
+          {
+            id: 'benefits' as WorkMobileTab,
+            label: 'Benefits',
+          },
+        ]
+      : []),
     { id: 'grafici', label: 'Grafici' },
     { id: 'archivio', label: `Archivio (${yearFilteredPayslipSeries.length})` },
     { id: 'pensione', label: 'Pensione' },
@@ -1556,11 +1597,15 @@ export function WorkCareerMobileView({
                 ? 'Riepilogo'
                 : activeTab === 'sanita'
                   ? 'Sanità'
-                  : activeTab === 'grafici'
-                    ? 'Grafici'
-                    : activeTab === 'archivio'
-                      ? 'Archivio'
-                      : 'Pensione'}
+                  : activeTab === 'welfare'
+                    ? 'Welfare'
+                    : activeTab === 'benefits'
+                      ? 'Benefits'
+                      : activeTab === 'grafici'
+                        ? 'Grafici'
+                        : activeTab === 'archivio'
+                          ? 'Archivio'
+                          : 'Pensione'}
             </span>
             <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-stone-400" />
           </button>
@@ -2018,6 +2063,38 @@ export function WorkCareerMobileView({
             onSavePolicy={onSaveHealthPolicy}
             onUpsertClaim={onUpsertHealthClaim}
             onDeleteClaim={onDeleteHealthClaim}
+          />
+        </div>
+      )}
+
+      {/* ==================== TAB WELFARE · EPASSI ITALIA ==================== */}
+      {activeTab === 'welfare' && welfareConfig && (
+        <div className="space-y-3.5">
+          <WorkWelfareSection
+            holder={activeHolder}
+            companyName={effectiveProfile.companyName || savedProfile.companyName}
+            config={welfareConfig}
+            entries={welfareEntries}
+            selectedYear={selectedWorkYear}
+            readOnly={readOnly}
+            compactMobile
+            onSaveConfig={onSaveWelfareConfig}
+            onUpsertEntry={onUpsertWelfareEntry}
+            onDeleteEntry={onDeleteWelfareEntry}
+          />
+        </div>
+      )}
+
+      {/* ==================== TAB BENEFITS & SCONTI ==================== */}
+      {activeTab === 'benefits' && welfareConfig && (
+        <div className="space-y-3.5">
+          <WorkBenefitsSection
+            holder={activeHolder}
+            companyName={effectiveProfile.companyName || savedProfile.companyName}
+            config={welfareConfig}
+            readOnly={readOnly}
+            compactMobile
+            onSaveConfig={onSaveWelfareConfig}
           />
         </div>
       )}
@@ -2603,21 +2680,8 @@ export function WorkCareerMobileView({
 
           {dataTab === 'cedolini' && (
             <>
-              <div className="flex items-center justify-between gap-2">
-                <SplitSortControl
-                  value={payslipSort.key}
-                  direction={payslipSort.dir}
-                  options={payslipSortOptions}
-                  onChangeKey={(k, dir) => onChangePayslipSort({ key: k, dir })}
-                  onToggleDirection={() =>
-                    onChangePayslipSort({
-                      key: payslipSort.key,
-                      dir: payslipSort.dir === 'asc' ? 'desc' : 'asc',
-                    })
-                  }
-                  size="sm"
-                />
-                {searchQuery && (
+              {searchQuery && (
+                <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
@@ -2625,8 +2689,8 @@ export function WorkCareerMobileView({
                   >
                     Pulisci filtro
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               {matchedPayslips.length === 0 ? (
                 <div className={`rounded-2xl border border-dashed border-slate-300 dark:border-spesa-border-strong bg-white/75 dark:bg-spesa-card/65 p-6 text-center space-y-3`}>
@@ -3410,7 +3474,7 @@ export function WorkCareerMobileView({
 
               <div className="space-y-1.5">
                 <div className="px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-stone-400">
-                  Ordina cedolini
+                  Ordina cedolini e CU
                 </div>
                 <SettingsSortList
                   value={payslipSort.key}
